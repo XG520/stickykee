@@ -48,20 +48,47 @@ function handleSystemBack() {
 
 // ==================== 系统栏 inset 同步 ====================
 // 沉浸式全屏下 WebView 的 env(safe-area-inset-*) 只反映刘海，不含状态栏/手势条，
-// 因此由原生注入真实像素值（--sai-*），这里在启动时再兜底读一次。
+// 因此由原生注入真实高度（--sai-*），这里在启动时再兜底读一次。
+// 注意单位：旧版 APK 注入的是物理像素，需按 devicePixelRatio 折算成 CSS px，
+// 否则页面顶部/底部会按 dpr 倍留白（约 3 倍，表现为大片空白）。
 function syncInsets() {
   const n = window.StickyKeeNative
   if (!n || typeof n.getInsetTop !== 'function') return
-  try {
-    const root = document.documentElement.style
-    const set = (k, v) => {
-      if (typeof v === 'number' && v >= 0) root.setProperty(k, `${v}px`)
-    }
-    set('--sai-top', n.getInsetTop())
-    set('--sai-bottom', n.getInsetBottom())
-    if (typeof n.getInsetLeft === 'function') set('--sai-left', n.getInsetLeft())
-    if (typeof n.getInsetRight === 'function') set('--sai-right', n.getInsetRight())
-  } catch { /* 原生桥不可用则保持 CSS 默认值 */ }
+  const root = document.documentElement
+  // 新版 APK 提供 getInsetUnit（返回 dp）时说明已换算好，无需再除 dpr
+  const legacy = typeof n.getInsetUnit !== 'function'
+  const dpr = window.devicePixelRatio || 1
+  const toCss = (v) => {
+    if (typeof v !== 'number' || v < 0) return null
+    return legacy ? Math.round(v / dpr) : v
+  }
+  const put = (k, v) => {
+    const c = toCss(v)
+    if (c === null) return
+    if (root.style.getPropertyValue(k).trim() === `${c}px`) return
+    root.style.setProperty(k, `${c}px`)
+  }
+  const applyAll = () => {
+    try {
+      put('--sai-top', n.getInsetTop())
+      put('--sai-bottom', n.getInsetBottom())
+      if (typeof n.getInsetLeft === 'function') put('--sai-left', n.getInsetLeft())
+      if (typeof n.getInsetRight === 'function') put('--sai-right', n.getInsetRight())
+    } catch { /* 原生桥不可用则保持 CSS 默认值 */ }
+  }
+  applyAll()
+  // 旧包：原生在页面加载/inset 变化时会直接写入物理像素，这里持续纠正回 CSS px
+  if (legacy) {
+    let fixing = false
+    new MutationObserver(() => {
+      if (fixing) return
+      fixing = true
+      requestAnimationFrame(() => {
+        applyAll()
+        fixing = false
+      })
+    }).observe(root, { attributes: true, attributeFilter: ['style'] })
+  }
 }
 
 /**

@@ -73,18 +73,8 @@ h1 em{font-style:italic;color:#F5A623}
 .statusbar .batt{width:18px;height:9px;border:1.2px solid currentColor;border-radius:2px;position:relative;margin-left:4px}
 .statusbar .batt::before{content:'';position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px}
 
-/* 顶栏：整合后只剩 应用切换 + 聊天入口 */
-.appbar{
-  position:absolute;top:44px;left:0;right:0;height:56px;z-index:20;
-  display:flex;align-items:center;justify-content:space-between;padding:0 16px 0 20px;
-  background:var(--appbar);border-bottom:1px solid var(--border);
-  transition:transform .32s cubic-bezier(.22,.61,.36,1),opacity .32s ease;
-}
-.appbar .brand{font-family:'Fraunces','Noto Sans SC',serif;font-size:17px;font-weight:600;letter-spacing:.02em}
-.appbar .actions{display:flex;align-items:center;gap:8px}
-.ic-btn{position:relative;width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--on);transition:transform .15s ease,background-color .15s ease}
-.ic-btn:active{transform:scale(.94)}
-.ic-btn.accent{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+/* 顶栏已移除：应用切换（四宫格浮钮）一并取消，功能归入底栏「空间」入口 */
+
 .badge{
   position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;
   background:var(--badge);color:#fff;font-size:10px;font-weight:600;line-height:17px;text-align:center;
@@ -92,8 +82,8 @@ h1 em{font-style:italic;color:#F5A623}
 }
 .badge.zero{display:none}
 
-/* 页面主体 */
-.content{position:absolute;top:100px;left:0;right:0;bottom:0;overflow:hidden;padding:16px 16px 90px;display:flex;flex-direction:column;gap:12px}
+/* 页面主体：无顶栏，直接从状态栏下方开始 */
+.content{position:absolute;top:44px;left:0;right:0;bottom:0;overflow:hidden;padding:16px 16px 90px;display:flex;flex-direction:column;gap:12px;transition:padding-top .3s ease}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:16px}
 .card h3{margin:0 0 4px;font-size:13px;font-weight:600}
 .card p{margin:0;font-size:11px;color:var(--muted);line-height:1.6}
@@ -111,28 +101,35 @@ h1 em{font-style:italic;color:#F5A623}
 .tile .sw.on{background:var(--primary)}
 .tile .sw.on::after{transform:translateX(14px)}
 
-/* 聊天入口（悬浮，全屏态仍可达） */
+/* 聊天悬浮球：仅全屏态出现（底栏已收起，靠近拇指区） */
 .chat-fab{
-  position:absolute;right:16px;bottom:96px;z-index:25;width:54px;height:54px;border-radius:50%;
+  position:absolute;right:16px;bottom:24px;z-index:25;width:54px;height:54px;border-radius:50%;
   background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;
   box-shadow:0 10px 24px rgba(63,163,124,.35);
   transform:translateY(90px) scale(.8);opacity:0;pointer-events:none;
-  transition:transform .32s cubic-bezier(.22,.61,.36,1),opacity .24s ease;
+  transition:transform .32s cubic-bezier(.22,.61,.36,1),opacity .24s ease,bottom .32s cubic-bezier(.22,.61,.36,1);
 }
 .chat-fab .badge{box-shadow:0 0 0 2px var(--bg)}
 .phone.is-fs .chat-fab{transform:none;opacity:1;pointer-events:auto}
 
-/* 底部 tab */
-.tabbar{position:absolute;left:0;right:0;bottom:0;height:76px;z-index:20;background:var(--appbar);border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-around;padding-bottom:10px;transition:transform .32s cubic-bezier(.22,.61,.36,1)}
-.tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;color:var(--faint)}
+/* 底部 tab：真实 7 项（首页/空间/设备/消息/生活/场景/设置），聊天入口下沉为「消息」页签 */
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:74px;z-index:20;background:var(--appbar);border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-around;padding:0 4px 10px;transition:transform .32s cubic-bezier(.22,.61,.36,1)}
+.tab{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:9.5px;letter-spacing:-.01em;color:var(--faint);transition:color .18s ease}
 .tab.active{color:var(--primary)}
-.tab svg{width:20px;height:20px}
+.tab svg{width:19px;height:19px;stroke-width:1.7}
+.tab .dot-badge{
+  position:absolute;top:-3px;left:calc(50% + 5px);min-width:14px;height:14px;padding:0 3.5px;border-radius:999px;
+  background:var(--badge);color:#fff;font-size:9px;font-weight:600;line-height:14px;text-align:center;
+  font-family:'Space Grotesk',sans-serif;box-shadow:0 0 0 2px var(--appbar);
+}
+.tab .dot-badge.zero{display:none}
 
 /* 全屏态 */
-.phone.is-fs .appbar{transform:translateY(-24px);opacity:0;pointer-events:none}
 .phone.is-fs .statusbar{opacity:0}
 .phone.is-fs .tabbar{transform:translateY(100%)}
-.phone.is-fs .content{top:0;padding-top:56px;padding-bottom:24px}
+.phone.is-fs .content{top:0;padding-top:52px;padding-bottom:24px}
+/* 面板打开时底栏让位 */
+.phone.panel-open .tabbar{transform:translateY(100%)}
 .fs-exit-hint{
   position:absolute;top:12px;left:50%;transform:translateX(-50%) translateY(-8px);z-index:40;
   display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
@@ -219,14 +216,15 @@ h1 em{font-style:italic;color:#F5A623}
 <div class="stage">
   <header class="masthead">
     <span class="eyebrow">Header · Gesture · Mobile</span>
-    <h1>顶部栏整合 <em>&</em> 手势全屏</h1>
-    <p class="lede">把通知收进聊天入口，去掉独立全屏按钮，改用双指张开 / 捏合切换全屏。手机端全程禁止文字选择与长按复制，界面行为向原生 App 对齐。下方 4 屏覆盖默认、通知未读、全屏、可交互演示四种状态。</p>
+    <h1>顶栏移除 <em>&</em> 手势全屏</h1>
+    <p class="lede">顶部整行（含「糯米」标题、通知铃铛、应用切换、全屏按钮）全部移除，聊天下沉为底栏「消息」页签并整合通知未读。取消独立全屏按键，改用双指张开 / 捏合切换全屏。手机端全程禁止文字选择与长按复制，界面行为向原生 App 对齐。下方 4 屏覆盖默认、通知未读、全屏、可交互演示四种状态。</p>
   </header>
 
   <div class="diff">
     <div class="diff-card">
       <h4>Before · 现有顶栏</h4>
       <div class="pill-row">
+        <span class="pill removed">糯米（标题行）</span>
         <span class="pill removed">退出</span>
         <span class="pill removed">应用切换</span>
         <span class="pill removed"><span class="dot"></span>通知 · 1</span>
@@ -235,10 +233,12 @@ h1 em{font-style:italic;color:#F5A623}
       </div>
     </div>
     <div class="diff-card">
-      <h4>After · 整合后</h4>
+      <h4>After · 顶栏移除</h4>
       <div class="pill-row">
-        <span class="pill">应用切换</span>
-        <span class="pill new"><span class="dot"></span>聊天 · 3 未读（消息 + 通知）</span>
+        <span class="pill removed">整行顶栏（含标题）</span>
+        <span class="pill new">底栏「消息」页签 · 3 未读</span>
+        <span class="pill new">应用切换 → 内容区浮钮</span>
+        <span class="pill new">双指捏合 / 张开切全屏</span>
       </div>
     </div>
   </div>
@@ -250,18 +250,9 @@ h1 em{font-style:italic;color:#F5A623}
       <div class="cell-head"><span class="cell-idx">01</span><span class="cell-name">默认态 · 未读徽标</span></div>
       <div class="phone" data-theme="light">
         <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
-        <header class="appbar">
-          <div class="brand">糯米</div>
-          <div class="actions">
-            <button class="ic-btn" aria-label="应用切换">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
-            </button>
-            <button class="ic-btn accent" aria-label="聊天，3 条未读">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
-              <span class="badge">3</span>
-            </button>
-          </div>
-        </header>
+        <button class="float-btn" aria-label="应用切换">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+        </button>
         <div class="content">
           <div class="card">
             <div class="hero">
@@ -285,13 +276,16 @@ h1 em{font-style:italic;color:#F5A623}
           </div>
         </div>
         <nav class="tabbar">
-          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>设备</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>场景</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 21c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></svg>我的</span>
+          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>设备</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/><path d="M12 17.4c-1.7-1.2-2.7-2.2-2.7-3.3a1.5 1.5 0 0 1 2.7-.9 1.5 1.5 0 0 1 2.7.9c0 1.1-1 2.1-2.7 3.3z"/></svg>生活</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
         </nav>
       </div>
-      <div class="cell-desc">通知铃铛与全屏按钮已移除。聊天入口右侧显示合并未读数：消息 1 + 通知 2 = 3，点一下仍然直接进聊天，不增加层级。</div>
+      <div class="cell-desc">顶栏整行移除（含「糯米」标题与通知铃铛）。真实底栏 7 项，地图与户型图合并为「空间」腾出 1 位，插入「消息」页签承载聊天 + 通知（徽标 3 = 消息 1 + 通知 2）。</div>
     </div>
 
     <!-- ============ 02 聊天入口内 · 通知 ============ -->
@@ -299,18 +293,9 @@ h1 em{font-style:italic;color:#F5A623}
       <div class="cell-head"><span class="cell-idx">02</span><span class="cell-name">聊天入口 · 通知未读</span></div>
       <div class="phone panel-open" data-theme="light">
         <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
-        <header class="appbar">
-          <div class="brand">糯米</div>
-          <div class="actions">
-            <button class="ic-btn" aria-label="应用切换">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
-            </button>
-            <button class="ic-btn accent" aria-label="聊天，3 条未读">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
-              <span class="badge">3</span>
-            </button>
-          </div>
-        </header>
+        <button class="float-btn" aria-label="应用切换">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+        </button>
         <div class="content">
           <div class="card"><h3>客厅</h3><p>全部设备在线</p></div>
           <div class="grid2">
@@ -361,8 +346,17 @@ h1 em{font-style:italic;color:#F5A623}
             </div>
           </div>
         </section>
+        <nav class="tabbar">
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>设备</span>
+          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/><path d="M12 17.4c-1.7-1.2-2.7-2.2-2.7-3.3a1.5 1.5 0 0 1 2.7-.9 1.5 1.5 0 0 1 2.7.9c0 1.1-1 2.1-2.7 3.3z"/></svg>生活</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
+        </nav>
       </div>
-      <div class="cell-desc">通知不再是顶栏独立入口，而是聊天面板内的第二个分段。徽标数字是「会话 + 通知」总和，读完自动递减；面板支持下拉关闭。</div>
+      <div class="cell-desc">「消息」页签激活、底栏自动隐藏让位给面板。通知不再是任何独立入口，而是消息中心内的第二个分段；徽标数是「会话 + 通知」总和，读完自动递减，面板支持下拉关闭。</div>
     </div>
 
     <!-- ============ 03 全屏态 ============ -->
@@ -370,12 +364,6 @@ h1 em{font-style:italic;color:#F5A623}
       <div class="cell-head"><span class="cell-idx">03</span><span class="cell-name">全屏态 · 捏合退出</span></div>
       <div class="phone is-fs" data-theme="light">
         <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
-        <header class="appbar">
-          <div class="brand">糯米</div>
-          <div class="actions">
-            <button class="ic-btn accent"><span class="badge">3</span></button>
-          </div>
-        </header>
         <div class="fs-exit-hint">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
           双指捏合退出全屏
@@ -410,7 +398,7 @@ h1 em{font-style:italic;color:#F5A623}
           <span class="tab active">首页</span>
         </nav>
       </div>
-      <div class="cell-desc">进入全屏后顶栏与底栏一起收起，内容上移到状态栏下方；聊天入口转为悬浮球，保持在右下角可达。顶部仅保留 3 秒手势提示，不干扰操作。</div>
+      <div class="cell-desc">进入全屏后底栏与浮钮一起收起，内容上移到屏幕顶端；聊天入口转为右下角悬浮球（贴近拇指区），未读徽标保留。顶部仅保留 3 秒手势提示，不干扰操作。</div>
     </div>
 
     <!-- ============ 04 交互演示 ============ -->
@@ -418,18 +406,9 @@ h1 em{font-style:italic;color:#F5A623}
       <div class="cell-head"><span class="cell-idx">04</span><span class="cell-name">可交互演示</span></div>
       <div class="phone" id="livePhone" data-theme="light">
         <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
-        <header class="appbar">
-          <div class="brand">糯米</div>
-          <div class="actions">
-            <button class="ic-btn" id="appsBtn" aria-label="应用切换">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
-            </button>
-            <button class="ic-btn accent" id="chatBtn" aria-label="聊天">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
-              <span class="badge" id="topBadge">3</span>
-            </button>
-          </div>
-        </header>
+        <button class="float-btn" id="appsBtn" aria-label="应用切换">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+        </button>
 
         <div class="fs-exit-hint">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
@@ -478,11 +457,22 @@ h1 em{font-style:italic;color:#F5A623}
           <div class="panel-body" id="panelBody"></div>
         </section>
 
+        <nav class="tabbar">
+          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>设备</span>
+          <span class="tab" id="chatBtn" role="button" tabindex="0" aria-label="消息，3 条未读">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
+            消息<span class="dot-badge" id="tabBadge">3</span>
+          </span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>场景</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 21c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></svg>我的</span>
+        </nav>
+
         <div class="pinch-hud" id="pinchHud">scale 1.00</div>
         <div class="toast" id="toast"></div>
       </div>
 
-      <div class="cell-desc">真机可直接双指张开 / 捏合；桌面用下方按钮模拟。点击聊天入口打开消息中心，读通知会让徽标递减到消失。</div>
+      <div class="cell-desc">无顶栏，聊天入口即底栏「消息」页签。真机可直接双指张开 / 捏合；桌面用下方按钮模拟。点击消息页签打开消息中心，读通知会让页签徽标递减到消失。</div>
       <div class="demo-controls">
         <button class="dbtn primary" id="btnEnter">模拟张开 → 全屏</button>
         <button class="dbtn" id="btnExit">模拟捏合 → 退出</button>
@@ -507,16 +497,16 @@ h1 em{font-style:italic;color:#F5A623}
       </ul>
     </div>
     <div class="spec-card">
-      <h3>通知整合</h3>
+      <h3>顶栏移除与入口落位</h3>
       <ul>
-        <li>顶栏移除通知铃铛，未读并入聊天入口徽标</li>
-        <li>徽标数 = 会话未读 + 通知未读，读完即时递减</li>
-        <li>聊天入口仍是一级入口，单次点击直达，不加菜单层级</li>
-        <li>面板内「消息 / 通知」分段切换，各自独立未读计数</li>
-        <li>下拉可关面板，系统返回手势同样关闭面板</li>
+        <li>顶栏整行删除，<b>不保留任何标题文字</b>，首屏直接是内容</li>
+        <li>聊天入口下沉为底栏「消息」页签，仍是一级入口、单击直达</li>
+        <li>应用切换降级为内容区左上角<b>玻璃浮钮</b>，随内容滚动，不占顶部条</li>
+        <li>通知不再有独立入口，仅作消息中心内的分段</li>
+        <li>腾出的顶部空间让内容区<b>上移约 56dp</b>，首屏可视高度增加</li>
       </ul>
       <div class="flow">
-        <span>点聊天</span><i>→</i><span>消息中心</span><i>→</i><span>通知页签</span><i>→</i><span>已读递减</span>
+        <span>点消息</span><i>→</i><span>消息中心</span><i>→</i><span>通知页签</span><i>→</i><span>已读递减</span>
       </div>
     </div>
     <div class="spec-card">
@@ -532,7 +522,7 @@ h1 em{font-style:italic;color:#F5A623}
     <div class="spec-card">
       <h3>全屏态布局</h3>
       <ul>
-        <li>顶栏与底栏同时收起，内容上移，状态栏透明</li>
+        <li>底栏与浮钮同时收起，内容上移到屏幕顶端</li>
         <li>聊天入口转为右下角悬浮球，未读徽标保留</li>
         <li>顶部中央显示 3 秒「捏合退出」提示，随后淡出</li>
         <li>全屏下仍可正常打开消息中心与设备控制</li>
@@ -581,7 +571,7 @@ function totalUnread() { return state.chatUnread + state.noticeUnread }
 
 function syncBadges() {
   const n = totalUnread()
-  ;['#topBadge', '#fabBadge'].forEach((sel) => {
+  ;['#tabBadge', '#fabBadge'].forEach((sel) => {
     const el = $(sel)
     if (!el) return
     el.textContent = n
@@ -591,7 +581,7 @@ function syncBadges() {
   $('#noticeCount').textContent = state.noticeUnread
   $('#chatCount').style.display = state.chatUnread ? '' : 'none'
   $('#noticeCount').style.display = state.noticeUnread ? '' : 'none'
-  $('#chatBtn').setAttribute('aria-label', `聊天，${n} 条未读`)
+  $('#chatBtn').setAttribute('aria-label', `消息，${n} 条未读`)
 }
 
 function iconFor(kind) {

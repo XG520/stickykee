@@ -249,12 +249,21 @@ public class NativeBridge {
     private volatile int insetRight = 0;
     private volatile boolean insetsReady = false;
 
-    /** MainActivity 的 WindowInsets 监听回调：记录真实 inset 并同步到网页。 */
+    /** MainActivity 的 WindowInsets 监听回调：记录真实 inset 并同步到网页。
+     *  入参是物理像素（px），这里统一换算成 CSS 像素（dp）后再注入：
+     *  WebView 内的 CSS px = 物理 px / density，若直接注入物理值，
+     *  页面会按 devicePixelRatio 倍留白（顶部/底部出现大片空白）。 */
     void setWebInsets(int top, int bottom, int left, int right) {
-        insetTop = top;
-        insetBottom = bottom;
-        insetLeft = left;
-        insetRight = right;
+        float density = 1f;
+        try {
+            density = activity.getResources().getDisplayMetrics().density;
+        } catch (Exception ignored) {
+        }
+        if (density <= 0f) density = 1f;
+        insetTop = Math.round(top / density);
+        insetBottom = Math.round(bottom / density);
+        insetLeft = Math.round(left / density);
+        insetRight = Math.round(right / density);
         insetsReady = true;
         applyInsetsToWeb();
     }
@@ -282,16 +291,23 @@ public class NativeBridge {
         });
     }
 
-    /** 当前状态栏高度（px）：前端启动时兜底读取，避免首帧丢失原生注入。 */
+    /** 当前状态栏高度（CSS px / dp）：前端启动时兜底读取，避免首帧丢失原生注入。 */
     @JavascriptInterface
     public int getInsetTop() {
         return insetTop;
     }
 
-    /** 当前底部手势条/导航栏高度（px）。 */
+    /** 当前底部手势条/导航栏高度（CSS px / dp）。 */
     @JavascriptInterface
     public int getInsetBottom() {
         return insetBottom;
+    }
+
+    /** inset 单位标记：新版返回 "dp"（已换算为 CSS px）。
+     *  旧版 APK 无此方法，前端据此判断是否需要按 devicePixelRatio 折算。 */
+    @JavascriptInterface
+    public String getInsetUnit() {
+        return "dp";
     }
 
     @JavascriptInterface
