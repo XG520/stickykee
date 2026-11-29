@@ -36,7 +36,14 @@
         <button class="hc-ic-sm" aria-label="上个月" @click="shiftFinanceMonth(-1)">
           <span class="material-symbols-outlined">chevron_left</span>
         </button>
-        <div class="text-sm font-medium font-body min-w-[92px] text-center">{{ monthText(financeMonth) }}</div>
+        <button
+          class="flex items-center gap-0.5 min-w-[92px] px-1.5 h-8 rounded-lg text-sm font-medium font-body text-center hover:bg-surface-alt transition-colors"
+          aria-label="选择月份"
+          @click="pickerOpen = true"
+        >
+          {{ monthText(financeMonth) }}
+          <span class="material-symbols-outlined text-base text-muted">expand_more</span>
+        </button>
         <button class="hc-ic-sm" aria-label="下个月" @click="shiftFinanceMonth(1)">
           <span class="material-symbols-outlined">chevron_right</span>
         </button>
@@ -290,6 +297,8 @@
         </button>
       </div>
     </div>
+
+    <MonthPickerDialog v-model="pickerOpen" :month="financeMonth" @picked="financeMonth = $event" />
   </div>
 </template>
 
@@ -298,6 +307,7 @@ import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch }
 import { useRouter } from 'vue-router'
 import api from '@/api'
 import FinanceHeader from '@/components/finance/FinanceHeader.vue'
+import MonthPickerDialog from '@/components/finance/MonthPickerDialog.vue'
 import { financeCopy, financeEditing, financeMonth, shiftFinanceMonth } from '@/store/finance'
 import { currentMonth, money, monthText, payMethodLabel, shortMoney } from '@/utils/finance'
 import { confirmAction } from '@/composables/useConfirm'
@@ -324,6 +334,7 @@ const searchQuery = ref('')
 const searchInput = ref(null)
 const filterOpen = ref(false)
 const calOpen = ref(false)
+const pickerOpen = ref(false)
 const menuTx = ref(null)
 
 const filterType = ref('')

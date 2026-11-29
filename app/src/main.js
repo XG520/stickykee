@@ -5,6 +5,7 @@ import App from './App.vue'
 import router from './router'
 import { initIconWatcher } from './utils/hcIcons'
 import { loadAppearanceFromCache } from './themes'
+import { initNativeFeel } from './utils/nativeFeel'
 import { mark } from './utils/perf'
 
 // 性能基准起点：后续首屏各段耗时都相对它（≈页面导航开始）计算
@@ -20,6 +21,9 @@ loadAppearanceFromCache()
 
 createApp(App).use(router).mount('#app')
 mark('boot:mounted')
+
+// 原生手感：涟漪反馈 + 触控基线 + 系统返回手势（触屏设备生效，桌面端静默跳过）
+initNativeFeel(router)
 
 // 图标兜底：把 material-symbols-outlined 统一替换为后端 SVG，避免字体未加载时显示英文。
 initIconWatcher()

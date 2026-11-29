@@ -3,6 +3,7 @@
 
     <application
         android:allowBackup="true"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -105,6 +106,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 触感反馈：Tab 切换 / 按钮点按的轻振动（前端 haptic() → StickyKeeNative.vibrate） -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 前台保活服务（dataSync 保连接 + location 后台刷新位置，Android 14 要求声明对应权限） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />

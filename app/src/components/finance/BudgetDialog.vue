@@ -4,7 +4,12 @@
     class="fixed inset-0 z-[92] flex items-end sm:items-center justify-center bg-black/50 sm:p-4"
     @click.self="close"
   >
-    <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 space-y-4">
+    <div
+      v-swipe-close="close"
+      class="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 space-y-4"
+    >
+      <!-- 下拉把手：提示可下滑关闭（与系统底部弹层一致） -->
+      <div class="sm:hidden mx-auto -mt-1 h-1 w-10 rounded-full bg-border"></div>
       <div class="flex items-center justify-between">
         <h3 class="font-headline text-lg font-semibold">{{ month }} 预算</h3>
         <button class="text-muted hover:text-on-surface" @click="close">
@@ -59,8 +64,10 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import api from '@/api'
+import { swipeClose as vSwipeClose } from '@/directives/swipeClose'
+import { pushBackGuard } from '@/utils/nativeFeel'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -75,6 +82,9 @@ const saving = ref(false)
 const error = ref('')
 
 const expenseCategories = computed(() => props.categories.filter((c) => c.type === 'expense'))
+
+// 系统返回手势：弹层打开时优先关闭弹层
+let offBack = null
 
 function centsOf(v) {
   return Math.round(Number(v || 0) * 100)
@@ -120,6 +130,12 @@ async function save() {
 }
 
 watch(() => props.modelValue, (v) => {
-  if (v) load()
+  offBack?.()
+  offBack = null
+  if (v) {
+    load()
+    offBack = pushBackGuard(close)
+  }
 })
+onBeforeUnmount(() => offBack?.())
 </script>

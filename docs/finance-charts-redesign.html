@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>图表页 · 三方向重设计</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400&family=Space+Grotesk:wght@400..700&family=Noto+Serif+SC:wght@400..700&family=Noto+Sans+SC:wght@300..700&display=swap" rel="stylesheet" />
+<style>
+/* ============================================================
+   通用：舞台 + 手机壳 + 标注
+   ============================================================ */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#0A0A0C;color:#E8E5DD;font-family:'Noto Sans SC',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+svg{display:block}
+
+.stage{max-width:1560px;margin:0 auto;padding:64px 40px 96px}
+.masthead{margin-bottom:56px}
+.masthead .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#8A8986}
+.masthead .eyebrow::before{content:'';width:22px;height:1px;background:#F5A623}
+.masthead h1{margin:14px 0 12px;font-family:'Fraunces','Noto Serif SC',serif;font-size:48px;font-weight:500;letter-spacing:-.02em;line-height:1.1}
+.masthead h1 em{font-style:italic;color:#F5A623}
+.masthead p{margin:0;font-size:14px;line-height:1.7;color:#8A8986;max-width:640px}
+
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:36px;align-items:start}
+.col{display:flex;flex-direction:column;gap:18px}
+.col-head{display:flex;flex-direction:column;gap:6px;padding:0 4px}
+.col-tag{font-family:'Space Grotesk',monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#6E6D69}
+.col-name{font-family:'Fraunces','Noto Serif SC',serif;font-size:24px;font-weight:500;color:#F2F0EB;letter-spacing:-.01em}
+.col-desc{font-size:12px;line-height:1.6;color:#8A8986}
+
+/* 手机壳 */
+.phone{position:relative;width:100%;aspect-ratio:390/844;border-radius:36px;overflow:hidden;background:var(--bg);color:var(--on-bg);box-shadow:0 0 0 1px #26272C,0 30px 60px rgba(0,0,0,.5);font-size:14px}
+.statusbar{position:absolute;top:0;left:0;right:0;height:36px;z-index:10;display:flex;align-items:center;justify-content:space-between;padding:0 22px;pointer-events:none;font-size:11px;font-weight:600;opacity:.85;font-family:'Space Grotesk',sans-serif}
+.statusbar .sicons{display:flex;gap:4px;align-items:center}
+.statusbar .sicons i{display:block;width:3px;border-radius:1px;background:currentColor}
+.statusbar .sicons i:nth-child(1){height:5px}
+.statusbar .sicons i:nth-child(2){height:8px}
+.statusbar .sicons i:nth-child(3){height:11px}
+.statusbar .sicons i:nth-child(4){height:14px}
+.statusbar .batt{width:18px;height:9px;border:1.2px solid currentColor;border-radius:2px;position:relative;margin-left:4px}
+.statusbar .batt::before{content:'';position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px}
+
+.app{position:absolute;inset:0;display:flex;flex-direction:column}
+.body{flex:1;overflow:hidden;display:flex;flex-direction:column;padding:36px 0 0}
+
+/* ============================================================
+   方案 A · Obsidian 暗夜数据室
+   ============================================================ */
+.a{
+  --bg:#0C0D10;--surface:#16171C;--surface-2:#1D1F26;--surface-3:#25272F;
+  --on-bg:#F2F0EB;--on-surface:#E8E5DD;--muted:#8A8986;--faint:#5C5B58;
+  --border:#26272C;--border-2:#34353A;
+  --primary:#F5A623;--primary-dim:rgba(245,166,35,.14);
+  --accent:#5EC4B0;
+  --donut-1:#F5A623;--donut-2:#5EC4B0;--donut-3:#A78BFA;--donut-4:#F47272;--donut-5:#60A5FA;--donut-6:#FBBF24;--donut-7:#34D399;--donut-8:#FB923C;
+}
+.a .body{background:
+  radial-gradient(600px 380px at 50% -10%, rgba(245,166,35,.07), transparent 60%),
+  var(--bg);}
+
+/* 顶栏 */
+.a .topbar{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 8px}
+.a .topbar .back{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted);border:1px solid var(--border)}
+.a .topbar .title{font-family:'Space Grotesk',sans-serif;font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.a .topbar .custom{padding:5px 12px;border-radius:999px;border:1px solid var(--border-2);font-size:11px;color:var(--on-surface);font-family:'Space Grotesk',sans-serif;letter-spacing:.06em}
+
+/* Hero 金额区 */
+.a .hero{padding:22px 22px 18px;position:relative}
+.a .hero .range-line{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.a .hero .range-tag{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);font-size:11px;color:var(--muted);font-family:'Space Grotesk',sans-serif}
+.a .hero .range-tag b{color:var(--primary);font-weight:600}
+.a .hero .month-pick{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--on-surface);font-family:'Space Grotesk',sans-serif}
+.a .hero .month-pick svg{width:12px;height:12px;color:var(--faint)}
+.a .hero .amount-label{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-family:'Space Grotesk',sans-serif;margin-bottom:6px}
+.a .hero .amount{font-family:'Space Grotesk',sans-serif;font-size:46px;font-weight:600;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums;color:var(--on-bg)}
+.a .hero .amount .cur{font-size:24px;font-weight:400;color:var(--muted);margin-right:4px;vertical-align:8px}
+.a .hero .amount .dec{font-size:28px;color:var(--muted);font-weight:400}
+.a .hero .meta{display:flex;gap:18px;margin-top:14px;font-size:11px;color:var(--muted);font-family:'Space Grotesk',sans-serif}
+.a .hero .meta b{color:var(--on-surface);font-weight:500}
+
+/* 支出/收入 + 周/月/年：合并成一行两枚 pill */
+.a .control-row{display:flex;gap:8px;padding:0 18px 14px}
+.a .seg{flex:1;display:flex;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:3px;gap:2px}
+.a .seg button{flex:1;padding:7px 0;font-size:12px;color:var(--muted);border-radius:7px;font-family:'Space Grotesk','Noto Sans SC',sans-serif;transition:.18s}
+.a .seg button.active{background:var(--surface-3);color:var(--on-bg);box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
+.a .seg button.active.exp{color:var(--primary)}
+.a .seg button.active.inc{color:var(--accent)}
+
+/* 分类筛选：横滑胶囊 */
+.a .chips{display:flex;gap:6px;padding:0 18px 14px;overflow-x:auto;scrollbar-width:none}
+.a .chips::-webkit-scrollbar{display:none}
+.a .chip{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;border:1px solid var(--border);font-size:11px;color:var(--muted);white-space:nowrap;font-family:'Space Grotesk','Noto Sans SC',sans-serif}
+.a .chip .dot{width:6px;height:6px;border-radius:50%}
+.a .chip.active{background:var(--primary-dim);border-color:var(--primary);color:var(--primary)}
+
+/* 环形图卡 */
+.a .donut-card{margin:0 14px;padding:20px 18px 18px;background:var(--surface);border:1px solid var(--border);border-radius:20px;position:relative;overflow:hidden}
+.a .donut-card::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,rgba(245,166,35,.3),transparent)}
+.a .donut-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+.a .donut-head h3{margin:0;font-size:12px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-family:'Space Grotesk',sans-serif}
+.a .donut-head .hint{font-size:10px;color:var(--faint);font-family:'Space Grotesk',sans-serif}
+.a .donut-body{display:flex;align-items:center;gap:18px}
+.a .donut-svg{position:relative;width:148px;height:148px;flex:none}
+.a .donut-svg svg{width:100%;height:100%;transform:rotate(-90deg)}
+.a .donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.a .donut-center .lbl{font-size:9px;letter-spacing:.2em;color:var(--faint);text-transform:uppercase;font-family:'Space Grotesk',sans-serif;margin-bottom:4px}
+.a .donut-center .num{font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:600;color:var(--on-bg);line-height:1}
+.a .donut-center .sub{font-size:9px;color:var(--muted);margin-top:4px;font-family:'Space Grotesk',sans-serif}
+.a .rank{flex:1;min-width:0;display:flex;flex-direction:column;gap:11px}
+.a .rank-row{display:flex;flex-direction:column;gap:5px}
+.a .rank-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.a .rank-name{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--on-surface);min-width:0}
+.a .rank-name .dot{width:6px;height:6px;border-radius:50%;flex:none}
+.a .rank-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.a .rank-val{font-family:'Space Grotesk',sans-serif;font-size:11px;color:var(--on-surface);font-variant-numeric:tabular-nums;flex:none}
+.a .rank-val .pct{color:var(--faint);margin-left:6px;font-size:10px}
+.a .rank-bar{height:3px;background:var(--surface-3);border-radius:2px;overflow:hidden}
+.a .rank-bar i{display:block;height:100%;border-radius:2px}
+
+/* 趋势卡 */
+.a .trend-card{margin:14px 14px 0;padding:18px;background:var(--surface);border:1px solid var(--border);border-radius:20px}
+.a .trend-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
+.a .trend-head h3{margin:0;font-size:12px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-family:'Space Grotesk',sans-serif}
+.a .trend-head .hint{font-size:10px;color:var(--faint);font-family:'Space Grotesk',sans-serif}
+.a .trend-body{position:relative;height:90px}
+.a .trend-body svg{width:100%;height:100%;overflow:visible}
+.a .trend-x{display:flex;justify-content:space-between;margin-top:8px;font-size:9px;color:var(--faint);font-family:'Space Grotesk',sans-serif}
+
+/* 底部 Tab */
+.a .tabbar{position:absolute;left:0;right:0;bottom:0;height:64px;background:linear-gradient(180deg,transparent,var(--bg) 30%);display:flex;align-items:center;justify-content:space-around;padding:0 12px;border-top:1px solid var(--border)}
+.a .tabbar .tab{display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--muted);font-size:10px;font-family:'Space Grotesk','Noto Sans SC',sans-serif;flex:1}
+.a .tabbar .tab.active{color:var(--primary)}
+.a .tabbar .tab svg{width:20px;height:20px}
+.a .tabbar .fab{width:46px;height:46px;border-radius:50%;background:var(--primary);color:#0C0D10;display:flex;align-items:center;justify-content:center;margin-top:-22px;box-shadow:0 6px 20px rgba(245,166,35,.35)}
+.a .tabbar .fab svg{width:22px;height:22px}
+
+/* ============================================================
+   方案 B · Ledger 手账奶油
+   ============================================================ */
+.b{
+  --bg:#F7F1E5;--surface:#FFFDF6;--surface-2:#F1E9D8;--surface-3:#E8DEC7;
+  --on-bg:#2C2418;--on-surface:#3D3222;--muted:#8A7A60;--faint:#B5A488;
+  --border:#E4DAC3;--border-2:#D4C5A6;
+  --primary:#A8542C;--primary-dim:rgba(168,84,44,.10);
+  --accent:#3E6B5C;
+  --donut-1:#A8542C;--donut-2:#3E6B5C;--donut-3:#C4973B;--donut-4:#7B4B94;--donut-5:#4A7BA6;--donut-6:#C45A3C;--donut-7:#6B8E5A;--donut-8:#B8815A;
+}
+.b .body{background:
+  repeating-linear-gradient(0deg,transparent,transparent 27px,rgba(168,84,44,.025) 27px,rgba(168,84,44,.025) 28px),
+  var(--bg);}
+
+.b .topbar{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 6px}
+.b .topbar .back{width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.b .topbar .title{font-family:'Noto Serif SC',serif;font-size:15px;font-weight:600;letter-spacing:.06em;color:var(--on-bg)}
+.b .topbar .custom{padding:4px 12px;border-radius:4px;border:1px dashed var(--border-2);font-size:11px;color:var(--muted);font-family:'Noto Serif SC',serif}
+
+.b .hero{padding:18px 22px 14px;text-align:center;position:relative}
+.b .hero .month-pick{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-family:'Noto Serif SC',serif;margin-bottom:14px;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.b .hero .month-pick b{color:var(--on-surface);font-weight:600}
+.b .hero .amount-label{font-size:11px;color:var(--muted);font-family:'Noto Serif SC',serif;letter-spacing:.3em;margin-bottom:8px}
+.b .hero .amount{font-family:'Fraunces','Noto Serif SC',serif;font-size:54px;font-weight:400;letter-spacing:-.02em;line-height:1;color:var(--on-bg);font-variant-numeric:tabular-nums}
+.b .hero .amount .cur{font-size:28px;color:var(--muted);vertical-align:14px;margin-right:2px;font-weight:300}
+.b .hero .amount .dec{font-size:30px;color:var(--muted);font-weight:300}
+.b .hero .amount::after{content:'';display:block;width:60px;height:2px;background:var(--primary);margin:14px auto 0;opacity:.4}
+.b .hero .meta{display:flex;justify-content:center;gap:22px;margin-top:12px;font-size:11px;color:var(--muted);font-family:'Noto Serif SC',serif}
+.b .hero .meta b{color:var(--on-surface);font-weight:600;font-family:'Fraunces',serif}
+
+.b .control-row{display:flex;gap:8px;padding:6px 22px 14px;justify-content:center}
+.b .seg{display:flex;background:var(--surface-2);border-radius:6px;padding:3px;gap:2px;border:1px solid var(--border)}
+.b .seg button{padding:6px 16px;font-size:12px;color:var(--muted);border-radius:4px;font-family:'Noto Serif SC',serif}
+.b .seg button.active{background:var(--surface);color:var(--on-bg);box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.b .seg button.active.exp{color:var(--primary)}
+.b .seg button.active.inc{color:var(--accent)}
+
+.b .chips{display:flex;gap:6px;padding:0 18px 14px;overflow-x:auto;scrollbar-width:none;justify-content:center;flex-wrap:wrap}
+.b .chips::-webkit-scrollbar{display:none}
+.b .chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:3px;font-size:11px;color:var(--muted);font-family:'Noto Serif SC',serif;border:1px solid transparent}
+.b .chip .dot{width:5px;height:5px;border-radius:50%}
+.b .chip.active{background:var(--primary-dim);border-color:var(--primary);color:var(--primary)}
+
+.b .donut-card{margin:0 16px;padding:22px 20px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 2px 0 var(--surface-2),0 8px 24px rgba(168,84,44,.06);position:relative}
+.b .donut-card::before{content:'';position:absolute;top:8px;left:8px;right:8px;bottom:8px;border:1px dashed var(--border);border-radius:4px;pointer-events:none}
+.b .donut-head{text-align:center;margin-bottom:20px;position:relative}
+.b .donut-head h3{margin:0;font-family:'Noto Serif SC',serif;font-size:16px;font-weight:600;color:var(--on-bg);letter-spacing:.1em}
+.b .donut-head .hint{font-size:10px;color:var(--faint);margin-top:4px;font-family:'Noto Serif SC',serif}
+.b .donut-body{display:flex;flex-direction:column;align-items:center;gap:18px}
+.b .donut-svg{position:relative;width:168px;height:168px}
+.b .donut-svg svg{width:100%;height:100%;transform:rotate(-90deg)}
+.b .donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.b .donut-center .lbl{font-size:10px;color:var(--muted);font-family:'Noto Serif SC',serif;letter-spacing:.2em;margin-bottom:6px}
+.b .donut-center .num{font-family:'Fraunces',serif;font-size:26px;font-weight:500;color:var(--on-bg);line-height:1}
+.b .donut-center .sub{font-size:10px;color:var(--muted);margin-top:6px;font-family:'Noto Serif SC',serif}
+.b .rank{width:100%;display:flex;flex-direction:column;gap:10px}
+.b .rank-row{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px dashed var(--border)}
+.b .rank-row:last-child{border-bottom:0;padding-bottom:0}
+.b .rank-idx{font-family:'Fraunces',serif;font-size:14px;color:var(--faint);width:18px;font-style:italic}
+.b .rank-name{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--on-surface);font-family:'Noto Serif SC',serif;flex:1;min-width:0}
+.b .rank-name .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.b .rank-val{font-family:'Fraunces',serif;font-size:13px;color:var(--on-bg);font-variant-numeric:tabular-nums}
+.b .rank-val .pct{color:var(--faint);margin-left:6px;font-size:11px;font-style:italic}
+
+.b .trend-card{margin:14px 16px 0;padding:18px 20px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 2px 0 var(--surface-2)}
+.b .trend-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.b .trend-head h3{margin:0;font-family:'Noto Serif SC',serif;font-size:14px;font-weight:600;color:var(--on-bg);letter-spacing:.08em}
+.b .trend-head .hint{font-size:10px;color:var(--faint);font-family:'Noto Serif SC',serif;font-style:italic}
+.b .trend-body{height:80px}
+.b .trend-body svg{width:100%;height:100%;overflow:visible}
+.b .trend-x{display:flex;justify-content:space-between;margin-top:6px;font-size:9px;color:var(--faint);font-family:'Fraunces',serif;font-style:italic}
+
+.b .tabbar{position:absolute;left:0;right:0;bottom:0;height:60px;background:var(--surface);display:flex;align-items:center;justify-content:space-around;padding:0 12px;border-top:1px solid var(--border)}
+.b .tabbar .tab{display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--muted);font-size:10px;font-family:'Noto Serif SC',serif;flex:1}
+.b .tabbar .tab.active{color:var(--primary)}
+.b .tabbar .tab svg{width:20px;height:20px}
+.b .tabbar .fab{width:44px;height:44px;border-radius:50%;background:var(--primary);color:#FFFDF6;display:flex;align-items:center;justify-content:center;margin-top:-18px;box-shadow:0 4px 12px rgba(168,84,44,.3);border:3px solid var(--bg)}
+.b .tabbar .fab svg{width:20px;height:20px}
+
+/* ============================================================
+   方案 C · Editorial 极简杂志
+   ============================================================ */
+.c{
+  --bg:#FAFAF7;--surface:#FFFFFF;--surface-2:#F0F0EA;
+  --on-bg:#0F0F0D;--on-surface:#1A1A17;--muted:#6B6B63;--faint:#A8A89E;
+  --border:#E4E4DC;--border-2:#CFCFC4;
+  --primary:#0F0F0D;--primary-dim:rgba(15,15,13,.06);
+  --accent:#0F0F0D;
+  --donut-1:#0F0F0D;--donut-2:#6B6B63;--donut-3:#A8A89E;--donut-4:#CFCFC4;--donut-5:#3A3A35;--donut-6:#8A8A80;--donut-7:#555550;--donut-8:#1A1A17;
+}
+.c .body{background:var(--bg)}
+
+.c .topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 8px;border-bottom:1px solid var(--border)}
+.c .topbar .back{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--on-bg)}
+.c .topbar .title{font-family:'Fraunces',serif;font-size:13px;font-weight:500;letter-spacing:.32em;text-transform:uppercase;color:var(--on-bg)}
+.c .topbar .custom{font-size:11px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;font-family:'Fraunces',serif;letter-spacing:.06em}
+
+.c .hero{padding:28px 24px 20px;position:relative}
+.c .hero .issue{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:18px;font-family:'Fraunces',serif;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.c .hero .issue .no{color:var(--on-bg)}
+.c .hero .month-pick{display:inline-flex;align-items:baseline;gap:8px;font-family:'Fraunces',serif;margin-bottom:20px}
+.c .hero .month-pick .y{font-size:14px;color:var(--muted);font-style:italic}
+.c .hero .month-pick .m{font-size:32px;font-weight:500;color:var(--on-bg);letter-spacing:-.02em}
+.c .hero .month-pick .arrow{font-size:14px;color:var(--faint)}
+.c .hero .amount-label{font-size:10px;letter-spacing:.32em;text-transform:uppercase;color:var(--muted);font-family:'Fraunces',serif;margin-bottom:10px}
+.c .hero .amount{font-family:'Fraunces',serif;font-size:64px;font-weight:300;letter-spacing:-.04em;line-height:1;color:var(--on-bg);font-variant-numeric:tabular-nums}
+.c .hero .amount .cur{font-size:32px;vertical-align:18px;margin-right:4px;font-weight:300;font-style:italic}
+.c .hero .amount .dec{font-size:36px;font-weight:300;color:var(--muted)}
+.c .hero .meta{display:flex;gap:0;margin-top:20px;border-top:1px solid var(--border);padding-top:14px}
+.c .hero .meta-item{flex:1;display:flex;flex-direction:column;gap:4px}
+.c .hero .meta-item + .meta-item{border-left:1px solid var(--border);padding-left:16px}
+.c .hero .meta-item .k{font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--faint);font-family:'Fraunces',serif}
+.c .hero .meta-item .v{font-family:'Fraunces',serif;font-size:18px;color:var(--on-bg);font-weight:500}
+
+.c .control-row{display:flex;gap:0;padding:0 24px 18px;border-bottom:1px solid var(--border)}
+.c .seg{flex:1;display:flex;gap:0}
+.c .seg button{flex:1;padding:10px 0;font-size:11px;color:var(--muted);font-family:'Fraunces',serif;letter-spacing:.12em;text-transform:uppercase;border-bottom:2px solid transparent;transition:.18s}
+.c .seg button.active{color:var(--on-bg);border-bottom-color:var(--on-bg)}
+.c .seg + .seg{margin-left:24px}
+
+.c .chips{display:flex;gap:0;padding:14px 24px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--border)}
+.c .chips::-webkit-scrollbar{display:none}
+.c .chip{display:inline-flex;align-items:center;gap:6px;padding:0 14px;font-size:11px;color:var(--muted);font-family:'Fraunces',serif;letter-spacing:.06em;border-right:1px solid var(--border);white-space:nowrap}
+.c .chip:last-child{border-right:0}
+.c .chip .dot{width:5px;height:5px;border-radius:50%}
+.c .chip.active{color:var(--on-bg);font-weight:600}
+.c .chip.active::after{content:'●';font-size:8px;margin-left:2px}
+
+.c .donut-card{margin:0;padding:28px 24px 24px;background:var(--surface);border-bottom:1px solid var(--border)}
+.c .donut-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:24px}
+.c .donut-head h3{margin:0;font-family:'Fraunces',serif;font-size:11px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--on-bg)}
+.c .donut-head .hint{font-size:10px;color:var(--faint);font-family:'Fraunces',serif;font-style:italic}
+.c .donut-body{display:flex;align-items:flex-start;gap:24px}
+.c .donut-svg{position:relative;width:132px;height:132px;flex:none}
+.c .donut-svg svg{width:100%;height:100%;transform:rotate(-90deg)}
+.c .donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.c .donut-center .lbl{font-size:8px;letter-spacing:.28em;color:var(--faint);text-transform:uppercase;font-family:'Fraunces',serif;margin-bottom:6px}
+.c .donut-center .num{font-family:'Fraunces',serif;font-size:24px;font-weight:400;color:var(--on-bg);line-height:1}
+.c .donut-center .sub{font-size:9px;color:var(--muted);margin-top:6px;font-family:'Fraunces',serif;font-style:italic}
+.c .rank{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
+.c .rank-row{display:flex;flex-direction:column;gap:6px}
+.c .rank-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.c .rank-name{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--on-surface);font-family:'Fraunces',serif;min-width:0}
+.c .rank-name .idx{font-size:10px;color:var(--faint);font-style:italic;width:14px}
+.c .rank-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c .rank-val{font-family:'Fraunces',serif;font-size:12px;color:var(--on-bg);font-variant-numeric:tabular-nums;flex:none}
+.c .rank-val .pct{color:var(--faint);margin-left:6px;font-size:10px;font-style:italic}
+.c .rank-bar{height:1px;background:var(--surface-2);position:relative}
+.c .rank-bar i{position:absolute;left:0;top:0;height:100%;background:var(--on-bg)}
+
+.c .trend-card{margin:0;padding:24px;background:var(--surface);border-bottom:1px solid var(--border)}
+.c .trend-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:18px}
+.c .trend-head h3{margin:0;font-family:'Fraunces',serif;font-size:11px;font-weight:500;letter-spacing:.28em;text-transform:uppercase;color:var(--on-bg)}
+.c .trend-head .hint{font-size:10px;color:var(--faint);font-family:'Fraunces',serif;font-style:italic}
+.c .trend-body{height:70px}
+.c .trend-body svg{width:100%;height:100%;overflow:visible}
+.c .trend-x{display:flex;justify-content:space-between;margin-top:10px;font-size:9px;color:var(--faint);font-family:'Fraunces',serif;font-style:italic;letter-spacing:.06em}
+
+.c .tabbar{position:absolute;left:0;right:0;bottom:0;height:58px;background:var(--bg);display:flex;align-items:center;justify-content:space-around;padding:0 12px;border-top:1px solid var(--on-bg)}
+.c .tabbar .tab{display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--muted);font-size:9px;font-family:'Fraunces',serif;letter-spacing:.12em;text-transform:uppercase;flex:1}
+.c .tabbar .tab.active{color:var(--on-bg);font-weight:600}
+.c .tabbar .tab svg{width:18px;height:18px}
+.c .tabbar .fab{width:42px;height:42px;border-radius:50%;background:var(--on-bg);color:var(--bg);display:flex;align-items:center;justify-content:center;margin-top:-16px;border:2px solid var(--bg)}
+.c .tabbar .fab svg{width:18px;height:18px}
+
+/* 设计要点 */
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:36px;margin-top:48px;padding-top:36px;border-top:1px solid #26272C}
+.note{padding:0 4px}
+.note h4{margin:0 0 12px;font-family:'Fraunces',serif;font-size:14px;font-weight:500;color:#F5A623;letter-spacing:.06em}
+.note ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.note li{font-size:12px;line-height:1.6;color:#8A8986;padding-left:14px;position:relative}
+.note li::before{content:'—';position:absolute;left:0;color:#5C5B58}
+.note li b{color:#E8E5DD;font-weight:500}
+
+@media (max-width:1200px){
+  .board,.notes{grid-template-columns:1fr;gap:48px}
+  .phone{max-width:390px;margin:0 auto}
+}
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <header class="masthead">
+    <span class="eyebrow">Finance · Charts Redesign</span>
+    <h1>图表页 · <em>三方向</em>重设计</h1>
+    <p>功能完全保留：周/月/年/自定义、支出/收入、月份切换、分类筛选、总额卡、环形图、分类列表、趋势图、已保存报表。仅重做视觉层级与信息节奏，让「总额」与「占比」成为绝对焦点。</p>
+  </header>
+
+  <div class="board">
+
+    <!-- ============ 方案 A · Obsidian ============ -->
+    <div class="col">
+      <div class="col-head">
+        <span class="col-tag">Direction 01</span>
+        <span class="col-name">Obsidian · 暗夜数据室</span>
+        <span class="col-desc">深色底 + 金色主调，发光环形图，等宽数字，仪表盘式信息密度。适合「数据控」用户。</span>
+      </div>
+      <div class="phone a">
+        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+        <div class="app">
+          <div class="body">
+            <div class="topbar">
+              <button class="back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
+              <span class="title">Insights</span>
+              <button class="custom">自定义</button>
+            </div>
+
+            <div class="hero">
+              <div class="range-line">
+                <span class="range-tag"><b>NOV</b> 2026</span>
+                <button class="month-pick">11月 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button>
+              </div>
+              <div class="amount-label">Total Expense</div>
+              <div class="amount"><span class="cur">¥</span>11,519<span class="dec">.09</span></div>
+              <div class="meta">
+                <span>日均 <b>¥411.40</b></span>
+                <span><b>78</b> 笔</span>
+                <span><b>28</b> 天</span>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <div class="seg">
+                <button class="active exp">支出</button>
+                <button>收入</button>
+              </div>
+              <div class="seg">
+                <button>周</button>
+                <button class="active">月</button>
+                <button>年</button>
+              </div>
+            </div>
+
+            <div class="chips">
+              <button class="chip active">全部</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-1)"></span>教育</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-2)"></span>居住</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-3)"></span>居家</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-4)"></span>购物</button>
+            </div>
+
+            <div class="donut-card">
+              <div class="donut-head"><h3>Category</h3><span class="hint">点扇区筛选</span></div>
+              <div class="donut-body">
+                <div class="donut-svg">
+                  <svg viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#1D1F26" stroke-width="14"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#F5A623" stroke-width="14" stroke-dasharray="141.4 301.6" stroke-dashoffset="0" stroke-linecap="round"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#5EC4B0" stroke-width="14" stroke-dasharray="102.5 301.6" stroke-dashoffset="-141.4" stroke-linecap="round"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#A78BFA" stroke-width="14" stroke-dasharray="12.1 301.6" stroke-dashoffset="-243.9" stroke-linecap="round"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#F47272" stroke-width="14" stroke-dasharray="12 301.6" stroke-dashoffset="-256" stroke-linecap="round"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#60A5FA" stroke-width="14" stroke-dasharray="33.6 301.6" stroke-dashoffset="-268" stroke-linecap="round"/>
+                  </svg>
+                  <div class="donut-center">
+                    <span class="lbl">Total</span>
+                    <span class="num">15</span>
+                    <span class="sub">类支出</span>
+                  </div>
+                </div>
+                <div class="rank">
+                  <div class="rank-row">
+                    <div class="rank-top"><span class="rank-name"><span class="dot" style="background:var(--donut-1)"></span><span>教育</span></span><span class="rank-val">5,413<span class="pct">47%</span></span></div>
+                    <div class="rank-bar"><i style="width:47%;background:var(--donut-1)"></i></div>
+                  </div>
+                  <div class="rank-row">
+                    <div class="rank-top"><span class="rank-name"><span class="dot" style="background:var(--donut-2)"></span><span>居住</span></span><span class="rank-val">3,932<span class="pct">34%</span></span></div>
+                    <div class="rank-bar"><i style="width:34%;background:var(--donut-2)"></i></div>
+                  </div>
+                  <div class="rank-row">
+                    <div class="rank-top"><span class="rank-name"><span class="dot" style="background:var(--donut-3)"></span><span>居家</span></span><span class="rank-val">484<span class="pct">4%</span></span></div>
+                    <div class="rank-bar"><i style="width:4%;background:var(--donut-3)"></i></div>
+                  </div>
+                  <div class="rank-row">
+                    <div class="rank-top"><span class="rank-name"><span class="dot" style="background:var(--donut-4)"></span><span>购物</span></span><span class="rank-val">480<span class="pct">4%</span></span></div>
+                    <div class="rank-bar"><i style="width:4%;background:var(--donut-4)"></i></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="trend-card">
+              <div class="trend-head"><h3>Trend</h3><span class="hint">按日 · 点图形看明细</span></div>
+              <div class="trend-body">
+                <svg viewBox="0 0 280 80" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="ag" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#F5A623" stop-opacity=".25"/>
+                      <stop offset="100%" stop-color="#F5A623" stop-opacity="0"/>
+                    </linearGradient>
+                  </defs>
+                  <path d="M0,60 L20,55 L40,58 L60,40 L80,45 L100,30 L120,35 L140,20 L160,28 L180,15 L200,22 L220,10 L240,18 L260,8 L280,12 L280,80 L0,80 Z" fill="url(#ag)"/>
+                  <path d="M0,60 L20,55 L40,58 L60,40 L80,45 L100,30 L120,35 L140,20 L160,28 L180,15 L200,22 L220,10 L240,18 L260,8 L280,12" fill="none" stroke="#F5A623" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="260" cy="8" r="3.5" fill="#F5A623"/>
+                </svg>
+              </div>
+              <div class="trend-x"><span>11.01</span><span>11.07</span><span>11.14</span><span>11.21</span><span>11.28</span></div>
+            </div>
+          </div>
+
+          <div class="tabbar">
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18M7 14l4-4 4 4 6-6"/></svg>明细</button>
+            <button class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 6"/></svg>图表</button>
+            <button class="fab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>计划</button>
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg>我的</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 方案 B · Ledger ============ -->
+    <div class="col">
+      <div class="col-head">
+        <span class="col-tag">Direction 02</span>
+        <span class="col-name">Ledger · 手账奶油</span>
+        <span class="col-desc">奶油纸底 + 焦糖主色 + 衬线数字，卡片带虚线框与纸张阴影，像翻开一本实体账本。</span>
+      </div>
+      <div class="phone b">
+        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+        <div class="app">
+          <div class="body">
+            <div class="topbar">
+              <button class="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
+              <span class="title">账 目 图 鉴</span>
+              <button class="custom">自定义</button>
+            </div>
+
+            <div class="hero">
+              <button class="month-pick"><b>二〇二六年 十一月</b> <span style="font-size:10px">⌄</span></button>
+              <div class="amount-label">本 月 总 支 出</div>
+              <div class="amount"><span class="cur">¥</span>11,519<span class="dec">.09</span></div>
+              <div class="meta">
+                <span>日均 <b>411.40</b></span>
+                <span>共 <b>78</b> 笔</span>
+                <span><b>28</b> 天</span>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <div class="seg">
+                <button class="active exp">支出</button>
+                <button>收入</button>
+              </div>
+              <div class="seg">
+                <button>周</button>
+                <button class="active">月</button>
+                <button>年</button>
+              </div>
+            </div>
+
+            <div class="chips">
+              <button class="chip active">全部</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-1)"></span>教育</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-2)"></span>居住</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-3)"></span>居家</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-4)"></span>购物</button>
+            </div>
+
+            <div class="donut-card">
+              <div class="donut-head"><h3>分 类 占 比</h3><div class="hint">点扇区可筛选 · 点列表看明细</div></div>
+              <div class="donut-body">
+                <div class="donut-svg">
+                  <svg viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#F1E9D8" stroke-width="16"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#A8542C" stroke-width="16" stroke-dasharray="135.9 289" stroke-dashoffset="0"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#3E6B5C" stroke-width="16" stroke-dasharray="98.3 289" stroke-dashoffset="-135.9"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#C4973B" stroke-width="16" stroke-dasharray="11.6 289" stroke-dashoffset="-234.2"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#7B4B94" stroke-width="16" stroke-dasharray="11.6 289" stroke-dashoffset="-245.8"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#4A7BA6" stroke-width="16" stroke-dasharray="31.6 289" stroke-dashoffset="-257.4"/>
+                  </svg>
+                  <div class="donut-center">
+                    <span class="lbl">共 计</span>
+                    <span class="num">15 类</span>
+                    <span class="sub">十一月份</span>
+                  </div>
+                </div>
+                <div class="rank">
+                  <div class="rank-row">
+                    <span class="rank-idx">01</span>
+                    <span class="rank-name"><span class="dot" style="background:var(--donut-1)"></span>教育</span>
+                    <span class="rank-val">5,413.98<span class="pct">47%</span></span>
+                  </div>
+                  <div class="rank-row">
+                    <span class="rank-idx">02</span>
+                    <span class="rank-name"><span class="dot" style="background:var(--donut-2)"></span>居住</span>
+                    <span class="rank-val">3,932.00<span class="pct">34%</span></span>
+                  </div>
+                  <div class="rank-row">
+                    <span class="rank-idx">03</span>
+                    <span class="rank-name"><span class="dot" style="background:var(--donut-3)"></span>居家</span>
+                    <span class="rank-val">484.31<span class="pct">4%</span></span>
+                  </div>
+                  <div class="rank-row">
+                    <span class="rank-idx">04</span>
+                    <span class="rank-name"><span class="dot" style="background:var(--donut-4)"></span>购物</span>
+                    <span class="rank-val">480.86<span class="pct">4%</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="trend-card">
+              <div class="trend-head"><h3>每 日 曲 线</h3><span class="hint">November</span></div>
+              <div class="trend-body">
+                <svg viewBox="0 0 280 70" preserveAspectRatio="none">
+                  <path d="M0,55 L20,50 L40,53 L60,38 L80,42 L100,28 L120,33 L140,18 L160,26 L180,14 L200,20 L220,10 L240,16 L260,8 L280,12" fill="none" stroke="#A8542C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="260" cy="8" r="3" fill="#A8542C"/>
+                  <circle cx="0" cy="55" r="2" fill="#A8542C" opacity=".4"/>
+                  <circle cx="140" cy="18" r="2" fill="#A8542C" opacity=".4"/>
+                </svg>
+              </div>
+              <div class="trend-x"><span>初一</span><span>初七</span><span>十四</span><span>廿一</span><span>廿八</span></div>
+            </div>
+          </div>
+
+          <div class="tabbar">
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18M7 14l4-4 4 4 6-6"/></svg>明细</button>
+            <button class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 6"/></svg>图表</button>
+            <button class="fab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>计划</button>
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg>我的</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 方案 C · Editorial ============ -->
+    <div class="col">
+      <div class="col-head">
+        <span class="col-tag">Direction 03</span>
+        <span class="col-name">Editorial · 极简杂志</span>
+        <span class="col-desc">黑白灰单色调 + 衬线大字 + 极细分隔线，把图表页做成一页「财务月刊」。</span>
+      </div>
+      <div class="phone c">
+        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+        <div class="app">
+          <div class="body">
+            <div class="topbar">
+              <button class="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M15 18l-6-6 6-6"/></svg></button>
+              <span class="title">Insights</span>
+              <button class="custom">Custom</button>
+            </div>
+
+            <div class="hero">
+              <div class="issue"><span class="no">Vol. 2026 · No. 11</span><span>Monthly Report</span></div>
+              <button class="month-pick"><span class="y">2026</span><span class="m">November</span><span class="arrow">↓</span></button>
+              <div class="amount-label">Total Expenditure</div>
+              <div class="amount"><span class="cur">¥</span>11,519<span class="dec">.09</span></div>
+              <div class="meta">
+                <div class="meta-item"><span class="k">Daily Avg</span><span class="v">411.40</span></div>
+                <div class="meta-item"><span class="k">Records</span><span class="v">78</span></div>
+                <div class="meta-item"><span class="k">Days</span><span class="v">28</span></div>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <div class="seg">
+                <button class="active">Expense</button>
+                <button>Income</button>
+              </div>
+              <div class="seg">
+                <button>Week</button>
+                <button class="active">Month</button>
+                <button>Year</button>
+              </div>
+            </div>
+
+            <div class="chips">
+              <button class="chip active">All</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-1)"></span>教育</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-2)"></span>居住</button>
+              <button class="chip"><span class="dot" style="background:var(--donut-3)"></span>居家</button>
+            </div>
+
+            <div class="donut-card">
+              <div class="donut-head"><h3>By Category</h3><span class="hint">15 categories</span></div>
+              <div class="donut-body">
+                <div class="donut-svg">
+                  <svg viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#F0F0EA" stroke-width="10"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#0F0F0D" stroke-width="10" stroke-dasharray="147.7 314.2" stroke-dashoffset="0"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#6B6B63" stroke-width="10" stroke-dasharray="106.8 314.2" stroke-dashoffset="-147.7"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#A8A89E" stroke-width="10" stroke-dasharray="12.6 314.2" stroke-dashoffset="-254.5"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#CFCFC4" stroke-width="10" stroke-dasharray="12.6 314.2" stroke-dashoffset="-267.1"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#3A3A35" stroke-width="10" stroke-dasharray="34.5 314.2" stroke-dashoffset="-279.7"/>
+                  </svg>
+                  <div class="donut-center">
+                    <span class="lbl">Total</span>
+                    <span class="num">15</span>
+                    <span class="sub">categories</span>
+                  </div>
+                </div>
+                <div class="rank">
+                  <div class="rank-row">
+                    <div class="rank-top"><span class="rank-name"><span class="idx">01</span><span>教育</span></span><span class="rank-val">5,413.98<span class="pct">47%</span></span></div>
+                    <div class="rank-bar"><i style="width:47%"></i></div>
+                  </div>
+                  <div class="rank-row">
+                    <div class="rank-top"><span class="rank-name"><span class="idx">02</span><span>居住</span></span><span class="rank-val">3,932.00<span class="pct">34%</span></span></div>
+                    <div class="rank-bar"><i style="width:34%"></i></div>
+                  </div>
+                  <div class="rank-row">
+                    <div class="rank-top"><span class="rank-name"><span class="idx">03</span><span>居家</span></span><span class="rank-val">484.31<span class="pct">4%</span></span></div>
+                    <div class="rank-bar"><i style="width:4%"></i></div>
+                  </div>
+                  <div class="rank-row">
+                    <div class="rank-top"><span class="rank-name"><span class="idx">04</span><span>购物</span></span><span class="rank-val">480.86<span class="pct">4%</span></span></div>
+                    <div class="rank-bar"><i style="width:4%"></i></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="trend-card">
+              <div class="trend-head"><h3>Daily Trend</h3><span class="hint">01 — 28 Nov</span></div>
+              <div class="trend-body">
+                <svg viewBox="0 0 280 60" preserveAspectRatio="none">
+                  <path d="M0,48 L20,44 L40,46 L60,32 L80,36 L100,24 L120,28 L140,16 L160,22 L180,12 L200,17 L220,8 L240,14 L260,6 L280,10" fill="none" stroke="#0F0F0D" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="260" cy="6" r="2.5" fill="#0F0F0D"/>
+                </svg>
+              </div>
+              <div class="trend-x"><span>01</span><span>07</span><span>14</span><span>21</span><span>28</span></div>
+            </div>
+          </div>
+
+          <div class="tabbar">
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3v18h18M7 14l4-4 4 4 6-6"/></svg>Ledger</button>
+            <button class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 6"/></svg>Charts</button>
+            <button class="fab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Plan</button>
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg>Me</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- 设计要点 -->
+  <div class="notes">
+    <div class="note">
+      <h4>01 · Obsidian 要点</h4>
+      <ul>
+        <li><b>Hero 金额</b> 46px Space Grotesk，小数点弱化，货币符号缩小上提</li>
+        <li><b>分段合并</b> 支出/收入 与 周/月/年 收进一行两枚 pill，减少视觉噪音</li>
+        <li><b>环形图左置</b> + 右侧排行条，让「图」与「数」并置可读</li>
+        <li><b>趋势图带渐变填充</b>，末端圆点强调最新数据</li>
+        <li>适合数据密度高、追求「掌控感」的用户</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h4>02 · Ledger 要点</h4>
+      <ul>
+        <li><b>奶油纸底 + 横线纹理</b>，模拟实体账本纸张</li>
+        <li><b>Fraunces 衬线数字</b> 54px 居中，下方一道焦糖色分割线</li>
+        <li><b>卡片虚线内框</b> + 纸张阴影，营造「手账贴页」感</li>
+        <li><b>排行用 01/02/03 斜体序号</b>，排行间虚线分隔</li>
+        <li>适合追求「温度感」「仪式感」的记账用户</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h4>03 · Editorial 要点</h4>
+      <ul>
+        <li><b>黑白灰单色调</b>，靠字重与留白分层，不用彩色</li>
+        <li><b>Vol.2026 No.11</b> 月刊编号 + Monthly Report 副标</li>
+        <li><b>64px 极细衬线金额</b>，货币符号斜体上提</li>
+        <li><b>下划线分段</b> 取代胶囊，分隔线极细（1px）</li>
+        <li>适合追求「高级感」「杂志感」的极简用户</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

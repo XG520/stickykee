@@ -1,7 +1,14 @@
 package cn.stickykee.app;
 
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.view.View;
+import android.view.WindowManager;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -55,7 +62,16 @@ public class MainActivity extends BridgeActivity {
                 }
                 return super.shouldInterceptRequest(view, request);
             }
+
+            @Override
+            public void onPageFinished(android.webkit.WebView view, String url) {
+                super.onPageFinished(view, url);
+                // 整页加载会丢失 :root 上的内联 inset 变量，重放一次
+                if (nativeBridge != null) nativeBridge.reapplyInsets();
+            }
         });
+        // 沉浸式全屏：内容延伸到状态栏与手势条下方，真实 inset 注入网页 CSS 变量
+        setupEdgeToEdge();
         // APK 覆盖安装后，WebView 可能仍命中旧内置前端的缓存。版本号变化时清一次
         // 资源缓存并重载，保证直接用上新 APK 里的前端，无需用户手动清除应用数据。
         refreshWebCacheOnUpgrade();
@@ -77,8 +93,57 @@ public class MainActivity extends BridgeActivity {
         restartConnWatchIfTarget();
     }
 
-    /** 若 intent 携带 target_url，bridge 就绪后直达目标服务器。
-     *  注意：super.onCreate → load() → onNewIntent(getIntent()) 调用本方法时
+    // ==================== 沉浸式全屏（全面屏手势） ====================
+    /**
+     * 内容延伸到状态栏与底部手势条下方：
+     * 系统栏全透明（页面背景透出、真正全屏）、刘海区域允许绘制、
+     * 关闭 Android 10+ 的系统栏对比度遮罩；
+     * 并把真实 inset 交给网页（--sai-*），避免内容被系统栏压住。
+     */
+    private void setupEdgeToEdge() {
+        try {
+            WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                getWindow().setStatusBarContrastEnforced(false);
+                getWindow().setNavigationBarContrastEnforced(false);
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                getWindow().setAttributes(lp);
+            }
+            View decor = getWindow().getDecorView();
+            ViewCompat.setOnApplyWindowInsetsListener(decor, (v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                        | WindowInsetsCompat.Type.displayCutout());
+                if (nativeBridge != null) {
+                    nativeBridge.setWebInsets(bars.top, bars.bottom, bars.left, bars.right);
+                }
+                return insets;
+            });
+            decor.requestApplyInsets();
+        } catch (Exception ignored) {
+            // 个别 ROM 不支持某些 API：回退到系统默认 inset 行为
+        }
+    }
+
+    /**
+     * 系统返回手势统一入口：先由网页处理（关弹层 → 路由返回），
+     * 网页未处理时原生退到桌面（moveTaskToBack，不杀进程）。
+     */
+    @Override
+    public void onBackPressed() {
+        if (nativeBridge != null) {
+            nativeBridge.handleBack();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    /** 若 intent 携带 target_url，bridge 就绪后直达目标服务器。     *  注意：super.onCreate → load() → onNewIntent(getIntent()) 调用本方法时
      *  nativeBridge 尚未创建，故此处只做 loadUrl；连接看门狗在 nativeBridge
      *  就绪后由 restartConnWatchIfTarget() 启动（见 onCreate 尾部与 onNewIntent）。 */
     private void applyTarget(Intent intent) {

@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>顶部栏整合 · 手势全屏 · 交互原型</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400&family=Space+Grotesk:wght@400..700&family=Noto+Sans+SC:wght@300..700&display=swap" rel="stylesheet" />
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#0A0A0C;color:#E8E5DD;font-family:'Noto Sans SC',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+svg{display:block}
+
+.stage{max-width:1440px;margin:0 auto;padding:56px 32px 96px}
+.masthead{margin-bottom:40px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#8A8986}
+.eyebrow::before{content:'';width:22px;height:1px;background:#F5A623}
+h1{margin:14px 0 10px;font-family:'Fraunces','Noto Sans SC',serif;font-size:44px;font-weight:500;letter-spacing:-.02em;line-height:1.12}
+h1 em{font-style:italic;color:#F5A623}
+.lede{margin:0;font-size:14px;line-height:1.75;color:#8A8986;max-width:720px}
+
+/* ---------- 改动对比条 ---------- */
+.diff{display:flex;gap:14px;flex-wrap:wrap;margin:26px 0 38px}
+.diff-card{flex:1;min-width:280px;border:1px solid #26272C;border-radius:14px;padding:16px 18px;background:#121316}
+.diff-card h4{margin:0 0 12px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#6E6D69}
+.pill-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;border:1px solid #34353A;font-size:12px;color:#C9C6BE;background:#1A1B20}
+.pill.removed{color:#6E6D69;border-style:dashed;text-decoration:line-through;text-decoration-color:#E5484D}
+.pill.new{border-color:rgba(245,166,35,.5);color:#F5A623;background:rgba(245,166,35,.1)}
+.pill .dot{width:6px;height:6px;border-radius:50%;background:#E5484D}
+.pill .dot.green{background:#3FA37C}
+
+/* ---------- 手机 ---------- */
+/* 2×2 舞台：四个状态两行两列，避免 3+1 造成的右侧留白 */
+.board{display:grid;grid-template-columns:repeat(2,390px);gap:44px 56px;justify-content:center;align-items:start}
+.cell{display:flex;flex-direction:column;gap:12px}
+.cell-head{display:flex;align-items:baseline;gap:10px;padding:0 2px}
+.cell-idx{font-family:'Space Grotesk',monospace;font-size:10px;letter-spacing:.2em;color:#6E6D69}
+.cell-name{font-family:'Fraunces','Noto Sans SC',serif;font-size:17px;color:#F2F0EB}
+.cell-desc{font-size:12px;line-height:1.6;color:#7C7B76;padding:0 2px}
+
+.phone{
+  position:relative;width:390px;height:844px;border-radius:38px;overflow:hidden;
+  background:var(--bg);color:var(--on);
+  box-shadow:0 0 0 1px #26272C,0 30px 60px rgba(0,0,0,.55);
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  transition:background-color .3s ease,color .3s ease;
+}
+.phone[data-theme="light"]{
+  --bg:#FAF6EE;--surface:#FFFFFF;--surface-2:#F3ECDD;--surface-3:#EDE3CE;
+  --on:#241D13;--muted:#8A7A62;--faint:#B8A98F;--border:#E8DDC8;
+  --primary:#E2703A;--primary-soft:rgba(226,112,58,.12);
+  --accent:#3FA37C;--accent-soft:rgba(63,163,124,.14);--badge:#E5484D;
+  --appbar:#F5EFE3;
+}
+.phone[data-theme="dark"]{
+  --bg:#0E0F12;--surface:#17181D;--surface-2:#1F2027;--surface-3:#282A32;
+  --on:#F0EDE6;--muted:#8A8986;--faint:#5C5B58;--border:#2A2B31;
+  --primary:#F5A623;--primary-soft:rgba(245,166,35,.14);
+  --accent:#4FC3A1;--accent-soft:rgba(79,195,161,.15);--badge:#E5484D;
+  --appbar:#121317;
+}
+
+.statusbar{position:absolute;top:0;left:0;right:0;height:44px;z-index:30;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:11px;font-weight:600;color:var(--on);opacity:.75;pointer-events:none;font-family:'Space Grotesk',sans-serif}
+.statusbar .sicons{display:flex;gap:4px;align-items:center}
+.statusbar .sicons i{display:block;width:3px;border-radius:1px;background:currentColor}
+.statusbar .sicons i:nth-child(1){height:5px}
+.statusbar .sicons i:nth-child(2){height:8px}
+.statusbar .sicons i:nth-child(3){height:11px}
+.statusbar .sicons i:nth-child(4){height:14px}
+.statusbar .batt{width:18px;height:9px;border:1.2px solid currentColor;border-radius:2px;position:relative;margin-left:4px}
+.statusbar .batt::before{content:'';position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px}
+
+/* 顶栏：整合后只剩 应用切换 + 聊天入口 */
+.appbar{
+  position:absolute;top:44px;left:0;right:0;height:56px;z-index:20;
+  display:flex;align-items:center;justify-content:space-between;padding:0 16px 0 20px;
+  background:var(--appbar);border-bottom:1px solid var(--border);
+  transition:transform .32s cubic-bezier(.22,.61,.36,1),opacity .32s ease;
+}
+.appbar .brand{font-family:'Fraunces','Noto Sans SC',serif;font-size:17px;font-weight:600;letter-spacing:.02em}
+.appbar .actions{display:flex;align-items:center;gap:8px}
+.ic-btn{position:relative;width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--on);transition:transform .15s ease,background-color .15s ease}
+.ic-btn:active{transform:scale(.94)}
+.ic-btn.accent{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.badge{
+  position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;
+  background:var(--badge);color:#fff;font-size:10px;font-weight:600;line-height:17px;text-align:center;
+  font-family:'Space Grotesk',sans-serif;box-shadow:0 0 0 2px var(--appbar);
+}
+.badge.zero{display:none}
+
+/* 页面主体 */
+.content{position:absolute;top:100px;left:0;right:0;bottom:0;overflow:hidden;padding:16px 16px 90px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:16px}
+.card h3{margin:0 0 4px;font-size:13px;font-weight:600}
+.card p{margin:0;font-size:11px;color:var(--muted);line-height:1.6}
+.hero{display:flex;align-items:center;justify-content:space-between}
+.hero .temp{font-family:'Space Grotesk',sans-serif;font-size:38px;font-weight:600;letter-spacing:-.03em;line-height:1}
+.hero .sub{font-size:11px;color:var(--muted);margin-top:6px}
+.hero .ring{width:54px;height:54px;border-radius:50%;border:6px solid var(--surface-3);border-top-color:var(--primary);border-right-color:var(--primary);transform:rotate(-30deg)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--surface-2);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.tile .row{display:flex;align-items:center;justify-content:space-between}
+.tile .name{font-size:12px;color:var(--on)}
+.tile .state{font-size:10px;color:var(--muted)}
+.tile .sw{width:34px;height:20px;border-radius:999px;background:var(--surface-3);position:relative;transition:background-color .2s ease}
+.tile .sw::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .2s ease}
+.tile .sw.on{background:var(--primary)}
+.tile .sw.on::after{transform:translateX(14px)}
+
+/* 聊天入口（悬浮，全屏态仍可达） */
+.chat-fab{
+  position:absolute;right:16px;bottom:96px;z-index:25;width:54px;height:54px;border-radius:50%;
+  background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 10px 24px rgba(63,163,124,.35);
+  transform:translateY(90px) scale(.8);opacity:0;pointer-events:none;
+  transition:transform .32s cubic-bezier(.22,.61,.36,1),opacity .24s ease;
+}
+.chat-fab .badge{box-shadow:0 0 0 2px var(--bg)}
+.phone.is-fs .chat-fab{transform:none;opacity:1;pointer-events:auto}
+
+/* 底部 tab */
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:76px;z-index:20;background:var(--appbar);border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-around;padding-bottom:10px;transition:transform .32s cubic-bezier(.22,.61,.36,1)}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;color:var(--faint)}
+.tab.active{color:var(--primary)}
+.tab svg{width:20px;height:20px}
+
+/* 全屏态 */
+.phone.is-fs .appbar{transform:translateY(-24px);opacity:0;pointer-events:none}
+.phone.is-fs .statusbar{opacity:0}
+.phone.is-fs .tabbar{transform:translateY(100%)}
+.phone.is-fs .content{top:0;padding-top:56px;padding-bottom:24px}
+.fs-exit-hint{
+  position:absolute;top:12px;left:50%;transform:translateX(-50%) translateY(-8px);z-index:40;
+  display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
+  background:rgba(10,10,12,.72);color:#F2F0EB;font-size:11px;backdrop-filter:blur(6px);
+  opacity:0;transition:opacity .25s ease,transform .25s ease;pointer-events:none;
+}
+.phone.is-fs .fs-exit-hint{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* 面板：消息 / 通知 */
+.panel{
+  position:absolute;left:0;right:0;bottom:0;z-index:50;height:76%;background:var(--surface);
+  border-radius:24px 24px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);
+  transform:translateY(100%);transition:transform .34s cubic-bezier(.22,.61,.36,1);
+  display:flex;flex-direction:column;
+}
+.phone.panel-open .panel{transform:none}
+.panel-veil{position:absolute;inset:0;z-index:45;background:rgba(0,0,0,.32);opacity:0;pointer-events:none;transition:opacity .25s ease}
+.phone.panel-open .panel-veil{opacity:1;pointer-events:auto}
+.panel-handle{width:38px;height:4px;border-radius:999px;background:var(--border);margin:10px auto 6px;flex:none}
+.panel-head{padding:0 16px 10px;flex:none}
+.panel-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.panel-title h3{margin:0;font-size:15px;font-weight:600}
+.panel-title .mark-read{font-size:11px;color:var(--primary)}
+.seg{display:flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px}
+.seg button{flex:1;height:32px;border-radius:8px;font-size:12px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:6px;transition:background-color .16s ease,color .16s ease}
+.seg button.on{background:var(--surface);color:var(--on);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.seg .mini-badge{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--badge);color:#fff;font-size:10px;line-height:16px;font-family:'Space Grotesk',sans-serif}
+.panel-body{flex:1;overflow:hidden;padding:6px 16px 16px}
+.msg{display:flex;gap:10px;padding:12px 0;border-bottom:1px solid var(--border)}
+.msg:last-child{border-bottom:0}
+.avatar{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#fff;background:var(--accent)}
+.avatar.notice{background:var(--primary)}
+.msg-main{flex:1;min-width:0}
+.msg-top{display:flex;align-items:center;gap:6px}
+.msg-name{font-size:13px;font-weight:600}
+.msg-time{margin-left:auto;font-size:10px;color:var(--faint)}
+.msg-text{margin-top:3px;font-size:11px;color:var(--muted);line-height:1.55;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg.unread .msg-text{color:var(--on)}
+.udot{width:7px;height:7px;border-radius:50%;background:var(--badge);flex:none}
+.empty{display:none}
+
+/* 手势演示层 */
+.pinch-hud{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);z-index:35;padding:6px 10px;border-radius:10px;background:rgba(10,10,12,.66);color:#EDE9DF;font-size:10px;font-family:'Space Grotesk',sans-serif;opacity:0;transition:opacity .15s ease;pointer-events:none;white-space:nowrap}
+.phone.pinching .pinch-hud{opacity:1}
+.toast{position:absolute;left:50%;bottom:150px;transform:translateX(-50%) translateY(6px);z-index:60;max-width:78%;padding:9px 14px;border-radius:12px;background:rgba(18,18,22,.9);color:#F2F0EB;font-size:11.5px;line-height:1.5;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* 长按演示区 */
+.select-demo{margin-top:6px;border:1px dashed var(--border);border-radius:14px;padding:12px;background:var(--surface-2)}
+.select-demo .t{font-size:12px;font-weight:600;margin-bottom:4px}
+.select-demo .d{font-size:11px;color:var(--muted);line-height:1.6}
+
+/* 演示控制条 */
+.demo-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.dbtn{height:34px;padding:0 14px;border-radius:999px;border:1px solid #34353A;background:#17181C;color:#D6D2C8;font-size:12px;transition:border-color .15s ease,color .15s ease}
+.dbtn:hover{border-color:rgba(245,166,35,.45);color:#F5A623}
+.dbtn.primary{background:rgba(245,166,35,.12);border-color:rgba(245,166,35,.45);color:#F5A623}
+.state-line{margin-top:10px;font-size:11px;color:#7C7B76;font-family:'Space Grotesk',monospace;letter-spacing:.04em}
+.state-line b{color:#F5A623;font-weight:600}
+
+/* 规则区 */
+.spec{margin-top:56px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}
+.spec-card{border:1px solid #26272C;border-radius:16px;padding:20px 22px;background:#101114}
+.spec-card h3{margin:0 0 14px;font-family:'Fraunces','Noto Sans SC',serif;font-size:16px;font-weight:500;color:#F5A623}
+.spec-card ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
+.spec-card li{font-size:12.5px;line-height:1.65;color:#8A8986;padding-left:16px;position:relative}
+.spec-card li::before{content:'—';position:absolute;left:0;color:#4E4D4A}
+.spec-card li b{color:#E8E5DD;font-weight:500}
+.kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid #34353A;background:#1A1B20;font-family:'Space Grotesk',monospace;font-size:11px;color:#C9C6BE}
+.flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#8A8986;margin-top:4px}
+.flow span{padding:4px 9px;border-radius:7px;background:#1A1B20;border:1px solid #2C2D33}
+.flow i{color:#4E4D4A;font-style:normal}
+
+@media (max-width:880px){
+  .stage{padding:32px 16px 64px}
+  h1{font-size:32px}
+  .board{grid-template-columns:1fr;justify-items:center;gap:36px}
+  .phone{transform:scale(.86);transform-origin:top center;margin-bottom:-110px}
+}
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <header class="masthead">
+    <span class="eyebrow">Header · Gesture · Mobile</span>
+    <h1>顶部栏整合 <em>&</em> 手势全屏</h1>
+    <p class="lede">把通知收进聊天入口，去掉独立全屏按钮，改用双指张开 / 捏合切换全屏。手机端全程禁止文字选择与长按复制，界面行为向原生 App 对齐。下方 4 屏覆盖默认、通知未读、全屏、可交互演示四种状态。</p>
+  </header>
+
+  <div class="diff">
+    <div class="diff-card">
+      <h4>Before · 现有顶栏</h4>
+      <div class="pill-row">
+        <span class="pill removed">退出</span>
+        <span class="pill removed">应用切换</span>
+        <span class="pill removed"><span class="dot"></span>通知 · 1</span>
+        <span class="pill"><span class="dot green"></span>聊天</span>
+        <span class="pill removed">全屏</span>
+      </div>
+    </div>
+    <div class="diff-card">
+      <h4>After · 整合后</h4>
+      <div class="pill-row">
+        <span class="pill">应用切换</span>
+        <span class="pill new"><span class="dot"></span>聊天 · 3 未读（消息 + 通知）</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="board">
+
+    <!-- ============ 01 默认 · 未读 ============ -->
+    <div class="cell">
+      <div class="cell-head"><span class="cell-idx">01</span><span class="cell-name">默认态 · 未读徽标</span></div>
+      <div class="phone" data-theme="light">
+        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+        <header class="appbar">
+          <div class="brand">糯米</div>
+          <div class="actions">
+            <button class="ic-btn" aria-label="应用切换">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+            </button>
+            <button class="ic-btn accent" aria-label="聊天，3 条未读">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
+              <span class="badge">3</span>
+            </button>
+          </div>
+        </header>
+        <div class="content">
+          <div class="card">
+            <div class="hero">
+              <div>
+                <h3>客厅</h3>
+                <div class="temp">24°</div>
+                <div class="sub">湿度 52% · 空气优</div>
+              </div>
+              <div class="ring"></div>
+            </div>
+          </div>
+          <div class="grid2">
+            <div class="tile"><div class="row"><span class="name">主灯</span><span class="sw on"></span></div><span class="state">已开启 · 62%</span></div>
+            <div class="tile"><div class="row"><span class="name">空调</span><span class="sw on"></span></div><span class="state">制冷 · 26°C</span></div>
+            <div class="tile"><div class="row"><span class="name">窗帘</span><span class="sw"></span></div><span class="state">已关闭</span></div>
+            <div class="tile"><div class="row"><span class="name">新风</span><span class="sw"></span></div><span class="state">待机</span></div>
+          </div>
+          <div class="card">
+            <h3>今日场景</h3>
+            <p>回家模式 18:30 · 睡眠模式 23:00</p>
+          </div>
+        </div>
+        <nav class="tabbar">
+          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>设备</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>场景</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 21c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></svg>我的</span>
+        </nav>
+      </div>
+      <div class="cell-desc">通知铃铛与全屏按钮已移除。聊天入口右侧显示合并未读数：消息 1 + 通知 2 = 3，点一下仍然直接进聊天，不增加层级。</div>
+    </div>
+
+    <!-- ============ 02 聊天入口内 · 通知 ============ -->
+    <div class="cell">
+      <div class="cell-head"><span class="cell-idx">02</span><span class="cell-name">聊天入口 · 通知未读</span></div>
+      <div class="phone panel-open" data-theme="light">
+        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+        <header class="appbar">
+          <div class="brand">糯米</div>
+          <div class="actions">
+            <button class="ic-btn" aria-label="应用切换">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+            </button>
+            <button class="ic-btn accent" aria-label="聊天，3 条未读">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
+              <span class="badge">3</span>
+            </button>
+          </div>
+        </header>
+        <div class="content">
+          <div class="card"><h3>客厅</h3><p>全部设备在线</p></div>
+          <div class="grid2">
+            <div class="tile"><div class="row"><span class="name">主灯</span><span class="sw on"></span></div><span class="state">已开启</span></div>
+            <div class="tile"><div class="row"><span class="name">空调</span><span class="sw on"></span></div><span class="state">制冷中</span></div>
+          </div>
+        </div>
+        <div class="panel-veil"></div>
+        <section class="panel">
+          <div class="panel-handle"></div>
+          <div class="panel-head">
+            <div class="panel-title">
+              <h3>消息中心</h3>
+              <button class="mark-read">全部已读</button>
+            </div>
+            <div class="seg">
+              <button>会话 <span class="mini-badge">1</span></button>
+              <button class="on">通知 <span class="mini-badge">2</span></button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="msg unread">
+              <div class="avatar notice">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+              </div>
+              <div class="msg-main">
+                <div class="msg-top"><span class="msg-name">门锁</span><span class="udot"></span><span class="msg-time">09:38</span></div>
+                <div class="msg-text">前门已解锁 · 用户「小米」指纹开锁</div>
+              </div>
+            </div>
+            <div class="msg unread">
+              <div class="avatar notice">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M21 11v2"/></svg>
+              </div>
+              <div class="msg-main">
+                <div class="msg-top"><span class="msg-name">设备告警</span><span class="udot"></span><span class="msg-time">08:12</span></div>
+                <div class="msg-text">客厅温湿度传感器电量低于 15%</div>
+              </div>
+            </div>
+            <div class="msg">
+              <div class="avatar notice">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>
+              </div>
+              <div class="msg-main">
+                <div class="msg-top"><span class="msg-name">自动化</span><span class="msg-time">昨天</span></div>
+                <div class="msg-text">「回家模式」已执行，共 6 个设备</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="cell-desc">通知不再是顶栏独立入口，而是聊天面板内的第二个分段。徽标数字是「会话 + 通知」总和，读完自动递减；面板支持下拉关闭。</div>
+    </div>
+
+    <!-- ============ 03 全屏态 ============ -->
+    <div class="cell">
+      <div class="cell-head"><span class="cell-idx">03</span><span class="cell-name">全屏态 · 捏合退出</span></div>
+      <div class="phone is-fs" data-theme="light">
+        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+        <header class="appbar">
+          <div class="brand">糯米</div>
+          <div class="actions">
+            <button class="ic-btn accent"><span class="badge">3</span></button>
+          </div>
+        </header>
+        <div class="fs-exit-hint">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
+          双指捏合退出全屏
+        </div>
+        <div class="content">
+          <div class="card">
+            <div class="hero">
+              <div>
+                <h3>客厅</h3>
+                <div class="temp">24°</div>
+                <div class="sub">湿度 52% · 空气优</div>
+              </div>
+              <div class="ring"></div>
+            </div>
+          </div>
+          <div class="grid2">
+            <div class="tile"><div class="row"><span class="name">主灯</span><span class="sw on"></span></div><span class="state">已开启 · 62%</span></div>
+            <div class="tile"><div class="row"><span class="name">空调</span><span class="sw on"></span></div><span class="state">制冷 · 26°C</span></div>
+            <div class="tile"><div class="row"><span class="name">窗帘</span><span class="sw"></span></div><span class="state">已关闭</span></div>
+            <div class="tile"><div class="row"><span class="name">新风</span><span class="sw"></span></div><span class="state">待机</span></div>
+          </div>
+          <div class="card">
+            <h3>今日场景</h3>
+            <p>回家模式 18:30 · 睡眠模式 23:00</p>
+          </div>
+        </div>
+        <button class="chat-fab" aria-label="聊天，3 条未读">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
+          <span class="badge">3</span>
+        </button>
+        <nav class="tabbar">
+          <span class="tab active">首页</span>
+        </nav>
+      </div>
+      <div class="cell-desc">进入全屏后顶栏与底栏一起收起，内容上移到状态栏下方；聊天入口转为悬浮球，保持在右下角可达。顶部仅保留 3 秒手势提示，不干扰操作。</div>
+    </div>
+
+    <!-- ============ 04 交互演示 ============ -->
+    <div class="cell">
+      <div class="cell-head"><span class="cell-idx">04</span><span class="cell-name">可交互演示</span></div>
+      <div class="phone" id="livePhone" data-theme="light">
+        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+        <header class="appbar">
+          <div class="brand">糯米</div>
+          <div class="actions">
+            <button class="ic-btn" id="appsBtn" aria-label="应用切换">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+            </button>
+            <button class="ic-btn accent" id="chatBtn" aria-label="聊天">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
+              <span class="badge" id="topBadge">3</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="fs-exit-hint">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
+          双指捏合退出全屏
+        </div>
+
+        <div class="content" id="liveContent">
+          <div class="card">
+            <div class="hero">
+              <div>
+                <h3>客厅</h3>
+                <div class="temp">24°</div>
+                <div class="sub">湿度 52% · 空气优</div>
+              </div>
+              <div class="ring"></div>
+            </div>
+          </div>
+          <div class="grid2">
+            <div class="tile"><div class="row"><span class="name">主灯</span><span class="sw on"></span></div><span class="state">已开启 · 62%</span></div>
+            <div class="tile"><div class="row"><span class="name">空调</span><span class="sw on"></span></div><span class="state">制冷 · 26°C</span></div>
+          </div>
+          <div class="select-demo">
+            <div class="t">长按这段文字试试</div>
+            <div class="d">手机上不会出现选中高亮、放大镜或「复制 / 全选」菜单 —— 行为与原生 App 一致。</div>
+          </div>
+        </div>
+
+        <button class="chat-fab" id="chatFab" aria-label="聊天">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
+          <span class="badge" id="fabBadge">3</span>
+        </button>
+
+        <div class="panel-veil" id="veil"></div>
+        <section class="panel" id="panel">
+          <div class="panel-handle"></div>
+          <div class="panel-head">
+            <div class="panel-title">
+              <h3>消息中心</h3>
+              <button class="mark-read" id="readAll">全部已读</button>
+            </div>
+            <div class="seg">
+              <button id="tabChat">会话 <span class="mini-badge" id="chatCount">1</span></button>
+              <button class="on" id="tabNotice">通知 <span class="mini-badge" id="noticeCount">2</span></button>
+            </div>
+          </div>
+          <div class="panel-body" id="panelBody"></div>
+        </section>
+
+        <div class="pinch-hud" id="pinchHud">scale 1.00</div>
+        <div class="toast" id="toast"></div>
+      </div>
+
+      <div class="cell-desc">真机可直接双指张开 / 捏合；桌面用下方按钮模拟。点击聊天入口打开消息中心，读通知会让徽标递减到消失。</div>
+      <div class="demo-controls">
+        <button class="dbtn primary" id="btnEnter">模拟张开 → 全屏</button>
+        <button class="dbtn" id="btnExit">模拟捏合 → 退出</button>
+        <button class="dbtn" id="btnChat">打开消息中心</button>
+        <button class="dbtn" id="btnLong">演示长按</button>
+      </div>
+      <div class="state-line">状态：<b id="stateText">非全屏</b> · 手势比例 <b id="ratioText">1.00</b> · 阈值 <b>1.30 / 0.77</b></div>
+    </div>
+
+  </div>
+
+  <!-- ============ 规格 ============ -->
+  <div class="spec">
+    <div class="spec-card">
+      <h3>手势规则</h3>
+      <ul>
+        <li><b>进入全屏</b>：双指张开，间距达到起始的 <span class="kbd">1.30×</span> 触发</li>
+        <li><b>退出全屏</b>：双指捏合，间距缩小到 <span class="kbd">0.77×</span> 触发</li>
+        <li><b>防误触</b>：需保持 100ms，且两次切换间隔 ≥ 600ms</li>
+        <li><b>反馈</b>：触发瞬间 8ms 轻震 + 320ms 显隐动画</li>
+        <li><b>兼容</b>：桌面无触屏时，支持 <span class="kbd">Ctrl</span> + 滚轮模拟捏合</li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h3>通知整合</h3>
+      <ul>
+        <li>顶栏移除通知铃铛，未读并入聊天入口徽标</li>
+        <li>徽标数 = 会话未读 + 通知未读，读完即时递减</li>
+        <li>聊天入口仍是一级入口，单次点击直达，不加菜单层级</li>
+        <li>面板内「消息 / 通知」分段切换，各自独立未读计数</li>
+        <li>下拉可关面板，系统返回手势同样关闭面板</li>
+      </ul>
+      <div class="flow">
+        <span>点聊天</span><i>→</i><span>消息中心</span><i>→</i><span>通知页签</span><i>→</i><span>已读递减</span>
+      </div>
+    </div>
+    <div class="spec-card">
+      <h3>移动端禁选</h3>
+      <ul>
+        <li>全局 <span class="kbd">user-select: none</span> + <span class="kbd">-webkit-touch-callout: none</span></li>
+        <li>输入框、可复制字段显式放开，不影响正常填写</li>
+        <li>长按不再出现放大镜与「复制 / 全选」菜单</li>
+        <li>点击高亮、双击缩放一并禁用，贴近原生手感</li>
+        <li>桌面端仍可按需放开选择，便于调试</li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h3>全屏态布局</h3>
+      <ul>
+        <li>顶栏与底栏同时收起，内容上移，状态栏透明</li>
+        <li>聊天入口转为右下角悬浮球，未读徽标保留</li>
+        <li>顶部中央显示 3 秒「捏合退出」提示，随后淡出</li>
+        <li>全屏下仍可正常打开消息中心与设备控制</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= 数据 ================= */
+const chatThreads = [
+  { id:'c1', name:'小米', time:'09:41', text:'晚上回家吃饭吗？我买了排骨', unread:true },
+  { id:'c2', name:'家庭群', time:'昨天', text:'妈：周末去爬山吧', unread:false },
+]
+const notices = [
+  { id:'n1', name:'门锁', time:'09:38', text:'前门已解锁 · 用户「小米」指纹开锁', unread:true },
+  { id:'n2', name:'设备告警', time:'08:12', text:'客厅温湿度传感器电量低于 15%', unread:true },
+  { id:'n3', name:'自动化', time:'昨天', text:'「回家模式」已执行，共 6 个设备', unread:false },
+]
+
+const state = { tab:'notice', panel:false, fs:false, chatUnread:1, noticeUnread:2, busyUntil:0 }
+
+/* ================= 工具 ================= */
+const $ = (s) => document.querySelector(s)
+const phone = $('#livePhone')
+const panel = $('#panel')
+const veil = $('#veil')
+const toastEl = $('#toast')
+const stateText = $('#stateText')
+const ratioText = $('#ratioText')
+const pinchHud = $('#pinchHud')
+
+let toastTimer = null
+function toast(msg) {
+  toastEl.textContent = msg
+  toastEl.classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200)
+}
+
+function haptic(ms = 8) {
+  try { navigator.vibrate && navigator.vibrate(ms) } catch (e) {}
+}
+
+function totalUnread() { return state.chatUnread + state.noticeUnread }
+
+function syncBadges() {
+  const n = totalUnread()
+  ;['#topBadge', '#fabBadge'].forEach((sel) => {
+    const el = $(sel)
+    if (!el) return
+    el.textContent = n
+    el.classList.toggle('zero', n === 0)
+  })
+  $('#chatCount').textContent = state.chatUnread
+  $('#noticeCount').textContent = state.noticeUnread
+  $('#chatCount').style.display = state.chatUnread ? '' : 'none'
+  $('#noticeCount').style.display = state.noticeUnread ? '' : 'none'
+  $('#chatBtn').setAttribute('aria-label', `聊天，${n} 条未读`)
+}
+
+function iconFor(kind) {
+  if (kind === 'door') return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>'
+  if (kind === 'batt') return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M21 11v2"/></svg>'
+  return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>'
+}
+
+function renderPanel() {
+  const body = $('#panelBody')
+  if (state.tab === 'chat') {
+    body.innerHTML = chatThreads.map((t) => `
+      <div class="msg ${t.unread ? 'unread' : ''}" data-kind="chat" data-id="${t.id}">
+        <div class="avatar">${t.name.slice(0, 1)}</div>
+        <div class="msg-main">
+          <div class="msg-top"><span class="msg-name">${t.name}</span>${t.unread ? '<span class="udot"></span>' : ''}<span class="msg-time">${t.time}</span></div>
+          <div class="msg-text">${t.text}</div>
+        </div>
+      </div>`).join('')
+  } else {
+    body.innerHTML = notices.map((n, i) => `
+      <div class="msg ${n.unread ? 'unread' : ''}" data-kind="notice" data-id="${n.id}">
+        <div class="avatar notice">${iconFor(i === 1 ? 'batt' : i === 0 ? 'door' : 'auto')}</div>
+        <div class="msg-main">
+          <div class="msg-top"><span class="msg-name">${n.name}</span>${n.unread ? '<span class="udot"></span>' : ''}<span class="msg-time">${n.time}</span></div>
+          <div class="msg-text">${n.text}</div>
+        </div>
+      </div>`).join('')
+  }
+}
+
+function openPanel(tab) {
+  if (tab) state.tab = tab
+  state.panel = true
+  phone.classList.add('panel-open')
+  renderPanel()
+  syncTabs()
+}
+
+function closePanel() {
+  state.panel = false
+  phone.classList.remove('panel-open')
+}
+
+function syncTabs() {
+  $('#tabChat').classList.toggle('on', state.tab === 'chat')
+  $('#tabNotice').classList.toggle('on', state.tab === 'notice')
+}
+
+function enterFs() {
+  if (state.fs || Date.now() < state.busyUntil) return
+  state.fs = true
+  state.busyUntil = Date.now() + 600
+  phone.classList.add('is-fs')
+  stateText.textContent = '全屏'
+  haptic(10)
+  toast('已进入全屏 · 双指捏合可退出')
+}
+
+function exitFs() {
+  if (!state.fs || Date.now() < state.busyUntil) return
+  state.fs = false
+  state.busyUntil = Date.now() + 600
+  phone.classList.remove('is-fs')
+  stateText.textContent = '非全屏'
+  haptic(10)
+  toast('已退出全屏')
+}
+
+/* ================= 事件 ================= */
+$('#chatBtn').addEventListener('click', () => openPanel(state.noticeUnread ? 'notice' : 'chat'))
+$('#chatFab').addEventListener('click', () => openPanel(state.noticeUnread ? 'notice' : 'chat'))
+$('#appsBtn').addEventListener('click', () => toast('应用切换（保持原位置）'))
+veil.addEventListener('click', closePanel)
+$('#tabChat').addEventListener('click', () => { state.tab = 'chat'; renderPanel(); syncTabs() })
+$('#tabNotice').addEventListener('click', () => { state.tab = 'notice'; renderPanel(); syncTabs() })
+
+$('#readAll').addEventListener('click', () => {
+  state.chatUnread = 0
+  state.noticeUnread = 0
+  chatThreads.forEach((t) => (t.unread = false))
+  notices.forEach((n) => (n.unread = false))
+  renderPanel(); syncBadges(); haptic(8)
+  toast('已全部标记为已读')
+})
+
+$('#panelBody').addEventListener('click', (e) => {
+  const row = e.target.closest('.msg')
+  if (!row) return
+  const list = row.dataset.kind === 'chat' ? chatThreads : notices
+  const item = list.find((x) => x.id === row.dataset.id)
+  if (item && item.unread) {
+    item.unread = false
+    if (row.dataset.kind === 'chat') state.chatUnread = Math.max(0, state.chatUnread - 1)
+    else state.noticeUnread = Math.max(0, state.noticeUnread - 1)
+    renderPanel(); syncBadges(); haptic(6)
+  }
+})
+
+$('#btnEnter').addEventListener('click', enterFs)
+$('#btnExit').addEventListener('click', exitFs)
+$('#btnChat').addEventListener('click', () => openPanel())
+$('#btnLong').addEventListener('click', () => toast('长按不选中 · 复制菜单已禁用'))
+
+/* ---- 双指捏合手势 ---- */
+const pointers = new Map()
+let startDist = 0
+let pinching = false
+
+function dist() {
+  const [a, b] = [...pointers.values()]
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+phone.addEventListener('pointerdown', (e) => {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (pointers.size === 2) {
+    // 双指按下即取消长按计时，避免捏合过程中弹出提示
+    clearTimeout(pressTimer)
+    startDist = dist()
+    pinching = true
+    phone.classList.add('pinching')
+    pinchHud.textContent = 'scale 1.00'
+  }
+})
+
+phone.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId)) return
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (!pinching || pointers.size < 2) return
+  const ratio = dist() / (startDist || 1)
+  pinchHud.textContent = `scale ${ratio.toFixed(2)}`
+  ratioText.textContent = ratio.toFixed(2)
+  if (ratio >= 1.3) { pinching = false; enterFs() }
+  else if (ratio <= 0.77) { pinching = false; exitFs() }
+})
+
+function endPointer(e) {
+  pointers.delete(e.pointerId)
+  if (pointers.size < 2) {
+    pinching = false
+    phone.classList.remove('pinching')
+  }
+}
+phone.addEventListener('pointerup', endPointer)
+phone.addEventListener('pointercancel', endPointer)
+
+// Ctrl + 滚轮：桌面模拟捏合
+phone.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return
+  e.preventDefault()
+  if (e.deltaY < 0) enterFs(); else exitFs()
+}, { passive: false })
+
+/* ---- 长按：模拟系统行为，仅提示，不产生选区 ---- */
+let pressTimer = null
+$('#liveContent').addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  clearTimeout(pressTimer)
+  pressTimer = setTimeout(() => {
+    toast('长按不选中 · 复制菜单已禁用')
+    haptic(6)
+  }, 550)
+})
+;['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach((ev) => {
+  $('#liveContent').addEventListener(ev, () => clearTimeout(pressTimer))
+})
+
+/* ---- 下拉关闭面板 ---- */
+let dragStartY = 0
+let dragDy = 0
+let dragging = false
+panel.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('.panel-body')) return
+  dragging = true
+  dragStartY = e.clientY
+  dragDy = 0
+  panel.style.transition = 'none'
+})
+panel.addEventListener('pointermove', (e) => {
+  if (!dragging) return
+  dragDy = Math.max(0, e.clientY - dragStartY)
+  panel.style.transform = `translateY(${dragDy}px)`
+})
+function endDrag() {
+  if (!dragging) return
+  dragging = false
+  panel.style.transition = ''
+  panel.style.transform = ''
+  if (dragDy > 90) closePanel()
+  dragDy = 0
+}
+panel.addEventListener('pointerup', endDrag)
+panel.addEventListener('pointercancel', endDrag)
+
+/* ================= 初始化 ================= */
+renderPanel()
+syncTabs()
+syncBadges()
+// 就绪标记：便于自动化检查脚本是否正常执行
+document.body.dataset.prototypeReady = '1'
+</script>
+</body>
+</html>

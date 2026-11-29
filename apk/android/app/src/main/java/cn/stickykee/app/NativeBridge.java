@@ -35,6 +35,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -187,6 +190,147 @@ public class NativeBridge {
         }
     }
 
+    // ==================== 触感反馈（原生振动） ====================
+    // 前端 utils/nativeFeel.js 的 haptic() 优先调用本方法：
+    //   window.StickyKeeNative.vibrate(ms)
+    // 用于 Tab 切换、记一笔、月份选择等微交互的轻触反馈（7~20ms）。
+    // 系统设置里关闭「触摸振动」时静默返回，尊重用户选择；无马达设备同样静默。
+
+    /** 触发一次短振动（毫秒，自动截断到 1~50）；系统关闭触摸反馈时不振动。 */
+    @JavascriptInterface
+    public void vibrate(int ms) {
+        try {
+            if (!hapticFeedbackEnabled()) return;
+            Vibrator v = defaultVibrator();
+            if (v == null || !v.hasVibrator()) return;
+            int dur = Math.max(1, Math.min(50, ms));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createOneShot(dur, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                //noinspection deprecation
+                v.vibrate(dur);
+            }
+        } catch (Exception ignored) {
+            // 振动失败不影响任何业务逻辑
+        }
+    }
+
+    /** 系统「触摸振动」开关；部分 ROM 无此项或读取受限时按开启处理。 */
+    private boolean hapticFeedbackEnabled() {
+        try {
+            return Settings.System.getInt(activity.getContentResolver(),
+                    Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** 默认振动器：Android 12+ 走 VibratorManager（支持多振动器设备），旧版本用 VIBRATOR_SERVICE。 */
+    private Vibrator defaultVibrator() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) activity.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                return vm != null ? vm.getDefaultVibrator() : null;
+            }
+            return (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ==================== 沉浸式全屏：系统栏 inset 注入 ====================
+    // decorFitsSystemWindows=false 之后 WebView 会铺满整屏，但 WebView 的
+    // env(safe-area-inset-*) 只反映屏幕刘海，不含状态栏/手势条高度。
+    // 这里把真实像素值以 --sai-* 写进 :root，页面据此留白，避免内容被系统栏遮挡。
+
+    private volatile int insetTop = 0;
+    private volatile int insetBottom = 0;
+    private volatile int insetLeft = 0;
+    private volatile int insetRight = 0;
+    private volatile boolean insetsReady = false;
+
+    /** MainActivity 的 WindowInsets 监听回调：记录真实 inset 并同步到网页。 */
+    void setWebInsets(int top, int bottom, int left, int right) {
+        insetTop = top;
+        insetBottom = bottom;
+        insetLeft = left;
+        insetRight = right;
+        insetsReady = true;
+        applyInsetsToWeb();
+    }
+
+    /** 页面加载完成后重放一次：整页刷新会丢掉 :root 上的内联变量。 */
+    void reapplyInsets() {
+        if (insetsReady) applyInsetsToWeb();
+    }
+
+    private void applyInsetsToWeb() {
+        final WebView wv = webView;
+        if (wv == null) return;
+        final String js = "document.documentElement.style.setProperty('--sai-top','" + insetTop + "px');"
+                + "document.documentElement.style.setProperty('--sai-bottom','" + insetBottom + "px');"
+                + "document.documentElement.style.setProperty('--sai-left','" + insetLeft + "px');"
+                + "document.documentElement.style.setProperty('--sai-right','" + insetRight + "px');";
+        wv.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    wv.evaluateJavascript(js, null);
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    /** 当前状态栏高度（px）：前端启动时兜底读取，避免首帧丢失原生注入。 */
+    @JavascriptInterface
+    public int getInsetTop() {
+        return insetTop;
+    }
+
+    /** 当前底部手势条/导航栏高度（px）。 */
+    @JavascriptInterface
+    public int getInsetBottom() {
+        return insetBottom;
+    }
+
+    @JavascriptInterface
+    public int getInsetLeft() {
+        return insetLeft;
+    }
+
+    @JavascriptInterface
+    public int getInsetRight() {
+        return insetRight;
+    }
+
+    // ==================== 系统返回手势（全面屏手势） ====================
+    // MainActivity.onBackPressed 转到这里：先问网页能否处理（关弹层 / 路由返回），
+    // 网页返回 '1' 表示已处理；返回 '0' 或异常时退到桌面（不杀进程），符合安卓习惯。
+
+    void handleBack() {
+        final WebView wv = webView;
+        if (wv == null) {
+            fallbackBack();
+            return;
+        }
+        try {
+            wv.evaluateJavascript("(window.__hcBack?String(window.__hcBack()):'0')", value -> {
+                String v = value == null ? "" : value.replace("\"", "").trim();
+                if (!"1".equals(v)) fallbackBack();
+            });
+        } catch (Exception e) {
+            fallbackBack();
+        }
+    }
+
+    private void fallbackBack() {
+        try {
+            activity.moveTaskToBack(true);
+        } catch (Exception ignored) {
+        }
+    }
+
     // ==================== 传感器采集上下文（原生统一采集上报） ====================
     // 见 docs/传感器原生采集开发规范.md：APK 端传感器的采集与上报由原生
     // NativeSensorReporter 统一承担（前端只负责配置与展示）。前端在登录、实例切换、
@@ -311,15 +455,16 @@ public class NativeBridge {
             @Override
             public void run() {
                 try {
-                    int color = parseHex(hex);
                     Window w = activity.getWindow();
                     w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
                     w.clearFlags(
                         WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
                         | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
                     );
-                    w.setStatusBarColor(color);
-                    w.setNavigationBarColor(color);
+                    // 沉浸式全屏：系统栏保持透明，主题色直接由页面背景透出；
+                    // hex 参数保留仅为兼容既有前端调用，不再用于着色。
+                    w.setStatusBarColor(Color.TRANSPARENT);
+                    w.setNavigationBarColor(Color.TRANSPARENT);
                     WindowInsetsControllerCompat c =
                         WindowCompat.getInsetsController(w, w.getDecorView());
                     c.setAppearanceLightStatusBars(darkIcons);

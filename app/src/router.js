@@ -28,6 +28,7 @@ const routes = [
           { path: 'ledger', name: 'finance-ledger', component: () => import('@/views/finance/FinanceLedgerView.vue'), meta: { title: '账本' } },
           { path: 'charts', name: 'finance-charts', component: () => import('@/views/finance/FinanceChartsView.vue'), meta: { title: '图表' } },
           { path: 'add', name: 'finance-add', component: () => import('@/views/finance/FinanceAddView.vue'), meta: { title: '记一笔', financeOperate: true } },
+          { path: 'calc', name: 'finance-calc', component: () => import('@/views/finance/FinanceCalcView.vue'), meta: { title: '消费计算器', financeOperate: true } },
           { path: 'plan', name: 'finance-plan', component: () => import('@/views/finance/FinancePlanView.vue'), meta: { title: '计划' } },
           { path: 'me', name: 'finance-me', component: () => import('@/views/finance/FinanceMeView.vue'), meta: { title: '我的' } },
           { path: 'reports', name: 'finance-reports', component: () => import('@/views/finance/FinanceReportsView.vue'), meta: { title: '已保存报表' } },

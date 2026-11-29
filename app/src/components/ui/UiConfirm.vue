@@ -25,5 +25,18 @@
 </template>
 
 <script setup>
+import { watch, onBeforeUnmount } from 'vue'
 import { confirmState, settleConfirm } from '@/composables/useConfirm'
+import { pushBackGuard } from '@/utils/nativeFeel'
+
+// 系统返回手势：确认弹窗打开时先取消弹窗，而不是退出页面
+let offBack = null
+watch(
+  () => confirmState.open,
+  (open) => {
+    offBack?.()
+    offBack = open ? pushBackGuard(() => settleConfirm(false)) : null
+  },
+)
+onBeforeUnmount(() => offBack?.())
 </script>

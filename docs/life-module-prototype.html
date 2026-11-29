@@ -6,7 +6,7 @@
 <title>生活模块 · 多页面交互原型</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Source+Sans+3:wght@400..700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Source+Sans+3:wght@400..700&family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400&family=Noto+Serif+SC:wght@400..700&family=Noto+Sans+SC:wght@300..700&display=swap" rel="stylesheet" />
 <style>
 /* ============================================================
    tokens · 与 app/src/assets/main.css 对齐，仅用于原型演示
@@ -451,6 +451,182 @@ svg{display:block}
   .cat .c-ic{width:40px;height:40px}
 }
 
+/* ============================================================
+   图表页重设计 · 三方向（05a/05b/05c）
+   ============================================================ */
+.redesign .rd-topbar{display:flex;align-items:center;justify-content:space-between;padding:calc(44px + 10px) 18px 8px;flex:none}
+.redesign .rd-back{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--rd-muted)}
+.redesign .rd-title{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--rd-muted)}
+.redesign .rd-custom{padding:5px 12px;border-radius:999px;border:1px solid var(--rd-border-2);font-size:11px;color:var(--rd-on-surface)}
+.redesign .rd-body{padding:0 0 24px;display:flex;flex-direction:column;gap:0}
+.redesign .rd-hero{padding:18px 22px 14px}
+.redesign .rd-range-line{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.redesign .rd-range-tag{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:6px;background:var(--rd-surface-2);border:1px solid var(--rd-border);font-size:11px;color:var(--rd-muted)}
+.redesign .rd-range-tag b{color:var(--rd-primary);font-weight:600}
+.redesign .rd-month-pick{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--rd-on-surface)}
+.redesign .rd-amount-label{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--rd-muted);margin-bottom:6px}
+.redesign .rd-amount{font-size:46px;font-weight:600;letter-spacing:-.03em;line-height:1;color:var(--rd-on-bg);font-variant-numeric:tabular-nums}
+.redesign .rd-amount .cur{font-size:24px;font-weight:400;color:var(--rd-muted);margin-right:4px;vertical-align:8px}
+.redesign .rd-amount .dec{font-size:28px;color:var(--rd-muted);font-weight:400}
+.redesign .rd-meta{display:flex;gap:18px;margin-top:14px;font-size:11px;color:var(--rd-muted)}
+.redesign .rd-meta b{color:var(--rd-on-surface);font-weight:500}
+.redesign .rd-control-row{display:flex;gap:8px;padding:0 18px 14px}
+.redesign .rd-seg{flex:1;display:flex;background:var(--rd-surface);border:1px solid var(--rd-border);border-radius:10px;padding:3px;gap:2px}
+.redesign .rd-seg button{flex:1;padding:7px 0;font-size:12px;color:var(--rd-muted);border-radius:7px;transition:.18s}
+.redesign .rd-seg button.active{background:var(--rd-surface-3);color:var(--rd-on-bg)}
+.redesign .rd-seg button.active.exp{color:var(--rd-primary)}
+.redesign .rd-seg button.active.inc{color:var(--rd-accent)}
+.redesign .rd-chips{display:flex;gap:6px;padding:0 18px 14px;overflow-x:auto;scrollbar-width:none}
+.redesign .rd-chips::-webkit-scrollbar{display:none}
+.redesign .rd-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;border:1px solid var(--rd-border);font-size:11px;color:var(--rd-muted);white-space:nowrap}
+.redesign .rd-chip i{width:6px;height:6px;border-radius:50%;font-style:normal}
+.redesign .rd-chip.active{background:var(--rd-primary-dim);border-color:var(--rd-primary);color:var(--rd-primary)}
+.redesign .rd-donut-card{flex:none;margin:0 14px;padding:20px 18px 18px;background:var(--rd-surface);border:1px solid var(--rd-border);border-radius:20px;position:relative;overflow:hidden}
+.redesign .rd-donut-card::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,var(--rd-glow),transparent)}
+.redesign .rd-card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+.redesign .rd-card-head h3{margin:0;font-size:12px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--rd-muted)}
+.redesign .rd-card-head .hint{font-size:10px;color:var(--rd-faint)}
+.redesign .rd-donut-body{display:flex;align-items:center;gap:18px}
+.redesign .rd-donut-svg{position:relative;width:148px;height:148px;flex:none}
+.redesign .rd-donut-svg svg{width:100%;height:100%;transform:rotate(-90deg)}
+.redesign .rd-donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.redesign .rd-donut-center .lbl{font-size:9px;letter-spacing:.2em;color:var(--rd-faint);text-transform:uppercase;margin-bottom:4px}
+.redesign .rd-donut-center .num{font-size:22px;font-weight:600;color:var(--rd-on-bg);line-height:1}
+.redesign .rd-donut-center .sub{font-size:9px;color:var(--rd-muted);margin-top:4px}
+.redesign .rd-rank{flex:1;min-width:0;display:flex;flex-direction:column;gap:11px}
+.redesign .rd-rank-row{display:flex;flex-direction:column;gap:5px}
+.redesign .rd-rank-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.redesign .rd-rank-name{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--rd-on-surface);min-width:0}
+.redesign .rd-rank-name i{width:6px;height:6px;border-radius:50%;flex:none;font-style:normal}
+.redesign .rd-rank-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.redesign .rd-rank-val{font-size:11px;color:var(--rd-on-surface);font-variant-numeric:tabular-nums;flex:none}
+.redesign .rd-rank-val .pct{color:var(--rd-faint);margin-left:6px;font-size:10px}
+.redesign .rd-rank-bar{height:3px;background:var(--rd-surface-3);border-radius:2px;overflow:hidden}
+.redesign .rd-rank-bar i{display:block;height:100%;border-radius:2px}
+.redesign .rd-trend-card{flex:none;margin:14px 14px 0;padding:18px;background:var(--rd-surface);border:1px solid var(--rd-border);border-radius:20px}
+.redesign .rd-trend-body{position:relative;height:90px}
+.redesign .rd-trend-body svg{width:100%;height:100%;overflow:visible}
+.redesign .rd-trend-x{display:flex;justify-content:space-between;margin-top:8px;font-size:9px;color:var(--rd-faint)}
+
+/* --- 05a Obsidian --- */
+.redesign-a{
+  --rd-bg:#0C0D10;--rd-surface:#16171C;--rd-surface-2:#1D1F26;--rd-surface-3:#25272F;
+  --rd-on-bg:#F2F0EB;--rd-on-surface:#E8E5DD;--rd-muted:#8A8986;--rd-faint:#5C5B58;
+  --rd-border:#26272C;--rd-border-2:#34353A;
+  --rd-primary:#F5A623;--rd-primary-dim:rgba(245,166,35,.14);
+  --rd-accent:#5EC4B0;--rd-glow:rgba(245,166,35,.3);
+  background:var(--rd-bg);color:var(--rd-on-bg);
+  font-family:'Space Grotesk','Noto Sans SC',sans-serif;
+}
+.redesign-a .rd-body{background:radial-gradient(600px 380px at 50% -10%, rgba(245,166,35,.07), transparent 60%),var(--rd-bg)}
+.redesign-a .rd-amount{font-family:'Space Grotesk',sans-serif}
+.redesign-a .rd-rank-val,.redesign-a .rd-donut-center .num{font-family:'Space Grotesk',sans-serif}
+
+/* --- 05b Ledger --- */
+.redesign-b{
+  --rd-bg:#F7F1E5;--rd-surface:#FFFDF6;--rd-surface-2:#F1E9D8;--rd-surface-3:#E8DEC7;
+  --rd-on-bg:#2C2418;--rd-on-surface:#3D3222;--rd-muted:#8A7A60;--rd-faint:#B5A488;
+  --rd-border:#E4DAC3;--rd-border-2:#D4C5A6;
+  --rd-primary:#A8542C;--rd-primary-dim:rgba(168,84,44,.10);
+  --rd-accent:#3E6B5C;--rd-glow:rgba(168,84,44,.2);
+  background:var(--rd-bg);color:var(--rd-on-bg);
+  font-family:'Noto Serif SC',serif;
+}
+.redesign-b .rd-body{background:repeating-linear-gradient(0deg,transparent,transparent 27px,rgba(168,84,44,.025) 27px,rgba(168,84,44,.025) 28px),var(--rd-bg)}
+.redesign-b .rd-topbar .rd-title{font-family:'Noto Serif SC',serif;font-size:15px;font-weight:600;letter-spacing:.06em;color:var(--rd-on-bg)}
+.redesign-b .rd-custom{border-radius:4px;border-style:dashed}
+.redesign-b .rd-hero{text-align:center}
+.redesign-b .rd-month-pick{border-bottom:1px solid var(--rd-border);padding-bottom:4px;margin-bottom:14px;font-family:'Noto Serif SC',serif}
+.redesign-b .rd-month-pick b{color:var(--rd-on-surface);font-weight:600}
+.redesign-b .rd-amount{font-family:'Fraunces','Noto Serif SC',serif;font-size:54px;font-weight:400}
+.redesign-b .rd-amount .cur{font-size:28px;vertical-align:14px;font-weight:300}
+.redesign-b .rd-amount .dec{font-size:30px;font-weight:300}
+.redesign-b .rd-amount::after{content:'';display:block;width:60px;height:2px;background:var(--rd-primary);margin:14px auto 0;opacity:.4}
+.redesign-b .rd-meta{justify-content:center;font-family:'Noto Serif SC',serif}
+.redesign-b .rd-meta b{font-family:'Fraunces',serif}
+.redesign-b .rd-control-row{justify-content:center;padding:6px 22px 14px}
+.redesign-b .rd-seg{flex:none;background:var(--rd-surface-2);border-radius:6px}
+.redesign-b .rd-seg button{padding:6px 16px;border-radius:4px;font-family:'Noto Serif SC',serif}
+.redesign-b .rd-seg button.active{background:var(--rd-surface);box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.redesign-b .rd-chips{justify-content:center;flex-wrap:wrap}
+.redesign-b .rd-chip{border-radius:3px;font-family:'Noto Serif SC',serif}
+.redesign-b .rd-donut-card{border-radius:8px;box-shadow:0 2px 0 var(--rd-surface-2),0 8px 24px rgba(168,84,44,.06)}
+.redesign-b .rd-donut-card::before{content:'';position:absolute;top:8px;left:8px;right:8px;bottom:8px;border:1px dashed var(--rd-border);border-radius:4px;background:none;height:auto}
+.redesign-b .rd-card-head h3{font-family:'Noto Serif SC',serif;font-size:16px;font-weight:600;letter-spacing:.1em;color:var(--rd-on-bg);text-transform:none}
+.redesign-b .rd-card-head .hint{font-family:'Noto Serif SC',serif}
+.redesign-b .rd-donut-center .lbl{font-family:'Noto Serif SC',serif;letter-spacing:.2em}
+.redesign-b .rd-donut-center .num{font-family:'Fraunces',serif;font-size:26px;font-weight:500}
+.redesign-b .rd-donut-center .sub{font-family:'Noto Serif SC',serif}
+.redesign-b .rd-rank-idx{font-family:'Fraunces',serif;font-size:14px;color:var(--rd-faint);width:18px;font-style:italic}
+.redesign-b .rd-rank-name{font-family:'Noto Serif SC',serif;font-size:12px}
+.redesign-b .rd-rank-name i{width:8px;height:8px}
+.redesign-b .rd-rank-val{font-family:'Fraunces',serif;font-size:13px;color:var(--rd-on-bg)}
+.redesign-b .rd-rank-val .pct{font-style:italic}
+.redesign-b .rd-trend-card{border-radius:8px;box-shadow:0 2px 0 var(--rd-surface-2)}
+.redesign-b .rd-trend-card .rd-card-head h3{font-family:'Noto Serif SC',serif;font-size:14px;letter-spacing:.08em}
+.redesign-b .rd-trend-card .rd-card-head .hint{font-style:italic}
+.redesign-b .rd-trend-x{font-family:'Fraunces',serif;font-style:italic}
+
+/* --- 05c Editorial --- */
+.redesign-c{
+  --rd-bg:#FAFAF7;--rd-surface:#FFFFFF;--rd-surface-2:#F0F0EA;--rd-surface-3:#E4E4DC;
+  --rd-on-bg:#0F0F0D;--rd-on-surface:#1A1A17;--rd-muted:#6B6B63;--rd-faint:#A8A89E;
+  --rd-border:#E4E4DC;--rd-border-2:#CFCFC4;
+  --rd-primary:#0F0F0D;--rd-primary-dim:rgba(15,15,13,.06);
+  --rd-accent:#0F0F0D;--rd-glow:rgba(15,15,13,.1);
+  background:var(--rd-bg);color:var(--rd-on-bg);
+  font-family:'Fraunces','Noto Serif SC',serif;
+}
+.redesign-c .rd-topbar{border-bottom:1px solid var(--rd-border)}
+.redesign-c .rd-topbar .rd-title{font-size:13px;font-weight:500;letter-spacing:.32em;color:var(--rd-on-bg)}
+.redesign-c .rd-custom{border:0;text-decoration:underline;text-underline-offset:3px;font-size:11px;color:var(--rd-muted);letter-spacing:.06em}
+.redesign-c .rd-hero{padding:28px 24px 20px}
+.redesign-c .rd-issue{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:18px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--rd-muted)}
+.redesign-c .rd-issue .no{color:var(--rd-on-bg)}
+.redesign-c .rd-month-pick{gap:8px;margin-bottom:20px;align-items:baseline}
+.redesign-c .rd-month-pick .y{font-size:14px;color:var(--rd-muted);font-style:italic}
+.redesign-c .rd-month-pick .m{font-size:32px;font-weight:500;color:var(--rd-on-bg);letter-spacing:-.02em}
+.redesign-c .rd-month-pick .arrow{font-size:14px;color:var(--rd-faint)}
+.redesign-c .rd-amount-label{letter-spacing:.32em;font-size:10px;margin-bottom:10px}
+.redesign-c .rd-amount{font-size:64px;font-weight:300;letter-spacing:-.04em}
+.redesign-c .rd-amount .cur{font-size:32px;vertical-align:18px;font-weight:300;font-style:italic}
+.redesign-c .rd-amount .dec{font-size:36px;font-weight:300}
+.redesign-c .rd-meta-grid{display:flex;margin-top:20px;border-top:1px solid var(--rd-border);padding-top:14px}
+.redesign-c .rd-meta-item{flex:1;display:flex;flex-direction:column;gap:4px}
+.redesign-c .rd-meta-item + .rd-meta-item{border-left:1px solid var(--rd-border);padding-left:16px}
+.redesign-c .rd-meta-item .k{font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--rd-faint)}
+.redesign-c .rd-meta-item .v{font-size:18px;color:var(--rd-on-bg);font-weight:500}
+.redesign-c .rd-control-row{padding:0 24px 18px;border-bottom:1px solid var(--rd-border);gap:0}
+.redesign-c .rd-seg{background:none;border:0;border-radius:0;padding:0;gap:0}
+.redesign-c .rd-seg button{padding:10px 0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;border-radius:0;border-bottom:2px solid transparent}
+.redesign-c .rd-seg button.active{background:none;color:var(--rd-on-bg);border-bottom-color:var(--rd-on-bg)}
+.redesign-c .rd-seg + .rd-seg{margin-left:24px}
+.redesign-c .rd-chips{padding:14px 24px;border-bottom:1px solid var(--rd-border);gap:0}
+.redesign-c .rd-chip{padding:0 14px;border:0;border-right:1px solid var(--rd-border);border-radius:0;font-size:11px;letter-spacing:.06em}
+.redesign-c .rd-chip:last-child{border-right:0}
+.redesign-c .rd-chip.active{background:none;color:var(--rd-on-bg);font-weight:600}
+.redesign-c .rd-chip.active::after{content:'●';font-size:8px;margin-left:2px}
+.redesign-c .rd-donut-card{margin:0;padding:28px 24px 24px;border:0;border-bottom:1px solid var(--rd-border);border-radius:0}
+.redesign-c .rd-donut-card::before{display:none}
+.redesign-c .rd-card-head{margin-bottom:24px}
+.redesign-c .rd-card-head h3{font-size:11px;letter-spacing:.28em;color:var(--rd-on-bg)}
+.redesign-c .rd-card-head .hint{font-style:italic}
+.redesign-c .rd-donut-body{align-items:flex-start;gap:24px}
+.redesign-c .rd-donut-center .lbl{letter-spacing:.28em;font-size:8px;margin-bottom:6px}
+.redesign-c .rd-donut-center .num{font-size:24px;font-weight:400}
+.redesign-c .rd-donut-center .sub{font-style:italic}
+.redesign-c .rd-rank{gap:14px}
+.redesign-c .rd-rank-name .idx{font-size:10px;color:var(--rd-faint);font-style:italic;width:14px}
+.redesign-c .rd-rank-name{font-size:12px;align-items:baseline}
+.redesign-c .rd-rank-val{font-size:12px;color:var(--rd-on-bg)}
+.redesign-c .rd-rank-val .pct{font-style:italic}
+.redesign-c .rd-rank-bar{height:1px;background:var(--rd-surface-2);border-radius:0}
+.redesign-c .rd-rank-bar i{background:var(--rd-on-bg);border-radius:0}
+.redesign-c .rd-trend-card{margin:0;padding:24px;border:0;border-bottom:1px solid var(--rd-border);border-radius:0}
+.redesign-c .rd-trend-card .rd-card-head h3{letter-spacing:.28em;font-size:11px}
+.redesign-c .rd-trend-card .rd-card-head .hint{font-style:italic}
+.redesign-c .rd-trend-x{font-style:italic;letter-spacing:.06em;margin-top:10px}
+
 </style>
 </head>
 <body>
@@ -520,6 +696,9 @@ svg{display:block}
       <button data-go="shopping"><i>03</i><span>购物清单</span><small>独立页</small></button>
       <button data-go="ledger"><i>04</i><span>账本 · 明细</span><small>账本页签</small></button>
       <button data-go="charts"><i>05</i><span>账本 · 图表</span><small>账本页签</small></button>
+      <button data-go="charts-a"><i>05a</i><span>图表 · Obsidian</span><small>重设计</small></button>
+      <button data-go="charts-b"><i>05b</i><span>图表 · Ledger</span><small>重设计</small></button>
+      <button data-go="charts-c"><i>05c</i><span>图表 · Editorial</span><small>重设计</small></button>
       <button data-action="open-add"><i>06</i><span>记一笔</span><small>全屏</small></button>
       <button data-go="plan"><i>07</i><span>账本 · 计划</span><small>账本页签</small></button>
       <button data-go="me"><i>08</i><span>账本 · 我的</span><small>账本页签</small></button>
@@ -759,6 +938,195 @@ svg{display:block}
               <div class="bar" style="margin-top:10px"><i id="chartBudgetBar" style="width:74%"></i></div>
             </div>
             <button class="menu-row" data-toast="已保存报表（P1，接 /finance/reports）"><span>已保存报表</span><span class="mini-link">0 份</span><svg class="icon sm"><use href="#i-chev-r"/></svg></button>
+          </div>
+        </section>
+
+        <!-- 05a 图表 · Obsidian -->
+        <section class="screen finance redesign redesign-a" data-screen="charts-a">
+          <div class="rd-topbar">
+            <button class="rd-back" data-go="life"><svg class="icon sm"><use href="#i-back"/></svg></button>
+            <span class="rd-title">Insights</span>
+            <button class="rd-custom" data-toast="自定义区间">自定义</button>
+          </div>
+          <div class="page-body rd-body">
+            <div class="rd-hero">
+              <div class="rd-range-line">
+                <span class="rd-range-tag"><b>NOV</b> 2026</span>
+                <button class="rd-month-pick" data-toast="月份选择">11月 <svg class="icon sm"><use href="#i-chev-d"/></svg></button>
+              </div>
+              <div class="rd-amount-label">Total Expense</div>
+              <div class="rd-amount"><span class="cur">¥</span>11,519<span class="dec">.09</span></div>
+              <div class="rd-meta"><span>日均 <b>¥411.40</b></span><span><b>78</b> 笔</span><span><b>28</b> 天</span></div>
+            </div>
+            <div class="rd-control-row">
+              <div class="rd-seg"><button class="active exp">支出</button><button>收入</button></div>
+              <div class="rd-seg"><button>周</button><button class="active">月</button><button>年</button></div>
+            </div>
+            <div class="rd-chips">
+              <button class="rd-chip active">全部</button>
+              <button class="rd-chip"><i style="background:#F5A623"></i>教育</button>
+              <button class="rd-chip"><i style="background:#5EC4B0"></i>居住</button>
+              <button class="rd-chip"><i style="background:#A78BFA"></i>居家</button>
+              <button class="rd-chip"><i style="background:#F47272"></i>购物</button>
+            </div>
+            <div class="rd-donut-card">
+              <div class="rd-card-head"><h3>Category</h3><span class="hint">点扇区筛选</span></div>
+              <div class="rd-donut-body">
+                <div class="rd-donut-svg">
+                  <svg viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#1D1F26" stroke-width="14"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#F5A623" stroke-width="14" stroke-dasharray="141.4 301.6" stroke-linecap="round"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#5EC4B0" stroke-width="14" stroke-dasharray="102.5 301.6" stroke-dashoffset="-141.4" stroke-linecap="round"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#A78BFA" stroke-width="14" stroke-dasharray="12.1 301.6" stroke-dashoffset="-243.9" stroke-linecap="round"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#F47272" stroke-width="14" stroke-dasharray="12 301.6" stroke-dashoffset="-256" stroke-linecap="round"/>
+                    <circle cx="60" cy="60" r="48" fill="none" stroke="#60A5FA" stroke-width="14" stroke-dasharray="33.6 301.6" stroke-dashoffset="-268" stroke-linecap="round"/>
+                  </svg>
+                  <div class="rd-donut-center"><span class="lbl">Total</span><span class="num">15</span><span class="sub">类支出</span></div>
+                </div>
+                <div class="rd-rank">
+                  <div class="rd-rank-row"><div class="rd-rank-top"><span class="rd-rank-name"><i style="background:#F5A623"></i><span>教育</span></span><span class="rd-rank-val">5,413<span class="pct">47%</span></span></div><div class="rd-rank-bar"><i style="width:47%;background:#F5A623"></i></div></div>
+                  <div class="rd-rank-row"><div class="rd-rank-top"><span class="rd-rank-name"><i style="background:#5EC4B0"></i><span>居住</span></span><span class="rd-rank-val">3,932<span class="pct">34%</span></span></div><div class="rd-rank-bar"><i style="width:34%;background:#5EC4B0"></i></div></div>
+                  <div class="rd-rank-row"><div class="rd-rank-top"><span class="rd-rank-name"><i style="background:#A78BFA"></i><span>居家</span></span><span class="rd-rank-val">484<span class="pct">4%</span></span></div><div class="rd-rank-bar"><i style="width:4%;background:#A78BFA"></i></div></div>
+                  <div class="rd-rank-row"><div class="rd-rank-top"><span class="rd-rank-name"><i style="background:#F47272"></i><span>购物</span></span><span class="rd-rank-val">480<span class="pct">4%</span></span></div><div class="rd-rank-bar"><i style="width:4%;background:#F47272"></i></div></div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-trend-card">
+              <div class="rd-card-head"><h3>Trend</h3><span class="hint">按日 · 点图形看明细</span></div>
+              <div class="rd-trend-body">
+                <svg viewBox="0 0 280 80" preserveAspectRatio="none">
+                  <defs><linearGradient id="rda-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F5A623" stop-opacity=".25"/><stop offset="100%" stop-color="#F5A623" stop-opacity="0"/></linearGradient></defs>
+                  <path d="M0,60 L20,55 L40,58 L60,40 L80,45 L100,30 L120,35 L140,20 L160,28 L180,15 L200,22 L220,10 L240,18 L260,8 L280,12 L280,80 L0,80 Z" fill="url(#rda-g)"/>
+                  <path d="M0,60 L20,55 L40,58 L60,40 L80,45 L100,30 L120,35 L140,20 L160,28 L180,15 L200,22 L220,10 L240,18 L260,8 L280,12" fill="none" stroke="#F5A623" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="260" cy="8" r="3.5" fill="#F5A623"/>
+                </svg>
+              </div>
+              <div class="rd-trend-x"><span>11.01</span><span>11.07</span><span>11.14</span><span>11.21</span><span>11.28</span></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 05b 图表 · Ledger -->
+        <section class="screen finance redesign redesign-b" data-screen="charts-b">
+          <div class="rd-topbar">
+            <button class="rd-back" data-go="life"><svg class="icon sm"><use href="#i-back"/></svg></button>
+            <span class="rd-title">账 目 图 鉴</span>
+            <button class="rd-custom" data-toast="自定义区间">自定义</button>
+          </div>
+          <div class="page-body rd-body">
+            <div class="rd-hero">
+              <button class="rd-month-pick" data-toast="月份选择"><b>二〇二六年 十一月</b> <span style="font-size:10px">⌄</span></button>
+              <div class="rd-amount-label">本 月 总 支 出</div>
+              <div class="rd-amount"><span class="cur">¥</span>11,519<span class="dec">.09</span></div>
+              <div class="rd-meta"><span>日均 <b>411.40</b></span><span>共 <b>78</b> 笔</span><span><b>28</b> 天</span></div>
+            </div>
+            <div class="rd-control-row">
+              <div class="rd-seg"><button class="active exp">支出</button><button>收入</button></div>
+              <div class="rd-seg"><button>周</button><button class="active">月</button><button>年</button></div>
+            </div>
+            <div class="rd-chips">
+              <button class="rd-chip active">全部</button>
+              <button class="rd-chip"><i style="background:#A8542C"></i>教育</button>
+              <button class="rd-chip"><i style="background:#3E6B5C"></i>居住</button>
+              <button class="rd-chip"><i style="background:#C4973B"></i>居家</button>
+              <button class="rd-chip"><i style="background:#7B4B94"></i>购物</button>
+            </div>
+            <div class="rd-donut-card">
+              <div class="rd-card-head" style="text-align:center;flex-direction:column"><h3>分 类 占 比</h3><span class="hint">点扇区可筛选 · 点列表看明细</span></div>
+              <div class="rd-donut-body" style="flex-direction:column;align-items:center">
+                <div class="rd-donut-svg" style="width:168px;height:168px">
+                  <svg viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#F1E9D8" stroke-width="16"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#A8542C" stroke-width="16" stroke-dasharray="135.9 289"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#3E6B5C" stroke-width="16" stroke-dasharray="98.3 289" stroke-dashoffset="-135.9"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#C4973B" stroke-width="16" stroke-dasharray="11.6 289" stroke-dashoffset="-234.2"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#7B4B94" stroke-width="16" stroke-dasharray="11.6 289" stroke-dashoffset="-245.8"/>
+                    <circle cx="60" cy="60" r="46" fill="none" stroke="#4A7BA6" stroke-width="16" stroke-dasharray="31.6 289" stroke-dashoffset="-257.4"/>
+                  </svg>
+                  <div class="rd-donut-center"><span class="lbl">共 计</span><span class="num">15 类</span><span class="sub">十一月份</span></div>
+                </div>
+                <div class="rd-rank" style="width:100%">
+                  <div class="rd-rank-row" style="display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px dashed #E4DAC3"><span class="rd-rank-idx">01</span><span class="rd-rank-name"><i style="background:#A8542C"></i>教育</span><span class="rd-rank-val">5,413.98<span class="pct">47%</span></span></div>
+                  <div class="rd-rank-row" style="display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px dashed #E4DAC3"><span class="rd-rank-idx">02</span><span class="rd-rank-name"><i style="background:#3E6B5C"></i>居住</span><span class="rd-rank-val">3,932.00<span class="pct">34%</span></span></div>
+                  <div class="rd-rank-row" style="display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px dashed #E4DAC3"><span class="rd-rank-idx">03</span><span class="rd-rank-name"><i style="background:#C4973B"></i>居家</span><span class="rd-rank-val">484.31<span class="pct">4%</span></span></div>
+                  <div class="rd-rank-row" style="display:flex;align-items:center;gap:10px"><span class="rd-rank-idx">04</span><span class="rd-rank-name"><i style="background:#7B4B94"></i>购物</span><span class="rd-rank-val">480.86<span class="pct">4%</span></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-trend-card">
+              <div class="rd-card-head"><h3>每 日 曲 线</h3><span class="hint">November</span></div>
+              <div class="rd-trend-body">
+                <svg viewBox="0 0 280 70" preserveAspectRatio="none">
+                  <path d="M0,55 L20,50 L40,53 L60,38 L80,42 L100,28 L120,33 L140,18 L160,26 L180,14 L200,20 L220,10 L240,16 L260,8 L280,12" fill="none" stroke="#A8542C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="260" cy="8" r="3" fill="#A8542C"/>
+                </svg>
+              </div>
+              <div class="rd-trend-x"><span>初一</span><span>初七</span><span>十四</span><span>廿一</span><span>廿八</span></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 05c 图表 · Editorial -->
+        <section class="screen finance redesign redesign-c" data-screen="charts-c">
+          <div class="rd-topbar">
+            <button class="rd-back" data-go="life"><svg class="icon sm"><use href="#i-back"/></svg></button>
+            <span class="rd-title">Insights</span>
+            <button class="rd-custom" data-toast="自定义区间">Custom</button>
+          </div>
+          <div class="page-body rd-body">
+            <div class="rd-hero">
+              <div class="rd-issue"><span class="no">Vol. 2026 · No. 11</span><span>Monthly Report</span></div>
+              <button class="rd-month-pick" data-toast="月份选择"><span class="y">2026</span><span class="m">November</span><span class="arrow">↓</span></button>
+              <div class="rd-amount-label">Total Expenditure</div>
+              <div class="rd-amount"><span class="cur">¥</span>11,519<span class="dec">.09</span></div>
+              <div class="rd-meta-grid">
+                <div class="rd-meta-item"><span class="k">Daily Avg</span><span class="v">411.40</span></div>
+                <div class="rd-meta-item"><span class="k">Records</span><span class="v">78</span></div>
+                <div class="rd-meta-item"><span class="k">Days</span><span class="v">28</span></div>
+              </div>
+            </div>
+            <div class="rd-control-row">
+              <div class="rd-seg"><button class="active">Expense</button><button>Income</button></div>
+              <div class="rd-seg"><button>Week</button><button class="active">Month</button><button>Year</button></div>
+            </div>
+            <div class="rd-chips">
+              <button class="rd-chip active">All</button>
+              <button class="rd-chip"><i style="background:#0F0F0D"></i>教育</button>
+              <button class="rd-chip"><i style="background:#6B6B63"></i>居住</button>
+              <button class="rd-chip"><i style="background:#A8A89E"></i>居家</button>
+            </div>
+            <div class="rd-donut-card">
+              <div class="rd-card-head"><h3>By Category</h3><span class="hint">15 categories</span></div>
+              <div class="rd-donut-body">
+                <div class="rd-donut-svg" style="width:132px;height:132px">
+                  <svg viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#F0F0EA" stroke-width="10"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#0F0F0D" stroke-width="10" stroke-dasharray="147.7 314.2"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#6B6B63" stroke-width="10" stroke-dasharray="106.8 314.2" stroke-dashoffset="-147.7"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#A8A89E" stroke-width="10" stroke-dasharray="12.6 314.2" stroke-dashoffset="-254.5"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#CFCFC4" stroke-width="10" stroke-dasharray="12.6 314.2" stroke-dashoffset="-267.1"/>
+                    <circle cx="60" cy="60" r="50" fill="none" stroke="#3A3A35" stroke-width="10" stroke-dasharray="34.5 314.2" stroke-dashoffset="-279.7"/>
+                  </svg>
+                  <div class="rd-donut-center"><span class="lbl">Total</span><span class="num">15</span><span class="sub">categories</span></div>
+                </div>
+                <div class="rd-rank">
+                  <div class="rd-rank-row"><div class="rd-rank-top"><span class="rd-rank-name"><span class="idx">01</span><span>教育</span></span><span class="rd-rank-val">5,413.98<span class="pct">47%</span></span></div><div class="rd-rank-bar"><i style="width:47%"></i></div></div>
+                  <div class="rd-rank-row"><div class="rd-rank-top"><span class="rd-rank-name"><span class="idx">02</span><span>居住</span></span><span class="rd-rank-val">3,932.00<span class="pct">34%</span></span></div><div class="rd-rank-bar"><i style="width:34%"></i></div></div>
+                  <div class="rd-rank-row"><div class="rd-rank-top"><span class="rd-rank-name"><span class="idx">03</span><span>居家</span></span><span class="rd-rank-val">484.31<span class="pct">4%</span></span></div><div class="rd-rank-bar"><i style="width:4%"></i></div></div>
+                  <div class="rd-rank-row"><div class="rd-rank-top"><span class="rd-rank-name"><span class="idx">04</span><span>购物</span></span><span class="rd-rank-val">480.86<span class="pct">4%</span></span></div><div class="rd-rank-bar"><i style="width:4%"></i></div></div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-trend-card">
+              <div class="rd-card-head"><h3>Daily Trend</h3><span class="hint">01 — 28 Nov</span></div>
+              <div class="rd-trend-body">
+                <svg viewBox="0 0 280 60" preserveAspectRatio="none">
+                  <path d="M0,48 L20,44 L40,46 L60,32 L80,36 L100,24 L120,28 L140,16 L160,22 L180,12 L200,17 L220,8 L240,14 L260,6 L280,10" fill="none" stroke="#0F0F0D" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="260" cy="6" r="2.5" fill="#0F0F0D"/>
+                </svg>
+              </div>
+              <div class="rd-trend-x"><span>01</span><span>07</span><span>14</span><span>21</span><span>28</span></div>
+            </div>
           </div>
         </section>
 
@@ -1153,7 +1521,7 @@ function showToast(msg) {
 }
 
 /* ---------- 导航 ---------- */
-const FIN_SCREENS = ['ledger', 'charts', 'plan', 'me'];
+const FIN_SCREENS = ['ledger', 'charts', 'charts-a', 'charts-b', 'charts-c', 'plan', 'me'];
 function go(screen) {
   if (screen === 'add') { openAdd(); return; }
   state.screen = screen;
@@ -1165,7 +1533,7 @@ function go(screen) {
   });
   const nav = FIN_SCREENS.includes(screen) ? 'finance' : 'global';
   phone.dataset.nav = nav;
-  $$('#financeTab .ftab').forEach(b => b.classList.toggle('active', b.dataset.fin === screen));
+  $$('#financeTab .ftab').forEach(b => b.classList.toggle('active', b.dataset.fin === screen || (b.dataset.fin === 'charts' && screen.startsWith('charts'))));
   $$('#screenNav button').forEach(b => b.classList.toggle('active', b.dataset.go === screen));
   if (screen === 'life') renderLife();
   if (screen === 'ledger') renderLedger();
@@ -1868,6 +2236,12 @@ updateShop();
 syncFilterSheet();
 fitDevice();
 window.addEventListener('resize', fitDevice);
+
+// 支持 URL hash 直达页面（便于分享与截图验证）
+(function(){
+  const h = location.hash.replace('#','');
+  if (h && document.querySelector(`.screen[data-screen="${h}"]`)) go(h);
+})();
 
 
 </script>

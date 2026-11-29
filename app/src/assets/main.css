@@ -399,10 +399,10 @@ html.theme-china body::after {
   body {
     @apply bg-background text-on-background font-body antialiased;
     min-height: max(884px, 100dvh);
-    /* 顶部安全区：index.html 已启用 viewport-fit=cover，避免刘海/状态栏遮挡内容 */
-    padding-top: env(safe-area-inset-top);
-    /* 为底部 Tab/悬浮操作区预留空间 */
-    padding-bottom: 96px;
+    /* 顶部安全区：沉浸式全屏下由原生注入真实状态栏高度，避免内容被状态栏遮挡 */
+    padding-top: var(--sai-top);
+    /* 为底部 Tab/悬浮操作区预留空间（含手势条高度） */
+    padding-bottom: calc(96px + var(--sai-bottom));
   }
 
   /* 桌面端没有全局底部 Tab，去掉为移动端预留的高度与 884px 最小高度，
@@ -779,3 +779,80 @@ html.native-app {
 html.native-app .text-\[9px\] { font-size: 0.7rem; }   /* ≈12px */
 html.native-app .text-\[10px\] { font-size: 0.74rem; } /* ≈12.6px */
 html.native-app .text-\[11px\] { font-size: 0.8rem; }  /* ≈13.6px */
+
+/* ================= 原生手感：触控基线与涟漪 =================
+   仅补齐「像原生 App」的触控细节，不改动现有视觉语言：
+   - 安全区变量统一出口，页面与底栏可直接引用
+   - 关闭长按选中 / 长按菜单（输入框保留），消除 WebView 的"网页感"
+   - 关闭下拉回弹，避免顶部露白
+   - 涟漪覆盖层不参与布局，不影响圆角与阴影 */
+:root {
+  /* 沉浸式全屏：原生壳注入真实系统栏高度（--sai-*）；
+     未注入时（Web 端 / 浏览器）回退到刘海安全区 */
+  --sai-top: env(safe-area-inset-top, 0px);
+  --sai-right: env(safe-area-inset-right, 0px);
+  --sai-bottom: env(safe-area-inset-bottom, 0px);
+  --sai-left: env(safe-area-inset-left, 0px);
+  --safe-top: var(--sai-top);
+  --safe-right: var(--sai-right);
+  --safe-bottom: var(--sai-bottom);
+  --safe-left: var(--sai-left);
+}
+
+@layer base {
+  /* 去掉 300ms 双击缩放延迟，点击即响应 */
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+
+  /* APK 内禁止长按选中文字与长按弹出系统菜单，输入框/可选区域例外 */
+  html.native-app body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html.native-app input,
+  html.native-app textarea,
+  html.native-app [contenteditable='true'],
+  html.native-app .selectable {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* 阻断整页下拉回弹（Android WebView 的 overscroll glow）：根滚动容器同样生效 */
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+}
+
+.hc-ripple-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  contain: paint;
+}
+.hc-ripple-dot {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.22;
+  transform: scale(0);
+  animation: hc-ripple 0.5s cubic-bezier(0.2, 0.6, 0.3, 1) forwards;
+}
+@keyframes hc-ripple {
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hc-ripple-dot {
+    animation: none;
+    display: none;
+  }
+}

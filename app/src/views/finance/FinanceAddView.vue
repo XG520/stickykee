@@ -120,20 +120,30 @@
       <div class="flex items-end justify-between gap-3">
         <div class="flex items-baseline gap-1 min-w-0" :class="type === 'income' ? 'text-accent' : 'text-on-background'">
           <span class="text-base font-body">{{ currencySymbol }}</span>
-          <span class="font-headline text-[40px] leading-none font-semibold tracking-tight tabular-nums truncate">{{ amount || '0' }}</span>
+          <span class="font-headline text-[40px] leading-none font-semibold tracking-tight tabular-nums truncate">{{ displayText }}</span>
           <span class="hc-caret"></span>
         </div>
-        <div class="text-right text-[10px] font-body text-muted shrink-0">
+        <div class="text-right text-[10px] font-body text-muted shrink-0 max-w-[55%] truncate">
           {{ type === 'income' ? '收入' : '支出' }}
           <template v-if="currency !== 'CNY' && cnyPreview > 0"> · ≈ ¥{{ (cnyPreview / 100).toFixed(2) }}</template>
+          <template v-if="showResult && amount"> · {{ amount }}</template>
+          <template v-else-if="isExpression"> = ¥{{ resultText }}</template>
         </div>
       </div>
 
-      <div class="grid grid-cols-3 gap-2 mt-3">
-        <button v-for="k in keys" :key="k" class="hc-key" @click="press(k)">
-          <span v-if="k === 'del'" class="material-symbols-outlined text-xl align-middle">backspace</span>
-          <span v-else>{{ k }}</span>
+      <!-- 键盘：删除在右上、清空在左下（对角分离，降低误触）；= 在右下拇指位 -->
+      <div class="grid grid-cols-4 gap-2 mt-3">
+        <button v-for="k in keyRow1" :key="k" class="hc-key" @click="press(k)">{{ k }}</button>
+        <button class="hc-key hc-key--del" aria-label="删除" @click="press('del')">
+          <span class="material-symbols-outlined text-xl align-middle">backspace</span>
         </button>
+        <button v-for="k in keyRow2" :key="k" class="hc-key" @click="press(k)">{{ k }}</button>
+        <button class="hc-key" @click="press('+')">+</button>
+        <button v-for="k in keyRow3" :key="k" class="hc-key" @click="press(k)">{{ k }}</button>
+        <button class="hc-key" @click="press('-')">−</button>
+        <button class="hc-key hc-key--clear" aria-label="清空" @click="press('clear')">AC</button>
+        <button v-for="k in keyRow4" :key="k" class="hc-key" @click="press(k)">{{ k }}</button>
+        <button class="hc-key hc-key--eq" aria-label="计算结果" @click="press('=')">=</button>
       </div>
 
       <button class="mt-2 w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-alt border border-border text-left" @click="moreOpen = true">
@@ -262,7 +272,10 @@ const router = useRouter()
 const editing = financeEditing.value
 const copySource = financeCopy.value
 
-const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del']
+const keyRow1 = ['7', '8', '9']
+const keyRow2 = ['4', '5', '6']
+const keyRow3 = ['1', '2', '3']
+const keyRow4 = ['0', '.']
 const currencies = ['CNY', 'USD', 'EUR', 'JPY', 'HKD', 'GBP']
 const currencySymbols = { CNY: '¥', USD: '$', EUR: '€', JPY: 'JP¥', HKD: 'HK$', GBP: '£' }
 const currencyOptions = currencies.map((c) => ({ label: c, value: c }))
@@ -325,7 +338,9 @@ const cnyPreview = computed(() => {
   if (currency.value === 'CNY') return 0
   const rate = Number(fxRate.value)
   if (!(rate > 0)) return 0
-  return Math.round(Number(amount.value || 0) * 100 * rate)
+  const result = evalExpr(amount.value)
+  if (result === null) return 0
+  return Math.round(result * 100 * rate)
 })
 
 // 历史备注推荐（排除与当前输入完全相同的项）
@@ -387,20 +402,124 @@ function selectCategory(c) {
 }
 
 function press(k) {
+  if (k === 'clear') {
+    amount.value = ''
+    showResult.value = false
+    resultWarned.value = false
+    error.value = ''
+    return
+  }
   if (k === 'del') {
-    amount.value = amount.value.slice(0, -1)
+    if (showResult.value) {
+      // 结果态：直接删除当前显示结果的一个字符，而不是跳回原表达式
+      amount.value = resultText.value.slice(0, -1)
+      showResult.value = false
+    } else {
+      amount.value = amount.value.slice(0, -1)
+    }
+    resultWarned.value = false
+    error.value = ''
+    return
+  }
+  if (k === '=') {
+    // 没有 + / − 时是单纯数字，无需计算
+    if (!isExpression.value) return
+    showResult.value = true
+    resultWarned.value = false
+    error.value = ''
+    return
+  }
+  // 已得出结果时：第一次按数字仅提示；再次按数字则清空并从该数字重新输入
+  if (showResult.value && k !== '+' && k !== '-') {
+    if (!resultWarned.value) {
+      resultWarned.value = true
+      error.value = '已得出结果：按 + / − 可继续计算，按 ⌫ 可修改；再按一次数字将清空并重新输入'
+      return
+    }
+    showResult.value = false
+    resultWarned.value = false
+    error.value = ''
+    amount.value = k === '.' ? '0.' : k
+    return
+  }
+  // 运算符 + -：追加到当前金额后，允许继续输入下一段数字
+  if (k === '+' || k === '-') {
+    error.value = ''
+    resultWarned.value = false
+    if (showResult.value) {
+      // 在结果基础上继续加减：以结果为新表达式起点
+      amount.value = resultText.value
+      showResult.value = false
+    }
+    if (!amount.value) amount.value = '0'
+    // 末尾是运算符时不重复
+    if (amount.value[amount.value.length - 1] === '+' || amount.value[amount.value.length - 1] === '-') return
+    amount.value += k
     return
   }
   if (k === '.') {
-    if (!amount.value) amount.value = '0'
-    if (!amount.value.includes('.')) amount.value += '.'
+    error.value = ''
+    // 找到当前段（最后一个运算符之后的部分），判断是否已有小数点
+    const segStart = Math.max(amount.value.lastIndexOf('+'), amount.value.lastIndexOf('-')) + 1
+    const seg = amount.value.slice(segStart)
+    if (seg.includes('.')) return
+    if (seg === '') amount.value += '0'
+    amount.value += '.'
     return
   }
-  if (amount.value.includes('.') && amount.value.split('.')[1].length >= 2) return
-  if (amount.value === '0') amount.value = k
-  else amount.value += k
-  if (amount.value.replace('.', '').length > 9) amount.value = amount.value.slice(0, amount.value.length - 1)
+  // 数字
+  error.value = ''
+  const last = amount.value[amount.value.length - 1]
+  if (last === '+' || last === '-') {
+    // 运算符后直接输入数字
+    amount.value += k
+  } else {
+    // 当前段已有两位小数则忽略
+    const segStart = Math.max(amount.value.lastIndexOf('+'), amount.value.lastIndexOf('-')) + 1
+    const seg = amount.value.slice(segStart)
+    const dotIdx = seg.indexOf('.')
+    if (dotIdx >= 0 && seg.length - dotIdx - 1 >= 2) return
+    if (amount.value === '0') amount.value = k
+    else amount.value += k
+  }
 }
+
+function evalExpr(s) {
+  if (!s) return null
+  // 只允许数字、小数点、+ -
+  const parts = s.split(/(?=[+\-])/).filter(Boolean)
+  if (!parts.length) return null
+  let sum = 0
+  for (const p of parts) {
+    const body = p.replace(/^[+\-]/, '')
+    // 悬空的末尾运算符或小数点：跳过（如 "789+" → 789）
+    if (body === '' || body === '.') continue
+    const n = Number(body)
+    if (Number.isNaN(n)) return null
+    sum += (p[0] === '-' ? -1 : 1) * n
+  }
+  return Math.round(sum * 100) / 100
+}
+
+const resultValid = computed(() => {
+  const s = amount.value
+  if (!s) return false
+  if (!/[\d.]/.test(s)) return false
+  return true
+})
+const resultText = computed(() => {
+  if (!resultValid.value) return '0'
+  const v = evalExpr(amount.value)
+  if (v === null) return '0'
+  return v === 0 ? '0' : String(v)
+})
+
+const showResult = ref(false)
+// 结果态下是否已提示过「再按数字会清空重输」
+const resultWarned = ref(false)
+const displayText = computed(() => showResult.value ? resultText.value : (amount.value || '0'))
+// 是否含运算符（排除开头的负号）
+const isExpression = computed(() => /[+\-]/.test(amount.value.slice(1)))
 
 async function loadCategories() {
   try {
@@ -476,6 +595,8 @@ function pickImage() {
 function applyCandidate(c) {
   type.value = c.type === 'income' ? 'income' : 'expense'
   amount.value = (Number(c.amount || 0) / 100).toFixed(2).replace(/\.?0+$/, '') || '0'
+  showResult.value = false
+  resultWarned.value = false
   const exact = flatCategories.value.find((x) => x.name === c.category)
   const loose = flatCategories.value.find((x) => c.category && (x.name.includes(c.category) || c.category.includes(x.name)))
   if (exact || loose) categoryId.value = (exact || loose).id
@@ -527,9 +648,14 @@ function close() {
 
 async function save() {
   error.value = ''
-  const cents = Math.round(Number(amount.value || 0) * 100)
-  if (!cents || cents <= 0) {
-    error.value = '请输入金额'
+  const result = evalExpr(amount.value)
+  if (result === null) {
+    error.value = '请输入有效金额'
+    return
+  }
+  const cents = Math.round(result * 100)
+  if (cents <= 0) {
+    error.value = '金额必须大于 0'
     return
   }
   let cnyCents = cents
@@ -587,11 +713,24 @@ async function save() {
 
 function onKeydown(e) {
   if (saving.value) return
+  // 焦点在输入框（备注/日期/标签等）时不拦截键盘
+  const tag = (e.target && e.target.tagName) || ''
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return
   if (e.key >= '0' && e.key <= '9') {
     press(e.key)
     e.preventDefault()
   } else if (e.key === '.') {
     press('.')
+    e.preventDefault()
+  } else if (e.key === '+') {
+    press('+')
+    e.preventDefault()
+  } else if (e.key === '-' && !e.ctrlKey) {
+    press('-')
+    e.preventDefault()
+  } else if (e.key === '=') {
+    // 等号只计算结果，不保存
+    press('=')
     e.preventDefault()
   } else if (e.key === 'Backspace') {
     press('del')
@@ -702,6 +841,33 @@ onBeforeUnmount(() => {
 }
 .hc-key:hover { border-color: rgb(var(--c-primary) / .4); }
 .hc-key:active { background: rgb(var(--c-primary) / .12); transform: scale(.97); }
+
+/* 删除键：右上角固定位，弱化配色，与数字键区分 */
+.hc-key--del {
+  color: rgb(var(--c-muted));
+  background: rgb(var(--c-surface));
+}
+.hc-key--del:active { background: rgb(var(--c-surface-hover)); }
+
+/* 清空键（AC）：左下角，红色描边，与删除键对角分离防误触 */
+.hc-key--clear {
+  color: rgb(var(--c-error));
+  background: rgb(var(--c-error) / .08);
+  border-color: rgb(var(--c-error) / .35);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.hc-key--clear:active { background: rgb(var(--c-error) / .18); }
+
+/* 等号：右下角主操作位 */
+.hc-key--eq {
+  color: rgb(var(--c-primary));
+  border-color: rgb(var(--c-primary) / .45);
+  font-weight: 600;
+}
+.hc-key--eq:active { background: rgb(var(--c-primary) / .16); }
 
 .hc-primary {
   width: 100%;
