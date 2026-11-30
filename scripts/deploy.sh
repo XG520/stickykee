@@ -20,8 +20,8 @@
 # 可选参数（与子命令自由组合）：
 #   --no-apk          update 时跳过 APK 编译（复用 release/ 里已有 APK；前端/后端-only 发版）
 #   --skip-web        APK 编译时跳过前端 vite build（APK_SKIP_WEB=1，仅壳页/原生层改动时用）
-#   --keep-temp       不清理工作区临时文件（默认两层清理：build-apk.sh 构建完成后自清理
-#                     中间物，deploy.sh 收尾再兜底扫一遍；保留时加此参数）
+#   --clean           构建完成后清理工作区临时物（默认保留 app/dist / apk/node_modules 等
+#                     以加速下次构建；Docker 构建缓存卷 stickykee-apk-cache 始终保留）
 #   --skip-git        跳过 git pull（用工作区当前代码）
 #   --rebuild-builder 强制重建 APK 构建镜像（工具链升级、换源时用）
 #   --no-prune        跳过收尾的镜像清理
@@ -50,7 +50,7 @@ APK_OUT="$ROOT/release/stickykee-app.apk"
 
 NO_APK=0
 NO_PRUNE=0
-KEEP_TEMP=0
+CLEAN=0          # 默认保留临时文件；--clean 时才清理
 SKIP_GIT=0
 REBUILD_BUILDER=0
 SKIP_WEB=0
@@ -67,7 +67,7 @@ for a in "$@"; do
     update|frontend|backend|apk|build|restart|status|logs|prune|stop) CMD="$a" ;;
     --no-apk)          NO_APK=1 ;;
     --skip-web)        SKIP_WEB=1 ;;
-    --keep-temp)       KEEP_TEMP=1 ;;
+    --clean)           CLEAN=1 ;;
     --skip-git)        SKIP_GIT=1 ;;
     --rebuild-builder) REBUILD_BUILDER=1 ;;
     --no-prune)        NO_PRUNE=1 ;;
@@ -165,7 +165,7 @@ apk_build() {
     -e GRADLE_USER_HOME=/cache/gradle \
     -e NPM_CONFIG_CACHE=/cache/npm \
     -e APK_SKIP_WEB="$SKIP_WEB" \
-    -e BUILD_APK_KEEP_TEMP="$KEEP_TEMP" \
+    -e BUILD_APK_KEEP_TEMP="$([ "$CLEAN" -eq 1 ] && echo 0 || echo 1)" \
     "$BUILDER"
   [[ -s "$APK_OUT" ]] || { err "APK 产物缺失：$APK_OUT（容器构建未成功）"; exit 1; }
   local sz; sz="$(du -h "$APK_OUT" | cut -f1)"
@@ -185,8 +185,8 @@ require_apk() {
 
 # 清理容器构建产生的工作区中间物（不碰 release/ 产物与 stickykee-apk-cache 缓存卷）
 cleanup_temp() {
-  [[ "$KEEP_TEMP" -eq 1 ]] && { log "跳过临时文件清理（--keep-temp）"; return 0; }
-  log "清理临时文件（构建产物 / gradle 中间目录；app/node_modules 是宿主开发依赖，保留）"
+  [[ "$CLEAN" -eq 0 ]] && { log "默认保留临时文件（加 --clean 才清理）"; return 0; }
+  log "清理工作区临时文件（--clean）"
   local d removed=0
   for d in app/dist apk/node_modules apk/www \
            apk/android/.gradle apk/android/build apk/android/app/build; do

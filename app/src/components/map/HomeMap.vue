@@ -558,47 +558,123 @@ onActivated(() => {
   try { map?.resize?.() } catch { /* 忽略 */ }
 })
 
-// ========== APK 俯冲转场（原型精确复刻：1100ms 单 rAF 时间轴，仅 transform/opacity） ==========
-// 家标记位于视觉中心偏下（transform-origin: 50% 40%），地图从这里向镜头 3D 俯冲。
-const diveState = ref({ active: false, vignette: 0, streak: 0 })
+// ========== APK 俯冲转场：地图 5× 俯冲 + 家图标独立滑入中心并锚定锁定 ==========
+// 三层独立时间轴（单 rAF 驱动，全程 transform/opacity，60fps）：
+//   t=0~35%  家图标：原地 → 屏幕中心 + 2.4× 缩放（线性 300ms，位置先到）
+//   t=35%    图标锁定锚定（从地图 DOM 抽出来 fixed 定位，不再被地图 scale 影响）
+//   t=0~100% 地图：transform-origin 锚家位置，1× → 5× 直直俯冲（0° 正视）
+//   t=60%    路由跳转（地图 3.4× 最糊的时刻，图标已锁定 180ms 了，稳到极致）
+const diveState = ref({
+  active: false, vignette: 0, streak: 0,
+  markerTransform: '',     // 实时给 AMap marker wrapper 的 transform
+  markerLocked: false,     // 位置是否已锚定锁定
+  lockedStyle: null,       // 锁定时应用到 marker wrapper 的固定定位样式
+})
 const diveTransformStyle = ref({})
 let diveRaf = 0
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x))
 const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2)
-const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3)
 
 function diveToFloorplan() {
   if (diveState.value.active) return
+  if (!homeMark) return          // 家标记还没建好，等下次
   diveState.value.active = true
-  // 清可能残留的 dive 信号
+  diveState.value.markerLocked = false
+  diveState.value.lockedStyle = null
   try { cancelAnimationFrame(diveRaf) } catch {}
+
+  // 唯一一次布局读取：拿地图容器和 marker wrapper 的尺寸/位置
+  const shellRect = mapEl.value?.parentElement?.getBoundingClientRect?.()
+    || mapEl.value?.getBoundingClientRect?.()
+  const markerWrapper = homeMark.getContainer()  // AMap 给 marker 创建的 <div> wrapper
+  const markerRect = markerWrapper?.getBoundingClientRect?.()
+  if (!shellRect || !markerRect) { diveState.value.active = false; return }
+
+  // 起点：marker 相对 map-shell 的当前位置（transform 是 0，所以就是 offset）
+  // AMap marker wrapper 默认是 absolute top/left 像素定位
+  const startLeft = markerRect.left - shellRect.left + markerRect.width / 2    // marker 中心
+  const startTop  = markerRect.top - shellRect.top  + markerRect.height / 2
+  // 终点：map-shell 正中心（屏幕中线）
+  const endLeft = shellRect.width / 2
+  const endTop  = shellRect.height / 2
+
   const t0 = performance.now()
-  const DUR = 1100
-  // 起点：地图 3D 变换的原点 = 家标记视觉位置（屏幕中心偏下）
-  const ORIGIN_X = 50
-  const ORIGIN_Y = 40
+  const DUR = 900
+  const ANCHOR_AT = 0.35     // 35% = 315ms：图标在此刻滑到中心并锁定
+  const JUMP_AT   = 0.6      // 60% = 540ms：路由跳转
+
+  // 让 marker wrapper 脱离 AMap 的 transform 管理（AMap 每次 render 会重置样式）
+  // 我们后续完全接管它的 transform
+  try { markerWrapper.style.transition = 'none' } catch {}
+  try { markerWrapper.style.pointerEvents = 'none' } catch {}
 
   const frame = (now) => {
     const p = clamp01((now - t0) / DUR)
-    // 相机曲线：贯穿 0→1 的 easeInOutCubic
     const cam = easeInOutCubic(p)
-    // 地图变换：透视 900px + 俯视角 12°→0° + 缩放 1×→3.4×
-    // 效果 = 相机从高空 12° 斜视逐渐飞近并正对家标记
-    const rotateX = 12 * (1 - cam)     // 0° 时完全正对
-    const scale = 1 + 2.4 * cam        // 3.4× 最大拉近
+
+    // ===== 1. 地图俯冲 =====
+    const scale = 1 + 4 * cam
     diveTransformStyle.value = {
-      transform: `perspective(900px) rotateX(${rotateX.toFixed(3)}deg) scale(${scale.toFixed(4)})`,
-      transformOrigin: `${ORIGIN_X}% ${ORIGIN_Y}%`,
+      transform: `scale(${scale.toFixed(4)})`,
+      transformOrigin: '50% 40%',
       willChange: 'transform',
       transition: 'none',
     }
-    // 暗角 + 速度线：0→峰值→0 脉冲曲线，在时间轴中段最亮
+
+    // ===== 2. 暗角 + 放射状速度线 =====
     const pulse = p < 0.5 ? p / 0.5 : 1 - (p - 0.5) / 0.5
-    diveState.value.vignette = (0.55 * pulse).toFixed(3)
-    diveState.value.streak = (0.6 * pulse).toFixed(3)
-    // 在第 55%（605ms）时路由跳转——此时地图已放大约 2.2×，3D 俯冲感最强烈
-    if (p >= 0.55 && !diveState.value._navigated) {
+    diveState.value.vignette = (0.5 * pulse).toFixed(3)
+    diveState.value.streak = (0.7 * pulse).toFixed(3)
+
+    // ===== 3. 家图标：前 35% 线性滑到中心 + scale 到 2.4× =====
+    let markerXform = ''
+    if (p < ANCHOR_AT) {
+      const mp = (p / ANCHOR_AT)
+      const tx = (endLeft - startLeft) * mp
+      const ty = (endTop - startTop) * mp
+      const sp = easeInOutCubic(clamp01(p / 0.55))
+      const ms = 1 + 1.4 * sp
+      markerXform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${ms.toFixed(4)})`
+    } else if (!diveState.value.markerLocked) {
+      // 第一次到 ANCHOR_AT：锚定
+      diveState.value.markerLocked = true
+      // 把 wrapper 从 AMap 的 absolute 定位流里抽出来 → fixed 固定到屏幕中心
+      try {
+        markerWrapper.style.position = 'fixed'
+        markerWrapper.style.left = '0'
+        markerWrapper.style.top = '0'
+        markerWrapper.style.right = 'auto'
+        markerWrapper.style.bottom = 'auto'
+        markerWrapper.style.margin = '0'
+        markerWrapper.style.transformOrigin = 'center center'
+        markerWrapper.style.zIndex = '9999'
+      } catch {}
+      markerXform = 'translate(-50%,-50%) scale(2.4)'
+      diveState.value.markerTransform = markerXform
+    } else {
+      // 已锁定：保持固定定位 + 恒定 scale(2.4)，纹丝不动
+      markerXform = 'translate(-50%,-50%) scale(2.4)'
+      diveState.value.markerTransform = markerXform
+    }
+
+    // ===== 强制写回 marker wrapper：防 AMap render 重置样式 =====
+    try {
+      if (diveState.value.markerLocked) {
+        markerWrapper.style.position = 'fixed'
+        markerWrapper.style.left = '50%'
+        markerWrapper.style.top = '50%'
+        markerWrapper.style.right = 'auto'
+        markerWrapper.style.bottom = 'auto'
+        markerWrapper.style.margin = '0'
+        markerWrapper.style.transformOrigin = 'center center'
+        markerWrapper.style.zIndex = '9999'
+      }
+      markerWrapper.style.transform = markerXform
+    } catch {}
+
+    // ===== 5. 60% 路由跳转 =====
+    if (p >= JUMP_AT && !diveState.value._navigated) {
       diveState.value._navigated = true
       startDive('map')
       router.push('/floorplan')
@@ -606,12 +682,27 @@ function diveToFloorplan() {
     if (p < 1) {
       diveRaf = requestAnimationFrame(frame)
     } else {
-      // 收尾：清理内联样式 + store 信号
+      // 收尾
       diveTransformStyle.value = {}
       diveState.value.active = false
+      diveState.value.markerLocked = false
+      diveState.value.markerTransform = ''
+      diveState.value.lockedStyle = null
       diveState.value.vignette = 0
       diveState.value.streak = 0
       diveState.value._navigated = false
+      // 还原 marker wrapper 的 fixed 定位（AMap 下次 render 会重设 absolute，这里兜底）
+      try {
+        markerWrapper.style.position = ''
+        markerWrapper.style.left = ''
+        markerWrapper.style.top = ''
+        markerWrapper.style.right = ''
+        markerWrapper.style.bottom = ''
+        markerWrapper.style.margin = ''
+        markerWrapper.style.transform = ''
+        markerWrapper.style.transformOrigin = ''
+        markerWrapper.style.zIndex = ''
+      } catch {}
       endDive()
       diveRaf = 0
     }
