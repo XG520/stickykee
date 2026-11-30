@@ -1,8 +1,11 @@
 <template>
   <Teleport to="body">
     <Transition name="im-fade">
-      <!-- 根层 fixed inset-0 但无背景：只是点击捕获层（点浮窗外即关闭），不遮蔽页面 -->
-      <div v-if="imOpen" class="fixed inset-0 z-[80]" @click="closeIm">
+      <!-- 根层 fixed inset-0 但无背景：只是点击捕获层（点浮窗外即关闭），不遮蔽页面。
+           用 pointerdown 而非 click：移动端点击底栏打开时，touchend 后会补发一次 click，
+           此时浮层已插入 DOM，click 会命中遮罩并立刻关闭，表现为「点了没反应」。
+           pointerdown 在浮层插入前已派发完，可避免这一帧误关。 -->
+      <div v-if="imOpen" class="fixed inset-0 z-[80]" @pointerdown.self="closeIm">
         <!-- 气泡浮窗：
              手机端——底部浮层，四周留边距（app 仍可见，非全屏覆盖）；
              桌面端——右上角头像下方弹出的聊天窗，固定 24rem 宽 -->
