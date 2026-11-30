@@ -1846,15 +1846,13 @@ onBeforeUnmount(() => {
 .hc-panel-enter-active { transition: opacity .16s ease, transform .16s cubic-bezier(.2,.8,.2,1); }
 .hc-panel-leave-active { transition: opacity .12s ease, transform .12s ease; }
 .hc-panel-enter-from, .hc-panel-leave-to { opacity: 0; transform: translateY(6px) scale(.98); }
-/* 添加卡片面板列表滚动条：细样式跟随主题边框色 */
+/* 添加卡片面板列表：滚动能力保留，滚动条全局隐藏 */
 .hc-panel-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: rgb(var(--c-border) / .5) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
 }
-.hc-panel-scroll::-webkit-scrollbar { width: 4px; }
-.hc-panel-scroll::-webkit-scrollbar-thumb { border-radius: 2px; background: rgb(var(--c-border) / .4); }
-.hc-panel-scroll::-webkit-scrollbar-track { background: transparent; }
+.hc-panel-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 /* 位置同步 Toast 悬浮抽屉：弹出自页头下缘滑入（带轻微上浮回落），收起反向淡出上移 */
 .hc-drawer-enter-active { transition: opacity .28s ease-out, transform .28s cubic-bezier(.21, 1.02, .73, 1); }
