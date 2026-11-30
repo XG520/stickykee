@@ -101,6 +101,7 @@ import ServerManagerSheet from '@/components/ServerManagerSheet.vue'
 import UiConfirm from '@/components/ui/UiConfirm.vue'
 import { auth, loadInstances, ui, applyBrandDisplay } from '@/store'
 import { useFullscreen } from '@/composables/useFullscreen'
+import { useDismissable } from '@/composables/useDismissable'
 import { useAutoHide } from '@/composables/useAutoHide'
 import { checkApkUpdate, downloadAndInstallApk } from '@/utils/appUpdate'
 import { startFrontendUpdateGuard } from '@/utils/frontendUpdate'
@@ -110,6 +111,8 @@ const apkUpdate = ref(null) // { version } 或 null
 const apkDownloading = ref(false)
 const apkPct = ref(0)
 function dismissApkUpdate() { apkUpdate.value = null }
+// 系统返回手势：更新弹窗打开时按返回键先关闭弹窗，而不是退出应用
+useDismissable(() => !!apkUpdate.value, dismissApkUpdate)
 function startApkUpdate() {
   if (apkDownloading.value) return
   apkDownloading.value = true

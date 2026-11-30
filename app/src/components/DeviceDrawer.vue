@@ -27,7 +27,7 @@
           <div class="flex-1 min-h-0 flex relative">
             <!-- 左：设备分组列表 -->
             <div class="flex-1 lg:flex-1 min-w-0 flex flex-col lg:max-w-sm border-r border-border/60">
-              <div class="hc-hide-bar flex-1 overflow-y-auto">
+              <div class="hc-hide-bar flex-1 overflow-y-auto" :style="safeStyle">
                 <div v-if="loading && !loadedOnce" class="py-12 text-center">
                   <span class="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin inline-block"></span>
                 </div>
@@ -80,7 +80,7 @@
                 </button>
                 <span class="text-sm text-on-surface font-medium truncate">{{ detail.display_name }}</span>
               </div>
-              <div class="hc-hide-bar flex-1 overflow-y-auto">
+              <div class="hc-hide-bar flex-1 overflow-y-auto" :style="safeStyle">
                 <div class="px-4 py-3 border-b border-border flex flex-wrap items-center gap-2">
                   <span class="hidden lg:inline-block font-body text-xs px-2.5 py-1 rounded-lg bg-surface-alt border border-border text-on-surface">{{ detail.display_name }}</span>
                   <span class="font-body text-xs px-2.5 py-1 rounded-lg bg-surface-alt border border-border text-on-surface">{{ detail.area_name || '未分配区域' }}</span>
@@ -126,6 +126,7 @@ import { store, entityStates, refreshEntities, loadRegistry, registryDevices as 
 import { isOn, isAvailable, iconFor, domainGlyph, powerOf } from '@/utils/entities'
 import { buildControls, buildServiceCall } from '@/utils/entityControls'
 import { setOptimistic, clearOptimistic, effectiveOn, applyOptimistic, setServiceOptimistic } from '@/composables/useOptimistic'
+import { useDismissable } from '@/composables/useDismissable'
 
 const emit = defineEmits(['close'])
 
@@ -313,6 +314,14 @@ function onEsc(e) {
 // 小屏（<1024px）详情为覆盖层，Esc 先返回列表再关抽屉。
 const isNarrow = ref(false)
 function onResize() { isNarrow.value = window.matchMedia('(max-width: 1023px)').matches }
+
+// 系统返回手势：详情 → 列表 → 关闭抽屉，与 Esc 行为一致
+function backClose() {
+  if (moreEntityId.value) { moreEntityId.value = ''; return }
+  if (detail.value && isNarrow.value) { detail.value = null; return }
+  close()
+}
+const { safeStyle } = useDismissable(open, backClose)
 
 onMounted(() => {
   document.addEventListener('keydown', onEsc)

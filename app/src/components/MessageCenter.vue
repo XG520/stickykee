@@ -409,6 +409,7 @@ import { isApk } from '@/utils/serverConfig'
 import { VoiceRecorder, WavRecorder, NativeWavRecorder } from '@/utils/recorder'
 import { startCall } from '@/utils/call'
 import { openEnvelope, withCrypto } from '@/utils/crypto'
+import { useDismissable } from '@/composables/useDismissable'
 import UiSelect from '@/components/ui/UiSelect.vue'
 
 // ---- 对话代理选择（智家助手会话头部下拉）----
@@ -569,6 +570,13 @@ function backToList() {
   activeUser.value = ''
   stopTTS()
 }
+
+// 系统返回手势：会话线程 → 会话列表 → 关闭浮层（与界面返回按钮一致）
+function backClose() {
+  if (threadVisible.value) { backToList(); return }
+  closeIm()
+}
+useDismissable(() => imOpen.value, backClose)
 let debriefTimer = null
 
 // ============== 微信风格表情 ==============
@@ -1415,6 +1423,10 @@ onBeforeUnmount(() => {
 <style>
 .im-fade-enter-active, .im-fade-leave-active { transition: opacity .2s ease; }
 .im-fade-enter-from, .im-fade-leave-to { opacity: 0; }
+/* 手机端底部浮层避开系统手势条（--sai-bottom 由原生壳注入） */
+@media (max-width: 639px) {
+  .im-card-in { bottom: calc(0.5rem + var(--sai-bottom)) !important; }
+}
 .im-pop-enter-active { transition: opacity .15s ease, transform .15s ease; }
 .im-pop-leave-active { transition: opacity .12s ease, transform .12s ease; }
 .im-pop-enter-from, .im-pop-leave-to { opacity: 0; transform: translateY(-4px); }

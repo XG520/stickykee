@@ -6,7 +6,8 @@
         <!-- 遮罩：点击关闭 -->
         <div class="absolute inset-0 bg-black/60" @click="closeServerSheet"></div>
 
-        <div class="relative w-full sm:max-w-md max-h-[88vh] overflow-y-auto bg-surface-alt border border-border rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl">
+        <div class="relative w-full sm:max-w-md max-h-[88vh] overflow-y-auto bg-surface-alt border border-border rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl"
+          :style="{ paddingBottom: 'calc(1.25rem + var(--sai-bottom))' }">
           <!-- 头部 -->
           <div class="flex items-center justify-between mb-1">
             <h2 class="font-headline text-on-background text-lg font-semibold">{{ view === 'list' ? '服务器地址' : (editId ? '编辑地址' : '添加服务器') }}</h2>
@@ -141,6 +142,7 @@ import {
   isApk, sheetOpen, closeServerSheet,
   loadConfig, saveConfig, genId, probe, fetchVersion, getNetworkType, switchTo,
 } from '@/utils/serverConfig'
+import { useDismissable } from '@/composables/useDismissable'
 
 const cfg = ref({ addresses: [], activeId: null, lastConnectedId: null })
 const view = ref('list')          // list | form
@@ -157,6 +159,9 @@ const busy = ref(false)
 const detecting = ref(false)
 
 const networkHint = ref('按当前网络自动选用内网/外网地址')
+
+// 系统返回手势：打开的地址簿抽屉按返回键关闭
+useDismissable(() => sheetOpen.value, closeServerSheet)
 
 watch(sheetOpen, open => {
   if (!open) return

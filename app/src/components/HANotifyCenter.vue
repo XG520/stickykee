@@ -54,9 +54,13 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import api from '@/api'
 import { store, entityList, requestEntityRefresh } from '@/store'
+import { useDismissable } from '@/composables/useDismissable'
 
 const props = defineProps({ open: { type: Boolean, default: false } })
 const emit = defineEmits(['close'])
+
+// 系统返回手势：通知面板打开时按返回键关闭，而不是误退页面/应用
+useDismissable(() => props.open, () => emit('close'))
 
 const busy = ref(false)
 // 仅在面板展开时枚举，避免常驻计算
