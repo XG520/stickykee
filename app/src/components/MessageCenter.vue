@@ -1532,16 +1532,33 @@ onBeforeUnmount(() => {
 }
 .animate-co-bounce { animation: coBounce 1.2s ease-in-out infinite; }
 
-/* 气泡浮窗进场：上浮 + 轻微放大；手机端从右下角弹出，桌面端从头像方向（右上）弹出 */
+/* 手机端：抽屉从屏幕底部整层向上滑出（bottom sheet 手感）；关闭时反向滑下 */
+@keyframes imCardUp {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+@keyframes imCardDown {
+  from { transform: translateY(0); }
+  to   { transform: translateY(100%); }
+}
+.im-card-in {
+  animation: imCardUp .3s cubic-bezier(.22, .61, .36, 1);
+}
+.im-fade-leave-active .im-card-in {
+  animation: imCardDown .2s cubic-bezier(.4, 0, 1, 1) forwards;
+}
+/* 桌面端：右上角浮窗，从头像方向弹出（上浮 + 轻微放大） */
 @keyframes imCardIn {
   from { opacity: 0; transform: translateY(12px) scale(.96); }
   to   { opacity: 1; transform: none; }
 }
-.im-card-in {
-  animation: imCardIn .22s cubic-bezier(.2, .9, .3, 1.15);
-  transform-origin: right bottom;
-}
 @media (min-width: 640px) {
-  .im-card-in { transform-origin: right top; }
+  .im-card-in {
+    animation: imCardIn .22s cubic-bezier(.2, .9, .3, 1.15);
+    transform-origin: right top;
+  }
+  .im-fade-leave-active .im-card-in {
+    animation: none;
+  }
 }
 </style>
