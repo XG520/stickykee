@@ -9,9 +9,9 @@
         <!-- 气泡浮窗：
              手机端——底部浮层，四周留边距（app 仍可见，非全屏覆盖）；
              桌面端——右上角头像下方弹出的聊天窗，固定 24rem 宽 -->
-        <div class="im-card-in absolute flex flex-col overflow-hidden bg-surface border border-border rounded-2xl shadow-2xl
-                       left-2 right-2 bottom-2 top-auto h-[78dvh]
-                       sm:left-auto sm:right-4 sm:bottom-auto sm:top-[4.5rem] sm:w-[24rem] sm:h-[min(36rem,calc(100vh-6rem))]"
+        <div class="im-card-in absolute flex flex-col overflow-hidden bg-surface border border-border rounded-t-2xl rounded-b-none shadow-2xl
+                       left-0 right-0 bottom-0 top-auto h-[78dvh]
+                       sm:left-auto sm:right-4 sm:bottom-auto sm:top-[4.5rem] sm:w-[24rem] sm:h-[min(36rem,calc(100vh-6rem))] sm:rounded-2xl"
           @click.stop>
           <!-- 会话列表面板 -->
           <div :class="['flex-1 min-h-0 flex-col bg-surface-alt/60', listVisible ? 'flex' : 'hidden']">
@@ -61,7 +61,7 @@
                   <p class="text-muted text-xs truncate font-body">{{ lastPreview(c) }}</p>
                 </div>
                 <div class="flex flex-col items-end gap-0.5 shrink-0">
-                  <span class="text-muted text-[10px] font-body">{{ fmtTime(c.last.created_at) }}</span>
+                  <span class="text-muted text-[10px] font-body">{{ fmtTime(c.last?.created_at) }}</span>
                   <span v-if="c.unread > 0" class="w-5 h-5 rounded-full bg-error text-white text-[10px] font-bold flex items-center justify-center">{{ c.unread > 9 ? '9+' : c.unread }}</span>
                 </div>
               </button>
@@ -1519,7 +1519,8 @@ onBeforeUnmount(() => {
 .im-fade-enter-from, .im-fade-leave-to { opacity: 0; }
 /* 手机端底部浮层避开系统手势条（--sai-bottom 由原生壳注入） */
 @media (max-width: 639px) {
-  .im-card-in { bottom: calc(0.5rem + var(--sai-bottom)) !important; }
+  /* 手机端贴边抽屉：左右下贴屏幕边缘，仅内边距避让手势条 */
+  .im-card-in { bottom: 0 !important; padding-bottom: var(--sai-bottom); }
 }
 .im-pop-enter-active { transition: opacity .15s ease, transform .15s ease; }
 .im-pop-leave-active { transition: opacity .12s ease, transform .12s ease; }
