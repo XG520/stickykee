@@ -406,8 +406,15 @@ func (m *Manager) Snapshot(ctx context.Context, id int64) ([]model.EntityState, 
 
 // CallCommand 对某用户的 HA WS 连接发送一条命令并返回原始 JSON 结果。
 func (m *Manager) CallCommand(ctx context.Context, id int64, typ string, payload map[string]any) ([]byte, error) {
-	_, err := m.Live(ctx, id)
-	if err != nil {
+	// id<=0 表示当前 active 实例：先解析成真实 id，否则 runtime 仍按 0 查找会误报未配置实例。
+	if id <= 0 {
+		inst, err := m.resolve(ctx, id)
+		if err != nil {
+			return nil, errNoInstance
+		}
+		id = inst.ID
+	}
+	if _, err := m.Live(ctx, id); err != nil {
 		return nil, err
 	}
 	m.mu.RLock()

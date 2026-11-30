@@ -200,11 +200,15 @@ async function loadConfig() {
   } catch { /* 后端离线静默 */ }
 }
 
+// 标记内容里的头像地址来自用户上传的 data URL 或 HA 图片接口，转义后再拼 HTML
+const escAttr = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
 function avatarHTML(mk) {
-  const pic = mk.picture ? api.pictureUrl(store.activeID, mk.entity_id) : ''
+  // 优先「关联该实体的用户自定义头像」，其次 HA 实体图片，最后首字母兜底
+  const pic = mk.avatar || (mk.picture ? api.pictureUrl(store.activeID, mk.entity_id) : '')
   const initial = (mk.name || '?').slice(0, 1)
   const bg = mk.away ? '#94a3b8' : '#22c55e'
-  const img = pic ? `<img src="${pic}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'">` : ''
+  const img = pic ? `<img src="${escAttr(pic)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'">` : ''
   return `<div style="width:38px;height:38px;border-radius:50%;overflow:hidden;border:2px solid #fff;background:${bg};box-shadow:0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-family:sans-serif;font-weight:600;font-size:16px;position:relative">${img}<span style="position:relative;z-index:0">${initial}</span></div>`
 }
 

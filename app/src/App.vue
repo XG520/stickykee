@@ -66,9 +66,10 @@
       </main>
 
       <!-- ========== APK 专用组件 ==========
-           ChatFab + MergedMessagePanel 只在 APK 移动端挂载；Web 端不受影响。 -->
+           ChatFab + 消息中心只在 APK 移动端挂载；Web 端不受影响。 -->
       <ChatFab v-if="isApk" />
-      <MergedMessagePanel v-if="isApk" @open-chat="onOpenChat" />
+      <!-- 消息中心：Teleport 到 body，仅打开时显示；两端共用，不依赖顶栏是否存在 -->
+      <MessageCenter />
 
       <!-- 移动端底部 Tab（沉浸模式 / 首页仪表盘编辑态折叠：编辑操作栏在同一位置，避免互相遮挡）。
            账本子应用使用自己的 5 位底栏，此处按路由隐藏，避免同屏出现两个底栏。
@@ -127,13 +128,13 @@ import { useRoute, useRouter } from 'vue-router'
 import TheHeader from '@/components/TheHeader.vue'
 import TheNavBar from '@/components/TheNavBar.vue'
 import MobileTabBar from '@/components/MobileTabBar.vue'
-import MergedMessagePanel from '@/components/MergedMessagePanel.vue'
 import ChatFab from '@/components/ChatFab.vue'
+import MessageCenter from '@/components/MessageCenter.vue'
 import DeviceDrawer from '@/components/DeviceDrawer.vue'
 import CallOverlay from '@/components/CallOverlay.vue'
 import ServerManagerSheet from '@/components/ServerManagerSheet.vue'
 import UiConfirm from '@/components/ui/UiConfirm.vue'
-import { auth, loadInstances, ui, applyBrandDisplay, imOpen, openIm, startDive, endDive, diveOverlay, diveStage, diveExit, startDiveExit } from '@/store'
+import { auth, loadInstances, ui, applyBrandDisplay, imOpen, openIm, startDive, endDive, diveOverlay, diveStage, diveExit, startDiveExit, startDeviceAssociation, stopDeviceAssociation, refreshUserProfiles } from '@/store'
 import { DIVE_CONFIG } from '@/utils/diveTimeline'
 import { useFullscreen } from '@/composables/useFullscreen'
 import { useDismissable } from '@/composables/useDismissable'
@@ -167,6 +168,7 @@ import { getPrefs } from '@/utils/prefs'
 const route = useRoute()
 const router = useRouter()
 let diveBackTimer = 0
+let profilesTimer = 0
 const isPublic = computed(() => !!route.meta.public)
 // 账本子应用（/inventory/finance/*）自带 5 位底栏，隐藏全局底栏。
 const hideGlobalTab = computed(() => route.path.startsWith('/inventory/finance') || !!route.meta.hideGlobalTab)
@@ -228,12 +230,19 @@ watch(
       restoreTemplates()
       // 登录后常驻自动同步：自动定位 + 自动上传传感器（无需手动）
       startAutoSync()
+      // 登录后自动关联当前账号生成的 device_tracker（失败自动重试，不阻塞页面）
+      startDeviceAssociation()
+      // 头像/设备关联可能由服务端补偿更新，定期拉取用户资料保证地图与人员信息卡及时刷新
+      if (profilesTimer) clearInterval(profilesTimer)
+      profilesTimer = setInterval(refreshUserProfiles, 60 * 1000)
       // 人接近自动亮屏（依赖环境光阴影 + 屏幕唤醒锁，不支持时返回 null）
       stopProx = startProximityScreenWake()
       // APK：登录后自动检测版本，发现新版本弹窗提示更新（每会话只检测一次）
       checkApkUpdate().then((info) => { if (info?.available) apkUpdate.value = { version: info.version } })
     } else {
       stopAutoSync() // 登出/无会话时停止自动同步
+      stopDeviceAssociation()
+      if (profilesTimer) { clearInterval(profilesTimer); profilesTimer = 0 }
       if (stopProx) { stopProx(); stopProx = null } // 释放屏幕唤醒锁
       loadAppearanceFromCache()
     }
@@ -330,13 +339,6 @@ watch(() => route.name, (name) => {
 onBeforeUnmount(() => {
   clearTimeout(fsHintTimer)
 })
-
-// ============== 聊天面板桥接（APK 合并面板 → 原 MessageCenter） ==============
-function onOpenChat(user) {
-  // 合并面板点击会话后，复用已有的 MessageCenter 打开完整聊天界面
-  openIm()
-  // 触发 MessageCenter 内部逻辑由其自身管理（已监听 imOpen ref）
-}
 </script>
 
 <style>

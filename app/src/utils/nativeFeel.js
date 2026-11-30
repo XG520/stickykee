@@ -51,6 +51,8 @@ function handleSystemBack() {
 // 因此由原生注入真实高度（--sai-*），这里在启动时再兜底读一次。
 // 注意单位：旧版 APK 注入的是物理像素，需按 devicePixelRatio 折算成 CSS px，
 // 否则页面顶部/底部会按 dpr 倍留白（约 3 倍，表现为大片空白）。
+let insetObserver = null
+
 function syncInsets() {
   const n = window.StickyKeeNative
   if (!n || typeof n.getInsetTop !== 'function') return
@@ -77,17 +79,20 @@ function syncInsets() {
     } catch { /* 原生桥不可用则保持 CSS 默认值 */ }
   }
   applyAll()
-  // 旧包：原生在页面加载/inset 变化时会直接写入物理像素，这里持续纠正回 CSS px
-  if (legacy) {
+  // 旧包：原生在页面加载/inset 变化时会直接写入物理像素，这里持续纠正回 CSS px。
+  // observer 只能有一个：syncInsets 会被 pageshow 反复调用，重复 new 会持续累积
+  // 「每个 style 变更都跑一遍 rAF」的观察者，表现为主线程越来越卡。
+  if (legacy && !insetObserver) {
     let fixing = false
-    new MutationObserver(() => {
+    insetObserver = new MutationObserver(() => {
       if (fixing) return
       fixing = true
       requestAnimationFrame(() => {
         applyAll()
         fixing = false
       })
-    }).observe(root, { attributes: true, attributeFilter: ['style'] })
+    })
+    insetObserver.observe(root, { attributes: true, attributeFilter: ['style'] })
   }
 }
 
@@ -141,8 +146,9 @@ export function initNativeFeel(router) {
   syncInsets()
   // 页面重载/切换后重新暴露返回处理器（SPA 内通常不退订，重载时需重新挂上）
   window.__hcBack = handleSystemBack
-  window.addEventListener('pageshow', syncInsets)
   if (installed) return
   installed = true
+  // 监听只注册一次：重复注册会让 pageshow 触发多份 syncInsets。
+  window.addEventListener('pageshow', syncInsets)
   document.addEventListener('pointerdown', onPointerDown, { passive: true })
 }

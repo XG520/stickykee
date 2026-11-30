@@ -549,6 +549,7 @@ const { all, hasData } = useEntities()
 
 // ================= 运行时根元素 =================
 const wrapRef = ref(null)
+let overlayObserver = null
 function cardRoot() { return wrapRef.value?.querySelector('.hc-code-card') || null }
 function surfaceEl() {
   const r = cardRoot()
@@ -569,7 +570,10 @@ onMounted(() => {
   wrapRef.value?.focus({ preventScroll: true })
   window.addEventListener('resize', syncOverlay)
   if (typeof ResizeObserver !== 'undefined' && cardRoot()) {
-    new ResizeObserver(() => syncOverlay()).observe(wrapRef.value)
+    // 观察器必须持有并在卸载时 disconnect：否则组件销毁后仍被观察目标引用，
+    // 舞台 DOM 无法回收（反复打开/关闭卡片编辑器时内存持续增长）。
+    overlayObserver = new ResizeObserver(() => syncOverlay())
+    overlayObserver.observe(wrapRef.value)
   }
 })
 function afterRender() {
@@ -1766,6 +1770,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointercancel', onResizeUp)
   window.removeEventListener('pointerup', onResizeUp)
   window.removeEventListener('resize', syncOverlay)
+  if (overlayObserver) { overlayObserver.disconnect(); overlayObserver = null }
   drag?.holder?.remove()
   drag?.guideHolder?.remove()
   resize?.layer?.remove()

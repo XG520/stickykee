@@ -182,6 +182,10 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 	// 心跳上报每次都打会把日志刷屏。
 	slog.Debug("mobile_app registration ensured", "instance", id, "device", dev.DevID, "webhook_id", reg.WebhookID)
 
+	// 自动关联：当前账号的设备在 HA 生成 device_tracker 后，自动绑定到地图/人员信息卡；
+	// 已关联或处于冷却期时直接跳过，不增加心跳负担。
+	h.maybeAssociateTracker(ctx, username, dev.DevID, id)
+
 	// 4. 按 sensor_config 过滤：仅登记/上报已启用的传感器。
 	enabled := h.enabledSensors(ctx, username, body.DeviceID)
 	if len(enabled) == 0 {

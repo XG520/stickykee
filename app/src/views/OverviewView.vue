@@ -164,7 +164,7 @@
           </div>
           <div>
             <p class="text-muted font-body text-xs">{{ s.label }}</p>
-            <p class="font-headline text-on-background font-semibold text-base" v-html="s.value"></p>
+            <p class="font-headline text-on-background font-semibold text-base">{{ s.value }}</p>
           </div>
         </div>
       </div>

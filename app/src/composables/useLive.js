@@ -1,6 +1,6 @@
 // 实时实体组合式：各卡片复用，避免重复订阅逻辑。
 import { computed } from 'vue'
-import { store, backendOnline, entityList, refreshEntities } from '@/store'
+import { store, backendOnline, entityList, refreshEntities, avatarForEntity } from '@/store'
 import { attr } from '@/utils/entities'
 
 export function useEntities() {
@@ -34,6 +34,8 @@ export function usePersonMarkers() {
         lat: Number(attr(e, 'latitude')) || null,
         lng: Number(attr(e, 'longitude')) || null,
         picture: attr(e, 'entity_picture') || '',
+        // 用户在设置里关联该实体后，地图标记优先展示其自定义头像
+        avatar: avatarForEntity(e.entity_id),
         location: attr(e, 'location_name') || attr(e, 'source') || e.state,
       }))
       .filter((m) => Number.isFinite(m.lat) && Number.isFinite(m.lng))

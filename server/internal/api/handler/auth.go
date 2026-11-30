@@ -160,11 +160,15 @@ func (h *Auth) Me(w http.ResponseWriter, r *http.Request) {
 	}
 	// 记账权限随登录态返回：管理员恒为 true；普通用户默认 false（须管理员授权）。
 	perm := ReadFinancePerm(r.Context(), h.userPrefs, u.Username)
+	// 头像与地图关联实体一并返回，避免登录后再多打一次资料接口。
+	profile := readUserProfile(r.Context(), h.userPrefs, u.Username, u.IsAdmin)
 	WriteJSON(w, 200, map[string]any{
 		"username":        u.Username,
 		"is_admin":        u.IsAdmin,
 		"finance_view":    perm.Allows(false),
 		"finance_operate": perm.Operate,
+		"avatar":          profile.Avatar,
+		"avatar_entities": profile.Entities,
 	})
 }
 
@@ -182,12 +186,15 @@ func (h *Auth) issueSession(w http.ResponseWriter, ctx context.Context, username
 	if !isAdmin {
 		perm = ReadStoredFinancePerm(ctx, h.userPrefs, username)
 	}
+	profile := readUserProfile(ctx, h.userPrefs, username, isAdmin)
 	WriteJSON(w, 200, map[string]any{
 		"token":           token,
 		"username":        username,
 		"is_admin":        isAdmin,
 		"finance_view":    perm.Allows(false),
 		"finance_operate": perm.Operate,
+		"avatar":          profile.Avatar,
+		"avatar_entities": profile.Entities,
 	})
 }
 

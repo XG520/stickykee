@@ -1,6 +1,7 @@
 ﻿package handler
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,46 @@ import (
 
 	"github.com/go-chi/chi/v5"
 )
+
+// 用户头像与地图关联实体均存于用户级偏好（user_prefs），无需改表结构。
+//   avatar            自定义头像 data URL（空串=未设置，前端回退默认图标）
+//   avatar_entities   地图关联的人/设备实体 ID 数组（标记优先展示该用户头像）
+const (
+	avatarPrefKey     = "avatar"
+	avatarEntitiesKey = "avatar_entities"
+	// maxAvatarBytes 头像 data URL 最大长度（前端已压缩到 256px，正常远小于该值）。
+	maxAvatarBytes = 512 * 1024
+)
+
+// userProfile 对外暴露的用户资料（不含任何凭据），供消息头像、地图标记与个人资料卡使用。
+type userProfile struct {
+	Username string   `json:"username"`
+	IsAdmin  bool     `json:"is_admin"`
+	Avatar   string   `json:"avatar"`
+	Entities []string `json:"entities"`
+}
+
+// validAvatarEntity 校验关联实体：仅允许 person / device_tracker 域。
+func validAvatarEntity(id string) bool {
+	domain, obj, ok := strings.Cut(id, ".")
+	return ok && obj != "" && (domain == "person" || domain == "device_tracker")
+}
+
+// readUserProfile 读取某用户的头像与关联实体（不存在时返回空值，不报错）。
+func readUserProfile(ctx context.Context, prefs *store.UserPrefs, username string, isAdmin bool) userProfile {
+	p := userProfile{Username: username, IsAdmin: isAdmin, Avatar: prefs.Get(ctx, username, avatarPrefKey), Entities: []string{}}
+	if v := prefs.Get(ctx, username, avatarEntitiesKey); v != "" {
+		var list []string
+		if json.Unmarshal([]byte(v), &list) == nil {
+			for _, id := range list {
+				if validAvatarEntity(id) {
+					p.Entities = append(p.Entities, id)
+				}
+			}
+		}
+	}
+	return p
+}
 
 // Users 处理用户管理（仅管理员可用）。
 type Users struct {
@@ -69,6 +110,84 @@ func (h *Users) List(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	WriteJSON(w, 200, out)
+}
+
+// Profiles GET /users/profiles —— 全部登录用户可读的公开资料（头像 + 地图关联实体）。
+// 消息头像、地图人员标记与个人资料卡都依赖这份数据；不返回邮箱、Token 等敏感字段。
+func (h *Users) Profiles(w http.ResponseWriter, r *http.Request) {
+	list, err := h.repo.List(r.Context())
+	if err != nil {
+		WriteErr(w, 500, "internal", err.Error())
+		return
+	}
+	out := make([]userProfile, 0, len(list))
+	for _, u := range list {
+		out = append(out, readUserProfile(r.Context(), h.userPrefs, u.Username, u.IsAdmin))
+	}
+	WriteJSON(w, 200, out)
+}
+
+// UpdateSelf PUT /users/me —— 当前登录用户修改自己的头像。
+// 设备关联（avatar_entities）由自动关联流程维护，不再接受客户端手动指定实体。
+// avatar 传空串表示清除头像。
+func (h *Users) UpdateSelf(w http.ResponseWriter, r *http.Request) {
+	username, ok := auth.User(r.Context())
+	if !ok {
+		WriteErr(w, 401, "unauthorized", "missing token")
+		return
+	}
+	var p struct {
+		Avatar *string `json:"avatar"`
+	}
+	if err := DecodeBody(r, &p); err != nil {
+		WriteErr(w, 400, "bad_request", "bad payload")
+		return
+	}
+	if p.Avatar != nil {
+		avatar := strings.TrimSpace(*p.Avatar)
+		if avatar != "" && (!strings.HasPrefix(avatar, "data:image/") || len(avatar) > maxAvatarBytes) {
+			WriteErr(w, 400, "bad_request", "avatar must be an image data URL no larger than 512KB")
+			return
+		}
+		if err := h.userPrefs.Set(r.Context(), username, avatarPrefKey, avatar); err != nil {
+			WriteErr(w, 500, "internal", err.Error())
+			return
+		}
+	}
+	isAdmin := false
+	if u, err := h.repo.GetByUsername(r.Context(), username); err == nil {
+		isAdmin = u.IsAdmin
+	}
+	profile := readUserProfile(r.Context(), h.userPrefs, username, isAdmin)
+	// 头像可能影响其他用户看到的地图标记与消息头像：广播全部在线端刷新资料。
+	if h.hb != nil {
+		if b, err := json.Marshal(map[string]any{"type": "reload", "reason": "avatar"}); err == nil {
+			h.hb.BroadcastAll(b)
+		}
+	}
+	WriteJSON(w, 200, profile)
+}
+
+// AssociateDevice POST /users/me/associate-device —— 自动关联当前账号生成的 device_tracker。
+// 登录后前端会调用；传感器上报也会在服务端补偿触发。关联成功后广播资料刷新，
+// 让地图人员标记与人员信息卡立即使用该账号头像。
+func (h *Users) AssociateDevice(w http.ResponseWriter, r *http.Request) {
+	username, ok := auth.User(r.Context())
+	if !ok {
+		WriteErr(w, 401, "unauthorized", "missing token")
+		return
+	}
+	var body struct {
+		InstanceID int64 `json:"instance_id"`
+	}
+	_ = DecodeBody(r, &body) // body 可省略；指定实例时按该实例解析，避免多实例下关联到错误的 HA
+	rep := associateUserDevices(r.Context(), h.userPrefs, h.manager, username, body.InstanceID)
+	if len(rep.EntityIDs) > 0 && h.hb != nil {
+		if b, err := json.Marshal(map[string]any{"type": "reload", "reason": "avatar"}); err == nil {
+			h.hb.BroadcastAll(b)
+		}
+	}
+	WriteJSON(w, 200, rep)
 }
 
 // Create POST /users —— 创建用户，仅管理员。

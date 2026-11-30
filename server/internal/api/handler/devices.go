@@ -257,6 +257,8 @@ func (h *Devices) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	// 同步清理该设备的传感器配置与 mobile_app 注册信息，避免残留。
 	h.clearDeviceSensors(r.Context(), username, id)
+	// 设备删除后其 device_tracker 不再属于当前账号，清理自动关联，避免地图继续挂头像。
+	clearDeviceTrackerLink(r.Context(), h.userPrefs, username, found.DevID)
 	// 尽力移除 HA 中的 mobile_app 设备（device_tracker/传感器实体随设备一并消失）；
 	// 失败不影响本地删除，结果回传前端提示。
 	haRemoved, haMsg := h.removeHADevice(r.Context(), username, found)

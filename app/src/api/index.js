@@ -31,6 +31,7 @@ async function request(method, path, body) {
     /* 空响应 */
   }
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorized(token, path)
     const code = payload?.error?.code || 'http_' + res.status
     const message = payload?.error?.message || `请求失败 (${res.status})`
     throw err(code, message, res.status)
@@ -43,6 +44,17 @@ function err(code, message, status) {
   e.code = code
   e.status = status
   return e
+}
+
+// 会话失效（token 已不在服务端：服务端换了/重置了数据库、会话过期等）：
+// 清掉本地 token 并回登录页，避免各页面持续报 401 却停留在旧界面。
+// 公开认证接口（登录/注册/状态）不触发，避免输错密码时被强制刷新。
+const PUBLIC_AUTH_PATHS = ['/auth/status', '/auth/register', '/auth/login']
+function handleUnauthorized(token, path) {
+  if (!token || PUBLIC_AUTH_PATHS.some((p) => path.startsWith(p))) return
+  sessionStorage.removeItem('hc_token')
+  localStorage.removeItem('hc_token')
+  if (!/\/login\/?$/.test(location.pathname)) location.reload()
 }
 
 // FormData 上传：不做 JSON 序列化，浏览器自动携带 multipart 边界与鉴权头。
@@ -61,6 +73,7 @@ async function postForm(path, form) {
   let payload = {}
   try { payload = await res.json() } catch { /* 空响应 */ }
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorized(token, path)
     const code = payload?.error?.code || 'http_' + res.status
     const message = payload?.error?.message || `请求失败 (${res.status})`
     throw err(code, message, res.status)
@@ -80,6 +93,7 @@ async function fetchBlob(method, path) {
     throw err('network', '无法连接到后端服务，请确认 server 已启动')
   }
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorized(token, path)
     let message = `请求失败 (${res.status})`
     try {
       const p = await res.json()
@@ -139,7 +153,7 @@ export const api = {
   updateLocation: (id, p) => api.post(insPath(id) + '/location', p),
   pictureUrl: (id, entityId) => insPath(id) + '/picture?entity=' + encodeURIComponent(entityId),
   iconUrl: (name) => '/api/v1/icons/' + encodeURIComponent(name) + '.svg',
-  iconList: () => api.get('/api/v1/icons'),
+  iconList: () => api.get('/icons'),
   getDevices: () => api.get('/devices'),
   registerDevice: (device) => api.post('/devices', device),
   renameDevice: (deviceId, name) => api.put(`/devices/${deviceId}`, { name }),
@@ -217,6 +231,11 @@ export const api = {
 
   // 用户管理（仅管理员）
   listUsers: () => api.get('/users'),
+  // 用户资料（头像 + 地图关联实体）：全部登录用户可读 / 当前用户可改自己的
+  getUserProfiles: () => api.get('/users/profiles'),
+  updateMyProfile: (b) => api.put('/users/me', b),
+  // 自动关联当前账号生成的 device_tracker（登录后调用，失败可重试；带上当前实例避免多实例误关联）
+  associateMyDevice: (instanceId) => api.post('/users/me/associate-device', { instance_id: Number(instanceId) || 0 }),
   createUser: (b) => api.post('/users', b),
   updateUser: (username, b) => api.put(`/users/${username}`, b),
   setUserMapPolicy: (username, useAdmin) => api.put(`/users/${username}/map`, { use_admin: useAdmin }),

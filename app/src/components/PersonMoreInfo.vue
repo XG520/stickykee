@@ -56,7 +56,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import api from '@/api'
-import { store, entityStates } from '@/store'
+import { store, entityStates, avatarForEntity } from '@/store'
 import { attr } from '@/utils/entities'
 import { loadAMap, getAmapKey } from '@/utils/amap'
 import { wgs84ToGcj02 } from '@/utils/gcj02'
@@ -77,7 +77,9 @@ const stateLabel = computed(() => {
 })
 const isHome = computed(() => String(entity.value?.state || '') === 'home')
 
-const picture = computed(() => (attr(entity.value, 'entity_picture') ? api.pictureUrl(store.activeID, props.entityId) : ''))
+// 头像优先级：关联该实体的用户自定义头像 > HA 实体图片 > 首字母兜底
+const linkedAvatar = computed(() => avatarForEntity(props.entityId))
+const picture = computed(() => linkedAvatar.value || (attr(entity.value, 'entity_picture') ? api.pictureUrl(store.activeID, props.entityId) : ''))
 const picFailed = ref(false)
 const initial = computed(() => (name.value || '?').slice(0, 1))
 
@@ -170,6 +172,8 @@ watch([lat, lng], () => {
   map.setCenter(p)
 })
 watch(isHome, () => { if (marker) marker.setContent(avatarHTML()) })
+// 关联用户改了头像（资料刷新）时同步刷新地图标记
+watch(picture, () => { if (marker) marker.setContent(avatarHTML()) })
 
 // ---- ESC 关闭 ----
 function escHandler(e) { if (e.key === 'Escape') emit('close') }

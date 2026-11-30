@@ -1202,6 +1202,49 @@
         </div>
       </div>
 
+      <!-- 个人头像 + 设备自动关联：头像统一用于消息、地图人员标记与首页人员信息卡 -->
+      <div class="mb-4 rounded-xl bg-background border border-border p-3">
+        <div class="flex items-start gap-3">
+          <div class="w-16 h-16 rounded-full overflow-hidden shrink-0 bg-surface-alt border border-border flex items-center justify-center">
+            <img v-if="auth.avatar" :src="auth.avatar" alt="头像" class="w-full h-full object-cover">
+            <span v-else class="material-symbols-outlined text-2xl text-muted">person</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-on-surface text-sm font-medium">头像</p>
+            <p class="text-muted text-xs mt-0.5">用于消息、地图与人员卡片</p>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" :disabled="avatarSaving" @click="avatarFileEl?.click()"
+                class="min-h-[36px] px-3 rounded-lg bg-surface-hover hover:bg-surface border border-border text-xs text-on-surface whitespace-nowrap transition-colors disabled:opacity-50 flex items-center gap-1">
+                <span class="material-symbols-outlined text-sm">upload</span> {{ auth.avatar ? '更换头像' : '上传头像' }}
+              </button>
+              <button v-if="auth.avatar" type="button" :disabled="avatarSaving" @click="removeAvatar"
+                class="min-h-[36px] px-3 rounded-lg border border-border text-xs text-error hover:bg-error/10 whitespace-nowrap transition-colors disabled:opacity-50 flex items-center gap-1">
+                <span class="material-symbols-outlined text-sm">delete</span> 移除
+              </button>
+              <span v-if="avatarMsg" class="text-xs font-body" :class="avatarErr ? 'text-error' : 'text-success'">{{ avatarMsg }}</span>
+            </div>
+            <input ref="avatarFileEl" type="file" accept="image/*" class="hidden" @change="onPickAvatar">
+          </div>
+        </div>
+
+        <!-- 设备自动关联：登录后自动把当前账号生成的 device_tracker 绑定到地图/人员信息卡 -->
+        <div class="mt-3 pt-3 border-t border-border">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-on-surface text-sm font-medium">设备自动关联</p>
+            <button v-if="deviceAssoc.status === 'error'" type="button" @click="retryDeviceAssociation"
+              class="min-h-[36px] px-3 rounded-lg border border-border text-xs text-on-surface hover:bg-surface whitespace-nowrap transition-colors flex items-center gap-1 shrink-0">
+              <span class="material-symbols-outlined text-sm">refresh</span> 重试
+            </button>
+          </div>
+          <p class="mt-1 flex items-center gap-1 text-xs leading-relaxed"
+            :class="deviceAssoc.status === 'error' ? 'text-error' : deviceAssoc.status === 'ok' ? 'text-success' : 'text-muted'">
+            <span class="material-symbols-outlined text-sm shrink-0"
+              :class="deviceAssoc.status === 'linking' ? 'animate-spin' : ''">{{ assocIcon }}</span>
+            <span>{{ assocText }}</span>
+          </p>
+        </div>
+      </div>
+
       <form id="pw-form" @submit.prevent="doChangePassword" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <input v-model="pw.oldPassword" type="password" placeholder="当前密码" autocomplete="current-password"
           class="bg-background border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors">
@@ -1595,7 +1638,7 @@ import { renderMarkdown } from '@/utils/markdown'
 import { listDevices, ensureDevice, renameDevice, deleteDevice, getDeviceId, currentDevice, readCache } from '@/utils/device'
 import { availableSensors, unavailableReason, startSensorMonitor, buildReportPayload, isNativeSensorMode } from '@/utils/sensors'
 import { showNotify, setBlackout, setScreenBrightness, setScreenWake, blackout, saveBlackoutDismiss, watchAmbientLight } from '@/utils/browserCommands'
-import { loadInstances, switchInstance, changePassword, authLogout, auth, store, backendOnline, haTokenConfigured, haTokenKnown, saveHAToken, siteName, siteNameEn, siteIcon, siteIconImg, loadSiteName, loadSiteIcon, saveSiteName as persistSiteName, saveSiteIcon as persistSiteIcon, saveSiteIconImage as persistSiteIconImage, brandDisplay, applyBrandDisplay } from '@/store'
+import { loadInstances, switchInstance, changePassword, authLogout, auth, store, backendOnline, haTokenConfigured, haTokenKnown, saveHAToken, siteName, siteNameEn, siteIcon, siteIconImg, loadSiteName, loadSiteIcon, saveSiteName as persistSiteName, saveSiteIcon as persistSiteIcon, saveSiteIconImage as persistSiteIconImage, brandDisplay, applyBrandDisplay, saveMyProfile, deviceAssoc, retryDeviceAssociation } from '@/store'
 import { applyTheme, resolveTheme, THEMES, CUSTOM_COLOR_KEYS, DEFAULT_CUSTOM_COLORS, deriveCustomVars, wcagContrast, contrastLevel, fixContrast, applyFontSize, applyIconStyle, applyBgFx, BGFX_EFFECTS } from '@/themes'
 // 主题设计师技能文档：作为 system prompt 注入 /ai/chat（Vite ?raw 原样内联，维护直接改 md 文件）
 import THEME_DESIGNER_SKILL from '@/ai/theme-designer.md?raw'
@@ -1738,6 +1781,84 @@ async function doChangePassword() {
 async function doLogout() {
   await authLogout()
   window.location.href = '/login'
+}
+
+// ---- 个人头像与地图关联实体 ----
+// 头像存后端用户偏好（data URL），上传时压缩到 256px JPEG，避免把原图塞进请求。
+const avatarFileEl = ref(null)
+const avatarSaving = ref(false)
+const avatarMsg = ref('')
+const avatarErr = ref(false)
+
+function avatarFlash(text, err = false) {
+  avatarMsg.value = text
+  avatarErr.value = err
+  setTimeout(() => { if (avatarMsg.value === text) avatarMsg.value = '' }, 3000)
+}
+
+// 自动关联状态展示（关联逻辑在 store，失败可重试，不影响页面其它操作）
+const assocIcon = computed(() => ({ linking: 'progress_activity', ok: 'check_circle', error: 'error' }[deviceAssoc.status] || 'sync'))
+const assocText = computed(() => {
+  if (deviceAssoc.status === 'linking') return '关联中…'
+  if (deviceAssoc.status === 'ok') {
+    return `${deviceAssoc.message || '已关联'}${deviceAssoc.entityIds.length ? `（${deviceAssoc.entityIds.length} 个）` : ''}`
+  }
+  if (deviceAssoc.status === 'error') return deviceAssoc.message || '关联失败，可重试'
+  return '登录后自动完成'
+})
+
+function fileToAvatarDataURL(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader()
+    fr.onerror = () => reject(new Error('读取图片失败'))
+    fr.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('图片解析失败'))
+      img.onload = () => {
+        const cv = document.createElement('canvas')
+        cv.width = cv.height = size
+        const ctx = cv.getContext('2d')
+        // 等比缩放后居中裁剪成正方形（头像统一圆形展示，避免拉伸变形）
+        const scale = Math.max(size / img.width, size / img.height)
+        const w = img.width * scale
+        const h = img.height * scale
+        ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h)
+        resolve(cv.toDataURL('image/jpeg', 0.85))
+      }
+      img.src = fr.result
+    }
+    fr.readAsDataURL(file)
+  })
+}
+
+async function onPickAvatar(e) {
+  const file = e.target.files?.[0]
+  if (avatarFileEl.value) avatarFileEl.value.value = ''
+  if (!file) return
+  if (!String(file.type || '').startsWith('image/')) { avatarFlash('请选择图片文件', true); return }
+  avatarSaving.value = true
+  try {
+    const dataUrl = await fileToAvatarDataURL(file)
+    await saveMyProfile({ avatar: dataUrl })
+    avatarFlash('头像已更新')
+  } catch (err) {
+    avatarFlash(err.message || '头像保存失败', true)
+  } finally {
+    avatarSaving.value = false
+  }
+}
+
+async function removeAvatar() {
+  if (avatarSaving.value) return
+  avatarSaving.value = true
+  try {
+    await saveMyProfile({ avatar: '' })
+    avatarFlash('头像已移除')
+  } catch (err) {
+    avatarFlash(err.message || '移除失败', true)
+  } finally {
+    avatarSaving.value = false
+  }
 }
 
 // ---- 偏好设置（对接 + 自动加载） ----
@@ -3111,8 +3232,12 @@ async function loadPrefs() {
       try { savedThemes.value = sanitizeSavedThemes(JSON.parse(data.saved_themes)) } catch { /* 忽略坏配置 */ }
     }
     if (data.animation) {
-      const m = JSON.parse(data.animation)
-      toggles.value.forEach((t) => { if (t.id in m) t.on = !!m[t.id] })
+      // 坏配置（非 JSON）不能抛出：外层 try 会把后续 map_config / barcode_config /
+      // ai_config 一并跳过，表现为设置页部分项永远回填不上。
+      try {
+        const m = JSON.parse(data.animation)
+        toggles.value.forEach((t) => { if (t.id in m) t.on = !!m[t.id] })
+      } catch { /* 忽略坏配置 */ }
     }
     if (data.wakeWord) wakeWord.value = data.wakeWord
     if (data.map_config) {

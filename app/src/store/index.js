@@ -35,6 +35,9 @@ export const auth = reactive({
   // 记账模块权限（管理员恒为 true；普通用户默认 false，须管理员授权）
   financeView: false,
   financeOperate: false,
+  // 当前用户头像（data URL，空=未设置）与地图关联实体（person/device_tracker）
+  avatar: '',
+  avatarEntities: [],
   checked: false, // 是否已执行过登录态探测
 })
 
@@ -178,6 +181,8 @@ function setAuth(u) {
   auth.isAdmin = !!u?.is_admin
   auth.financeView = !!u?.finance_view
   auth.financeOperate = !!u?.finance_operate
+  auth.avatar = u?.avatar || ''
+  auth.avatarEntities = Array.isArray(u?.avatar_entities) ? u.avatar_entities.slice() : []
   // 权限被收回时若正停留在账本页，立即退出（后端已 403，避免看到空白页）。
   // 用 stripRouteBase 换算，APK 端地址带 /apk 前缀时同样生效。
   if (!auth.financeView && typeof location !== 'undefined' && stripRouteBase(location.pathname).startsWith('/inventory/finance')) {
@@ -198,7 +203,146 @@ async function refreshAuthFromServer() {
   try {
     const { data } = await api.me()
     if (data?.username) setAuth(data)
+    await refreshUserProfiles()
   } catch { /* 忽略：以登录响应为准 */ }
+}
+
+// ---- 用户资料（头像 + 地图关联实体）----
+// username -> { username, is_admin, avatar, entities: string[] }
+// 消息头像、地图人员标记、人员信息卡统一从这里取；未关联实体的用户不影响原有展示。
+export const userProfiles = reactive({})
+let profilesInflight = null
+
+function clearUserProfiles() {
+  for (const k of Object.keys(userProfiles)) delete userProfiles[k]
+}
+
+// 拉取全部用户资料（登录态变化、头像广播、进入相关页面时调用）。
+export async function refreshUserProfiles() {
+  if (!auth.user) return []
+  if (profilesInflight) return profilesInflight
+  profilesInflight = api.getUserProfiles()
+    .then(({ data }) => {
+      const list = Array.isArray(data) ? data : []
+      clearUserProfiles()
+      for (const p of list) {
+        if (!p?.username) continue
+        userProfiles[p.username] = {
+          username: p.username,
+          is_admin: !!p.is_admin,
+          avatar: p.avatar || '',
+          entities: Array.isArray(p.entities) ? p.entities.slice() : [],
+        }
+      }
+      // 以服务端资料为准同步当前用户（管理员代改后其它端也能及时跟随）
+      const me = userProfiles[auth.user]
+      if (me) {
+        auth.avatar = me.avatar || ''
+        auth.avatarEntities = me.entities.slice()
+        // 服务端补偿关联成功（如传感器上报后才生成 device_tracker）时同步状态，
+        // 避免设置页一直停留在旧的失败提示。
+        if (deviceAssoc.status !== 'linking' && deviceAssoc.status !== 'ok' && me.entities.length) {
+          deviceAssoc.status = 'ok'
+          deviceAssoc.entityIds = me.entities.slice()
+          deviceAssoc.message = '已自动关联'
+        } else if (deviceAssoc.status === 'ok') {
+          deviceAssoc.entityIds = me.entities.slice()
+        }
+      }
+      return list
+    })
+    .catch(() => [])
+    .finally(() => { profilesInflight = null })
+  return profilesInflight
+}
+
+// 指定用户的头像（未设置返回空串，调用方回退默认图标）。
+export function avatarForUser(username) {
+  if (!username) return ''
+  return userProfiles[username]?.avatar || ''
+}
+
+// 关联实体 → 所属用户头像：地图标记 / 人员信息卡优先使用（未关联返回空串）。
+export function avatarForEntity(entityId) {
+  if (!entityId) return ''
+  for (const p of Object.values(userProfiles)) {
+    if (p.entities && p.entities.includes(entityId)) return p.avatar || ''
+  }
+  return ''
+}
+
+// 保存当前用户资料（头像；设备关联由服务端自动完成，不再手动提交实体）。
+export async function saveMyProfile(patch) {
+  const { data } = await api.updateMyProfile(patch)
+  const me = {
+    username: data?.username || auth.user,
+    is_admin: !!(data?.is_admin ?? auth.isAdmin),
+    avatar: data?.avatar || '',
+    entities: Array.isArray(data?.entities) ? data.entities : [],
+  }
+  if (me.username) userProfiles[me.username] = me
+  auth.avatar = me.avatar
+  auth.avatarEntities = me.entities.slice()
+  return me
+}
+
+// ---- 设备自动关联 ----
+// 登录后由服务端把「当前账号注册设备生成的 device_tracker」自动关联到地图/人员信息卡，
+// 无需用户手动选择设备。失败时保留状态与重试入口，不阻塞任何页面操作。
+export const deviceAssoc = reactive({ status: 'idle', message: '', entityIds: [] })
+const ASSOC_RETRY_DELAYS = [3000, 8000, 20000, 45000]
+let assocSeq = 0
+let assocTimer = 0
+
+export function startDeviceAssociation({ retry = true } = {}) {
+  if (!auth.user) return
+  const seq = ++assocSeq
+  if (assocTimer) { clearTimeout(assocTimer); assocTimer = 0 }
+  deviceAssoc.entityIds = []
+  let attempt = 0
+  const run = async () => {
+    if (seq !== assocSeq || !auth.user) return
+    attempt++
+    deviceAssoc.status = 'linking'
+    let ok = false
+    let message = ''
+    try {
+      const { data } = await api.associateMyDevice(store.activeID)
+      if (seq !== assocSeq) return
+      deviceAssoc.entityIds = Array.isArray(data?.entity_ids) ? data.entity_ids.slice() : []
+      message = data?.message || ''
+      ok = !!data?.ok
+    } catch (e) {
+      if (seq !== assocSeq) return
+      message = e?.response?.data?.error || e?.message || '自动关联失败'
+    }
+    if (ok) {
+      deviceAssoc.status = 'ok'
+      deviceAssoc.message = message || '已自动关联'
+      auth.avatarEntities = deviceAssoc.entityIds.slice()
+      refreshUserProfiles()
+      return
+    }
+    deviceAssoc.status = 'error'
+    deviceAssoc.message = message || '关联失败'
+    if (retry && attempt <= ASSOC_RETRY_DELAYS.length) {
+      assocTimer = setTimeout(run, ASSOC_RETRY_DELAYS[attempt - 1])
+    }
+  }
+  run()
+}
+
+export function stopDeviceAssociation() {
+  assocSeq++
+  if (assocTimer) { clearTimeout(assocTimer); assocTimer = 0 }
+  deviceAssoc.status = 'idle'
+  deviceAssoc.message = ''
+  deviceAssoc.entityIds = []
+}
+
+// 设置页「重试」入口：重新走一遍自动关联（含重试计划）。
+export function retryDeviceAssociation() {
+  startDeviceAssociation()
 }
 
 // 登录/注册：成功后写入 token 与用户态。
@@ -231,12 +375,20 @@ export async function authLogout() {
   // 清空 APK 原生自动记账令牌与待同步队列（避免下一个账号继承上一位的支付通知）
   resetAutoFinance()
   store.ready = false
+  // 必须显式断开实时连接：会话虽已失效，但已建立的长连接不会二次鉴权，
+  // 而客户端心跳会持续续期服务端读超时，连接不会自行断开——登出后（同一设备
+  // 换账号登录前）仍会收到上一位用户的 IM / 通话 / 实体推送。
+  if (wsTimer) { clearTimeout(wsTimer); wsTimer = null }
+  stopHeartbeat()
+  if (ws) { try { ws.close() } catch {} }
+  ws = null
   // 清掉实体缓存与本地快照/布局缓存：下一个登录用户不该看到上一位用户的数据
   snapSeen = false
   lastSeq = 0
   hydrated = false
   cachedActiveID = 0
   dropEntityStates()
+  clearUserProfiles()
   clearAll().catch(() => { /* 忽略 */ })
 }
 
@@ -245,9 +397,10 @@ export async function loadMe() {
   try {
     const { data } = await api.me()
     setAuth(data)
-    await handshake().catch(() => {})
+    await Promise.all([handshake().catch(() => {}), refreshUserProfiles()])
   } catch {
     setAuth(null)
+    clearUserProfiles()
   }
   auth.checked = true
   return auth.user
@@ -536,18 +689,26 @@ function connectWS() {
   // 本端仍能接收 reload/instances 等广播——其它端配好 token 后可被通知并立即重建，
   // 避免「必须杀进程重进」的鸡生蛋问题。
   if (ws) { stopHeartbeat(); try { ws.close() } catch {} }
+  // 待执行的退避重连定时器必须一并清掉：否则它到点会再建一条连接，
+  // 与本次新建的连接并存（重复收推送、心跳被旧回调停掉）。
+  if (wsTimer) { clearTimeout(wsTimer); wsTimer = null }
   lastSeq = 0 // 新连接会收到带 seq 的全量快照，水位从头开始
   mark('ws:connect')
-  ws = new WebSocket(wsUrl(store.activeID, getDeviceId()))
-  ws.binaryType = 'arraybuffer' // 语音中继帧为二进制，需按 ArrayBuffer 接收
-  ws.onopen = () => {
+  // 用局部变量持有本次连接：旧连接的 onclose/onerror 是异步回调，
+  // 可能晚于新连接建立才触发，只能凭身份判断，不能直接操作全局 ws。
+  const sock = new WebSocket(wsUrl(store.activeID, getDeviceId()))
+  ws = sock
+  sock.binaryType = 'arraybuffer' // 语音中继帧为二进制，需按 ArrayBuffer 接收
+  sock.onopen = () => {
+    if (ws !== sock) { try { sock.close() } catch {} return }
     backendOnline.value = true
     retry = 1
     mark('ws:open')
     measure('boot:wsOpen', 'boot:js')
     startHeartbeat()
   }
-  ws.onmessage = (ev) => {
+  sock.onmessage = (ev) => {
+    if (ws !== sock) return // 已被新连接取代的旧连接：丢弃其残留消息
     lastMsgAt = Date.now() // 任何消息（含 pong、语音帧）都续期活存
     // 语音中继帧（二进制）：直进语音管线，不按 JSON 解析
     if (ev.data instanceof ArrayBuffer) {
@@ -620,6 +781,8 @@ function connectWS() {
       // 后端已按新 token 重建 HA 连接，重连即获得全量快照，无需杀进程重进。
       else if (m.type === 'reload') {
         refreshHATokenStatus()
+        // 头像 / 地图关联实体变更：只需刷新用户资料，不重建数据通道
+        if (m.reason === 'avatar') { refreshUserProfiles(); return }
         // 记账权限变更：重新拉取登录态，前端立即隐藏/显示记账入口
         if (m.reason === 'finance_perm') loadMe()
         if (ws) { try { ws.close() } catch {} }
@@ -635,17 +798,21 @@ function connectWS() {
       else if (m.type === 'call') import('@/utils/call').then((c) => c.handleCallEvent(m))
     } catch { /* 忽略坏帧 */ }
   }
-  ws.onclose = () => {
+  sock.onclose = () => {
+    // 旧连接的 onclose 常晚于新连接建立：此时不能再动全局状态，
+    // 否则会把新连接置空、停掉其心跳，并额外再排一次重连（连接数翻倍）。
+    if (ws !== sock) return
     stopHeartbeat()
     ws = null
     // 指数退避重连（2s→4s→…→20s 封顶）
     const delay = Math.min(2 * retry, 20) * 1000
     retry = Math.min(retry * 2, 10)
     wsTimer = setTimeout(() => {
+      wsTimer = null
       if (store.ready && store.activeID > 0) connectWS()
     }, delay)
   }
-  ws.onerror = () => { try { ws.close() } catch {} }
+  sock.onerror = () => { try { sock.close() } catch {} }
 }
 
 // 回到前台立即恢复/探测连接：后台被冻结期间 WS 可能已断，
@@ -910,22 +1077,6 @@ async function notifyNewIm() {
 
 // 登录后才轮询：始终定时拉取，未登录时 quick-return。断网/无 HA token 用户据此兜底。
 setInterval(() => { if (auth.checked && auth.user) refreshIm() }, 15000)
-
-// ===== APK 移动端合并消息面板状态 =====
-// openMessagePanel(tab?: true/false): tab=true → 默认切到通知分段(有未读时优先)，tab=false → 默认聊天，不传时自动判断
-export const mergedPanelOpen = ref(false)
-export const mergedPanelTab = ref('chat') // 'chat' | 'notice'
-
-export function openMessagePanel(prefersNotice) {
-  const noticeCount = entityList.value.filter((e) => e && e.domain === 'persistent_notification').length
-  if (prefersNotice === true) mergedPanelTab.value = 'notice'
-  else if (prefersNotice === false) mergedPanelTab.value = 'chat'
-  else mergedPanelTab.value = noticeCount > 0 ? 'notice' : 'chat'
-  mergedPanelOpen.value = true
-  bumpIm() // 打开面板时刷新一次会话列表/未读
-}
-export function closeMessagePanel() { mergedPanelOpen.value = false }
-export function toggleMessagePanel() { mergedPanelOpen.value = !mergedPanelOpen.value }
 
 // ===== APK 空间俯冲转场（地图 ↔ 户型图） =====
 export const diveActive = ref(false)

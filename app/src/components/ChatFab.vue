@@ -2,7 +2,7 @@
   <!-- 全屏态悬浮聊天入口：仅 APK 移动端全屏（ui.immersive=true）时显示 -->
   <button
     v-if="isApk && ui.immersive"
-    @click="openMessagePanel()"
+    @click="openIm()"
     aria-label="消息与通知，{{ totalUnread }} 条未读"
     class="fixed right-4 bottom-20 z-[60] w-14 h-14 rounded-full bg-accent text-on-accent
            flex items-center justify-center shadow-lg shadow-accent/30 border-2 border-surface
@@ -20,7 +20,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { ui, imUnread, entityList, openMessagePanel } from '@/store'
+import { ui, imUnread, entityList, openIm } from '@/store'
 import { isApk } from '@/utils/serverConfig'
 
 const notifyUnread = computed(() =>

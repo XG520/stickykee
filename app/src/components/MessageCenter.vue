@@ -13,7 +13,7 @@
           <!-- 会话列表面板 -->
           <div :class="['flex-1 min-h-0 flex-col bg-surface-alt/60', listVisible ? 'flex' : 'hidden']">
             <div class="flex items-center justify-between px-4 py-3 border-b border-border">
-              <h2 class="font-headline text-on-background font-semibold text-base">消息与共享</h2>
+              <h2 class="font-headline text-on-background font-semibold text-base">{{ isApk ? '消息与通知' : '消息与共享' }}</h2>
               <button @click="closeIm" title="关闭" class="w-10 h-10 rounded-full hover:bg-surface flex items-center justify-center text-muted hover:text-on-surface transition-colors">
                 <span class="material-symbols-outlined">close</span>
               </button>
@@ -29,7 +29,10 @@
                 <button v-for="u in candidates" :key="u"
                   @click="startChat(u)"
                   class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-surface-hover text-sm text-on-surface transition-colors text-left">
-                  <span class="material-symbols-outlined text-accent text-base">account_circle</span> {{ u }}
+                  <span class="w-6 h-6 rounded-full overflow-hidden shrink-0 flex items-center justify-center bg-surface-alt border border-border">
+                    <img v-if="avatarForUser(u)" :src="avatarForUser(u)" alt="" class="w-full h-full object-cover">
+                    <span v-else class="material-symbols-outlined text-accent text-base">account_circle</span>
+                  </span> {{ u }}
                 </button>
                 <p v-if="!candidates.length" class="px-3 py-2 text-xs text-muted font-body">没有可聊天的用户</p>
               </div>
@@ -41,8 +44,12 @@
                 @click="openConv(c.user)"
                 class="w-full flex items-center gap-3 px-4 py-3 hover:bg-surface-hover/70 transition-colors text-left border-b border-border/50"
                 :class="activeUser === c.user ? 'bg-surface-hover/70' : ''">
-                <span class="material-symbols-outlined text-xl shrink-0"
-                  :class="c.user === ASSISTANT ? 'text-primary' : 'text-accent'">{{ c.user === ASSISTANT ? 'smart_toy' : 'account_circle' }}</span>
+                <span v-if="c.user === ASSISTANT" class="material-symbols-outlined text-xl shrink-0 text-primary">smart_toy</span>
+                <span v-else-if="c.user === NOTIFY" class="material-symbols-outlined text-xl shrink-0 text-primary">notifications</span>
+                <span v-else class="w-9 h-9 rounded-full overflow-hidden shrink-0 flex items-center justify-center bg-surface-alt border border-border">
+                  <img v-if="avatarForUser(c.user)" :src="avatarForUser(c.user)" alt="" class="w-full h-full object-cover">
+                  <span v-else class="material-symbols-outlined text-accent text-xl">account_circle</span>
+                </span>
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center justify-between">
                     <p class="text-on-surface text-sm font-medium truncate">{{ displayName(c.user) }}</p>
@@ -61,13 +68,47 @@
 
           <!-- 消息线程 -->
           <div :class="['flex-1 min-h-0 flex-col min-w-0', threadVisible ? 'flex' : 'hidden']">
-            <template v-if="activeUser">
+            <!-- 系统通知：作为普通会话展示，不再单独分 Tab -->
+            <template v-if="isNotifyThread">
               <div class="flex items-center gap-2 px-4 py-3 border-b border-border">
                 <button @click="backToList" title="返回会话列表" class="w-10 h-10 rounded-full -ml-1 hover:bg-surface-hover flex items-center justify-center text-muted hover:text-on-surface transition-colors shrink-0">
                   <span class="material-symbols-outlined">arrow_back</span>
                 </button>
-                <span class="material-symbols-outlined text-lg"
-                  :class="isAssistant ? 'text-primary' : 'text-accent'">{{ isAssistant ? 'smart_toy' : 'account_circle' }}</span>
+                <span class="material-symbols-outlined text-lg text-primary">notifications</span>
+                <h3 class="text-on-background font-semibold text-sm truncate flex-1">系统通知</h3>
+                <button v-if="notes.length" @click="readAllNotices" class="text-xs text-primary font-medium shrink-0">全部已读</button>
+              </div>
+              <div class="flex-1 overflow-y-auto px-4 py-3 space-y-2 bg-background/40">
+                <div v-for="n in notes" :key="n.entity_id" class="rounded-xl border border-border bg-surface-alt p-3">
+                  <div class="flex items-start gap-2">
+                    <span class="material-symbols-outlined text-primary text-lg shrink-0">campaign</span>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-sm font-medium text-on-surface break-words">{{ titleOf(n) }}</p>
+                      <p class="mt-0.5 text-xs text-muted whitespace-pre-wrap break-words">{{ messageOf(n) }}</p>
+                      <p class="mt-1 text-[10px] text-muted font-body">{{ timeOf(n) }}</p>
+                    </div>
+                    <button @click="dismissNotice(n)" title="清除通知" class="w-7 h-7 rounded-full hover:bg-surface flex items-center justify-center text-muted hover:text-on-surface transition-colors shrink-0">
+                      <span class="material-symbols-outlined text-sm">close</span>
+                    </button>
+                  </div>
+                </div>
+                <div v-if="!notes.length" class="flex flex-col items-center py-10 text-center">
+                  <span class="material-symbols-outlined text-4xl text-muted opacity-40 mb-2">notifications_off</span>
+                  <p class="text-xs text-muted font-body">暂无系统通知</p>
+                </div>
+              </div>
+            </template>
+
+            <template v-else-if="activeUser">
+              <div class="flex items-center gap-2 px-4 py-3 border-b border-border">
+                <button @click="backToList" title="返回会话列表" class="w-10 h-10 rounded-full -ml-1 hover:bg-surface-hover flex items-center justify-center text-muted hover:text-on-surface transition-colors shrink-0">
+                  <span class="material-symbols-outlined">arrow_back</span>
+                </button>
+                <span v-if="isAssistant" class="material-symbols-outlined text-lg text-primary">smart_toy</span>
+                <span v-else class="w-7 h-7 rounded-full overflow-hidden shrink-0 flex items-center justify-center bg-surface-alt border border-border">
+                  <img v-if="avatarForUser(activeUser)" :src="avatarForUser(activeUser)" alt="" class="w-full h-full object-cover">
+                  <span v-else class="material-symbols-outlined text-accent text-lg">account_circle</span>
+                </span>
                 <h3 class="text-on-background font-semibold text-sm truncate">{{ displayName(activeUser) }}</h3>
                 <!-- TTS 朗读引擎快选（仅智家助手）：读写当前运行环境对应的偏好键，与设置页格式一致 -->
                 <UiSelect v-if="isAssistant" v-model="ttsSel" @change="saveTTS" @click.stop
@@ -96,7 +137,12 @@
                       {{ m.from === auth.user ? '你撤回了一条消息' : `${m.from} 撤回了一条消息` }}
                     </p>
                   </div>
-                  <div v-else class="flex group" :class="m.from === auth.user ? 'justify-end' : 'justify-start'">
+                  <div v-else class="flex group items-end gap-2" :class="m.from === auth.user ? 'justify-end' : 'justify-start'">
+                  <!-- 对方（含助手）头像：用户自定义头像优先，未设置回退默认图标 -->
+                  <span v-if="m.from !== auth.user" class="shrink-0 w-7 h-7 rounded-full overflow-hidden bg-surface-alt border border-border flex items-center justify-center">
+                    <img v-if="avatarForUser(m.from)" :src="avatarForUser(m.from)" alt="" class="w-full h-full object-cover">
+                    <span v-else class="material-symbols-outlined text-base" :class="m.from === ASSISTANT ? 'text-primary' : 'text-accent'">{{ m.from === ASSISTANT ? 'smart_toy' : 'account_circle' }}</span>
+                  </span>
                   <!-- 共享卡片 -->
                   <div v-if="m.type === 'share'" class="max-w-[85%] sm:max-w-[300px] w-full">
                     <div class="rounded-xl border border-border bg-surface-alt p-3 shadow-sm">
@@ -206,6 +252,11 @@
                     class="self-center w-7 h-7 rounded-full text-muted hover:text-error hover:bg-error/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all shrink-0">
                     <span class="material-symbols-outlined text-sm">undo</span>
                   </button>
+                  <!-- 自己的头像 -->
+                  <span v-if="m.from === auth.user" class="shrink-0 w-7 h-7 rounded-full overflow-hidden bg-primary/15 border border-primary/30 flex items-center justify-center">
+                    <img v-if="auth.avatar" :src="auth.avatar" alt="" class="w-full h-full object-cover">
+                    <span v-else class="material-symbols-outlined text-primary text-base">person</span>
+                  </span>
                   </div>
                 </template>
                 <p v-if="!messages.length" class="text-muted text-center text-xs py-8 font-body">{{ isAssistant ? '向智家助手提问，如：打开客厅灯、今天天气怎样' : '没有消息，打个招呼吧' }}</p>
@@ -279,7 +330,10 @@
                       class="w-full flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-surface-hover text-sm text-on-surface transition-colors text-left">
                       <span class="w-5 h-5 rounded-md border flex items-center justify-center text-[10px]"
                         :class="groupSel[u] ? 'bg-primary border-primary text-on-primary' : 'border-border text-transparent'">check</span>
-                      <span class="material-symbols-outlined text-accent text-base">account_circle</span> {{ u }}
+                      <span class="w-6 h-6 rounded-full overflow-hidden shrink-0 flex items-center justify-center bg-surface-alt border border-border">
+                        <img v-if="avatarForUser(u)" :src="avatarForUser(u)" alt="" class="w-full h-full object-cover">
+                        <span v-else class="material-symbols-outlined text-accent text-base">account_circle</span>
+                      </span> {{ u }}
                     </button>
                   </div>
                 </Transition>
@@ -401,7 +455,7 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import api from '@/api'
-import { auth, imOpen, imRefresher, imConversations, closeIm, bumpIm, store, entityStates, requestEntityRefresh, refreshIm, dashboardRev } from '@/store'
+import { auth, imOpen, imRefresher, imConversations, closeIm, bumpIm, store, entityList, entityStates, requestEntityRefresh, refreshIm, dashboardRev, avatarForUser, refreshUserProfiles } from '@/store'
 import { dashboardCardCount, layoutKey, layoutKeyFor } from '@/utils/dashboard'
 import { getDeviceId } from '@/utils/device'
 import { getPrefs, putPrefs, invalidate } from '@/utils/prefs'
@@ -524,20 +578,54 @@ async function saveTTS() {
 
 // ASSISTANT 与后端保留虚拟用户名一致（handler.AssistantUser）。
 const ASSISTANT = 'ha-assistant'
+// 系统通知伪会话：与普通会话同级展示（微信「服务通知」式），不再单独分 Tab
+const NOTIFY = '__notify__'
 const isAssistant = computed(() => activeUser.value === ASSISTANT)
-function displayName(u) { return u === ASSISTANT ? '智家助手' : u }
+const isNotifyThread = computed(() => activeUser.value === NOTIFY)
+function displayName(u) {
+  if (u === ASSISTANT) return '智家助手'
+  if (u === NOTIFY) return '系统通知'
+  return u
+}
+
+// HA 持久通知：作为系统通知会话的内容来源
+const notes = computed(() =>
+  entityList.value.filter((e) => e && e.domain === 'persistent_notification')
+)
+function titleOf(n) { return String(n.attributes?.title || n.friendly_name || String(n.entity_id).split('.')[1] || '通知') }
+function messageOf(n) { return String(n.attributes?.message ?? n.state ?? '') }
+function timeOf(n) {
+  const t = n.last_updated || n.last_changed || ''
+  return t ? String(t).slice(5, 16).replace('T', ' ') : ''
+}
+function nid(n) { return String(n.attributes?.notification_id || String(n.entity_id).split('.')[1] || '') }
+async function dismissNotice(n) {
+  try {
+    await api.callService(store.activeID, {
+      domain: 'persistent_notification',
+      service: 'dismiss',
+      service_data: { notification_id: nid(n) },
+    })
+    requestEntityRefresh(300)
+  } catch { /* 静默失败 */ }
+}
+function readAllNotices() { notes.value.forEach((n) => dismissNotice(n)) }
 
 // convList 会话列表：智家助手固定置顶——后端已有历史则展示真实条目（含未读），
-// 否则补一条占位，保证入口常显。
+// 否则补一条占位，保证入口常显；系统通知紧跟在助手之后。
 const convList = computed(() => {
   const list = Array.isArray(conversations.value) ? conversations.value : []
   const ex = list.find((c) => c.user === ASSISTANT)
-  const rest = list.filter((c) => c.user !== ASSISTANT)
+  const rest = list.filter((c) => c.user !== ASSISTANT && c.user !== NOTIFY)
   const head = ex || {
     user: ASSISTANT, unread: 0, pending: 0,
     last: { type: 'text', content: '问天气 · 控设备 · 聊家常' },
   }
-  return [head, ...rest]
+  const notify = {
+    user: NOTIFY, unread: notes.value.length, pending: 0,
+    last: notes.value.length ? { type: 'notice', content: titleOf(notes.value[0]) } : null,
+  }
+  return [head, notify, ...rest]
 })
 
 const conversations = imConversations
@@ -768,6 +856,7 @@ function fmtTime(s) {
 
 function lastPreview(c) {
   if (c.last?.status === 'recalled') return '消息已撤回'
+  if (c.last?.type === 'notice') return c.last.content || '系统通知'
   if (c.last?.type === 'share') return `🖥 ${c.card_count || '?'} 张卡片的仪表盘 · ${shareLabel(c.last.status)}`
   if (c.last?.type === 'device') {
     const name = c.last.device?.name || c.last.device?.entity_id || '设备'
@@ -1267,6 +1356,7 @@ function scrollBottom() {
 async function openConv(user) {
   activeUser.value = user
   showPicker.value = false
+  if (user === NOTIFY) return // 系统通知没有消息线程，直接展示通知列表
   if (user === ASSISTANT) { voiceMode.value = false; loadAgents(); loadHaTts(); loadTTS() } // 首次打开助手会话时拉取代理/朗读引擎
   await loadMessages(user)
   // 进入会话时把 lastSpokenId 设为已有最后一条助手消息 id，避免朗读历史
@@ -1409,6 +1499,7 @@ watch(imOpen, async (open) => {
 
 onMounted(async () => {
   await loadCandidates()
+  refreshUserProfiles() // 会话/消息头像：拉取一次用户资料（失败静默，回退默认图标）
   bumpIm()
 })
 onBeforeUnmount(() => {

@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 	"time"
 
 	"stickykee/server/internal/auth"
@@ -27,7 +31,12 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
-	r.Use(middleware.Logger)
+	// 日志格式化器做了 token 脱敏：WebSocket 无法带 Header，会话 token 只能走 query，
+	// chi 默认 Logger 会把完整 RequestURI（含 ?token=...）写进日志，等于把登录令牌
+	// 落到容器 stdout 与反向代理访问日志里。这里只对 token 参数打码，其余格式不变。
+	r.Use(middleware.RequestLogger(redactingLogFormatter{
+		inner: &middleware.DefaultLogFormatter{Logger: log.New(os.Stdout, "", log.LstdFlags)},
+	}))
 	r.Use(middleware.Recoverer)
 	// 诊断开关：无会话时仅为一次原子判断，不做任何日志记录。
 	r.Use(diagRecorder)
@@ -333,6 +342,12 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			// 用户管理（仅管理员可用，handler 内部校验）
 			r.Route("/users", func(r chi.Router) {
 				r.Get("/", users.List)
+				// 公开资料（头像 + 地图关联实体）：全部登录用户可读，供消息头像与地图标记使用
+				r.Get("/profiles", users.Profiles)
+				// 当前用户自助改头像 / 地图关联实体（不要求管理员）
+				r.Put("/me", users.UpdateSelf)
+				// 自动关联当前账号生成的 device_tracker（登录后 / 传感器上报后触发）
+				r.Post("/me/associate-device", users.AssociateDevice)
 				r.Post("/", users.Create)
 				r.Put("/{username}", users.Update)
 				r.Put("/{username}/map", users.SetMapPolicy)
@@ -359,6 +374,41 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 
 // wsPath 前端实时通道路径。
 const wsPath = "/api/v1/ws"
+
+// redactingLogFormatter 包装 chi 默认日志格式化器，把 URL 查询串里的会话 token 打码。
+// 仅在确实含 token 参数时克隆请求，其余请求走原路径，格式与默认日志完全一致。
+type redactingLogFormatter struct{ inner middleware.LogFormatter }
+
+func (f redactingLogFormatter) NewLogEntry(r *http.Request) middleware.LogEntry {
+	if !strings.Contains(r.RequestURI, "token=") {
+		return f.inner.NewLogEntry(r)
+	}
+	rr := r.Clone(r.Context())
+	if rr.URL != nil {
+		u := *rr.URL
+		u.RawQuery = redactTokenQuery(u.RawQuery)
+		rr.URL = &u
+		rr.RequestURI = u.RequestURI()
+	}
+	return f.inner.NewLogEntry(rr)
+}
+
+// redactTokenQuery 把查询串中的 token 值替换为 redacted；解析失败时整串丢弃（宁可不记录）。
+func redactTokenQuery(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return ""
+	}
+	for _, k := range []string{"token", "access_token"} {
+		if q.Has(k) {
+			q.Set(k, "redacted")
+		}
+	}
+	return q.Encode()
+}
 
 // timeoutExceptWS 给普通请求套请求超时，跳过 WebSocket 长连接。
 // chi 的 Timeout 在 handler 返回时若已超过时限会补写 504：对 /ws 而言 handler

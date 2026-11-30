@@ -35,7 +35,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ui, imUnread, entityList, openMessagePanel } from '@/store'
+import { ui, imUnread, entityList, openIm } from '@/store'
 import { haptic } from '@/utils/nativeFeel'
 import { isApk } from '@/utils/serverConfig'
 
@@ -95,7 +95,7 @@ function fillStyle(item) {
 function handleClick(item) {
   haptic('light')
   if (isApk && item.isMessage) {
-    openMessagePanel(totalUnread.value > 0)
+    openIm()
     return
   }
   if (item.to) router.push(item.to)

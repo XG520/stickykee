@@ -28,9 +28,10 @@
           <span v-if="notifyCount > 0"
             class="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-error text-white text-[10px] font-semibold flex items-center justify-center">{{ notifyCount > 9 ? '9+' : notifyCount }}</span>
         </button>
-        <button @click="toggleIm" title="聊天与共享（消息中心）"
+        <button @click="toggleIm" :title="`聊天与共享（${auth.user || '消息'}）`"
           class="relative w-10 h-10 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center hover:bg-primary/30 transition-colors duration-200">
-          <span class="material-symbols-outlined text-primary text-sm">person</span>
+          <img v-if="auth.avatar" :src="auth.avatar" alt="" class="w-full h-full rounded-full object-cover">
+          <span v-else class="material-symbols-outlined text-primary text-sm">person</span>
           <span v-if="imUnread > 0"
             class="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-error text-white text-[10px] font-semibold flex items-center justify-center">{{ imUnread > 99 ? '99+' : imUnread }}</span>
         </button>
@@ -46,7 +47,6 @@
     <span class="material-symbols-outlined text-sm">cloud_off</span>
     后端不可达，实时数据已暂停 · 请检查后端服务与网络
   </div>
-  <MessageCenter />
   <HANotifyCenter :open="notifyOpen" @close="notifyOpen = false" />
   </div>
 </template>
@@ -55,7 +55,6 @@
 import { ref, computed } from 'vue'
 import { auth, authLogout, imUnread, toggleIm, entityList, siteName, siteNameEn, backendOnline, brandDisplay } from '@/store'
 import { useFullscreen } from '@/composables/useFullscreen'
-import MessageCenter from './MessageCenter.vue'
 import HANotifyCenter from './HANotifyCenter.vue'
 import SiteIcon from './SiteIcon.vue'
 

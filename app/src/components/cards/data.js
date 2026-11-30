@@ -5,7 +5,7 @@
 import { attr, numVal, isOn, iconFor, domainGlyph, domainColorCls } from '@/utils/entities'
 import { buildControls, renderControlsHtml } from '@/utils/entityControls'
 import api from '@/api'
-import { store, registryDevices, registryLoaded, entityStates } from '@/store'
+import { store, registryDevices, registryLoaded, entityStates, avatarForEntity } from '@/store'
 
 // Tailwind 类 → 十六进制色值（模板内联样式与 --hc-color 使用）
 const hex = {
@@ -383,9 +383,11 @@ function actionData(entity, hasData) {
   return { ...b, runSvc: runSvcMap[entity.domain] || entity.domain + '.turn_on', stateText: String(entity.state) }
 }
 
-// 人员头像片段：自定义图 > HA 实体头像 > 默认人形图标（人员位置 / 人员信息卡共用）
+// 人员头像片段：卡片自定义图 > 关联用户头像 > HA 实体头像 > 默认人形图标（人员位置 / 人员信息卡共用）
 function personAvatarHtml(main, custom) {
   if (custom) return `<img class="avatar" src="${escHtml(custom)}" referrerpolicy="no-referrer" alt="">`
+  const linked = main ? avatarForEntity(main.entity_id) : ''
+  if (linked) return `<img class="avatar" src="${escHtml(linked)}" referrerpolicy="no-referrer" alt="">`
   const pic = attr(main, 'entity_picture')
   if (pic && String(pic).startsWith('/api/')) {
     return `<img class="avatar" src="${api.pictureUrl(store.activeID, main.entity_id)}" referrerpolicy="no-referrer" alt="">`
@@ -413,16 +415,8 @@ function personData(entities, hasData, ctx) {
   const home = !['away', 'not_home', 'none'].includes(String(main.state).toLowerCase())
   const s = String(main.state).toLowerCase()
   const label = s === 'home' ? '在家' : (s === 'away' || s === 'not_home') ? '离家' : String(main.state)
-  const pic = attr(main, 'entity_picture')
   const custom = ctx?.card?.avatar
-  let avatarHtml
-  if (custom) {
-    avatarHtml = `<img class="avatar" src="${escHtml(custom)}" referrerpolicy="no-referrer" alt="">`
-  } else if (pic && String(pic).startsWith('/api/')) {
-    avatarHtml = `<img class="avatar" src="${api.pictureUrl(store.activeID, main.entity_id)}" referrerpolicy="no-referrer" alt="">`
-  } else {
-    avatarHtml = `<div class="avatar-f"><span class="material-symbols-outlined" style="font-size:18px">person</span></div>`
-  }
+  const avatarHtml = personAvatarHtml(main, custom)
   let detail = '—'
   if (main.domain === 'zone') {
     const r = numVal(attr(main, 'radius'))

@@ -43,8 +43,12 @@ func WriteErr(w http.ResponseWriter, status int, code, message string) {
 	_ = json.NewEncoder(w).Encode(envelope{Error: &errBody{Code: code, Message: message}})
 }
 
-// DecodeBody 解析请求体。
+// maxDecodeBodyBytes 单个 JSON 请求体上限。远高于现有业务最大载荷
+// （账单 CSV 导入 16MB、图片识别 base64 约 10MB），只用于阻断超大请求占满内存。
+const maxDecodeBodyBytes = 32 << 20
+
+// DecodeBody 解析请求体（带大小上限）。
 func DecodeBody(r *http.Request, dst any) error {
 	defer r.Body.Close()
-	return json.NewDecoder(r.Body).Decode(dst)
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxDecodeBodyBytes)).Decode(dst)
 }
