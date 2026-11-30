@@ -80,11 +80,15 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import api from '@/api'
 import { store, entityStates } from '@/store'
 import { iconFor, domainGlyph, attr } from '@/utils/entities'
+import { useBackClose } from '@/composables/useDismissable'
 
 const props = defineProps({
   entityId: { type: String, required: true },
 })
 const emit = defineEmits(['close'])
+
+// 挂载型弹层：系统返回手势优先关闭本面板
+useBackClose(() => emit('close'))
 
 const entity = computed(() => entityStates[props.entityId] || null)
 const name = computed(() => entity.value?.friendly_name || props.entityId)

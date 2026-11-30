@@ -39,6 +39,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted } from 'vue'
+import { useDismissable } from '@/composables/useDismissable'
 
 const props = defineProps({
   title: { type: String, default: '' },
@@ -60,6 +61,9 @@ const sizeCls = computed(() => ({
 
 function close() { emit('close') }
 function onBackdrop() { if (props.dismissable) close() }
+
+// 系统返回手势：与 ESC/遮罩一致，仅在 dismissable 时关闭（非可关闭弹窗不吞掉返回）
+useDismissable(() => props.dismissable, close)
 
 function escHandler(e) {
   if (e.key === 'Escape' && props.dismissable) {

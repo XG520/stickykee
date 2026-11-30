@@ -351,6 +351,7 @@ import { useChunkedRender } from '@/composables/useChunkedRender'
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
 import ItemEditorDialog from '@/components/inventory/ItemEditorDialog.vue'
 import { reminderAvailable as canReminder, loadReminderPref, applyReminder } from '@/utils/stockReminder'
+import { useDismissable } from '@/composables/useDismissable'
 
 const router = useRouter()
 const route = useRoute()
@@ -397,6 +398,11 @@ const locManager = ref(false)
 const newLocName = ref('')
 const newLocKind = ref('fridge')
 const locError = ref('')
+
+// 页面内三个弹层：系统返回手势按打开顺序依次关闭（物品详情 / 位置管理 / 盘点）
+useDismissable(() => !!detailItem.value, () => { detailItem.value = null })
+useDismissable(() => locManager.value, () => { locManager.value = false })
+useDismissable(() => stocktakeOpen.value, () => { stocktakeOpen.value = false })
 
 let queryTimer = null
 

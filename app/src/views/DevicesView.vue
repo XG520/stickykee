@@ -316,10 +316,13 @@ import { setOptimistic, clearOptimistic, effectiveOn, applyOptimistic, setServic
 import EntityMoreInfo from '@/components/EntityMoreInfo.vue'
 import EntityIcon from '@/components/EntityIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import { useDismissable } from '@/composables/useDismissable'
 
 const filter = ref('all')
 const keyword = ref('')
 const detail = ref(null)
+// 设备详情抽屉：系统返回手势优先关闭抽屉，而不是返回上一页
+useDismissable(() => !!detail.value, () => { detail.value = null })
 const showUnassigned = ref(true)
 // 被折叠的房间 id 集合
 const collapsedRooms = ref(new Set())

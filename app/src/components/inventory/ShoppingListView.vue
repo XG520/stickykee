@@ -130,6 +130,7 @@ import { onMounted, reactive, ref } from 'vue'
 import api from '@/api'
 import { store } from '@/store'
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
+import { useDismissable } from '@/composables/useDismissable'
 
 const emit = defineEmits(['changed'])
 
@@ -141,6 +142,8 @@ const loading = ref(false)
 const error = ref('')
 
 const purchaseItem = ref(null)
+// 入库弹层：系统返回手势优先关闭浮层
+useDismissable(() => !!purchaseItem.value, () => { purchaseItem.value = null })
 const locations = ref([])
 const purchasing = ref(false)
 const purchaseError = ref('')

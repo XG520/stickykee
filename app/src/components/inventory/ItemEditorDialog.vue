@@ -159,6 +159,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import api from '@/api'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import CategoryPickerDialog from './CategoryPickerDialog.vue'
+import { useDismissable } from '@/composables/useDismissable'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -231,6 +232,9 @@ watch(() => props.initial, (v) => {
 function close() {
   emit('update:modelValue', false)
 }
+
+// 系统返回手势优先关闭本弹层（分类选择器挂在本层之上，会先响应）
+useDismissable(() => !!props.modelValue, close)
 
 async function save() {
   if (!form.name.trim()) {

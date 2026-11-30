@@ -380,6 +380,7 @@ import FinanceHeader from '@/components/finance/FinanceHeader.vue'
 import { financeMonth, financeVersion, shiftFinanceMonth } from '@/store/finance'
 import { currentMonth, money, monthText, pad2, payMethodLabel } from '@/utils/finance'
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
+import { useDismissable } from '@/composables/useDismissable'
 
 defineOptions({ name: 'FinanceChartsView' })
 
@@ -781,6 +782,8 @@ watch(financeMonth, () => {
 
 const PAGE_SIZE = 20
 const detail = ref(null)
+// 明细弹窗：系统返回手势优先关闭浮层
+useDismissable(() => !!detail.value, () => closeDetail())
 const detailBody = ref(null)
 let detailToken = 0
 

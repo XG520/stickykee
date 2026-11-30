@@ -123,6 +123,7 @@
 import { ref, computed } from 'vue'
 import DeviceIconRenderer from './DeviceIconRenderer.vue'
 import { ICON_CHOICES, compressImage } from '@/utils/floorplanDoc'
+import { useBackClose } from '@/composables/useDismissable'
 
 const props = defineProps({
   device: { type: Object, required: true },  // 文档中的放置项（响应式）
@@ -130,6 +131,9 @@ const props = defineProps({
   name: { type: String, default: '' },
 })
 const emit = defineEmits(['close', 'delete'])
+
+// 挂载型弹层：系统返回手势优先关闭本设置面板
+useBackClose(() => emit('close'))
 
 // 破坏性操作需确认
 function onDelete() {

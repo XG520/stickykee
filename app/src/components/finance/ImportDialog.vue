@@ -111,6 +111,7 @@
 import { computed, ref, watch } from 'vue'
 import api from '@/api'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import { useDismissable } from '@/composables/useDismissable'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -146,6 +147,9 @@ function money(cents) {
 function close() {
   emit('update:modelValue', false)
 }
+
+// 系统返回手势优先关闭本弹层
+useDismissable(() => !!props.modelValue, close)
 
 function reset() {
   fileName.value = ''

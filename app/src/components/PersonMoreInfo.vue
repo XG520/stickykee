@@ -60,11 +60,15 @@ import { store, entityStates, avatarForEntity } from '@/store'
 import { attr } from '@/utils/entities'
 import { loadAMap, getAmapKey } from '@/utils/amap'
 import { wgs84ToGcj02 } from '@/utils/gcj02'
+import { useBackClose } from '@/composables/useDismissable'
 
 const props = defineProps({
   entityId: { type: String, required: true },
 })
 const emit = defineEmits(['close'])
+
+// 挂载型弹层：系统返回手势优先关闭本面板
+useBackClose(() => emit('close'))
 
 const entity = computed(() => entityStates[props.entityId] || null)
 const name = computed(() => entity.value?.friendly_name || props.entityId)

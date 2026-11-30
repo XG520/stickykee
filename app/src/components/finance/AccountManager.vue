@@ -239,6 +239,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import api from '@/api'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { confirmAction } from '@/composables/useConfirm'
+import { useDismissable } from '@/composables/useDismissable'
 import { toast } from '@/utils/browserCommands'
 import {
   autoFinanceStatus,
@@ -322,6 +323,9 @@ function money(cents) {
 function close() {
   emit('update:modelValue', false)
 }
+
+// 系统返回手势优先关闭本弹层
+useDismissable(() => !!props.modelValue, close)
 
 function resetAccountForm() {
   editingId.value = 0

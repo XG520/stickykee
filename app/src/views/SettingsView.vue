@@ -1647,6 +1647,7 @@ import { colsKeyFor } from '@/utils/dashboard'
 import { isApk, openServerSheet } from '@/utils/serverConfig'
 import { trackingEnabled, setTrackingEnabled } from '@/utils/location'
 import { applyTrackingPref, setSensorIntervalPref, syncNativeSensorConfig } from '@/utils/autoSync'
+import { useDismissable } from '@/composables/useDismissable'
 
 // ---- 设备追踪开关（APK 默认开启、网页端默认关闭，localStorage 设备级偏好） ----
 // 切换后调 applyTrackingPref 即时启停定位链路（autoSync 的 watch/周期上报），无需刷新或重登
@@ -3159,6 +3160,8 @@ async function setUserHAToken(u) {
 
 // ---- 管理员代设账号生日（服务端 user_prefs 用户级键；保存后同步该账号 HA 生日传感器） ----
 const bdUser = ref('')
+// 生日弹窗：系统返回手势优先关闭浮层
+useDismissable(() => !!bdUser.value, () => { bdUser.value = '' })
 const bdList = ref([])
 const bdSaving = ref(false)
 const bdMonthOptions = Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1}月`, value: i + 1 }))

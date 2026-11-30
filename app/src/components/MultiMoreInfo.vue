@@ -62,11 +62,15 @@ import { iconFor, domainGlyph, domainColorCls, isAvailable, attr } from '@/utils
 import { buildControls, buildServiceCall, stateLabelOf } from '@/utils/entityControls'
 import { cardDefaults } from '@/components/cards/defaults'
 import EntityMoreInfo from '@/components/EntityMoreInfo.vue'
+import { useBackClose } from '@/composables/useDismissable'
 
 const props = defineProps({
   card: { type: Object, required: true },
 })
 const emit = defineEmits(['close'])
+
+// 挂载型弹层：系统返回手势关闭本列表（子面板自己入栈，会先于本层响应）
+useBackClose(() => emit('close'))
 
 const cardTitle = computed(() => props.card.title || cardDefaults[props.card.type]?.label || '卡片')
 const cardIcon = computed(() => props.card.icon || cardDefaults[props.card.type]?.icon || 'widgets')

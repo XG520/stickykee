@@ -265,6 +265,7 @@ import api from '@/api'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { financeCopy, financeEditing, bumpFinanceVersion } from '@/store/finance'
 import { PAY_METHOD_OPTIONS, pad2, payMethodLabel } from '@/utils/finance'
+import { useDismissable } from '@/composables/useDismissable'
 
 defineOptions({ name: 'FinanceAddView' })
 
@@ -294,6 +295,8 @@ const fxRate = ref('')
 const payMethod = ref('')
 const drillParent = ref(null)
 const moreOpen = ref(false)
+// 「补充信息」Sheet：系统返回手势优先关闭浮层
+useDismissable(() => moreOpen.value, () => { moreOpen.value = false })
 const saving = ref(false)
 const error = ref('')
 

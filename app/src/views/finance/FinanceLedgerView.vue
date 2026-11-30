@@ -314,6 +314,7 @@ import { currentMonth, money, monthText, payMethodLabel, shortMoney } from '@/ut
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
 import { confirmAction } from '@/composables/useConfirm'
 import { syncAutoFinanceConfig } from '@/utils/autoFinance'
+import { useDismissable } from '@/composables/useDismissable'
 
 defineOptions({ name: 'FinanceLedgerView' })
 
@@ -338,6 +339,11 @@ const filterOpen = ref(false)
 const calOpen = ref(false)
 const pickerOpen = ref(false)
 const menuTx = ref(null)
+
+// 页面内浮层：系统返回手势按打开顺序依次关闭（最上层先响应）
+useDismissable(() => calOpen.value, () => { calOpen.value = false })
+useDismissable(() => filterOpen.value, () => { filterOpen.value = false })
+useDismissable(() => !!menuTx.value, () => { menuTx.value = null })
 
 const filterType = ref('')
 const filterCategory = ref(0)

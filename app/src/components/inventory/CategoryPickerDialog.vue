@@ -60,6 +60,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { INVENTORY_CATEGORY_TREE, isPresetInventoryCategory } from '@/utils/inventoryCategories'
+import { useDismissable } from '@/composables/useDismissable'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -79,6 +80,9 @@ watch(() => props.modelValue, (v) => {
 function close() {
   emit('update:modelValue', false)
 }
+
+// 系统返回手势优先关闭本弹层
+useDismissable(() => !!props.modelValue, close)
 
 function pick(name) {
   emit('select', name)

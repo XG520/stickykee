@@ -929,6 +929,7 @@ import { store } from '@/store'
 import { isOn, iconFor, attr } from '@/utils/entities'
 import EmptyState from '@/components/EmptyState.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import { useDismissable } from '@/composables/useDismissable'
 
 // 下拉选项（替代原生 select 的 option 列表，value 保持字符串类型）
 const stateFilterOptions = [
@@ -1143,6 +1144,8 @@ async function deleteRule(r) {
 
 // ---- 新建/编辑向导 ----
 const wizard = ref(null)
+// 自动化向导：系统返回手势优先关闭向导，而不是离开场景页
+useDismissable(() => !!wizard.value, () => { wizard.value = null })
 const entityOptions = ref([])
 let _triggerIdCounter = 0
 let _condIdCounter = 0

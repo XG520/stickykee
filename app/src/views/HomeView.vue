@@ -530,6 +530,7 @@ import ApkDashPane from '@/components/ApkDashPane.vue'
 import { cardDefaults } from '@/components/cards/defaults'
 import { isUserTemplate, deleteTemplate } from '@/composables/useCustomTemplates'
 import EmptyState from '@/components/EmptyState.vue'
+import { useDismissable } from '@/composables/useDismissable'
 import { newCard, newPage, migrateDashboard, serializeDashboard, downloadDashboard, parseImportPayload, autoComposeHomepage, LAYOUT_KEY_WEB, LAYOUT_KEY_APK, layoutKeyFor, colsKeyFor, moveCards, removeCards } from '@/utils/dashboard'
 import { getDeviceId, listDevices } from '@/utils/device'
 
@@ -1405,6 +1406,8 @@ function onSwipeEnd(e) {
 // ---- 导出 / 导入 ----
 const fileEl = ref(null)
 const importInfo = ref(null)
+// 导入确认浮层：系统返回手势优先关闭浮层
+useDismissable(() => !!importInfo.value, () => { importInfo.value = null })
 function onExport() {
   try {
     downloadDashboard(pages.value)

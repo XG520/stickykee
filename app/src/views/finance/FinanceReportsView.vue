@@ -190,6 +190,7 @@ import api from '@/api'
 import FinanceHeader from '@/components/finance/FinanceHeader.vue'
 import { money, pad2 } from '@/utils/finance'
 import { confirmAction } from '@/composables/useConfirm'
+import { useDismissable } from '@/composables/useDismissable'
 
 defineOptions({ name: 'FinanceReportsView' })
 
@@ -208,6 +209,8 @@ const form = ref({
 })
 
 const detail = ref(null)
+// 详情 Sheet：系统返回手势优先关闭浮层
+useDismissable(() => !!detail.value, () => closeDetail())
 const detailLoading = ref(false)
 const detailError = ref('')
 

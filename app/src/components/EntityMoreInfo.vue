@@ -154,11 +154,15 @@ import { iconFor, domainGlyph, domainColorCls, isAvailable } from '@/utils/entit
 import { buildControls, buildServiceCall, stateLabelOf } from '@/utils/entityControls'
 import { setOptimistic, clearOptimistic, applyOptimistic, setServiceOptimistic } from '@/composables/useOptimistic'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import { useBackClose } from '@/composables/useDismissable'
 
 const props = defineProps({
   entity: { type: Object, required: true },
 })
 const emit = defineEmits(['close'])
+
+// 挂载型弹层：系统返回手势优先关闭本面板
+useBackClose(() => emit('close'))
 
 // 面板数据源：实体经乐观覆盖包层（点击任意控件立即按目标态渲染，校正由 useOptimistic 统一管理）。
 // 控件模型/状态文案/图标/属性明细全部读包层后的实体，一处覆盖全面板联动。
