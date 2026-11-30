@@ -51,7 +51,14 @@
     <div v-show="configured" class="map-shell w-full overflow-hidden relative bg-surface"
       :class="flat ? '' : 'rounded-xl'"
       :style="{ height: height === 'flex' ? undefined : height, flex: height === 'flex' ? '1 1 auto' : undefined, minHeight: height === 'flex' ? 0 : undefined }">
-      <div ref="mapEl" class="w-full h-full"></div>
+      <!-- 俯冲转场：直接作用在地图容器的 3D 变换 + 暗角速度线 -->
+      <div ref="mapEl" class="w-full h-full" :style="diveTransformStyle"></div>
+      <!-- 俯冲叠加层：暗角 + 速度线（不挡 AMap 交互，pointer-events:none） -->
+      <div
+        v-if="diveState.active"
+        class="dive-overlay"
+        :style="{ opacity: diveState.vignette, '--streak': diveState.streak }"
+      ></div>
 
       <!-- 路线规划面板：浮在地图上方。起点=我的位置（未定位自动定位），终点=家（默认）或地图点选；
            驾车/骑行/公交/步行四种方式，经高德 JS 插件画线并展示距离与耗时 -->
@@ -267,14 +274,8 @@ function renderHome() {
     m.on('click', () => {
       statusOk.value = true
       statusText.value = `${homeZone.value.name}（半径 ${homeZone.value.radius} 米）`
-      // APK 端：点击家标记 → 俯冲转场进入户型图
-      if (isApk) {
-        startDive('map')
-        setTimeout(() => {
-          router.push('/floorplan')
-          setTimeout(() => endDive(), 650)
-        }, 50)
-      }
+      // APK 端：点击家标记 → 真·俯冲转场进入户型图（原型精确复刻）
+      if (isApk) diveToFloorplan()
     })
     m.addTo(map)
     homeMark = m
@@ -556,6 +557,67 @@ onActivated(() => {
   if (configured.value && mapStatus.value === 'error') { retryMap(); return }
   try { map?.resize?.() } catch { /* 忽略 */ }
 })
+
+// ========== APK 俯冲转场（原型精确复刻：1100ms 单 rAF 时间轴，仅 transform/opacity） ==========
+// 家标记位于视觉中心偏下（transform-origin: 50% 40%），地图从这里向镜头 3D 俯冲。
+const diveState = ref({ active: false, vignette: 0, streak: 0 })
+const diveTransformStyle = ref({})
+let diveRaf = 0
+
+const clamp01 = (x) => Math.max(0, Math.min(1, x))
+const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2)
+const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3)
+
+function diveToFloorplan() {
+  if (diveState.value.active) return
+  diveState.value.active = true
+  // 清可能残留的 dive 信号
+  try { cancelAnimationFrame(diveRaf) } catch {}
+  const t0 = performance.now()
+  const DUR = 1100
+  // 起点：地图 3D 变换的原点 = 家标记视觉位置（屏幕中心偏下）
+  const ORIGIN_X = 50
+  const ORIGIN_Y = 40
+
+  const frame = (now) => {
+    const p = clamp01((now - t0) / DUR)
+    // 相机曲线：贯穿 0→1 的 easeInOutCubic
+    const cam = easeInOutCubic(p)
+    // 地图变换：透视 900px + 俯视角 12°→0° + 缩放 1×→3.4×
+    // 效果 = 相机从高空 12° 斜视逐渐飞近并正对家标记
+    const rotateX = 12 * (1 - cam)     // 0° 时完全正对
+    const scale = 1 + 2.4 * cam        // 3.4× 最大拉近
+    diveTransformStyle.value = {
+      transform: `perspective(900px) rotateX(${rotateX.toFixed(3)}deg) scale(${scale.toFixed(4)})`,
+      transformOrigin: `${ORIGIN_X}% ${ORIGIN_Y}%`,
+      willChange: 'transform',
+      transition: 'none',
+    }
+    // 暗角 + 速度线：0→峰值→0 脉冲曲线，在时间轴中段最亮
+    const pulse = p < 0.5 ? p / 0.5 : 1 - (p - 0.5) / 0.5
+    diveState.value.vignette = (0.55 * pulse).toFixed(3)
+    diveState.value.streak = (0.6 * pulse).toFixed(3)
+    // 在第 55%（605ms）时路由跳转——此时地图已放大约 2.2×，3D 俯冲感最强烈
+    if (p >= 0.55 && !diveState.value._navigated) {
+      diveState.value._navigated = true
+      startDive('map')
+      router.push('/floorplan')
+    }
+    if (p < 1) {
+      diveRaf = requestAnimationFrame(frame)
+    } else {
+      // 收尾：清理内联样式 + store 信号
+      diveTransformStyle.value = {}
+      diveState.value.active = false
+      diveState.value.vignette = 0
+      diveState.value.streak = 0
+      diveState.value._navigated = false
+      endDive()
+      diveRaf = 0
+    }
+  }
+  diveRaf = requestAnimationFrame(frame)
+}
 </script>
 
 <style scoped>
@@ -568,5 +630,31 @@ onActivated(() => {
   z-index: 10 !important;
   opacity: 0.45;
   font-size: 10px !important;
+}
+
+/* ========== 俯冲转场叠加层 ========== */
+/* 紧贴 map-shell，z-index 在 AMap canvas 之上、工具条之下。
+   radial-gradient 中心位置与地图 transform-origin 对齐（50% 26% 更靠上的暗角观感）。 */
+.dive-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;                  /* AMap canvas z ≈ 50~100，但叠加层紧贴地图，不挡外层工具条 */
+  pointer-events: none;
+  will-change: opacity;
+  background: radial-gradient(130% 95% at 50% 26%, transparent 42%, rgba(10,10,14,.42) 100%);
+  transition: none;
+}
+.dive-overlay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--streak, 0);
+  background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(10,10,14,.05) 7px 9px);
+  /* 速度线从上往下滑：用 background-position 动画 */
+  animation: diveStreakSlide 0.4s linear infinite;
+}
+@keyframes diveStreakSlide {
+  from { background-position: 0 0; }
+  to   { background-position: 0 14px; }
 }
 </style>

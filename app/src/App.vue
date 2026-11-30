@@ -111,20 +111,6 @@
 
     <!-- 全局确认弹窗：替代 window.confirm，保证与主题化弹窗样式一致 -->
     <UiConfirm />
-
-    <!-- ========== APK 俯冲转场动画 overlay ==========
-         地图 → 户型图：正向俯冲（暗角从中心向外扩散，缩放+淡入户型图）；
-         户型图 → 地图：反向飞回（暗角收缩，缩放+淡入地图）。
-         由 store.diveActive 驱动，HomeMap 的家标记点击 / FloorplanView 的返回按钮触发。 -->
-    <Transition name="dive">
-      <div v-if="isApk && diveActive"
-        class="fixed inset-0 z-[200] pointer-events-none overflow-hidden"
-        :class="diveFrom === 'map' ? 'dive-forward' : 'dive-backward'">
-        <!-- 中心爆发的暗角 + 速度线 -->
-        <div class="dive-vignette"></div>
-        <div class="dive-streaks"></div>
-      </div>
-    </Transition>
   </div>
 </template>
 

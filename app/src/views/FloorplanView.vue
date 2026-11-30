@@ -3,7 +3,7 @@
      查看态：点击设备图标弹控制窗（复用 EntityMoreInfo）、房间高亮浮层、移动端底部胶囊条。
      编辑态（仅桌面）：拖放设备、画墙/画房间、背景图上传、设备图标自定义。 -->
 <template>
-  <div>
+  <div :style="diveEntryStyle" class="transition-[opacity,transform] duration-[420ms] ease-out" style="will-change:opacity,transform">
     <!-- 页面标题只保留给屏读器 -->
     <h1 class="sr-only">户型图</h1>
   <!-- 高度必须是确定值：移动端也要给 h-*（仅 min-h 会让 h-full 百分比链失效，
@@ -513,7 +513,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import FloorplanCanvas2D from '@/components/floorplan/FloorplanCanvas2D.vue'
 import FloorplanCanvas3D from '@/components/floorplan/FloorplanCanvas3D.vue'
 import FloorplanToolbar from '@/components/floorplan/FloorplanToolbar.vue'
@@ -523,6 +523,8 @@ import DeviceSettingsDialog from '@/components/floorplan/DeviceSettingsDialog.vu
 import ControlRow from '@/components/ControlRow.vue'
 import EntityMoreInfo from '@/components/EntityMoreInfo.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import { diveActive, diveFrom } from '@/store'
+import { isApk } from '@/utils/serverConfig'
 import api from '@/api'
 import { store, entityStates, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
 import { getPrefs, putPrefs } from '@/utils/prefs'
@@ -1269,6 +1271,24 @@ function onGlobalKey(e) {
 }
 
 // ================= 生命周期 =================
+// APK 俯冲入场：HomeMap 触发 startDive('map') 后路由到本页。
+// 本页根 div 从 opacity:0 + scale:1.08 立刻 animate 到 opacity:1 + scale:1，
+// 与地图端 3.4× 俯冲 → 路由跳转的视觉缝隙完美衔接。
+const diveEntryStyle = ref({})
+let diveReset = null
+
+// 立即检查 diveActive —— 由于 startDive 在 router.push 之前设置，
+// mount 时 diveActive.value 应仍为 true（HomeMap rAF 1100ms 后才 endDive）
+if (isApk && diveActive.value && diveFrom.value === 'map') {
+  diveEntryStyle.value = { opacity: 0, transform: 'scale(1.08)' }
+  // nextTick 之后强制刷到过渡态 → 浏览器在下一帧开始 transition
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      diveEntryStyle.value = { opacity: 1, transform: 'scale(1)' }
+    })
+  })
+}
+
 let stopWatch = null
 onMounted(async () => {
   window.addEventListener('resize', onResize)
