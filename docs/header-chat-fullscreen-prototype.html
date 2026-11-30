@@ -127,37 +127,6 @@ h1 em{font-style:italic;color:#F5A623}
 .space-item .sp-check{width:18px;height:18px;color:var(--accent);opacity:0;flex:none}
 .space-item.on .sp-check{opacity:1}
 
-/* 记一笔面板（真实 FinanceAddView 精简：金额 / 分类 / 日期 / 账户 / 备注） */
-.add-sheet{
-  position:absolute;left:0;right:0;bottom:0;z-index:50;height:64%;background:var(--surface);
-  border-radius:24px 24px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);
-  display:flex;flex-direction:column;
-  transform:translateY(100%);opacity:0;pointer-events:none;
-  transition:transform .34s cubic-bezier(.22,.61,.36,1),opacity .22s ease;
-}
-.phone.add-open .add-sheet{transform:none;opacity:1;pointer-events:auto}
-.add-sheet .panel-handle{width:38px;height:4px;border-radius:999px;background:var(--border);margin:10px auto 6px;flex:none}
-.add-sheet .panel-head{padding:0 16px 10px;flex:none}
-.add-sheet .panel-title{display:flex;align-items:center;justify-content:space-between}
-.add-sheet .panel-title h3{margin:0;font-size:15px;font-weight:600}
-.add-sheet .mark-read{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted)}
-.add-sheet .mark-read:hover{background:var(--surface-2)}
-.add-body{padding:4px 18px 20px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
-.amt-box{display:flex;align-items:baseline;justify-content:flex-end;gap:6px;padding:10px 2px 2px}
-.amt-box .cur{font-size:16px;color:var(--muted)}
-.amt-box .amt{font-family:'Space Grotesk',sans-serif;font-size:34px;font-weight:600;letter-spacing:-.03em;color:var(--on)}
-.chip-row{display:flex;gap:7px;flex-wrap:wrap}
-.chip{height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);font-size:12.5px;color:var(--muted);transition:all .16s ease}
-.chip.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-.field-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.field-row.single{grid-template-columns:1fr}
-.field{display:flex;align-items:center;gap:8px;height:42px;padding:0 12px;border-radius:12px;background:var(--surface-2);font-size:12.5px;color:var(--on);text-align:left}
-.field .fi{width:16px;height:16px;color:var(--muted);flex:none}
-.field .fi svg{width:16px;height:16px}
-.field i{margin-left:auto;font-style:normal;color:var(--faint);font-size:15px}
-.submit{height:46px;border-radius:14px;background:var(--primary);color:var(--on-primary);font-size:14px;font-weight:600;margin-top:2px}
-.submit:active{opacity:.88}
-
 /* 聊天悬浮球：仅全屏态出现（底栏已收起，靠近拇指区） */
 .chat-fab{
   position:absolute;right:16px;bottom:24px;z-index:25;width:54px;height:54px;border-radius:50%;
@@ -170,7 +139,7 @@ h1 em{font-style:italic;color:#F5A623}
 .phone.is-fs .chat-fab{transform:none;opacity:1;pointer-events:auto}
 
 /* 底部 tab：真实 7 项（首页/空间/设备/生活/消息/场景/设置）
-   空间 = 地图 + 户型图合并；消息 = 聊天 + 通知合并。FAB 悬浮于底栏之上。 */
+   空间 = 地图 + 户型图合并；消息 = 聊天 + 通知合并。 */
 .tabbar{position:absolute;left:0;right:0;bottom:0;height:74px;z-index:20;background:var(--appbar);border-top:1px solid var(--border);display:flex;align-items:stretch;padding:0 2px 10px;transition:transform .32s cubic-bezier(.22,.61,.36,1)}
 .tab{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;letter-spacing:-.03em;color:var(--faint);transition:color .18s ease}
 .tab.active{color:var(--primary)}
@@ -182,29 +151,12 @@ h1 em{font-style:italic;color:#F5A623}
 }
 .tab .dot-badge.zero{display:none}
 
-/* 悬浮主操作：记一笔（真实路由 /inventory/finance/add，需 auth.financeOperate） */
-.fab{
-  position:absolute;left:50%;bottom:64px;z-index:24;width:54px;height:54px;margin-left:-27px;border-radius:50%;
-  background:var(--primary);color:var(--on-primary);
-  display:flex;align-items:center;justify-content:center;
-  box-shadow:0 10px 22px color-mix(in srgb,var(--primary) 42%,transparent);
-  transition:transform .18s cubic-bezier(.22,.61,.36,1),opacity .28s ease;
-}
-.fab:active{transform:scale(.92)}
-.fab svg{width:24px;height:24px;stroke-width:2.1}
-.phone.is-fs .fab{opacity:0;pointer-events:none;transform:scale(.8)}
-
 /* 全屏态 */
 .phone.is-fs .statusbar{opacity:0}
 .phone.is-fs .tabbar{transform:translateY(100%)}
 .phone.is-fs .content{top:0;padding-top:52px;padding-bottom:24px}
 /* 面板打开时底栏让位 */
 .phone.panel-open .tabbar{transform:translateY(100%)}
-.phone.panel-open .fab{opacity:0;pointer-events:none;transform:scale(.8)}
-/* 记一笔面板 */
-.phone.add-open .panel-veil{opacity:1;pointer-events:auto}
-.phone.add-open .tabbar{transform:translateY(100%)}
-.phone.add-open .fab{opacity:0;pointer-events:none;transform:scale(.8)}
 .fs-exit-hint{
   position:absolute;top:12px;left:50%;transform:translateX(-50%) translateY(-8px);z-index:40;
   display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
@@ -228,7 +180,6 @@ h1 em{font-style:italic;color:#F5A623}
 .panel-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .panel-title h3{margin:0;font-size:15px;font-weight:600}
 .panel-title .mark-read{font-size:11px;color:var(--primary)}
-.add-sheet .panel-title .mark-read{font-size:inherit;color:var(--muted)}
 .seg{display:flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px}
 .seg button{flex:1;height:32px;border-radius:8px;font-size:12px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:6px;transition:background-color .16s ease,color .16s ease}
 .seg button.on{background:var(--surface);color:var(--on);box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -246,6 +197,137 @@ h1 em{font-style:italic;color:#F5A623}
 .msg.unread .msg-text{color:var(--on)}
 .udot{width:7px;height:7px;border-radius:50%;background:var(--badge);flex:none}
 .empty{display:none}
+
+/* ================= 空间 · 地图视图（对齐真实 MapView / HomeMap） ================= */
+.view-map{position:absolute;inset:0;z-index:2;background:var(--surface-2);overflow:hidden;visibility:hidden;will-change:transform,opacity}
+.view-floorplan{position:absolute;inset:0;z-index:1;background:var(--surface-2);overflow:hidden;visibility:hidden;will-change:transform,opacity}
+.view-map.on{visibility:visible}
+.map-bg{position:absolute;inset:0;transform-origin:50% 40%;will-change:transform;transition:transform .28s cubic-bezier(.22,.61,.36,1)}
+.map-bg .park{position:absolute;left:4%;top:9%;width:34%;height:26%;border-radius:38% 62% 55% 45%/50% 44% 56% 50%;background:color-mix(in srgb,#7FC68F 26%,transparent)}
+.map-bg .water{position:absolute;right:-8%;bottom:4%;width:34%;height:30%;border-radius:45% 55% 50% 50%/60% 40% 60% 40%;background:color-mix(in srgb,#7FB8E8 32%,transparent)}
+.map-bg .roads{
+  position:absolute;inset:0;
+  background:
+    repeating-linear-gradient(90deg,transparent 0 84px,color-mix(in srgb,#EADFC6 92%,transparent) 84px 100px),
+    repeating-linear-gradient(0deg,transparent 0 84px,color-mix(in srgb,#EADFC6 88%,transparent) 84px 100px);
+}
+.map-bg .main-road{
+  position:absolute;left:-10%;top:44%;width:120%;height:32px;transform:rotate(-6deg);
+  background:color-mix(in srgb,#FFFFFF 70%,transparent);
+}
+.map-bg .main-road::after{
+  content:'';position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;
+  background:repeating-linear-gradient(90deg,#F2C879 0 14px,transparent 14px 28px);
+}
+/* 家标记独立叠层：位于地图纹理（.map-bg，可缩放）之上、动感叠层之下；点击后图标自身放大居中并锚定 */
+.map-markers{position:absolute;inset:0;z-index:2;pointer-events:none}
+.map-markers .house-marker{pointer-events:auto}
+.house-marker{
+  position:absolute;left:50%;top:40%;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;
+  background:#F59E0B;border:2px solid #fff;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 12px rgba(245,158,11,.42),0 0 0 1px rgba(245,158,11,.2);
+  cursor:pointer;user-select:none;-webkit-touch-callout:none;will-change:transform;
+}
+.house-marker::before{
+  content:'';position:absolute;inset:-38px;border-radius:50%;
+  border:1.5px dashed #F59E0B;background:rgba(245,158,11,.07);pointer-events:none;
+}
+.house-marker::after{
+  content:'';position:absolute;inset:-2px;border-radius:50%;border:2px solid rgba(245,158,11,.55);
+  animation:housePulse 1.8s ease-out infinite;
+}
+/* 锚定阶段停用脉冲光环，保证图标位置与尺寸完全稳定 */
+.house-marker.no-pulse::after{animation:none;opacity:0}
+.house-marker svg{width:16px;height:16px;color:#fff;z-index:1}
+@keyframes housePulse{0%{transform:scale(1);opacity:.8}70%,100%{transform:scale(2.5);opacity:0}}
+.loc-dot{
+  position:absolute;left:31%;top:60%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;
+  background:#6366f1;border:2.5px solid #fff;box-shadow:0 0 0 6px rgba(99,102,241,.18);
+}
+.member-dot{
+  position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #fff;
+  display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:#fff;
+  box-shadow:0 2px 8px rgba(0,0,0,.2);
+}
+.map-topbar{
+  position:absolute;top:10px;left:12px;right:12px;height:40px;z-index:5;
+  display:flex;align-items:center;gap:8px;border-radius:12px;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);
+  backdrop-filter:blur(8px);border:1px solid var(--border);box-shadow:0 4px 16px rgba(0,0,0,.1);
+  padding:0 8px;
+}
+.map-topbar .mt-title{display:flex;align-items:center;gap:7px;flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--on)}
+.map-topbar .mt-title svg{width:17px;height:17px;color:var(--primary);flex:none}
+.map-topbar .mt-update{height:27px;padding:0 12px;border-radius:999px;background:var(--primary);color:var(--on-primary);font-size:11px;font-weight:600;transition:opacity .15s ease}
+.map-topbar .mt-update:active{opacity:.85}
+.map-topbar .mt-close{width:30px;height:30px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:background-color .15s ease}
+.map-topbar .mt-close:hover{background:var(--surface-2);color:var(--on)}
+/* 家标记下方的轻提示：引导点击 */
+.map-hint{
+  position:absolute;top:calc(100% + 14px);left:50%;transform:translateX(-50%);
+  padding:4px 10px;border-radius:999px;white-space:nowrap;
+  background:rgba(10,10,14,.72);color:#F2F0EB;font-size:10px;font-family:'Space Grotesk','Noto Sans SC',sans-serif;
+  pointer-events:none;transition:opacity .25s ease;
+}
+/* 进入锚定流程后隐藏引导提示，避免放大后的提示随图标居中 */
+.house-marker.no-pulse .map-hint{opacity:0}
+.map-zoom{
+  position:absolute;right:12px;bottom:88px;z-index:5;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(8px);border:1px solid var(--border);box-shadow:0 4px 12px rgba(0,0,0,.1);
+}
+.map-zoom button{width:32px;height:32px;font-size:16px;color:var(--on);display:flex;align-items:center;justify-content:center}
+.map-zoom button:first-child{border-bottom:1px solid var(--border)}
+.map-loc-status{
+  position:absolute;left:12px;bottom:88px;z-index:5;display:flex;align-items:center;gap:6px;
+  padding:6px 11px;border-radius:999px;font-size:10.5px;color:var(--muted);
+  background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(8px);border:1px solid var(--border);
+}
+.map-loc-status .ok{width:7px;height:7px;border-radius:50%;background:#22C55E}
+/* 俯冲转场：向家标记推进的动感叠层（速度线 + 暗角），纯装饰、不挡交互 */
+.dive-overlay{
+  position:absolute;inset:0;z-index:4;pointer-events:none;opacity:0;
+  background:radial-gradient(130% 95% at 50% 26%,transparent 42%,rgba(10,10,14,.42) 100%);
+}
+.dive-overlay::after{
+  content:'';position:absolute;inset:0;opacity:var(--streak,0);
+  background:repeating-linear-gradient(0deg,transparent 0 7px,rgba(10,10,14,.05) 7px 9px);
+}
+
+/* ================= 空间 · 户型图视图（对齐真实 FloorplanView） ================= */
+.fp-toolbar{
+  position:relative;z-index:2;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;
+  background:color-mix(in srgb,var(--surface) 94%,transparent);border-bottom:1px solid var(--border);
+}
+.fp-back{width:30px;height:30px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:background-color .15s ease}
+.fp-back:hover{background:var(--surface-2);color:var(--on)}
+.fp-back svg{width:17px;height:17px}
+.fp-title{flex:1;font-size:13.5px;font-weight:600;color:var(--on)}
+.fp-title i{font-style:normal;font-weight:400;font-size:10px;color:var(--faint);margin-left:4px}
+.fp-2d{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:600}
+.fp-body{position:absolute;top:44px;left:0;right:0;bottom:0}
+.fp-floorrow{display:flex;gap:7px;padding:10px 12px 2px;overflow-x:auto}
+.fp-floor{
+  height:28px;padding:0 13px;flex:none;border-radius:999px;border:1px solid var(--border);
+  background:var(--surface);color:var(--muted);font-size:11px;font-weight:500;transition:all .16s ease;
+}
+.fp-floor.on{border-color:color-mix(in srgb,var(--primary) 60%,transparent);background:var(--primary-soft);color:var(--primary)}
+.fp-canvas{position:absolute;inset:50px 0 0;display:flex;align-items:center;justify-content:center;padding:6px 12px}
+.fp-canvas svg{
+  width:100%;max-width:318px;max-height:calc(100% - 20px);border-radius:14px;background:var(--surface);
+  border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.08);
+}
+.fp-device{transition:opacity .2s ease}
+.fp-zoomctl{
+  position:absolute;right:12px;bottom:84px;z-index:3;display:flex;flex-direction:column;
+  border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--surface) 94%,transparent);
+  border:1px solid var(--border);box-shadow:0 4px 12px rgba(0,0,0,.1);
+}
+.fp-zoomctl button{width:34px;height:30px;font-size:15px;color:var(--on);display:flex;align-items:center;justify-content:center}
+.fp-zoomctl .fp-pct{width:34px;height:24px;font-size:9px;color:var(--faint);display:flex;align-items:center;justify-content:center;border-block:1px solid var(--border);font-family:'Space Grotesk',monospace}
+.phone[data-theme="dark"] .fp-device-on{fill:#F5A623;stroke:#F5A623}
+.phone[data-theme="dark"] .fp-device-off{fill:#8A8986;stroke:#8A8986}
+.phone[data-theme="light"] .fp-device-on{fill:#FFFFFF;stroke:#F5A623}
+.phone[data-theme="light"] .fp-device-off{fill:#FFFFFF;stroke:#8A8986}
 
 /* 手势演示层 */
 .pinch-hud{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);z-index:35;padding:6px 10px;border-radius:10px;background:rgba(10,10,12,.66);color:#EDE9DF;font-size:10px;font-family:'Space Grotesk',sans-serif;opacity:0;transition:opacity .15s ease;pointer-events:none;white-space:nowrap}
@@ -293,7 +375,7 @@ h1 em{font-style:italic;color:#F5A623}
   <header class="masthead">
     <span class="eyebrow">Header · Gesture · Mobile</span>
     <h1>顶栏移除 <em>&</em> 手势全屏</h1>
-    <p class="lede">按真实业务重做：顶栏的「品牌 / 全屏 / 通知 / 聊天 / 退出」整行移除，只保留聊天与通知合并后的消息中心，下沉为底栏「消息」页签；地图与户型图合并为「空间」腾出位置；记一笔提升为底栏悬浮主操作。取消独立全屏按键，改用双指张开 / 捏合切换全屏。手机端全程禁止文字选择与长按复制。下方 4 屏覆盖默认、通知未读、全屏、可交互演示四种状态。</p>
+    <p class="lede">按真实业务重做：顶栏的「品牌 / 全屏 / 通知 / 聊天 / 退出」整行移除，只保留聊天与通知合并后的消息中心，下沉为底栏「消息」页签；地图与户型图合并为「空间」腾出位置；底栏不加「+」记一笔悬浮主操作。取消独立全屏按键，改用双指张开 / 捏合切换全屏。手机端全程禁止文字选择与长按复制。下方 4 屏覆盖默认、通知未读、全屏、可交互演示四种状态。</p>
   </header>
 
   <div class="diff">
@@ -316,6 +398,7 @@ h1 em{font-style:italic;color:#F5A623}
         <span class="pill new">消息 = 聊天 + 通知合并为单一浮层</span>
         <span class="pill new">地图 + 户型图 → 「空间」</span>
         <span class="pill new">双指捏合 / 张开切全屏</span>
+        <span class="pill removed">「+」记一笔悬浮主操作（底栏不放）</span>
       </div>
       <div class="pill-row" style="margin-top:10px">
         <span class="pill">首页</span><span class="pill new">空间</span><span class="pill">设备</span><span class="pill">生活</span>
@@ -362,7 +445,6 @@ h1 em{font-style:italic;color:#F5A623}
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
         </nav>
-        <button class="fab" aria-label="记一笔"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>
       <div class="cell-desc">顶栏整行移除（含「糯米」标题与通知铃铛）。真实底栏 7 项，地图与户型图合并为「空间」腾出 1 位，插入「消息」页签承载聊天 + 通知（徽标 3 = 消息 1 + 通知 2）。</div>
     </div>
@@ -431,7 +513,6 @@ h1 em{font-style:italic;color:#F5A623}
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
         </nav>
-        <button class="fab" aria-label="记一笔"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>
       <div class="cell-desc">「消息」页签激活、底栏自动隐藏让位给面板。通知不再是任何独立入口，而是消息中心内的第二个分段；徽标数是「会话 + 通知」总和，读完自动递减，面板支持下拉关闭。</div>
     </div>
@@ -551,6 +632,95 @@ h1 em{font-style:italic;color:#F5A623}
           </div>
         </section>
 
+        <!-- 空间 · 地图视图：点「空间」默认落位；点家标记 → 图标放大居中锚定 → 俯冲进入户型图 -->
+        <div class="view-map" id="mapView">
+          <div class="map-bg" id="mapBg">
+            <div class="park"></div>
+            <div class="water"></div>
+            <div class="roads"></div>
+            <div class="main-road"></div>
+            <span class="loc-dot"></span>
+          </div>
+          <!-- 家标记独立于地图纹理层：点击后图标自身放大并移动到屏幕正中，期间不随底图缩放 -->
+          <div class="map-markers">
+            <button class="house-marker" id="houseBtn" aria-label="进入户型图">
+              <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+              <span class="map-hint" id="mapHint">点我 · 进户型图</span>
+            </button>
+          </div>
+          <div class="dive-overlay" id="diveOverlay"></div>
+          <div class="map-topbar">
+            <button class="mt-close" id="mapClose" aria-label="关闭地图">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+            <span class="mt-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>
+              地图定位
+            </span>
+            <button class="mt-update">更新位置</button>
+          </div>
+          <div class="map-zoom">
+            <button id="mapZoomIn">+</button>
+            <button id="mapZoomOut">−</button>
+          </div>
+          <div class="map-loc-status"><span class="ok"></span>定位成功 · 主宅 · 精度 5m</div>
+        </div>
+
+        <!-- 空间 · 户型图视图：俯冲转场终点；左上返回可反向飞回地图 -->
+        <div class="view-floorplan" id="floorplanView">
+          <div class="fp-toolbar">
+            <button class="fp-back" id="fpBack" aria-label="返回地图">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>
+            </button>
+            <span class="fp-title">户型图<i>主宅 · 客厅</i></span>
+            <span class="fp-2d">2D 视图</span>
+          </div>
+          <div class="fp-body">
+            <div class="fp-floorrow">
+              <button class="fp-floor on">1F 客厅</button>
+              <button class="fp-floor">2F 卧室</button>
+              <button class="fp-floor">3F 露台</button>
+            </div>
+            <div class="fp-canvas">
+              <svg viewBox="0 0 300 224" role="img" aria-label="客厅户型图">
+                <g stroke="var(--border)" stroke-width="1">
+                  <path d="M0 40 H300 M0 40 V224 M120 40 V224 M120 150 H300 M210 40 V150" fill="none"/>
+                </g>
+                <g stroke="var(--on)" stroke-width="3" opacity=".85">
+                  <path d="M2 2 V222 M288 2 V132 M2 2 H182 M214 2 H288" fill="none"/>
+                </g>
+                <path d="M120 122 V150" stroke="var(--surface)" stroke-width="4"/>
+                <path d="M210 62 V96 M210 62 h14" stroke="var(--faint)" stroke-width="1.6" fill="none"/>
+                <g font-size="10" fill="var(--muted)" font-family="'Noto Sans SC',sans-serif" text-anchor="middle">
+                  <text x="62" y="104">客厅</text>
+                  <text x="168" y="104">餐厅</text>
+                  <text x="249" y="90">厨房</text>
+                  <text x="170" y="192">卧室</text>
+                  <text x="255" y="192">卫浴</text>
+                  <text x="62" y="192">阳台</text>
+                </g>
+                <g>
+                  <circle cx="48" cy="152" r="13" class="fp-device fp-device-on" stroke-width="1.5"/>
+                  <circle cx="48" cy="152" r="18" fill="none" stroke="var(--primary)" stroke-width="1" opacity=".35"/>
+                  <text x="48" y="156.5" font-size="11" text-anchor="middle" fill="var(--primary)" font-family="'Space Grotesk',monospace">26°</text>
+                  <text x="48" y="184" font-size="8" text-anchor="middle" fill="var(--muted)">空调</text>
+                  <circle cx="100" cy="72" r="13" class="fp-device fp-device-on" stroke-width="1.5"/>
+                  <text x="100" y="76.5" font-size="11" text-anchor="middle" fill="var(--primary)" font-family="'Space Grotesk',monospace">62%</text>
+                  <text x="100" y="104" font-size="8" text-anchor="middle" fill="var(--muted)">主灯</text>
+                  <circle cx="249" cy="118" r="13" class="fp-device fp-device-off" stroke-width="1.5"/>
+                  <text x="249" y="122.5" font-size="11" text-anchor="middle" fill="var(--muted)" font-family="'Space Grotesk',monospace">—</text>
+                  <text x="249" y="150" font-size="8" text-anchor="middle" fill="var(--muted)">灶台</text>
+                </g>
+              </svg>
+            </div>
+            <div class="fp-zoomctl">
+              <button aria-label="放大">+</button>
+              <span class="fp-pct">100%</span>
+              <button aria-label="缩小">−</button>
+            </div>
+          </div>
+        </div>
+
         <section class="panel" id="panel">
           <div class="panel-handle"></div>
           <div class="panel-head">
@@ -566,33 +736,6 @@ h1 em{font-style:italic;color:#F5A623}
           <div class="panel-body" id="panelBody"></div>
         </section>
 
-        <!-- 记一笔：真实路由 /inventory/finance/add 的简化表单 -->
-        <section class="add-sheet" id="addSheet">
-          <div class="panel-handle"></div>
-          <div class="panel-head">
-            <div class="panel-title">
-              <h3>记一笔</h3>
-              <button class="mark-read" id="addClose" aria-label="关闭">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg>
-              </button>
-            </div>
-          </div>
-          <div class="add-body">
-            <div class="amt-box"><span class="cur">¥</span><span class="amt" id="amtVal">0.00</span></div>
-            <div class="chip-row" id="catRow">
-              <button class="chip on">餐饮</button><button class="chip">交通</button><button class="chip">居家</button>
-              <button class="chip">购物</button><button class="chip">医疗</button><button class="chip">娱乐</button>
-            </div>
-            <div class="field-row">
-              <button class="field"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg></span>今天<i>›</i></button>
-              <button class="field"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8h16v11H4z"/><path d="M4 8l3-4h10l3 4"/></svg></span>账户<i>›</i></button>
-            </div>
-            <div class="field-row single">
-              <button class="field"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 5h14M5 12h14M5 19h9"/></svg></span>备注<i>›</i></button>
-            </div>
-            <button class="submit" id="submitTx">保存</button>
-          </div>
-        </section>
 
         <nav class="tabbar">
           <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
@@ -603,20 +746,20 @@ h1 em{font-style:italic;color:#F5A623}
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
         </nav>
-        <button class="fab" aria-label="记一笔"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14"/></svg></button>
 
         <div class="pinch-hud" id="pinchHud">scale 1.00</div>
         <div class="toast" id="toast"></div>
       </div>
 
-      <div class="cell-desc">真实底栏 7 项，无顶栏、无四宫格浮钮。「空间」承接原地图+户型图，「消息」承载聊天与通知。真机可直接双指张开 / 捏合；桌面用下方按钮模拟。点消息页签打开消息中心，读通知会让页签徽标递减到消失。</div>
+      <div class="cell-desc">真实底栏 7 项，无顶栏、无四宫格浮钮。「空间」承接原地图+户型图，「消息」承载聊天与通知。点「空间」落位地图，点房子图标经高空俯冲转场进入户型图，左上角返回反向飞回地图。真机可直接双指张开 / 捏合；桌面用下方按钮模拟。点消息页签打开消息中心，读通知会让页签徽标递减到消失。</div>
       <div class="demo-controls">
         <button class="dbtn primary" id="btnEnter">模拟张开 → 全屏</button>
         <button class="dbtn" id="btnExit">模拟捏合 → 退出</button>
         <button class="dbtn" id="btnChat">打开消息中心</button>
+        <button class="dbtn" id="btnDive">点房子标记 → 俯冲进户型图</button>
         <button class="dbtn" id="btnLong">演示长按</button>
       </div>
-      <div class="state-line">状态：<b id="stateText">非全屏</b> · 手势比例 <b id="ratioText">1.00</b> · 阈值 <b>1.30 / 0.77</b></div>
+      <div class="state-line">状态：<b id="stateText">非全屏</b> · 视图 <b id="viewText">首页</b> · 手势比例 <b id="ratioText">1.00</b> · 阈值 <b>1.30 / 0.77</b></div>
     </div>
 
   </div>
@@ -645,6 +788,20 @@ h1 em{font-style:italic;color:#F5A623}
       </ul>
       <div class="flow">
         <span>点消息</span><i>→</i><span>消息中心</span><i>→</i><span>通知页签</span><i>→</i><span>已读递减</span>
+      </div>
+    </div>
+    <div class="spec-card">
+      <h3>空间 · 俯冲转场</h3>
+      <ul>
+        <li>点「空间」默认落位<b>地图界面</b>；地图上点<b>房子图标</b>触发场景切换进户型图</li>
+        <li>相机轨迹：12° 高空斜视 → 0° 俯视，同步底图 1× → 3.4× 拉近，后段叠暗角 / 速度线</li>
+        <li>房子图标：<b>一段连续动画、中间无停顿</b>——点击后滑向屏幕正中并持续放大（位置先到位、尺寸随后收住），到达中心后保持锚定直至户型图过渡完成；返回时反向播放同一条曲线</li>
+        <li>转场只动 <span class="kbd">transform</span> 与 <span class="kbd">opacity</span>（合成层），单 rAF 时间轴，稳定 60fps 无跳帧</li>
+        <li>点击当帧启动动画（≈16ms 内首帧），交互响应低于 100ms；动画中锁定入口防重入</li>
+        <li>户型图左上返回 750ms 反向飞回地图；全程相对缩放，各分辨率表现一致</li>
+      </ul>
+      <div class="flow">
+        <span>点空间</span><i>→</i><span>地图</span><i>→</i><span>点房子图标</span><i>→</i><span>俯冲</span><i>→</i><span>户型图</span>
       </div>
     </div>
     <div class="spec-card">
@@ -681,7 +838,7 @@ const notices = [
   { id:'n3', name:'自动化', time:'昨天', text:'「回家模式」已执行，共 6 个设备', unread:false },
 ]
 
-const state = { tab:'notice', panel:false, fs:false, chatUnread:1, noticeUnread:2, busyUntil:0 }
+const state = { tab:'notice', panel:false, fs:false, chatUnread:1, noticeUnread:2, busyUntil:0, view:'home', animating:false }
 
 /* ================= 工具 ================= */
 const $ = (s) => document.querySelector(s)
@@ -764,37 +921,6 @@ function closePanel() {
   phone.classList.remove('panel-open')
 }
 
-/* ================= 记一笔（真实 FinanceAddView 精简交互） ================= */
-function openAdd() {
-  phone.classList.add('add-open')
-  haptic(10)
-}
-function closeAdd() {
-  phone.classList.remove('add-open')
-}
-$('#addClose').addEventListener('click', closeAdd)
-$('#submitTx').addEventListener('click', () => {
-  const cat = $('#catRow .chip.on').textContent
-  closeAdd()
-  toast(`已记一笔 · ${cat} ¥${$('#amtVal').textContent}`)
-})
-$('#catRow').addEventListener('click', (e) => {
-  const chip = e.target.closest('.chip')
-  if (!chip) return
-  $('#catRow').querySelectorAll('.chip').forEach((c) => c.classList.remove('on'))
-  chip.classList.add('on')
-  haptic(6)
-})
-/* 金额演示：点击金额区按预设金额轮换，避免引入键盘输入 */
-const AMOUNTS = ['0.00', '28.50', '126.00', '899.90']
-let amtIdx = 0
-$('#addSheet .amt-box').addEventListener('click', () => {
-  amtIdx = (amtIdx + 1) % AMOUNTS.length
-  $('#amtVal').textContent = AMOUNTS[amtIdx]
-  haptic(5)
-})
-$('#livePhone .fab').addEventListener('click', openAdd)
-
 function syncTabs() {
   $('#tabChat').classList.toggle('on', state.tab === 'chat')
   $('#tabNotice').classList.toggle('on', state.tab === 'notice')
@@ -828,9 +954,182 @@ $('#tabChat').addEventListener('click', () => { state.tab = 'chat'; renderPanel(
 $('#tabNotice').addEventListener('click', () => { state.tab = 'notice'; renderPanel(); syncTabs() })
 
 /* 空间切换：替代原四宫格浮钮 */
-$('#spaceBtn').addEventListener('click', () => {
-  phone.classList.toggle('space-open')
+const mapView = $('#mapView')
+const floorplanView = $('#floorplanView')
+const diveOverlay = $('#diveOverlay')
+const mapBg = $('#mapBg')
+const houseBtn = $('#houseBtn')
+const homeTab = $('#livePhone .tabbar .tab:first-child')
+const spaceTab = $('#spaceBtn')
+let diveRaf = 0
+let mapZoom = 1
+
+/* 相机俯冲转场时间轴：单 rAF 循环驱动，全程仅 transform/opacity（合成层），保证 60fps */
+const easeInOutCubic = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3)
+const clamp01 = (v) => Math.min(1, Math.max(0, v))
+
+function setViewText() {
+  $('#viewText').textContent = { home: '首页', map: '地图', floorplan: '户型图' }[state.view] || '首页'
+}
+
+function setMapZoom(z) {
+  mapZoom = Math.min(2, Math.max(1, z))
+  mapBg.style.transform = mapZoom === 1 ? '' : `scale(${mapZoom})`
+}
+
+function showMap(msg) {
+  if (state.animating) return
+  state.view = 'map'
+  mapView.classList.add('on')
+  mapView.style.transform = ''
+  mapView.style.opacity = '1'
+  floorplanView.style.visibility = 'hidden'
+  mapBg.style.transition = ''
+  mapBg.style.transform = ''
+  houseBtn.style.transition = ''
+  houseBtn.style.transform = ''
+  houseBtn.classList.remove('no-pulse')
+  homeTab.classList.remove('active')
+  spaceTab.classList.add('active')
+  setViewText()
+  if (msg) toast(msg)
+}
+
+function goHome() {
+  if (state.animating) return
+  mapView.classList.remove('on')
+  setMapZoom(1)
+  spaceTab.classList.remove('active')
+  homeTab.classList.add('active')
+  state.view = 'home'
+  setViewText()
+}
+
+/* 点房子图标 → 户型图：一段连续动画（1100ms，单 rAF 时间轴，仅 transform/opacity，中间无停顿）
+   图标：前 55% 滑向屏幕正中并锚定，放大延续到 75% 才定住（位置先到位、尺寸后收尾，同一方向持续运动）
+   相机：12° 斜视归零 + 1×→3.4× 拉近走同一条 0–100% 曲线，全程不停
+   场景：户型图放大淡入与地图淡出嵌在 55%–100% 区间，与图标锚定段自然叠化衔接 */
+function diveToFloorplan() {
+  if (state.animating || state.view === 'floorplan') return
+  state.animating = true
+  phone.classList.remove('space-open')
+  haptic(8)
+  /* 唯一一次布局读取：图标 40%→50% 的位移量 = 手机视高 10%，各分辨率一致 */
+  const dy = phone.clientHeight * 0.1
+  const t0 = performance.now()
+  const DUR = 1100
+  setMapZoom(1)
+  mapBg.style.transition = 'none'
+  mapBg.style.transform = ''
+  floorplanView.style.visibility = 'visible'
+  floorplanView.style.opacity = '0'
+  floorplanView.style.transform = 'scale(1.08)'
+  houseBtn.classList.add('no-pulse')
+  const frame = (now) => {
+    const p = clamp01((now - t0) / DUR)
+    const cam = easeInOutCubic(p)
+    /* 图标：位置 55% 前滑到正中并锁定，尺寸缓到 75% 才到顶 —— 两段曲线错位叠加，观感无停顿 */
+    const mp = easeInOutCubic(clamp01(p / 0.55))
+    const ms = easeInOutCubic(clamp01(p / 0.75))
+    houseBtn.style.transform = `translate3d(0,${(dy * mp).toFixed(2)}px,0) scale(${(1 + 1.4 * ms).toFixed(4)})`
+    /* 相机：单条曲线贯穿 0–100% */
+    mapBg.style.transform =
+      `perspective(900px) rotateX(${(12 * (1 - cam)).toFixed(3)}deg) scale(${(1 + 2.4 * cam).toFixed(4)})`
+    const pulse = p < 0.5 ? p / 0.5 : 1 - (p - 0.5) / 0.5
+    diveOverlay.style.opacity = (0.55 * pulse).toFixed(3)
+    diveOverlay.style.setProperty('--streak', (0.6 * pulse).toFixed(3))
+    const fp = easeOutCubic(clamp01((p - 0.55) / 0.4))
+    floorplanView.style.opacity = fp.toFixed(3)
+    floorplanView.style.transform = `scale(${(1.08 - 0.08 * fp).toFixed(4)})`
+    mapView.style.opacity = (1 - easeOutCubic(clamp01((p - 0.75) / 0.25))).toFixed(3)
+    if (p < 1) {
+      diveRaf = requestAnimationFrame(frame)
+    } else {
+      /* 收尾：全部复位，户型图就位 */
+      state.animating = false
+      houseBtn.style.transform = ''
+      houseBtn.style.transition = ''
+      mapBg.style.transform = ''
+      mapBg.style.transition = ''
+      mapView.style.transform = ''
+      mapView.style.opacity = '1'
+      diveOverlay.style.opacity = '0'
+      diveOverlay.style.setProperty('--streak', '0')
+      floorplanView.style.opacity = '1'
+      floorplanView.style.transform = 'scale(1)'
+      mapView.classList.remove('on')
+      state.view = 'floorplan'
+      setViewText()
+      toast('已进入户型图 · 左上角返回地图')
+    }
+  }
+  diveRaf = requestAnimationFrame(frame)
+}
+
+/* 反向飞回：同一条时间轴的反向播放（900ms）——户型图放大淡出与地图淡入叠化，
+   图标保持居中锚定起步，位置先缩回原位、尺寸随后收小，末段完全回到初始地图画面 */
+function diveBackToMap() {
+  if (state.animating || state.view !== 'floorplan') return
+  state.animating = true
+  haptic(8)
+  const dy = phone.clientHeight * 0.1
+  const t0 = performance.now()
+  const DUR = 900
+  mapView.classList.add('on')
+  mapView.style.opacity = '0'
+  mapBg.style.transition = 'none'
+  houseBtn.classList.add('no-pulse')
+  const frame = (now) => {
+    const p = clamp01((now - t0) / DUR)
+    const cam = easeInOutCubic(p)
+    /* 图标：位置 55% 内回位、尺寸 75% 内收回 1×（与正向对称错位），全程连续 */
+    const mp = easeInOutCubic(clamp01(1 - p / 0.55))
+    const ms = easeInOutCubic(clamp01(1 - p / 0.75))
+    houseBtn.style.transform = `translate3d(0,${(dy * mp).toFixed(2)}px,0) scale(${(1 + 1.4 * ms).toFixed(4)})`
+    mapBg.style.transform =
+      `perspective(900px) rotateX(${(12 * cam).toFixed(3)}deg) scale(${(3.4 - 2.4 * cam).toFixed(4)})`
+    const pulse = p < 0.5 ? p / 0.5 : 1 - (p - 0.5) / 0.5
+    diveOverlay.style.opacity = (0.5 * pulse).toFixed(3)
+    diveOverlay.style.setProperty('--streak', (0.5 * pulse).toFixed(3))
+    mapView.style.opacity = easeOutCubic(clamp01(p / 0.5)).toFixed(3)
+    const fpFade = easeOutCubic(clamp01((p - 0.35) / 0.55))
+    floorplanView.style.opacity = (1 - fpFade).toFixed(3)
+    floorplanView.style.transform = `scale(${(1 + 0.08 * fpFade).toFixed(4)})`
+    if (p < 1) {
+      diveRaf = requestAnimationFrame(frame)
+    } else {
+      state.animating = false
+      houseBtn.style.transform = ''
+      houseBtn.style.transition = ''
+      houseBtn.classList.remove('no-pulse')
+      mapBg.style.transform = ''
+      mapBg.style.transition = ''
+      mapView.style.transform = ''
+      mapView.style.opacity = '1'
+      diveOverlay.style.opacity = '0'
+      diveOverlay.style.setProperty('--streak', '0')
+      floorplanView.style.visibility = 'hidden'
+      floorplanView.style.opacity = '0'
+      floorplanView.style.transform = 'scale(1.08)'
+      state.view = 'map'
+      spaceTab.classList.add('active')
+      setViewText()
+      toast('已返回地图 · 点房子图标可再进户型图')
+    }
+  }
+  diveRaf = requestAnimationFrame(frame)
+}
+
+/* 空间入口：默认落位地图界面；已在地图时再点打开空间切换浮层 */
+spaceTab.addEventListener('click', () => {
+  if (state.animating) return
   haptic(6)
+  if (state.view === 'map') phone.classList.toggle('space-open')
+  else {
+    phone.classList.remove('space-open')
+    showMap('已打开地图 · 点房子图标进入户型图')
+  }
 })
 $('#spaceClose').addEventListener('click', () => phone.classList.remove('space-open'))
 $('#spaceSheet').addEventListener('click', (e) => {
@@ -842,6 +1141,14 @@ $('#spaceSheet').addEventListener('click', (e) => {
   toast('已切换到「' + item.dataset.space + '」')
   setTimeout(() => phone.classList.remove('space-open'), 260)
 })
+
+/* 地图控件 */
+$('#houseBtn').addEventListener('click', () => diveToFloorplan())
+$('#fpBack').addEventListener('click', () => diveBackToMap())
+$('#mapClose').addEventListener('click', () => goHome())
+$('#mapZoomIn').addEventListener('click', () => { if (!state.animating) setMapZoom(mapZoom + 0.5) })
+$('#mapZoomOut').addEventListener('click', () => { if (!state.animating) setMapZoom(mapZoom - 0.5) })
+$('#mapView .mt-update').addEventListener('click', () => toast('位置已更新 · 主宅'))
 
 $('#readAll').addEventListener('click', () => {
   state.chatUnread = 0
@@ -869,6 +1176,12 @@ $('#btnEnter').addEventListener('click', enterFs)
 $('#btnExit').addEventListener('click', exitFs)
 $('#btnChat').addEventListener('click', () => openPanel())
 $('#btnLong').addEventListener('click', () => toast('长按不选中 · 复制菜单已禁用'))
+/* 演示按钮：模拟点房子标记，完整走一遍俯冲转场（首页会先自动落位地图） */
+$('#btnDive').addEventListener('click', () => {
+  if (state.animating) return
+  if (state.view !== 'map') showMap()
+  diveToFloorplan()
+})
 
 /* ---- 双指捏合手势 ---- */
 const pointers = new Map()

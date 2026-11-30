@@ -125,13 +125,17 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, onActivated } from 'vue'
+import { useRouter } from 'vue-router'
 import api from '@/api'
-import { store } from '@/store'
+import { store, startDive, endDive } from '@/store'
 import { loadAMap } from '@/utils/amap'
 import { getPrefs } from '@/utils/prefs'
+import { isApk } from '@/utils/serverConfig'
 import { isCapDevice, locateOnly, syncCurrentLocation, locErrorMessage } from '@/utils/location'
 import { wgs84ToGcj02 } from '@/utils/gcj02'
 import { usePersonMarkers, useZones } from '@/composables/useLive'
+
+const router = useRouter()
 
 // HA / 浏览器定位都是 WGS-84，放置到高德时转换为 GCJ-02。
 const gcjPt = (lng, lat) => { const p = wgs84ToGcj02(lng, lat); return [p.lng, p.lat] }
@@ -263,6 +267,14 @@ function renderHome() {
     m.on('click', () => {
       statusOk.value = true
       statusText.value = `${homeZone.value.name}（半径 ${homeZone.value.radius} 米）`
+      // APK 端：点击家标记 → 俯冲转场进入户型图
+      if (isApk) {
+        startDive('map')
+        setTimeout(() => {
+          router.push('/floorplan')
+          setTimeout(() => endDive(), 650)
+        }, 50)
+      }
     })
     m.addTo(map)
     homeMark = m

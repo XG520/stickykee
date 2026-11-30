@@ -4,9 +4,16 @@
 import { ref } from 'vue'
 
 // 仅当原生桥具备新存储接口时才算 APK 环境（旧版 APK 缺接口时隐藏入口，避免写入无效的 localStorage）
-export const isApk = typeof window !== 'undefined'
+// 开发调试时可在 URL 加 ?apk=1 强制模拟 APK UI（原生桥调用有 try/catch 保护，不会崩溃）
+const _hasNativeBridge = typeof window !== 'undefined'
   && !!window.StickyKeeNative
   && typeof window.StickyKeeNative.getServerConfig === 'function'
+const _forceApkUi = typeof window !== 'undefined'
+  && new URLSearchParams(window.location.search).get('apk') === '1'
+export const isApk = _hasNativeBridge || _forceApkUi
+if (_forceApkUi && !_hasNativeBridge) {
+  console.info('[debug] 已启用 APK UI 模拟（URL 参数 ?apk=1）')
+}
 
 const EMPTY = { addresses: [], activeId: null, lastConnectedId: null }
 

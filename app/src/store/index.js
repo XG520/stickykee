@@ -908,3 +908,25 @@ async function notifyNewIm() {
 
 // 登录后才轮询：始终定时拉取，未登录时 quick-return。断网/无 HA token 用户据此兜底。
 setInterval(() => { if (auth.checked && auth.user) refreshIm() }, 15000)
+
+// ===== APK 移动端合并消息面板状态 =====
+// openMessagePanel(tab?: true/false): tab=true → 默认切到通知分段(有未读时优先)，tab=false → 默认聊天，不传时自动判断
+export const mergedPanelOpen = ref(false)
+export const mergedPanelTab = ref('chat') // 'chat' | 'notice'
+
+export function openMessagePanel(prefersNotice) {
+  const noticeCount = entityList.value.filter((e) => e && e.domain === 'persistent_notification').length
+  if (prefersNotice === true) mergedPanelTab.value = 'notice'
+  else if (prefersNotice === false) mergedPanelTab.value = 'chat'
+  else mergedPanelTab.value = noticeCount > 0 ? 'notice' : 'chat'
+  mergedPanelOpen.value = true
+  bumpIm() // 打开面板时刷新一次会话列表/未读
+}
+export function closeMessagePanel() { mergedPanelOpen.value = false }
+export function toggleMessagePanel() { mergedPanelOpen.value = !mergedPanelOpen.value }
+
+// ===== APK 空间俯冲转场（地图 ↔ 户型图） =====
+export const diveActive = ref(false)
+export const diveFrom = ref('map') // 'map' 正向俯冲 / 'floorplan' 反向飞回
+export function startDive(from) { diveFrom.value = from || 'map'; diveActive.value = true }
+export function endDive() { diveActive.value = false }
