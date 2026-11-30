@@ -176,7 +176,7 @@
           </div>
         </button>
       </div>
-      <div v-else class="px-4 py-5 text-center text-[11px] text-muted font-body">还没有账目记录</div>
+      <div v-else class="px-4 py-5 text-center text-[11px] text-muted font-body">{{ loading ? '加载中…' : '还没有账目记录' }}</div>
     </section>
 
     <p v-if="loading" class="text-center text-[11px] text-muted font-body py-2">加载中…</p>
@@ -187,9 +187,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
-import { auth } from '@/store'
+import { auth, store } from '@/store'
 import { financeMonth } from '@/store/finance'
 import { money, monthText, pad2 } from '@/utils/finance'
+import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
+import { pageItems } from '@/utils/listPayload'
 
 const router = useRouter()
 
@@ -199,6 +201,8 @@ const shopCount = ref(0)
 const recent = ref([])
 const loading = ref(false)
 const error = ref('')
+// 已有数据（缓存或首轮返回）时不再整页 loading，避免二次进入闪空。
+const painted = ref(false)
 
 const balance = computed(() => Number(stats.value.income || 0) - Number(stats.value.expense || 0))
 const hasStockAlert = computed(() => Number(inv.value.expiring || 0) > 0 || Number(inv.value.low_stock || 0) > 0)
@@ -268,33 +272,69 @@ function formatWhen(iso) {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`
 }
 
-async function load() {
-  loading.value = true
-  error.value = ''
-  try {
-    // 无记账查看权限时不请求账本数据（后端也会 403），避免首页报错。
-    const finPromise = auth.financeView ? api.financeStats(financeMonth.value) : Promise.resolve({ data: {} })
-    const recentPromise = auth.financeView
-      ? api.financeTransactions({ page: 1, page_size: 5, type: 'all' })
-      : Promise.resolve({ data: [] })
-    const [fin, invRes, shop, rec] = await Promise.all([
-      finPromise,
-      api.inventoryStats(3),
-      api.inventoryShopping(false),
-      recentPromise,
-    ])
-    stats.value = fin.data || {}
-    inv.value = invRes.data || {}
-    shopCount.value = (shop.data || []).length
-    recent.value = rec.data || []
-  } catch (e) {
-    error.value = e.message || '加载失败'
-  } finally {
-    loading.value = false
-  }
+const cacheKey = computed(() => pageKey('life-home', store.activeID, financeMonth.value))
+
+// 首屏：先用上次的数据填充，请求返回后再覆盖（stale-while-revalidate）。
+async function hydrate() {
+  if (!store.activeID) return
+  const cached = await readPageCache(cacheKey.value)
+  if (!cached) return
+  stats.value = cached.stats || {}
+  inv.value = cached.inv || {}
+  shopCount.value = Number(cached.shopCount) || 0
+  recent.value = Array.isArray(cached.recent) ? cached.recent : []
+  painted.value = true
 }
 
-onMounted(load)
+async function loadFinanceStats() {
+  if (!auth.financeView) return
+  const res = await api.financeStats(financeMonth.value)
+  stats.value = res.data || {}
+}
+
+async function loadRecent() {
+  if (!auth.financeView) return
+  const res = await api.financeTransactions({ page: 1, page_size: 5, type: 'all' })
+  // /finance/transactions 返回 { items, total } 分页结构，不能直接当数组用
+  recent.value = pageItems(res?.data, 5)
+}
+
+async function loadInventory() {
+  const res = await api.inventoryStats(3)
+  inv.value = res.data || {}
+}
+
+async function loadShopping() {
+  const res = await api.inventoryShopping(false)
+  shopCount.value = (res.data || []).length
+}
+
+async function load() {
+  error.value = ''
+  if (!painted.value) loading.value = true
+  // 四个接口并行且互不阻塞：任一慢/失败只影响自己那块卡片。
+  const jobs = [loadInventory(), loadShopping()]
+  if (auth.financeView) jobs.push(loadFinanceStats(), loadRecent())
+  const results = await Promise.allSettled(jobs)
+  const failed = results.filter((r) => r.status === 'rejected')
+  if (failed.length) error.value = failed[0].reason?.message || '加载失败'
+  if (failed.length < results.length) {
+    painted.value = true
+    writePageCache(cacheKey.value, {
+      stats: stats.value,
+      inv: inv.value,
+      shopCount: shopCount.value,
+      recent: recent.value,
+    })
+  }
+  loading.value = false
+}
+
+onMounted(async () => {
+  await hydrate()
+  load()
+})
+
 </script>
 
 <style scoped>

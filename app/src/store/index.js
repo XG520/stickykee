@@ -8,6 +8,7 @@ import { saveSnapshot, loadSnapshot, clearSnapshot, clearAll } from '@/utils/sna
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { handshake, openEnvelope, withCrypto } from '@/utils/crypto'
 import { isApk } from '@/utils/serverConfig'
+import { stripRouteBase, withRouteBase } from '@/router/terminal'
 import { layoutKey, layoutKeyFor } from '@/utils/dashboard'
 import { resetAutoFinance } from '@/utils/autoFinance'
 
@@ -177,9 +178,10 @@ function setAuth(u) {
   auth.isAdmin = !!u?.is_admin
   auth.financeView = !!u?.finance_view
   auth.financeOperate = !!u?.finance_operate
-  // 权限被收回时若正停留在账本页，立即退出（后端已 403，避免看到空白页）
-  if (!auth.financeView && typeof location !== 'undefined' && location.pathname.startsWith('/inventory/finance')) {
-    location.replace('/inventory')
+  // 权限被收回时若正停留在账本页，立即退出（后端已 403，避免看到空白页）。
+  // 用 stripRouteBase 换算，APK 端地址带 /apk 前缀时同样生效。
+  if (!auth.financeView && typeof location !== 'undefined' && stripRouteBase(location.pathname).startsWith('/inventory/finance')) {
+    location.replace(withRouteBase('/inventory'))
   }
   auth.checked = true
   // 前台保活服务跟随登录态：登录后启动（后台收通知/来电依赖实时连接），登出停止
@@ -929,4 +931,33 @@ export function toggleMessagePanel() { mergedPanelOpen.value = !mergedPanelOpen.
 export const diveActive = ref(false)
 export const diveFrom = ref('map') // 'map' 正向俯冲 / 'floorplan' 反向飞回
 export function startDive(from) { diveFrom.value = from || 'map'; diveActive.value = true }
-export function endDive() { diveActive.value = false }
+export function endDive() {
+  diveActive.value = false
+  diveOverlay.opacity = 0
+  diveOverlay.streak = 0
+  diveStage.active = false
+  diveStage.opacity = 0
+  diveStage.hole = 0
+  diveStage.scale = 1
+  diveStage.transitionMs = 0
+  diveExit.value = false
+}
+// 全局暗角/速度线：挂载在 App 根节点，跨路由保持连续（地图页卸载后仍覆盖过渡缝隙）
+export const diveOverlay = reactive({ opacity: 0, streak: 0 })
+export function setDiveOverlay(opacity, streak) {
+  diveOverlay.opacity = opacity
+  diveOverlay.streak = streak
+}
+
+// 跨路由俯冲舞台：地图页被路由卸载后由这一层接管。
+//   hole=0  → 整块暗场（盖住换页帧）
+//   hole>0  → 以 (x,y) 为圆心的圆形窗口，半径由 scale 驱动，窗口内直接露出户型图
+// 视觉上等价「户型图藏在房子图标里，俯冲下去被放大出来」。
+export const diveStage = reactive({ active: false, opacity: 0, hole: 0, x: 0, y: 0, scale: 1, transitionMs: 0 })
+export function setDiveStage(next = {}) {
+  Object.assign(diveStage, { opacity: 0, hole: 0, x: 0, y: 0, scale: 1, transitionMs: 0 }, next)
+  diveStage.active = diveStage.opacity > 0.001 || diveStage.hole > 0 || diveStage.transitionMs > 0
+}
+// 反向：先让户型图淡出到舞台，再由路由守卫放行导航
+export const diveExit = ref(false)
+export function startDiveExit() { diveExit.value = true }

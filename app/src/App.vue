@@ -106,6 +106,13 @@
       </transition>
     </template>
 
+    <!-- 俯冲转场全局遮罩：挂在根节点，跨路由保持连续（地图页卸载后仍覆盖过渡缝隙） -->
+    <div class="dive-veil" :style="{ opacity: diveOverlay.opacity, '--streak': diveOverlay.streak }"></div>
+
+    <!-- 俯冲舞台：仅反向握手使用（户型图淡出 → 整块暗场接住 → 地图淡入），正向不再压暗 -->
+    <div v-if="diveStage.active" class="dive-stage"
+      :style="{ opacity: diveStage.opacity, transition: diveStage.transitionMs ? `opacity ${diveStage.transitionMs}ms ease-in` : 'none' }"></div>
+
     <!-- APK 服务器地址簿抽屉：登录页（公开页）与登录后都可用，Web 端不渲染 -->
     <ServerManagerSheet />
 
@@ -116,7 +123,7 @@
 
 <script setup>
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import TheHeader from '@/components/TheHeader.vue'
 import TheNavBar from '@/components/TheNavBar.vue'
 import MobileTabBar from '@/components/MobileTabBar.vue'
@@ -126,7 +133,8 @@ import DeviceDrawer from '@/components/DeviceDrawer.vue'
 import CallOverlay from '@/components/CallOverlay.vue'
 import ServerManagerSheet from '@/components/ServerManagerSheet.vue'
 import UiConfirm from '@/components/ui/UiConfirm.vue'
-import { auth, loadInstances, ui, applyBrandDisplay, imOpen, openIm, diveActive, diveFrom, startDive, endDive } from '@/store'
+import { auth, loadInstances, ui, applyBrandDisplay, imOpen, openIm, startDive, endDive, diveOverlay, diveStage, diveExit, startDiveExit } from '@/store'
+import { DIVE_CONFIG } from '@/utils/diveTimeline'
 import { useFullscreen } from '@/composables/useFullscreen'
 import { useDismissable } from '@/composables/useDismissable'
 import { useAutoHide } from '@/composables/useAutoHide'
@@ -157,9 +165,15 @@ import { startProximityScreenWake } from '@/utils/sensors'
 import { getPrefs } from '@/utils/prefs'
 
 const route = useRoute()
+const router = useRouter()
+let diveBackTimer = 0
 const isPublic = computed(() => !!route.meta.public)
 // 账本子应用（/inventory/finance/*）自带 5 位底栏，隐藏全局底栏。
 const hideGlobalTab = computed(() => route.path.startsWith('/inventory/finance') || !!route.meta.hideGlobalTab)
+// 双指捏合/张开切全屏只对首页与户型图开放：
+// 地图页的双指手势属于高德地图缩放，不能被外层全屏手势截走（地图也不需要全屏）。
+const gestureFsPages = ['home', 'floorplan']
+const gestureFsAllowed = computed(() => gestureFsPages.includes(String(route.name)))
 let stopProx = null // 人接近自动亮屏的停止函数
 const { toggle: toggleFullscreen, enter: enterFullscreen, exit: exitFullscreen } = useFullscreen()
 const { visible: exitShow, enter: exitEnter, leave: exitLeave } = useAutoHide(3000)
@@ -227,20 +241,23 @@ watch(
   { immediate: true },
 )
 
-// APK 空间俯冲转场：统一拦截 /floorplan ↔ /map 的路由跳转
-// 正向（HomeMap 家标记点击 → floorplan）由 HomeMap 主动触发 startDive('map') 并 setTimeout endDive()
-// 反向（底栏空间 Tab / 浏览器 back 从 floorplan 回 map）没有主动触发点，靠 watch 兜底
-watch(
-  () => route.fullPath,
-  (to, from) => {
-    if (!isApk) return
-    if (from === '/floorplan' && to === '/map') {
-      // 反向飞回：户型图 → 地图
-      startDive('floorplan')
-      setTimeout(() => endDive(), 650)
-    }
+// APK 空间俯冲转场：在导航完成前打标，地图页 onActivated 才能第一时间接管并隐藏首帧。
+// 正向（家标记点击 → 户型图）由 HomeMap 在时间轴 82% 处主动 startDive('map')；
+// 反向（底栏空间 Tab / 系统返回：户型图 → 地图）在这里补两件事：
+//   1) 先让户型图淡出到俯冲舞台（原型外新增的握手段，避免换页瞬间露出空背景）；
+//   2) 等待握手完成再放行导航，由地图页从舞台后淡入。
+router.beforeEach(async (to, from) => {
+  if (!isApk) return
+  if (from.path !== '/floorplan' || to.path !== '/map') return
+  if (!diveExit.value) {
+    startDiveExit()
+    await new Promise((r) => setTimeout(r, DIVE_CONFIG.backward.exitMs))
   }
-)
+  startDive('floorplan')
+  // 兜底：地图页未挂载/未消费信号时自动收尾，避免暗角常驻
+  clearTimeout(diveBackTimer)
+  diveBackTimer = setTimeout(() => endDive(), DIVE_CONFIG.backward.durationMs + DIVE_CONFIG.backward.exitMs + 300)
+})
 
 // 启动时先应用本地缓存外观（防闪烁），已登录刷新时再异步对齐后端权威值。
 onMounted(() => {
@@ -264,7 +281,7 @@ function dist() {
 }
 
 function onRootPointerDown(e) {
-  if (!isApk) return
+  if (!isApk || !gestureFsAllowed.value) return
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
   if (pointers.size === 2) {
     startDist = dist()
@@ -272,7 +289,7 @@ function onRootPointerDown(e) {
   }
 }
 function onRootPointerMove(e) {
-  if (!isApk) return
+  if (!isApk || !gestureFsAllowed.value) return
   if (!pointers.has(e.pointerId)) return
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
   if (!pinching || pointers.size < 2 || !startDist) return
@@ -301,6 +318,15 @@ function onRootPointerUp(e) {
   if (pointers.size < 2) { pinching = false; startDist = 0 }
 }
 
+// 换页时清掉手势残留；离开首页/户型图则退出全屏，
+// 否则在 APK 上会停在没有捏合退出入口的页面里（地图页已不接手势）。
+watch(() => route.name, (name) => {
+  pointers.clear()
+  pinching = false
+  startDist = 0
+  if (isApk && !gestureFsPages.includes(String(name)) && ui.immersive) exitFullscreen()
+})
+
 onBeforeUnmount(() => {
   clearTimeout(fsHintTimer)
 })
@@ -320,59 +346,32 @@ function onOpenChat(user) {
 .fs-hint-leave-to { opacity: 0; transform: translate(-50%, -8px); }
 
 /* ========== APK 俯冲转场 ========== */
-/* Vue transition 钩子：进出都用 dive 动画时长 650ms */
-.dive-enter-active, .dive-leave-active {
-  transition: opacity .3s ease;
-}
-.dive-enter-from, .dive-leave-to { opacity: 0; }
-
-/* 暗角层：radial-gradient 从中心向外暗 */
-.dive-vignette {
-  position: absolute; inset: 0;
-  background: radial-gradient(circle at 50% 40%, transparent 20%, rgba(0,0,0,.55) 60%, rgba(0,0,0,.85) 100%);
-  transform-origin: 50% 40%;
-}
-/* 速度线层：纵向条纹 */
-.dive-streaks {
-  position: absolute; inset: 0;
-  background: repeating-linear-gradient(0deg, transparent 0 10px, rgba(255,255,255,.025) 10px 11px);
+/* 俯冲转场全局遮罩（跨路由连续）：参数与原型 .dive-overlay 完全一致。
+   逐帧数值由 HomeMap 的 rAF 写入 store.diveOverlay，这里只负责渲染。 */
+.dive-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 60;                 /* 高于内容与底栏，低于弹窗（z-90+） */
+  pointer-events: none;
   opacity: 0;
+  will-change: opacity;
+  background: radial-gradient(130% 95% at 50% 26%, transparent 42%, rgba(10,10,14,.42) 100%);
+}
+.dive-veil::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--streak, 0);
+  background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(10,10,14,.05) 7px 9px);
 }
 
-/* 正向俯冲（地图 → 户型图）：中心快速放大，暗角扩散，速度线出现 */
-.dive-forward .dive-vignette {
-  animation: diveVignetteIn .65s cubic-bezier(.22,.61,.36,1) forwards;
-}
-.dive-forward .dive-streaks {
-  animation: diveStreaksIn .5s ease-out .1s forwards;
-}
-
-/* 反向飞回（户型图 → 地图）：反向播放 */
-.dive-backward .dive-vignette {
-  animation: diveVignetteOut .65s cubic-bezier(.22,.61,.36,1) forwards;
-}
-.dive-backward .dive-streaks {
-  animation: diveStreaksOut .5s ease-in forwards;
-}
-
-@keyframes diveVignetteIn {
-  0%   { transform: scale(.15); opacity: 0; }
-  40%  { transform: scale(1.2); opacity: 1; }
-  100% { transform: scale(1); opacity: 0; }
-}
-@keyframes diveStreaksIn {
-  0%   { opacity: 0; }
-  30%  { opacity: 1; }
-  100% { opacity: 0; }
-}
-@keyframes diveVignetteOut {
-  0%   { transform: scale(1); opacity: 0; }
-  40%  { transform: scale(1.3); opacity: 1; }
-  100% { transform: scale(.1); opacity: 0; }
-}
-@keyframes diveStreaksOut {
-  0%   { opacity: 0; }
-  50%  { opacity: .8; }
-  100% { opacity: 0; }
+/* 俯冲舞台：仅用于反向换页握手，整块暗场随地图淡入退场。正向俯冲不使用（无黑场）。 */
+.dive-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 58;                 /* 内容与底栏之上、暗角速度线之下 */
+  pointer-events: none;
+  background: #0b0b0f;
+  will-change: opacity;
 }
 </style>

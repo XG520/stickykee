@@ -1,37 +1,22 @@
 <template>
   <div class="flex flex-col h-full">
-    <!-- 工具条 -->
-    <div class="flex items-center justify-between mb-3">
-      <div class="flex items-center gap-2">
+    <!-- 工具条：桌面端与卡片内嵌保持原有排布；全幅页移动端收进地图上的悬浮胶囊，避免顶部留白条 -->
+    <div class="items-center justify-between mb-3" :class="flat ? 'hidden md:flex' : 'flex'">
+      <div class="flex items-center gap-2 min-w-0">
         <span class="material-symbols-outlined text-primary text-xl">map</span>
-        <h3 class="font-headline font-semibold text-on-background text-base">{{ title }}</h3>
+        <h3 class="font-headline font-semibold text-on-background text-base truncate">{{ title }}</h3>
       </div>
       <div class="flex items-center gap-2">
         <slot name="actions">
-          <button
-            @click="toggleRoutePanel"
-            class="px-2.5 py-1.5 rounded-lg bg-surface hover:bg-surface-hover border border-border text-xs text-on-surface transition-colors flex items-center gap-1"
-            title="路线规划（驾车/骑行/公交/步行）"
-          >
-            <span class="material-symbols-outlined text-base">route</span>
-          </button>
-          <button
-            @click="fitView"
-            class="px-2.5 py-1.5 rounded-lg bg-surface hover:bg-surface-hover border border-border text-xs text-on-surface transition-colors flex items-center gap-1"
-            title="聚焦家的范围与所有成员"
-          >
-            <span class="material-symbols-outlined text-base">center_focus</span>
-          </button>
+          <MapActions
+            variant="toolbar"
+            :locating="locating"
+            :route-open="routePanel"
+            @route="toggleRoutePanel"
+            @fit="fitView"
+            @locate="refreshLocation"
+          />
         </slot>
-        <button
-          @click="refreshLocation"
-          :disabled="locating"
-          class="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold transition-colors flex items-center gap-1 disabled:opacity-60"
-        >
-          <span v-if="locating" class="w-3.5 h-3.5 border-2 border-on-primary/40 border-t-on-primary rounded-full animate-spin"></span>
-          <span v-else class="material-symbols-outlined text-base">my_location</span>
-          {{ locating ? '定位中…' : '更新位置' }}
-        </button>
       </div>
     </div>
 
@@ -50,15 +35,27 @@
     <!-- 地图容器 -->
     <div v-show="configured" class="map-shell w-full overflow-hidden relative bg-surface"
       :class="flat ? '' : 'rounded-xl'"
-      :style="{ height: height === 'flex' ? undefined : height, flex: height === 'flex' ? '1 1 auto' : undefined, minHeight: height === 'flex' ? 0 : undefined }">
-      <!-- 俯冲转场：直接作用在地图容器的 3D 变换 + 暗角速度线 -->
+      :style="{ height: height === 'flex' ? undefined : height, flex: height === 'flex' ? '1 1 auto' : undefined, minHeight: height === 'flex' ? 0 : undefined, opacity: diveShellOpacity }">
+      <!-- 俯冲转场：直接作用在地图容器的 3D 变换（暗角/速度线已上提到 App 根节点，跨路由连续） -->
       <div ref="mapEl" class="w-full h-full" :style="diveTransformStyle"></div>
-      <!-- 俯冲叠加层：暗角 + 速度线（不挡 AMap 交互，pointer-events:none） -->
+      <!-- 家图标独立层：俯冲时与地图 3D 变换解耦，保证图标不被地图 scale 拉伸 -->
+      <div ref="diveIconLayer" class="dive-icon-layer"></div>
+
+      <!-- 全幅页移动端：标题与定位状态悬浮在地图左上，替代顶部工具条（不占布局高度） -->
       <div
-        v-if="diveState.active"
-        class="dive-overlay"
-        :style="{ opacity: diveState.vignette, '--streak': diveState.streak }"
-      ></div>
+        v-if="flat"
+        class="md:hidden absolute left-3 z-[5] flex flex-col items-start gap-1.5 max-w-[82%]"
+        :style="{ top: 'calc(0.75rem + var(--sai-top, 0px))' }"
+      >
+        <div class="rounded-full bg-surface/92 backdrop-blur border border-border shadow-sm px-3 h-8 flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-primary text-[16px]">map</span>
+          <span class="font-headline text-[13px] font-semibold text-on-background">{{ title }}</span>
+        </div>
+        <div class="max-w-full rounded-full bg-surface/85 backdrop-blur px-2.5 h-6 flex items-center gap-1 text-[10px] font-body">
+          <span class="material-symbols-outlined text-[13px]" :class="statusOk ? 'text-success' : 'text-muted'">{{ statusIcon }}</span>
+          <span class="text-muted truncate">{{ statusText }}</span>
+        </div>
+      </div>
 
       <!-- 路线规划面板：浮在地图上方。起点=我的位置（未定位自动定位），终点=家（默认）或地图点选；
            驾车/骑行/公交/步行四种方式，经高德 JS 插件画线并展示距离与耗时 -->
@@ -122,10 +119,23 @@
       </div>
     </div>
 
-    <!-- 状态栏 -->
-    <div class="flex items-center gap-2 mt-3 text-xs font-body">
+    <!-- 状态栏：桌面端与卡片内嵌保持原样（全幅页移动端已并入地图左上悬浮胶囊） -->
+    <div class="items-center gap-2 mt-3 text-xs font-body" :class="flat ? 'hidden md:flex' : 'flex'">
       <span class="material-symbols-outlined text-base" :class="statusOk ? 'text-success' : 'text-muted'">{{ statusIcon }}</span>
       <span class="text-muted min-w-0 break-words">{{ statusText }}</span>
+    </div>
+
+    <!-- 底部操作条（仅全幅地图页 · 移动端）：贴底承接标签栏，无留白；
+         两个次级操作收成 40px 图标键，主动作占满剩余宽度，落在拇指区 -->
+    <div v-if="flat" class="md:hidden shrink-0 bg-surface border-t border-border flex items-center gap-2 px-3 py-2">
+      <MapActions
+        variant="dock"
+        :locating="locating"
+        :route-open="routePanel"
+        @route="toggleRoutePanel"
+        @fit="fitView"
+        @locate="refreshLocation"
+      />
     </div>
   </div>
 </template>
@@ -134,13 +144,15 @@
 import { ref, computed, watch, onMounted, onUnmounted, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
-import { store, startDive, endDive } from '@/store'
+import { store, startDive, endDive, diveActive, diveFrom, setDiveOverlay, setDiveStage } from '@/store'
+import { DIVE_CONFIG, forwardFrame, backwardFrame, progressOf, cameraTransform, iconTransform } from '@/utils/diveTimeline'
 import { loadAMap } from '@/utils/amap'
 import { getPrefs } from '@/utils/prefs'
 import { isApk } from '@/utils/serverConfig'
 import { isCapDevice, locateOnly, syncCurrentLocation, locErrorMessage } from '@/utils/location'
 import { wgs84ToGcj02 } from '@/utils/gcj02'
 import { usePersonMarkers, useZones } from '@/composables/useLive'
+import MapActions from './MapActions.vue'
 
 const router = useRouter()
 
@@ -244,6 +256,9 @@ async function retryMap() {
 }
 
 // 家的位置标记 + 范围圆（与 HA zone 一致）。
+// 图标 HTML 单独抽常量：真标记与俯冲动画的图标层共用同一份，保证 1:1 视觉一致。
+const HOME_MARKER_CONTENT = '<div style="background:#F59E0B;color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)">🏠</div>'
+
 function renderHome() {
   if (!map || mapStatus.value !== 'ready') return
   circles.forEach((c) => { try { c.remove() } catch {} }); circles = []
@@ -267,13 +282,15 @@ function renderHome() {
     const m = new AMap.Marker({
       position: gcjPt(homeZone.value.lng, homeZone.value.lat),
       title: homeZone.value.name,
-      content: '<div style="background:#F59E0B;color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)">🏠</div>',
+      content: HOME_MARKER_CONTENT,
       anchor: 'bottom-center',
       offset: new AMap.Pixel(0, -2),
     })
     m.on('click', () => {
       statusOk.value = true
-      statusText.value = `${homeZone.value.name}（半径 ${homeZone.value.radius} 米）`
+      // 兜底取值：zones 刷新瞬间 homeZone 可能短暂为空，不能因此中断后续俯冲跳转
+      const hz = homeZone.value
+      statusText.value = hz ? `${hz.name}（半径 ${hz.radius} 米）` : ''
       // APK 端：点击家标记 → 真·俯冲转场进入户型图（原型精确复刻）
       if (isApk) diveToFloorplan()
     })
@@ -535,8 +552,14 @@ async function planRoute() {
 const stopA = watch(markers, () => { renderMarkers(); maybeFit() }, { deep: true })
 const stopB = watch(zones, () => { renderHome(); maybeFit() }, { deep: true })
 
+// 容器尺寸变化（页面实测高度 / 旋转屏 / 安全区变化）后让高德重算尺寸，否则会留白边
+function onWinResize() {
+  try { map?.resize?.() } catch { /* 未初始化或已销毁 */ }
+}
+
 onUnmounted(() => {
   stopA(); stopB()
+  window.removeEventListener('resize', onWinResize)
   if (myMarker) { try { myMarker.remove() } catch {} }
   if (homeMark) { try { homeMark.remove() } catch {} }
   personMarkMap.forEach((m) => { try { m.remove() } catch {} })
@@ -548,6 +571,7 @@ onUnmounted(() => {
 })
 
 onMounted(async () => {
+  window.addEventListener('resize', onWinResize)
   await loadConfig()
   if (configured.value) initMap()
 })
@@ -556,158 +580,179 @@ onMounted(async () => {
 onActivated(() => {
   if (configured.value && mapStatus.value === 'error') { retryMap(); return }
   try { map?.resize?.() } catch { /* 忽略 */ }
+  // 从户型图返回：播放反向飞回（原型 diveBackToMap）
+  maybePlayDiveBack()
 })
 
-// ========== APK 俯冲转场：地图 5× 俯冲 + 家图标独立滑入中心并锚定锁定 ==========
-// 三层独立时间轴（单 rAF 驱动，全程 transform/opacity，60fps）：
-//   t=0~35%  家图标：原地 → 屏幕中心 + 2.4× 缩放（线性 300ms，位置先到）
-//   t=35%    图标锁定锚定（从地图 DOM 抽出来 fixed 定位，不再被地图 scale 影响）
-//   t=0~100% 地图：transform-origin 锚家位置，1× → 5× 直直俯冲（0° 正视）
-//   t=60%    路由跳转（地图 3.4× 最糊的时刻，图标已锁定 180ms 了，稳到极致）
-const diveState = ref({
-  active: false, vignette: 0, streak: 0,
-  markerTransform: '',     // 实时给 AMap marker wrapper 的 transform
-  markerLocked: false,     // 位置是否已锚定锁定
-  lockedStyle: null,       // 锁定时应用到 marker wrapper 的固定定位样式
-})
+// ========== APK 3D 斜飞俯冲转场 ==========
+// 所有时长/阈值/曲线都来自 @/utils/diveTimeline，这里只把数值写到 style 上，禁止二次造曲线：
+//   正向 1100ms：地图绕家图标 perspective(1000px) rotateX(0→48°) rotateZ(0→-6°) scale(1→5.5)，
+//                easeInCubic 越飞越快；家图标就地 1×→10× 胀满画面；82% 处路由跳转，
+//                户型图以家图标为原点、从 1.18× + 8° 倾角落定到 1×（198ms），全程无暗场。
+//   反向 900ms：整条时间轴反播，地图从 5.5× / 48° 收回。
+// 图标用独立图层（不是地图容器子节点）：地图 scale 不会拉伸图标。
+const diveState = ref({ active: false, direction: 'forward', _navigated: false })
 const diveTransformStyle = ref({})
+const diveShellOpacity = ref(1)
+const diveIconLayer = ref(null)
 let diveRaf = 0
+let diveIcon = null   // { el, wrapper }
+let diveOriginPct = { x: 50, y: 40 }   // 相机/户型图的 transform-origin（家图标在地图容器内的百分比）
+let diveOriginPx = { x: 0, y: 0 }      // 家图标在视口中的像素中心（户型图入场用）
 
-const clamp01 = (x) => Math.max(0, Math.min(1, x))
-const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2)
+// 以家图标为镜头锚点：地图绕它倒下、放大，户型图也从这里推开
+function computeStageGeo() {
+  const shell = mapEl.value?.parentElement
+  if (!shell) return
+  const rect = shell.getBoundingClientRect()
+  const iconRect = diveIcon ? diveIcon.el.getBoundingClientRect() : null
+  const cx = iconRect ? iconRect.left + iconRect.width / 2 : rect.left + rect.width / 2
+  const cy = iconRect ? iconRect.top + iconRect.height / 2 : rect.top + rect.height / 2
+  diveOriginPx = { x: cx, y: cy }
+  diveOriginPct = {
+    x: rect.width ? ((cx - rect.left) / rect.width) * 100 : 50,
+    y: rect.height ? ((cy - rect.top) / rect.height) * 100 : 50,
+  }
+}
 
+function mountDiveIcon() {
+  const shell = mapEl.value?.parentElement
+  if (!shell || !diveIconLayer.value) return null
+  let wrapper = null
+  try {
+    wrapper = typeof homeMark?.getContainer === 'function' ? homeMark.getContainer() : null
+  } catch { wrapper = null }
+  if (!wrapper) return null
+  const shellRect = shell.getBoundingClientRect()
+  const rect = wrapper.getBoundingClientRect()
+  if (!rect.width || !rect.height) return null
+  const el = document.createElement('div')
+  el.innerHTML = HOME_MARKER_CONTENT
+  el.style.cssText = [
+    'position:absolute',
+    `left:${rect.left - shellRect.left + rect.width / 2}px`,
+    `top:${rect.top - shellRect.top + rect.height / 2}px`,
+    'transform:translate(-50%,-50%)',
+    'transform-origin:center center',
+    'pointer-events:none',
+    'will-change:transform',
+    'z-index:66',
+  ].join(';')
+  diveIconLayer.value.appendChild(el)
+  // 真标记隐藏（不是删除），转场结束还原，避免 AMap 重建标记引发闪烁
+  try { wrapper.style.visibility = 'hidden' } catch {}
+  return { el, wrapper }
+}
+
+function unmountDiveIcon() {
+  if (!diveIcon) return
+  try { diveIcon.el.remove() } catch {}
+  try { diveIcon.wrapper.style.visibility = '' } catch {}
+  diveIcon = null
+}
+
+function applyDiveCamera(frame) {
+  diveTransformStyle.value = {
+    transform: cameraTransform(frame.camera),
+    // 绕家图标倒下 / 放大：镜头锚点就是房子本身
+    transformOrigin: `${diveOriginPct.x.toFixed(2)}% ${diveOriginPct.y.toFixed(2)}%`,
+    willChange: 'transform',
+    transition: 'none',
+  }
+}
+
+function writeDiveFrame(frame) {
+  applyDiveCamera(frame)
+  if (diveIcon) {
+    diveIcon.el.style.transform = iconTransform(frame.icon)
+  }
+  setDiveOverlay(+frame.overlay.opacity.toFixed(3), +frame.overlay.streak.toFixed(3))
+  // 舞台：正向不启用（opacity/hole 恒为 0）；反向用于换页握手。x/y 顺带记录家图标位置，
+  // 供户型图入场时设置 transform-origin。
+  const stage = frame.stage
+  setDiveStage({
+    opacity: +stage.opacity.toFixed(3),
+    hole: +stage.hole.toFixed(3),
+    x: diveOriginPx.x,
+    y: diveOriginPx.y,
+  })
+}
+
+function resetDiveVisuals() {
+  diveTransformStyle.value = {}
+  diveShellOpacity.value = 1
+  unmountDiveIcon()
+  setDiveOverlay(0, 0)
+  diveState.value.active = false
+  diveRaf = 0
+}
+
+// 正向：点击家标记 → 地图俯冲到 55% 时进入户型图
 function diveToFloorplan() {
-  if (diveState.value.active) return
-  if (!homeMark) return          // 家标记还没建好，等下次
-  diveState.value.active = true
-  diveState.value.markerLocked = false
-  diveState.value.lockedStyle = null
+  if (!isApk || diveState.value.active) return
+  if (!homeMark) return
   try { cancelAnimationFrame(diveRaf) } catch {}
+  unmountDiveIcon()
+  diveState.value.active = true
+  diveState.value.direction = 'forward'
+  diveState.value._navigated = false
+  diveIcon = mountDiveIcon()
+  computeStageGeo()
+  diveShellOpacity.value = 1
 
-  // 唯一一次布局读取：拿地图容器和 marker wrapper 的尺寸/位置
-  const shellRect = mapEl.value?.parentElement?.getBoundingClientRect?.()
-    || mapEl.value?.getBoundingClientRect?.()
-  const markerWrapper = homeMark.getContainer()  // AMap 给 marker 创建的 <div> wrapper
-  const markerRect = markerWrapper?.getBoundingClientRect?.()
-  if (!shellRect || !markerRect) { diveState.value.active = false; return }
-
-  // 起点：marker 相对 map-shell 的当前位置（transform 是 0，所以就是 offset）
-  // AMap marker wrapper 默认是 absolute top/left 像素定位
-  const startLeft = markerRect.left - shellRect.left + markerRect.width / 2    // marker 中心
-  const startTop  = markerRect.top - shellRect.top  + markerRect.height / 2
-  // 终点：map-shell 正中心（屏幕中线）
-  const endLeft = shellRect.width / 2
-  const endTop  = shellRect.height / 2
-
-  const t0 = performance.now()
-  const DUR = 900
-  const ANCHOR_AT = 0.35     // 35% = 315ms：图标在此刻滑到中心并锁定
-  const JUMP_AT   = 0.6      // 60% = 540ms：路由跳转
-
-  // 让 marker wrapper 脱离 AMap 的 transform 管理（AMap 每次 render 会重置样式）
-  // 我们后续完全接管它的 transform
-  try { markerWrapper.style.transition = 'none' } catch {}
-  try { markerWrapper.style.pointerEvents = 'none' } catch {}
-
+  const cfg = DIVE_CONFIG.forward
+  const startedAt = performance.now()
   const frame = (now) => {
-    const p = clamp01((now - t0) / DUR)
-    const cam = easeInOutCubic(p)
+    const p = progressOf(startedAt, now, cfg.durationMs)
+    const f = forwardFrame(p)
+    writeDiveFrame(f)
 
-    // ===== 1. 地图俯冲 =====
-    const scale = 1 + 4 * cam
-    diveTransformStyle.value = {
-      transform: `scale(${scale.toFixed(4)})`,
-      transformOrigin: '50% 40%',
-      willChange: 'transform',
-      transition: 'none',
-    }
-
-    // ===== 2. 暗角 + 放射状速度线 =====
-    const pulse = p < 0.5 ? p / 0.5 : 1 - (p - 0.5) / 0.5
-    diveState.value.vignette = (0.5 * pulse).toFixed(3)
-    diveState.value.streak = (0.7 * pulse).toFixed(3)
-
-    // ===== 3. 家图标：前 35% 线性滑到中心 + scale 到 2.4× =====
-    let markerXform = ''
-    if (p < ANCHOR_AT) {
-      const mp = (p / ANCHOR_AT)
-      const tx = (endLeft - startLeft) * mp
-      const ty = (endTop - startTop) * mp
-      const sp = easeInOutCubic(clamp01(p / 0.55))
-      const ms = 1 + 1.4 * sp
-      markerXform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${ms.toFixed(4)})`
-    } else if (!diveState.value.markerLocked) {
-      // 第一次到 ANCHOR_AT：锚定
-      diveState.value.markerLocked = true
-      // 把 wrapper 从 AMap 的 absolute 定位流里抽出来 → fixed 固定到屏幕中心
-      try {
-        markerWrapper.style.position = 'fixed'
-        markerWrapper.style.left = '0'
-        markerWrapper.style.top = '0'
-        markerWrapper.style.right = 'auto'
-        markerWrapper.style.bottom = 'auto'
-        markerWrapper.style.margin = '0'
-        markerWrapper.style.transformOrigin = 'center center'
-        markerWrapper.style.zIndex = '9999'
-      } catch {}
-      markerXform = 'translate(-50%,-50%) scale(2.4)'
-      diveState.value.markerTransform = markerXform
-    } else {
-      // 已锁定：保持固定定位 + 恒定 scale(2.4)，纹丝不动
-      markerXform = 'translate(-50%,-50%) scale(2.4)'
-      diveState.value.markerTransform = markerXform
-    }
-
-    // ===== 强制写回 marker wrapper：防 AMap render 重置样式 =====
-    try {
-      if (diveState.value.markerLocked) {
-        markerWrapper.style.position = 'fixed'
-        markerWrapper.style.left = '50%'
-        markerWrapper.style.top = '50%'
-        markerWrapper.style.right = 'auto'
-        markerWrapper.style.bottom = 'auto'
-        markerWrapper.style.margin = '0'
-        markerWrapper.style.transformOrigin = 'center center'
-        markerWrapper.style.zIndex = '9999'
-      }
-      markerWrapper.style.transform = markerXform
-    } catch {}
-
-    // ===== 5. 60% 路由跳转 =====
-    if (p >= JUMP_AT && !diveState.value._navigated) {
+    // 55%：户型图开始淡入的时刻 → 路由跳转（户型图组件自己接管入场动画）
+    if (p >= cfg.jumpAt && !diveState.value._navigated) {
       diveState.value._navigated = true
       startDive('map')
       router.push('/floorplan')
     }
-    if (p < 1) {
-      diveRaf = requestAnimationFrame(frame)
-    } else {
-      // 收尾
-      diveTransformStyle.value = {}
-      diveState.value.active = false
-      diveState.value.markerLocked = false
-      diveState.value.markerTransform = ''
-      diveState.value.lockedStyle = null
-      diveState.value.vignette = 0
-      diveState.value.streak = 0
-      diveState.value._navigated = false
-      // 还原 marker wrapper 的 fixed 定位（AMap 下次 render 会重设 absolute，这里兜底）
-      try {
-        markerWrapper.style.position = ''
-        markerWrapper.style.left = ''
-        markerWrapper.style.top = ''
-        markerWrapper.style.right = ''
-        markerWrapper.style.bottom = ''
-        markerWrapper.style.margin = ''
-        markerWrapper.style.transform = ''
-        markerWrapper.style.transformOrigin = ''
-        markerWrapper.style.zIndex = ''
-      } catch {}
-      endDive()
-      diveRaf = 0
-    }
+    if (p < 1) { diveRaf = requestAnimationFrame(frame); return }
+    resetDiveVisuals()
+    diveState.value._navigated = false
+    endDive()
   }
   diveRaf = requestAnimationFrame(frame)
+}
+
+// 反向：从户型图返回地图时由 onActivated 消费 diveActive 信号
+function diveBackToMap() {
+  if (!isApk) return
+  // 可抢占：用户可能在正向俯冲未播完时就按了返回
+  try { cancelAnimationFrame(diveRaf) } catch {}
+  unmountDiveIcon()
+  diveState.value.active = true
+  diveState.value.direction = 'backward'
+  diveIcon = mountDiveIcon()
+  computeStageGeo()
+  // 原型：反向开始时地图不可见，0–50% 淡入
+  diveShellOpacity.value = 0
+
+  const cfg = DIVE_CONFIG.backward
+  const startedAt = performance.now()
+  const frame = (now) => {
+    const p = progressOf(startedAt, now, cfg.durationMs)
+    const f = backwardFrame(p)
+    writeDiveFrame(f)
+    diveShellOpacity.value = f.map.opacity
+    if (p < 1) { diveRaf = requestAnimationFrame(frame); return }
+    resetDiveVisuals()
+    endDive()
+  }
+  diveRaf = requestAnimationFrame(frame)
+}
+
+// keep-alive 重新激活时消费「从户型图返回」信号；地图未就绪则直接收尾，避免暗角常驻
+function maybePlayDiveBack() {
+  if (!isApk || !diveActive.value || diveFrom.value !== 'floorplan') return
+  if (mapStatus.value !== 'ready' || !homeMark) { endDive(); return }
+  diveBackToMap()
 }
 </script>
 
@@ -723,29 +768,15 @@ function diveToFloorplan() {
   font-size: 10px !important;
 }
 
-/* ========== 俯冲转场叠加层 ========== */
-/* 紧贴 map-shell，z-index 在 AMap canvas 之上、工具条之下。
-   radial-gradient 中心位置与地图 transform-origin 对齐（50% 26% 更靠上的暗角观感）。 */
-.dive-overlay {
+/* ========== 俯冲转场图标层 ========== */
+/* 独立于地图 3D 变换的图标层：与原型的 .map-markers 同构。
+   不做 transition/animation，全部由 rAF 逐帧写 transform，避免与时间轴抢帧。 */
+.dive-icon-layer {
   position: absolute;
   inset: 0;
-  z-index: 15;                  /* AMap canvas z ≈ 50~100，但叠加层紧贴地图，不挡外层工具条 */
   pointer-events: none;
-  will-change: opacity;
-  background: radial-gradient(130% 95% at 50% 26%, transparent 42%, rgba(10,10,14,.42) 100%);
-  transition: none;
-}
-.dive-overlay::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  opacity: var(--streak, 0);
-  background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(10,10,14,.05) 7px 9px);
-  /* 速度线从上往下滑：用 background-position 动画 */
-  animation: diveStreakSlide 0.4s linear infinite;
-}
-@keyframes diveStreakSlide {
-  from { background-position: 0 0; }
-  to   { background-position: 0 14px; }
+  /* 高于全局舞台(58)与暗角(60)：俯冲后段世界压暗时，房子图标仍浮在最上层 */
+  z-index: 65;
+  overflow: hidden;
 }
 </style>

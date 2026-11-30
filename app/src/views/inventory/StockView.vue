@@ -131,10 +131,10 @@
       <div class="space-y-3 lg:col-span-8 lg:col-start-1 lg:row-start-1">
         <div v-if="error" class="text-xs text-error font-body">{{ error }}</div>
 
-    <!-- 列表 -->
+    <!-- 列表：分块上屏，屏外条目不参与绘制（content-visibility） -->
     <div v-if="items.length" class="bg-surface border border-border rounded-2xl lg:rounded-3xl divide-y divide-border overflow-hidden">
       <article
-        v-for="it in items"
+        v-for="it in visibleItems"
         :key="it.id"
         class="relative flex items-center gap-3 px-4 py-3 lg:px-5 lg:py-4 cursor-pointer active:bg-surface-alt hover:bg-surface-alt/60 transition-colors"
         @click="openDetail(it)"
@@ -172,6 +172,13 @@
         class="mt-3 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-body"
         @click="openCreate"
       >添加第一件物品</button>
+    </div>
+    <!-- 滚动哨兵：进入视口自动追加一屏；不可用时退化为按钮 -->
+    <div v-if="items.length && hasMoreItems" ref="sentinel" class="pt-1">
+      <button
+        class="w-full py-2.5 rounded-xl border border-border text-xs text-muted font-body"
+        @click="showMoreItems"
+      >显示更多（{{ visibleItems.length }} / {{ items.length }}）</button>
     </div>
       </div>
     </div>
@@ -339,6 +346,9 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
+import { store } from '@/store'
+import { useChunkedRender } from '@/composables/useChunkedRender'
+import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
 import ItemEditorDialog from '@/components/inventory/ItemEditorDialog.vue'
 import { reminderAvailable as canReminder, loadReminderPref, applyReminder } from '@/utils/stockReminder'
 
@@ -390,6 +400,36 @@ const locError = ref('')
 
 let queryTimer = null
 
+// 长列表增量渲染：默认视图可能一次返回全部物品，先上屏一屏，滚到底自动追加。
+const { visible: visibleItems, hasMore: hasMoreItems, more: showMoreItems, reset: resetRender, sentinel } =
+  useChunkedRender(items, { chunk: 30, initial: 30 })
+
+const cacheKey = () => pageKey('stock', store.activeID)
+
+// 无筛选时才缓存整页数据：筛选结果组合太多，缓存收益低且容易展示过期命中项。
+function isDefaultView() {
+  return !selectedLocation.value && !query.value.trim() && !expiringOnly.value && !lowStockOnly.value
+}
+
+async function hydrate() {
+  if (!store.activeID) return
+  const cached = await readPageCache(cacheKey())
+  if (!cached) return
+  locations.value = Array.isArray(cached.locations) ? cached.locations : []
+  stats.value = cached.stats || {}
+  items.value = Array.isArray(cached.items) ? cached.items : []
+  resetRender()
+}
+
+function saveCache() {
+  if (!store.activeID || !isDefaultView()) return
+  writePageCache(cacheKey(), {
+    locations: locations.value,
+    stats: stats.value,
+    items: items.value,
+  })
+}
+
 function fmt(n) {
   return Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
@@ -422,6 +462,15 @@ function kindLabel(kind) {
   return { fridge: '冷藏', freezer: '冷冻', pantry: '常温', medicine: '药箱', other: '其他' }[kind] || '其他'
 }
 
+async function loadLocations() {
+  try {
+    const res = await api.inventoryLocations()
+    locations.value = res.data || []
+  } catch (e) {
+    error.value = e.message || ''
+  }
+}
+
 async function loadStats() {
   try {
     const res = await api.inventoryStats(3)
@@ -442,21 +491,19 @@ async function loadItems() {
   try {
     const res = await api.inventoryItems(q)
     items.value = res.data || []
+    resetRender()
   } catch (e) {
     error.value = e.message || '加载失败'
   }
 }
 
+// 位置 / 统计 / 列表三个接口并行，避免「先等位置返回、再等统计与列表」的串行等待。
 async function loadAll() {
   loading.value = true
-  try {
-    const res = await api.inventoryLocations()
-    locations.value = res.data || []
-  } catch (e) {
-    error.value = e.message || ''
-  }
-  await Promise.all([loadStats(), loadItems()])
+  error.value = ''
+  await Promise.all([loadLocations(), loadStats(), loadItems()])
   loading.value = false
+  if (!error.value) saveCache()
 }
 
 async function refresh() {
@@ -797,6 +844,8 @@ async function exportCsv() {
 }
 
 onMounted(async () => {
+  // 先画缓存（若有），再拉最新：进页面不再是一块空白。
+  await hydrate()
   await loadAll()
   if (route.query.scan === '1') scanBarcode()
   if (route.query.stocktake === '1') openStocktake()

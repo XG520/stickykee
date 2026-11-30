@@ -3,7 +3,7 @@
      查看态：点击设备图标弹控制窗（复用 EntityMoreInfo）、房间高亮浮层、移动端底部胶囊条。
      编辑态（仅桌面）：拖放设备、画墙/画房间、背景图上传、设备图标自定义。 -->
 <template>
-  <div :style="diveEntryStyle" class="transition-[opacity,transform] duration-[420ms] ease-out" style="will-change:opacity,transform">
+  <div :style="diveEntryStyle" style="will-change:opacity,transform">
     <!-- 页面标题只保留给屏读器 -->
     <h1 class="sr-only">户型图</h1>
   <!-- 高度必须是确定值：移动端也要给 h-*（仅 min-h 会让 h-full 百分比链失效，
@@ -523,8 +523,9 @@ import DeviceSettingsDialog from '@/components/floorplan/DeviceSettingsDialog.vu
 import ControlRow from '@/components/ControlRow.vue'
 import EntityMoreInfo from '@/components/EntityMoreInfo.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
-import { diveActive, diveFrom } from '@/store'
+import { diveActive, diveFrom, diveExit, setDiveStage, diveStage } from '@/store'
 import { isApk } from '@/utils/serverConfig'
+import { DIVE_CONFIG, EASE_OUT_CUBIC_CSS } from '@/utils/diveTimeline'
 import api from '@/api'
 import { store, entityStates, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
 import { getPrefs, putPrefs } from '@/utils/prefs'
@@ -1277,17 +1278,46 @@ function onGlobalKey(e) {
 const diveEntryStyle = ref({})
 let diveReset = null
 
-// 立即检查 diveActive —— 由于 startDive 在 router.push 之前设置，
-// mount 时 diveActive.value 应仍为 true（HomeMap rAF 1100ms 后才 endDive）
+// 俯冲入场：户型图以家图标位置为 transform-origin，从 1.18× + 8° 倾角落定到 1× + 0°。
+// 不做淡入 —— 画面由「地图绕房子倒下 + 房子胀满」交接过来，淡入会露出背景。
 if (isApk && diveActive.value && diveFrom.value === 'map') {
-  diveEntryStyle.value = { opacity: 0, transform: 'scale(1.08)' }
-  // nextTick 之后强制刷到过渡态 → 浏览器在下一帧开始 transition
+  const fpCfg = DIVE_CONFIG.forward.floorplan
+  const camCfg = DIVE_CONFIG.forward.camera
+  const entryMs = Math.round(DIVE_CONFIG.forward.durationMs * fpCfg.fadeSpan)
+  const origin = `${diveStage.x}px ${diveStage.y}px`
+  diveEntryStyle.value = {
+    transformOrigin: origin,
+    transform: `perspective(${camCfg.perspective}px) rotateX(${fpCfg.tiltFromDeg}deg) scale(${fpCfg.scaleFrom})`,
+    transition: 'none',
+  }
   nextTick(() => {
     requestAnimationFrame(() => {
-      diveEntryStyle.value = { opacity: 1, transform: 'scale(1)' }
+      diveEntryStyle.value = {
+        transformOrigin: origin,
+        transform: `perspective(${camCfg.perspective}px) rotateX(0deg) scale(${fpCfg.scaleTo})`,
+        transition: `transform ${entryMs}ms ${EASE_OUT_CUBIC_CSS}`,
+      }
     })
   })
 }
+
+// 反向握手：路由守卫置位 diveExit 后，户型图先淡出、俯冲舞台同步变暗，
+// 等待结束后守卫才放行导航 —— 换页瞬间不会露出空背景（原型外新增的补偿段）。
+const exitCfg = DIVE_CONFIG.backward
+watch(diveExit, (on) => {
+  if (!on) return
+  const ms = exitCfg.exitMs
+  // 舞台用整块暗场（hole=0）接住画面，反向第一帧从同一暗场淡出，不出现空背景
+  setDiveStage({ opacity: 0, transitionMs: ms })
+  nextTick(() => {
+    requestAnimationFrame(() => setDiveStage({ opacity: 1, transitionMs: ms }))
+  })
+  diveEntryStyle.value = {
+    opacity: 0,
+    transform: `scale(${exitCfg.floorplan.scaleTo})`,
+    transition: `opacity ${ms}ms ease-in, transform ${ms}ms ease-in`,
+  }
+})
 
 let stopWatch = null
 onMounted(async () => {

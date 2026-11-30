@@ -128,6 +128,8 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import api from '@/api'
+import { store } from '@/store'
+import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
 
 const emit = defineEmits(['changed'])
 
@@ -148,12 +150,22 @@ function fmt(n) {
   return Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
+const cacheKey = () => pageKey('shopping', store.activeID, showDone.value ? 'all' : 'todo')
+
+// 先画上次的清单，再拉最新：切换回生活模块时列表不再空一下。
+async function hydrate() {
+  if (!store.activeID) return
+  const cached = await readPageCache(cacheKey())
+  if (Array.isArray(cached)) items.value = cached
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
     const res = await api.inventoryShopping(showDone.value)
     items.value = res.data || []
+    writePageCache(cacheKey(), items.value)
   } catch (e) {
     error.value = e.message || '加载失败'
   } finally {
@@ -237,5 +249,8 @@ async function submitPurchase() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await hydrate()
+  load()
+})
 </script>

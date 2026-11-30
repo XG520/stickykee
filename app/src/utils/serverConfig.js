@@ -2,18 +2,13 @@
 // 与壳页（localhost 源）共用同一份配置——两者不同源，localStorage 互相不可见，
 // 只有原生层能被两端读写。Web 端无 StickyKeeNative，isApk 为 false，所有入口不渲染。
 import { ref } from 'vue'
+import { isApkTerminal } from '@/router/terminal'
 
-// 仅当原生桥具备新存储接口时才算 APK 环境（旧版 APK 缺接口时隐藏入口，避免写入无效的 localStorage）
-// 开发调试时可在 URL 加 ?apk=1 强制模拟 APK UI（原生桥调用有 try/catch 保护，不会崩溃）
-const _hasNativeBridge = typeof window !== 'undefined'
-  && !!window.StickyKeeNative
-  && typeof window.StickyKeeNative.getServerConfig === 'function'
-const _forceApkUi = typeof window !== 'undefined'
-  && new URLSearchParams(window.location.search).get('apk') === '1'
-export const isApk = _hasNativeBridge || _forceApkUi
-if (_forceApkUi && !_hasNativeBridge) {
-  console.info('[debug] 已启用 APK UI 模拟（URL 参数 ?apk=1）')
-}
+// APK 环境判定与路由层共用同一套终端识别（见 @/router/terminal）：
+// 原生桥、?apk=1 调试、/apk 前缀、手动指定终端 都会被判定为 APK 端，
+// 避免出现「路由已切到 APK 命名空间、UI 仍按 Web 渲染」的错配。
+// 仅当原生桥具备新存储接口时才算 APK 环境（旧版 APK 缺接口时隐藏入口，避免写入无效的 localStorage）。
+export const isApk = isApkTerminal
 
 const EMPTY = { addresses: [], activeId: null, lastConnectedId: null }
 

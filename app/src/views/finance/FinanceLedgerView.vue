@@ -110,7 +110,7 @@
 
     <!-- 按日流水 -->
     <div v-if="groups.length" class="space-y-3">
-      <div v-for="g in groups" :key="g.date" class="space-y-1.5">
+      <div v-for="g in groups" :key="g.date" class="hc-day-group space-y-1.5">
         <div class="hc-day-head flex items-center justify-between text-[11px] font-body text-muted px-1">
           <span>{{ g.label }}</span>
           <span v-if="g.expense > 0">支出 {{ money(g.expense) }}</span>
@@ -306,10 +306,12 @@
 import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
+import { store } from '@/store'
 import FinanceHeader from '@/components/finance/FinanceHeader.vue'
 import MonthPickerDialog from '@/components/finance/MonthPickerDialog.vue'
-import { financeCopy, financeEditing, financeMonth, shiftFinanceMonth } from '@/store/finance'
+import { financeCopy, financeEditing, financeMonth, financeVersion, shiftFinanceMonth } from '@/store/finance'
 import { currentMonth, money, monthText, payMethodLabel, shortMoney } from '@/utils/finance'
+import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
 import { confirmAction } from '@/composables/useConfirm'
 import { syncAutoFinanceConfig } from '@/utils/autoFinance'
 
@@ -538,11 +540,52 @@ async function loadTransactions(reset = true) {
   }
 }
 
+// ── 前端缓存：默认视图（无筛选、第 1 页）按「实例 + 月份」缓存，二次进入秒开 ──
+const cacheKey = () => pageKey('ledger', store.activeID, financeMonth.value)
+// 上次完整加载的时间与数据版本：命中新鲜期且未发生记账变更时，激活页面不再重复拉取。
+let lastLoadedAt = 0
+let lastLoadedVer = -1
+
+function isDefaultQuery() {
+  return !searching.value && !filterType.value && !filterCategory.value && !filterAccount.value
+    && !filterTag.value && !dayFilter.value
+}
+
+async function hydrateLedger() {
+  if (!store.activeID || !isDefaultQuery()) return
+  const cached = await readPageCache(cacheKey())
+  if (!cached) return
+  items.value = Array.isArray(cached.items) ? cached.items : []
+  total.value = Number(cached.total) || 0
+  stats.value = cached.stats || {}
+  accounts.value = cached.accounts || []
+  allAccounts.value = cached.allAccounts || []
+  categories.value = cached.categories || []
+  tagPool.value = cached.tagPool || []
+}
+
+function saveLedgerCache() {
+  if (!store.activeID || !isDefaultQuery() || page.value !== 1) return
+  writePageCache(cacheKey(), {
+    items: items.value,
+    total: total.value,
+    stats: stats.value,
+    accounts: accounts.value,
+    allAccounts: allAccounts.value,
+    categories: categories.value,
+    tagPool: tagPool.value,
+  })
+}
+
 async function reload() {
   error.value = ''
   loading.value = true
   try {
     await Promise.all([loadStats(), loadAccounts(), loadCategories(), loadTransactions()])
+    lastLoadedAt = Date.now()
+    lastLoadedVer = financeVersion.value
+    // 任一接口失败时不写缓存，避免把不完整结果当成下次的首屏数据。
+    if (!error.value) saveLedgerCache()
   } finally {
     loading.value = false
   }
@@ -634,34 +677,49 @@ watch(searchQuery, () => {
 
 watch([filterType, filterCategory, filterAccount, filterTag], () => loadTransactions())
 
-watch(financeMonth, () => {
+watch(financeMonth, async () => {
   dayFilter.value = ''
   filterTag.value = ''
   tagPool.value = []
+  // 切换月份先用该月缓存占位，再拉最新，避免空白等待。
+  await hydrateLedger()
   loadStats()
   loadTransactions()
 })
 
 let activatedOnce = false
 let savedScroll = 0
-onMounted(() => {
+onMounted(async () => {
   syncAutoFinanceConfig()
+  await hydrateLedger()
   reload()
 })
 onDeactivated(() => {
   savedScroll = window.scrollY
 })
 onActivated(async () => {
+  const restoreScroll = () => nextTick(() => requestAnimationFrame(() => window.scrollTo({ top: savedScroll })))
   if (!activatedOnce) {
     activatedOnce = true
     return
   }
+  // 记账未变更且数据仍在 30s 新鲜期内：直接复用现有列表，省一次完整往返。
+  if (lastLoadedVer === financeVersion.value && Date.now() - lastLoadedAt < 30_000) {
+    restoreScroll()
+    return
+  }
   await reload()
-  nextTick(() => requestAnimationFrame(() => window.scrollTo({ top: savedScroll })))
+  restoreScroll()
 })
 </script>
 
 <style scoped>
+/* 按日分组：屏外分组跳过布局与绘制，长流水（多页累积）滚动仍保持流畅。
+   contain-intrinsic-size 给出估算高度，避免滚动条随渲染抖动。 */
+.hc-day-group {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
 .hc-ic {
   width: 44px;
   height: 44px;

@@ -375,9 +375,11 @@
 <script setup>
 import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
+import { store } from '@/store'
 import FinanceHeader from '@/components/finance/FinanceHeader.vue'
-import { financeMonth, shiftFinanceMonth } from '@/store/finance'
+import { financeMonth, financeVersion, shiftFinanceMonth } from '@/store/finance'
 import { currentMonth, money, monthText, pad2, payMethodLabel } from '@/utils/finance'
+import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
 
 defineOptions({ name: 'FinanceChartsView' })
 
@@ -658,6 +660,37 @@ function categoryFilter(sel) {
   return sel.id ? { categories: [sel.id] } : { no_category: true }
 }
 
+// ── 前端缓存：按「实例 + 区间 + 类型 + 分类」缓存聚合结果，二次进入先出图再刷新 ──
+const chartKey = () => pageKey(
+  'charts',
+  store.activeID,
+  type.value,
+  dim.value,
+  range.value.start,
+  range.value.end,
+  selectedCategory.value ? selectedCategory.value.id : 'all',
+)
+let lastLoadedAt = 0
+let lastLoadedVer = -1
+
+async function hydrateCharts() {
+  if (!store.activeID) return
+  const cached = await readPageCache(chartKey())
+  if (!cached) return
+  report.value = cached.report || {}
+  filteredReport.value = cached.filtered || {}
+  budgetStats.value = cached.budget || {}
+}
+
+function saveChartsCache() {
+  if (!store.activeID) return
+  writePageCache(chartKey(), {
+    report: report.value,
+    filtered: filteredReport.value,
+    budget: budgetStats.value,
+  })
+}
+
 async function load() {
   if (dim.value === 'custom' && (!customStart.value || !customEnd.value)) return
   error.value = ''
@@ -673,6 +706,9 @@ async function load() {
     report.value = dataRes.data || {}
     filteredReport.value = catRes ? (catRes.data || {}) : {}
     if (statsRes) budgetStats.value = statsRes.data || {}
+    lastLoadedAt = Date.now()
+    lastLoadedVer = financeVersion.value
+    saveChartsCache()
   } catch (e) {
     error.value = e.message || '加载失败'
   }
@@ -897,7 +933,9 @@ function onKeydown(e) {
 
 let savedScroll = 0
 let activatedOnce = false
-onMounted(() => {
+onMounted(async () => {
+  // 先画上次的聚合结果，再拉最新，进图表页不再对着空图等聚合接口。
+  await hydrateCharts()
   load()
   window.addEventListener('keydown', onKeydown)
 })
@@ -907,12 +945,18 @@ onUnmounted(() => {
 })
 onDeactivated(() => { savedScroll = window.scrollY })
 onActivated(async () => {
+  const restoreScroll = () => nextTick(() => requestAnimationFrame(() => window.scrollTo({ top: savedScroll })))
   if (!activatedOnce) {
     activatedOnce = true
     return
   }
+  // 数据未变且在 30s 新鲜期内：复用已渲染的图表，省掉一次聚合请求。
+  if (lastLoadedVer === financeVersion.value && Date.now() - lastLoadedAt < 30_000) {
+    restoreScroll()
+    return
+  }
   await load()
-  nextTick(() => requestAnimationFrame(() => window.scrollTo({ top: savedScroll })))
+  restoreScroll()
 })
 </script>
 
