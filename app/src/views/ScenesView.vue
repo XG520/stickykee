@@ -1,5 +1,9 @@
 <template>
-  <div class="space-y-4 py-2">
+  <!-- APK 端：「设备」与「场景」已合并为一个页面（见 MergedDevicesScenes）。
+       旧 /scenes 深链 / 入口直接重定向到 /devices，由合并页的「自动化」分段承接，不失效。
+       Web / 桌面端：保持原独立场景页不变。 -->
+  <div v-if="isApk" class="hidden"></div>
+  <div v-else class="space-y-4 py-2">
     <!-- 页面标题只保留给屏读器（可见标题行占的垂直空间已省掉）；右侧同步状态保留并右对齐。
          标题放在本行内部，避免成为 space-y-4 的多余子项而多出一段间距 -->
     <div class="flex items-center justify-end">
@@ -924,12 +928,22 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import { store } from '@/store'
 import { isOn, iconFor, attr } from '@/utils/entities'
+import { isApkTerminal as isApk } from '@/router/terminal'
 import EmptyState from '@/components/EmptyState.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { useDismissable } from '@/composables/useDismissable'
+
+// APK 端已合并到「设备·场景」页；旧 /scenes 入口重定向过去（带 anchor 落到「自动化」分段）。
+// Web 端不受影响，继续渲染本独立场景页。
+const route = useRoute()
+const router = useRouter()
+if (isApk) {
+  router.replace({ path: '/devices', query: { ...route.query, anchor: 'scenes' } })
+}
 
 // 下拉选项（替代原生 select 的 option 列表，value 保持字符串类型）
 const stateFilterOptions = [

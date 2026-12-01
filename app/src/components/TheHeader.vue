@@ -3,7 +3,7 @@
        （片段组件）。嵌套在条件模板中的片段组件在 vite HMR 热更新时旧根节点可能
        卸载不净，导致顶栏被重复挂载堆叠；包裹单根后组件边界可被可靠回收。 -->
   <div>
-  <header class="sticky top-0 z-50 bg-background/80 backdrop-blur-xl border-b border-border" style="top: env(safe-area-inset-top)">
+  <header class="hc-app-header sticky top-0 z-50 bg-background/80 backdrop-blur-xl border-b border-border" style="top: env(safe-area-inset-top)">
     <div class="max-w-screen-2xl mx-auto px-6 py-3 flex items-center justify-between gap-4">
       <router-link to="/" class="flex items-center gap-3">
         <div v-if="brandDisplay.icon" class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
@@ -73,3 +73,20 @@ async function logout() {
   window.location.href = '/login'
 }
 </script>
+
+<style>
+/* 状态栏/刘海留白区补底：header 吸顶于 safe-area-inset-top 之下，
+   其上方的刘海条若不补底，滚动时页面内容会从半透明顶栏上方露出
+   （设备/场景页首行紧贴顶栏时最明显）。用实色（不带 blur）填满，
+   与 header 的 bg-background/80 视觉连续；无刘海设备高度为 0，无副作用。 */
+.hc-app-header::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(-1 * env(safe-area-inset-top));
+  height: env(safe-area-inset-top);
+  background: rgb(var(--c-background));
+  pointer-events: none;
+}
+</style>

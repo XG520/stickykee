@@ -1,5 +1,8 @@
 <template>
-  <div>
+  <!-- APK 端：「设备」与「场景」合并为一个页面（页内 设备 / 自动化 两段切换）。
+       Web / 桌面端：保持原设备主从布局不变（左列房间列表 + 右列详情）。 -->
+  <MergedDevicesScenes v-if="isApk" />
+  <div v-else>
     <!-- 页面标题只保留给屏读器：可见标题行占的垂直空间已省掉，文档大纲与无障碍不受影响 -->
     <h1 class="sr-only">设备管理</h1>
 
@@ -319,6 +322,8 @@ import EntityMoreInfo from '@/components/EntityMoreInfo.vue'
 import EntityIcon from '@/components/EntityIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { useDismissable } from '@/composables/useDismissable'
+import { isApkTerminal as isApk } from '@/router/terminal'
+import MergedDevicesScenes from '@/views/apk/MergedDevicesScenes.vue'
 
 const filter = ref('all')
 const keyword = ref('')
