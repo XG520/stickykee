@@ -54,11 +54,7 @@
            实例（重建需重新拉 SDK 与全部瓦片），移动端切走再切回秒回，
            HA 实时数据仍经 store 推送保持新鲜。 -->
       <main class="max-w-screen-2xl mx-auto px-4 sm:px-6 pt-3 md:pt-5 pb-10"
-            :class="{ 'pt-0': isApk }"
-            @pointerdown="onRootPointerDown"
-            @pointermove="onRootPointerMove"
-            @pointerup="onRootPointerUp"
-            @pointercancel="onRootPointerUp">
+            :class="{ 'pt-0': isApk }">
         <router-view v-slot="{ Component }">
           <keep-alive include="HomeView,MapView">
             <component :is="Component" />
@@ -286,33 +282,35 @@ onMounted(() => {
 })
 
 // ============== APK 双指捏合/张开水势 → 全屏切换 ==============
-const pointers = new Map()
-let startDist = 0
+// 监听 window 捕获阶段的 touch 事件，而不是 main 上的 pointer 事件：
+// 户型图画布、仪表盘卡片内部会 stopPropagation，且页面滚动会让浏览器发出
+// pointercancel，冒泡到 main 的 pointer 逻辑经常收不到第二个手指，手势失效。
+let touchStartDist = 0
 let pinching = false
 let lastSwitchAt = 0
 const MIN_SWITCH_INTERVAL = 600  // ms，防止快速抖动
 
-function dist() {
-  const [a, b] = [...pointers.values()]
-  return Math.hypot(a.x - b.x, a.y - b.y)
+function twoFingerDist(touches) {
+  const [a, b] = touches
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
 }
 
-function onRootPointerDown(e) {
+function onPinchStart(e) {
   if (!isApk || !gestureFsAllowed.value) return
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  if (pointers.size === 2) {
-    startDist = dist()
+  if (e.touches.length === 2) {
+    touchStartDist = twoFingerDist(e.touches)
     pinching = true
   }
 }
-function onRootPointerMove(e) {
-  if (!isApk || !gestureFsAllowed.value) return
-  if (!pointers.has(e.pointerId)) return
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  if (!pinching || pointers.size < 2 || !startDist) return
-  const ratio = dist() / startDist
+
+function onPinchMove(e) {
+  if (!isApk || !gestureFsAllowed.value || !pinching) return
+  if (e.touches.length !== 2 || !touchStartDist) return
+  // 双指期间屏蔽页面滚动/缩放，避免手势被浏览器接管后中断
+  e.preventDefault()
   const now = Date.now()
   if (now - lastSwitchAt < MIN_SWITCH_INTERVAL) return
+  const ratio = twoFingerDist(e.touches) / touchStartDist
 
   if (ratio >= 1.3) {
     // 张开 → 进入全屏
@@ -329,23 +327,32 @@ function onRootPointerMove(e) {
     try { navigator.vibrate && navigator.vibrate(10) } catch {}
   }
 }
-function onRootPointerUp(e) {
-  if (!isApk) return
-  pointers.delete(e.pointerId)
-  if (pointers.size < 2) { pinching = false; startDist = 0 }
+
+function onPinchEnd(e) {
+  if (e.touches.length < 2) { pinching = false; touchStartDist = 0 }
 }
+
+onMounted(() => {
+  window.addEventListener('touchstart', onPinchStart, { capture: true, passive: true })
+  window.addEventListener('touchmove', onPinchMove, { capture: true, passive: false })
+  window.addEventListener('touchend', onPinchEnd, { capture: true, passive: true })
+  window.addEventListener('touchcancel', onPinchEnd, { capture: true, passive: true })
+})
 
 // 换页时清掉手势残留；离开首页/户型图则退出全屏，
 // 否则在 APK 上会停在没有捏合退出入口的页面里（地图页已不接手势）。
 watch(() => route.name, (name) => {
-  pointers.clear()
   pinching = false
-  startDist = 0
+  touchStartDist = 0
   if (isApk && !gestureFsPages.includes(String(name)) && ui.immersive) exitFullscreen()
 })
 
 onBeforeUnmount(() => {
   clearTimeout(fsHintTimer)
+  window.removeEventListener('touchstart', onPinchStart, { capture: true })
+  window.removeEventListener('touchmove', onPinchMove, { capture: true })
+  window.removeEventListener('touchend', onPinchEnd, { capture: true })
+  window.removeEventListener('touchcancel', onPinchEnd, { capture: true })
 })
 </script>
 
