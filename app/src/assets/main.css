@@ -398,11 +398,27 @@ html.theme-china body::after {
 
   body {
     @apply bg-background text-on-background font-body antialiased;
-    min-height: max(884px, 100dvh);
+    /* 高度只跟随视口：不再用 884px 兜底，否则手机（视口通常 <884px）
+       内容不足一屏时也会被撑出可滚动区域，出现「没内容也能上划」 */
+    min-height: 100dvh;
     /* 顶部安全区：沉浸式全屏下由原生注入真实状态栏高度，避免内容被状态栏遮挡 */
     padding-top: var(--sai-top);
     /* 为底部 Tab/悬浮操作区预留空间（含手势条高度） */
     padding-bottom: calc(96px + var(--sai-bottom));
+    /* 关闭页面级过滚动回弹/拉伸，滚动到尽头即止 */
+    overscroll-behavior-y: none;
+  }
+
+  html {
+    overscroll-behavior-y: none;
+  }
+
+  /* 触摸设备：内部滚动容器到顶/到底后不再把滚动链传给页面，
+     避免列表滚完后页面继续滚动出一段空白 */
+  @media (pointer: coarse) {
+    * {
+      overscroll-behavior: contain;
+    }
   }
 
   /* 桌面端没有全局底部 Tab，去掉为移动端预留的高度与 884px 最小高度，
@@ -503,18 +519,19 @@ html::-webkit-scrollbar {
 }
 
 *::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent;
 }
 *::-webkit-scrollbar-track,
 *::-webkit-scrollbar-thumb,
 *::-webkit-scrollbar-corner {
-  background: transparent;
+  background: transparent !important;
   border: none;
 }
 * {
-  scrollbar-width: none;
+  scrollbar-width: none !important;
   -ms-overflow-style: none;
 }
 

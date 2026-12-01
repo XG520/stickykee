@@ -42,6 +42,12 @@ public class MainActivity extends BridgeActivity {
         // mediaPlaybackRequiresUserGesture=true 时自动朗读（无用户手势）会在合成回到
         // 前端后被 WebView 拒绝，导致自定义 TTS 引擎无声、只能回退系统 TTS。
         bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+        // 关闭 WebView 原生滚动条：安卓 WebView 会在页面边缘绘制覆盖式滚动条，
+        // 不随页面 CSS 隐藏（部分机型还出现在左侧），这里从原生层直接关闭。
+        bridge.getWebView().setVerticalScrollBarEnabled(false);
+        bridge.getWebView().setHorizontalScrollBarEnabled(false);
+        // 关闭 WebView 过滚动效果：滚动到内容尽头时不再出现拉伸回弹的白边/空白
+        bridge.getWebView().setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         // P2：地图瓦片请求经原生磁盘 LRU 缓存（TileCache）——SW 的 Cache API 会被清缓存清掉，
         // 原生文件落在 getExternalFilesDir/tilecache，清缓存/重启都不受影响；且 http 源下
         // SW 根本不会注册（需 https），APK 内离线地图此前实际没有缓存。
