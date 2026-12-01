@@ -135,12 +135,13 @@
       </div>
 
       <!-- 右列：选定设备详情（手机=全屏抽屉，桌面=静态面板） -->
+      <transition name="drawer-sheet">
       <div
         v-if="detail"
         class="fixed inset-0 z-[60] lg:relative lg:inset-auto lg:z-auto lg:flex-1 lg:min-w-0 lg:rounded-2xl lg:border lg:border-border lg:bg-surface-alt/60 lg:overflow-hidden lg:shadow-sm"
       >
         <div class="absolute inset-0 bg-black/40 lg:hidden" @click="detail = null"></div>
-        <aside class="absolute top-0 right-0 h-full w-full max-w-lg sm:max-w-xl bg-background shadow-2xl flex flex-col lg:static lg:h-full lg:w-auto lg:max-w-none lg:shadow-none">
+        <aside class="drawer-sheet-panel absolute top-0 right-0 h-full w-full max-w-lg sm:max-w-xl bg-background shadow-2xl flex flex-col lg:static lg:h-full lg:w-auto lg:max-w-none lg:shadow-none">
           <!-- 顶栏：手机端带返回，桌面端仅标题 -->
           <div class="shrink-0 flex items-center gap-2 px-4 py-3 border-b border-border bg-background/95 lg:bg-transparent">
             <button
@@ -238,9 +239,10 @@
           </div>
         </aside>
       </div>
+      </transition>
 
       <!-- 桌面：未选中设备时的空态占位（手机端不显示）。与左列等高，撑满右栏 -->
-      <div v-else class="hidden lg:flex lg:flex-1 lg:min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed border-faint/60 bg-surface-alt/40 p-10 text-center">
+      <div v-if="!detail" class="hidden lg:flex lg:flex-1 lg:min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed border-faint/60 bg-surface-alt/40 p-10 text-center">
         <span class="material-symbols-outlined text-5xl text-faint mb-3">devices</span>
         <p class="font-body text-muted">从左侧选择一个设备，查看其实体与实时状态</p>
       </div>
@@ -684,5 +686,11 @@ onUnmounted(() => { if (off) off(); window.removeEventListener('keydown', onEsc)
 }
 .hc-hide-bar::-webkit-scrollbar {
   display: none;
+}
+/* 桌面端详情是页面内静态面板，关闭/切换时不做抽屉动画，避免布局闪动 */
+@media (min-width: 1024px) {
+  .drawer-sheet-enter-active, .drawer-sheet-leave-active { transition: none; }
+  .drawer-sheet-panel,
+  .drawer-sheet-leave-active .drawer-sheet-panel { animation: none; }
 }
 </style>

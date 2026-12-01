@@ -680,6 +680,40 @@ html.ic-minimal .hc-iconsvg { transform: scale(0.82); opacity: 0.85; }
 .hc-slide-down-leave-active { transition: opacity .2s ease, transform .2s ease; }
 .hc-slide-down-enter-from, .hc-slide-down-leave-to { opacity: 0; transform: translateY(-12px); }
 
+/* ===== 抽屉统一动画（与消息中心一致） =====
+   手机端：面板从屏幕底部整层向上滑出，关闭时反向滑下；
+   桌面端：面板上浮 + 轻微放大弹出，关闭淡出。
+   用法：<Transition name="drawer-sheet"> 包裹遮罩根节点，面板元素加 class="drawer-sheet-panel"。 */
+@keyframes drawerSheetUp {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+@keyframes drawerSheetDown {
+  from { transform: translateY(0); }
+  to   { transform: translateY(100%); }
+}
+.drawer-sheet-enter-active, .drawer-sheet-leave-active { transition: opacity .2s ease; }
+.drawer-sheet-enter-from, .drawer-sheet-leave-to { opacity: 0; }
+.drawer-sheet-panel {
+  animation: drawerSheetUp .3s cubic-bezier(.22, .61, .36, 1);
+}
+.drawer-sheet-leave-active .drawer-sheet-panel {
+  animation: drawerSheetDown .2s cubic-bezier(.4, 0, 1, 1) forwards;
+}
+@keyframes drawerSheetIn {
+  from { opacity: 0; transform: translateY(12px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
+@media (min-width: 640px) {
+  .drawer-sheet-panel {
+    animation: drawerSheetIn .22s cubic-bezier(.2, .9, .3, 1.15);
+    transform-origin: right top;
+  }
+  .drawer-sheet-leave-active .drawer-sheet-panel {
+    animation: none;
+  }
+}
+
 /* 激活设备卡片的外发光（模拟灯光） */
 .glow-active {
   box-shadow: 0 0 20px rgba(245, 166, 35, 0.08), inset 0 0 20px rgba(245, 166, 35, 0.02);

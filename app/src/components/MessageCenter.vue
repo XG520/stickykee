@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <Transition name="im-fade">
+    <Transition name="drawer-sheet">
       <!-- 根层 fixed inset-0 但无背景：只是点击捕获层（点浮窗外即关闭），不遮蔽页面。
            用 pointerdown 而非 click：移动端点击底栏打开时，touchend 后会补发一次 click，
            此时浮层已插入 DOM，click 会命中遮罩并立刻关闭，表现为「点了没反应」。
@@ -9,7 +9,7 @@
         <!-- 气泡浮窗：
              手机端——底部浮层，四周留边距（app 仍可见，非全屏覆盖）；
              桌面端——右上角头像下方弹出的聊天窗，固定 24rem 宽 -->
-        <div class="im-card-in absolute flex flex-col overflow-hidden bg-surface border border-border rounded-t-2xl rounded-b-none shadow-2xl
+        <div class="im-card-in drawer-sheet-panel absolute flex flex-col overflow-hidden bg-surface border border-border rounded-t-2xl rounded-b-none shadow-2xl
                        left-0 right-0 bottom-0 top-auto h-[78dvh]
                        sm:left-auto sm:right-4 sm:bottom-auto sm:top-[4.5rem] sm:w-[24rem] sm:h-[min(36rem,calc(100vh-6rem))] sm:rounded-2xl"
           @click.stop>
@@ -1532,33 +1532,5 @@ onBeforeUnmount(() => {
 }
 .animate-co-bounce { animation: coBounce 1.2s ease-in-out infinite; }
 
-/* 手机端：抽屉从屏幕底部整层向上滑出（bottom sheet 手感）；关闭时反向滑下 */
-@keyframes imCardUp {
-  from { transform: translateY(100%); }
-  to   { transform: translateY(0); }
-}
-@keyframes imCardDown {
-  from { transform: translateY(0); }
-  to   { transform: translateY(100%); }
-}
-.im-card-in {
-  animation: imCardUp .3s cubic-bezier(.22, .61, .36, 1);
-}
-.im-fade-leave-active .im-card-in {
-  animation: imCardDown .2s cubic-bezier(.4, 0, 1, 1) forwards;
-}
-/* 桌面端：右上角浮窗，从头像方向弹出（上浮 + 轻微放大） */
-@keyframes imCardIn {
-  from { opacity: 0; transform: translateY(12px) scale(.96); }
-  to   { opacity: 1; transform: none; }
-}
-@media (min-width: 640px) {
-  .im-card-in {
-    animation: imCardIn .22s cubic-bezier(.2, .9, .3, 1.15);
-    transform-origin: right top;
-  }
-  .im-fade-leave-active .im-card-in {
-    animation: none;
-  }
-}
+/* 抽屉弹出/收回动画统一由 main.css 的 .drawer-sheet-* 提供（与消息中心一致） */
 </style>

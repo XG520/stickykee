@@ -1,9 +1,9 @@
 <template>
   <Teleport to="body">
-    <Transition name="im-fade">
+    <Transition name="drawer-sheet">
       <div v-if="open" class="fixed inset-0 z-[80]">
         <div class="absolute inset-0 bg-black/30 backdrop-blur-[2px]" @click="close"></div>
-        <div class="absolute inset-y-0 right-0 w-full md:max-w-3xl bg-surface shadow-2xl flex flex-col">
+        <div class="drawer-sheet-panel absolute inset-y-0 right-0 w-full md:max-w-3xl bg-surface shadow-2xl flex flex-col">
           <!-- 头部 -->
           <div class="flex items-center gap-3 px-5 py-3.5 border-b border-border">
             <span class="material-symbols-outlined text-primary text-xl">devices</span>
@@ -339,8 +339,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.im-fade-enter-active, .im-fade-leave-active { transition: opacity .2s ease; }
-.im-fade-enter-from, .im-fade-leave-to { opacity: 0; }
 .hc-hide-bar { scrollbar-width: none; -ms-overflow-style: none; }
 .hc-hide-bar::-webkit-scrollbar { display: none; }
 </style>

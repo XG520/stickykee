@@ -1,12 +1,12 @@
 <template>
   <!-- 仅 APK 渲染：Web 端（无原生桥）整个组件不存在 -->
   <template v-if="isApk">
-    <transition name="sm-sheet">
+    <transition name="drawer-sheet">
       <div v-if="sheetOpen" class="fixed inset-0 z-[95] flex items-end sm:items-center justify-center">
         <!-- 遮罩：点击关闭 -->
         <div class="absolute inset-0 bg-black/60" @click="closeServerSheet"></div>
 
-        <div class="relative w-full sm:max-w-md max-h-[88vh] overflow-y-auto bg-surface-alt border border-border rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl"
+        <div class="drawer-sheet-panel relative w-full sm:max-w-md max-h-[88vh] overflow-y-auto bg-surface-alt border border-border rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl"
           :style="{ paddingBottom: 'calc(1.25rem + var(--sai-bottom))' }">
           <!-- 头部 -->
           <div class="flex items-center justify-between mb-1">
@@ -345,22 +345,3 @@ async function autoDetect() {
   }
 }
 </script>
-
-<style scoped>
-.sm-sheet-enter-active,
-.sm-sheet-leave-active {
-  transition: opacity 0.2s ease;
-}
-.sm-sheet-enter-active > div:last-child,
-.sm-sheet-leave-active > div:last-child {
-  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.sm-sheet-enter-from,
-.sm-sheet-leave-to {
-  opacity: 0;
-}
-.sm-sheet-enter-from > div:last-child,
-.sm-sheet-leave-to > div:last-child {
-  transform: translateY(24px);
-}
-</style>
