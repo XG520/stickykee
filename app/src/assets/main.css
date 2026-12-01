@@ -403,14 +403,21 @@ html.theme-china body::after {
     min-height: 100dvh;
     /* 顶部安全区：沉浸式全屏下由原生注入真实状态栏高度，避免内容被状态栏遮挡 */
     padding-top: var(--sai-top);
-    /* 为底部 Tab/悬浮操作区预留空间（含手势条高度） */
-    padding-bottom: calc(96px + var(--sai-bottom));
+    /* 底部预留 = 底栏实际高度（h-16 = 64px）+ 手势条安全区。
+       预留必须与遮挡高度完全相等：多出的部分会变成滚到底后多出来的一段空白，
+       也会让「原本一屏能放下」的页面仍然可以上划 */
+    padding-bottom: calc(64px + var(--sai-bottom));
     /* 关闭页面级过滚动回弹/拉伸，滚动到尽头即止 */
     overscroll-behavior-y: none;
   }
 
   html {
     overscroll-behavior-y: none;
+  }
+
+  /* 沉浸/全屏：底栏收起时不再预留底部高度，避免全屏下仍能滚出一段空白 */
+  body.hc-no-bottombar {
+    padding-bottom: var(--sai-bottom);
   }
 
   /* 触摸设备：内部滚动容器到顶/到底后不再把滚动链传给页面，
@@ -912,6 +919,20 @@ html.native-app .text-\[11px\] { font-size: 0.8rem; }  /* ≈13.6px */
   --safe-right: var(--sai-right);
   --safe-bottom: var(--sai-bottom);
   --safe-left: var(--sai-left);
+}
+
+/* 状态栏遮罩：盖住系统状态栏区域（高度 = --sai-top）。
+   用不透明主题底色，滚动内容到这条线就被截断，视觉上「停在状态栏边缘」，
+   不会再从状态栏图标下方露出来；Web 端 --sai-top 为 0 时不可见 */
+.hc-statusbar-scrim {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--sai-top);
+  z-index: 45;
+  pointer-events: none;
+  background: rgb(var(--c-background));
 }
 
 @layer base {

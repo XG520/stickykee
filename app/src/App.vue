@@ -2,6 +2,9 @@
   <!-- 根容器不设不透明白底：底色由 body 兜底（默认主题）或主题背景装饰层（body::before 固定层）提供 -->
   <div class="min-h-screen text-on-background"
     :style="railPad ? { paddingRight: 'calc(64px + var(--sai-right))', paddingLeft: 'var(--sai-left)' } : null">
+    <!-- 状态栏遮罩：APK 沉浸式下状态栏是透明悬浮层，页面滚动时内容会穿到状态栏后面，
+         这里用主题背景+模糊盖住状态栏区域，滚动内容不再露在系统图标下方 -->
+    <div class="hc-statusbar-scrim"></div>
     <!-- 公开页（登录/注册）：无顶部导航与应用外壳 -->
     <router-view v-if="isPublic" v-slot="{ Component, route }">
       <transition name="fade" appear>
@@ -53,7 +56,7 @@
            keep-alive 缓存首页与地图页：仪表盘卡片数多（含地图卡）、地图页含高德
            实例（重建需重新拉 SDK 与全部瓦片），移动端切走再切回秒回，
            HA 实时数据仍经 store 推送保持新鲜。 -->
-      <main class="max-w-screen-2xl mx-auto px-4 sm:px-6 pt-3 md:pt-5 pb-10"
+      <main class="max-w-screen-2xl mx-auto px-4 sm:px-6 pt-3 md:pt-5 pb-0 md:pb-10"
             :class="{ 'pt-0': isApk }">
         <router-view v-slot="{ Component }">
           <keep-alive include="HomeView,MapView">
@@ -182,6 +185,11 @@ const gestureFsAllowed = computed(() => gestureFsPages.includes(String(route.nam
 let stopProx = null // 人接近自动亮屏的停止函数
 const { toggle: toggleFullscreen, enter: enterFullscreen, exit: exitFullscreen } = useFullscreen()
 const { visible: exitShow, enter: exitEnter, leave: exitLeave } = useAutoHide(3000)
+
+// 沉浸/全屏时底栏收起：body 不再预留底部高度，否则全屏下滚到底仍有一段空白
+watch(() => ui.immersive, (v) => {
+  document.body.classList.toggle('hc-no-bottombar', !!v)
+}, { immediate: true })
 
 // APK 全屏态 3 秒提示
 const showFsHint = ref(false)
@@ -349,6 +357,7 @@ watch(() => route.name, (name) => {
 
 onBeforeUnmount(() => {
   clearTimeout(fsHintTimer)
+  document.body.classList.remove('hc-no-bottombar')
   window.removeEventListener('touchstart', onPinchStart, { capture: true })
   window.removeEventListener('touchmove', onPinchMove, { capture: true })
   window.removeEventListener('touchend', onPinchEnd, { capture: true })
