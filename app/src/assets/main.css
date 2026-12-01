@@ -456,6 +456,40 @@ body.hc-fit-view main {
   padding-bottom: 0;
 }
 
+/* ================= 模块渐变（主题变量派生，切换主题自动换色） =================
+   三套模块渐变不再写死色值，全部从当前主题变量（--c-primary / --c-accent / --c-info /
+   --c-background）派生：用 color-mix 把主题色向「页面底色」方向压深、向「白」方向提亮，
+   得到三段「深起始 → 主题本色 → 亮结束」的自然渐变。切主题 / 自定义主色后自动跟随，
+   深色文字在深色段、浅色文字在浅色段均由背景亮度自适应。
+   - .hc-grad-finance  记账：信息蓝系
+   - .hc-grad-inventory 库存：强调青绿系
+   - .hc-grad-plan     计划：主色琥珀系
+   用法：class="hc-grad-finance"（横幅/封面/chip）；文字建议用 hc-grad-text（自适应黑/白）。 */
+.hc-grad-finance {
+  --g-from: color-mix(in srgb, rgb(var(--c-info)) 30%, rgb(var(--c-background)));
+  --g-mid:  rgb(var(--c-info));
+  --g-to:   color-mix(in srgb, rgb(var(--c-info)) 65%, #ffffff);
+  background-image: linear-gradient(135deg, var(--g-from) 0%, var(--g-mid) 55%, var(--g-to) 100%);
+}
+.hc-grad-inventory {
+  --g-from: color-mix(in srgb, rgb(var(--c-accent)) 30%, rgb(var(--c-background)));
+  --g-mid:  rgb(var(--c-accent));
+  --g-to:   color-mix(in srgb, rgb(var(--c-accent)) 65%, #ffffff);
+  background-image: linear-gradient(135deg, var(--g-from) 0%, var(--g-mid) 55%, var(--g-to) 100%);
+}
+.hc-grad-plan {
+  --g-from: color-mix(in srgb, rgb(var(--c-primary)) 32%, rgb(var(--c-background)));
+  --g-mid:  rgb(var(--c-primary));
+  --g-to:   color-mix(in srgb, rgb(var(--c-primary)) 65%, #ffffff);
+  background-image: linear-gradient(135deg, var(--g-from) 0%, var(--g-mid) 55%, var(--g-to) 100%);
+}
+
+/* 渐变上的自适应文字：取渐变结束色（偏亮）为背景，深色文字保证可读。
+   深色主题下结束色被压回主题底色时，仍提供深色对比，避免白字看不清。 */
+.hc-grad-text {
+  color: color-mix(in srgb, rgb(var(--c-background)) 88%, #000);
+}
+
 /* ================= 滚动条样式 =================
    全局隐藏滚动条：滚动能力（滚轮/触摸/拖拽）完全保留，任何容器都不显示滚动条。 */
 html {
