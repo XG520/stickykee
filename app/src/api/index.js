@@ -257,6 +257,11 @@ export const api = {
   inventoryItem: (id) => api.get(`/inventory/items/${id}`),
   updateInventoryItem: (id, p) => api.put(`/inventory/items/${id}`, p),
   deleteInventoryItem: (id) => api.del(`/inventory/items/${id}`),
+  uploadInventoryImage: (id, file) => {
+    const form = new FormData()
+    form.append('file', file, file.name || 'item.jpg')
+    return postForm(`/inventory/items/${id}/image`, form)
+  },
   addInventoryBatch: (itemId, p) => api.post(`/inventory/items/${itemId}/batches`, p),
   consumeInventoryBatch: (id, qty) => api.post(`/inventory/batches/${id}/consume`, { qty }),
   discardInventoryBatch: (id) => api.post(`/inventory/batches/${id}/discard`),

@@ -14,6 +14,36 @@
         </button>
       </div>
 
+      <!-- 物品图片：相册 / 拍照，本地压缩后预览，保存时上传 -->
+      <div class="flex items-center gap-3">
+        <div class="relative w-20 h-20 rounded-2xl overflow-hidden bg-surface-alt border border-dashed border-border flex items-center justify-center shrink-0">
+          <img v-if="previewUrl" :src="previewUrl" alt="物品图片" class="w-full h-full object-cover" />
+          <span v-else class="material-symbols-outlined text-2xl text-muted">image</span>
+          <span v-if="compressing" class="absolute inset-0 bg-black/45 text-white text-[10px] font-body flex items-center justify-center">处理中</span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              class="px-2.5 py-1.5 rounded-lg border border-border bg-surface text-[11px] font-body text-muted hover:text-primary hover:border-primary/40 transition-colors disabled:opacity-50"
+              :disabled="compressing"
+              @click="galleryEl?.click()"
+            >相册</button>
+            <button
+              type="button"
+              class="px-2.5 py-1.5 rounded-lg border border-border bg-surface text-[11px] font-body text-muted hover:text-primary hover:border-primary/40 transition-colors disabled:opacity-50"
+              :disabled="compressing"
+              @click="cameraEl?.click()"
+            >拍照</button>
+            <button v-if="previewUrl" type="button" class="text-[11px] font-body text-error px-1" @click="clearImage">移除</button>
+          </div>
+          <p class="mt-1.5 text-[10px] leading-relaxed text-muted font-body">支持 JPG/PNG，自动压缩，长边不超过 1600px</p>
+          <p v-if="imageError" class="mt-1 text-[10px] text-error font-body">{{ imageError }}</p>
+        </div>
+        <input ref="galleryEl" type="file" accept="image/*" class="hidden" @change="onPickImage" />
+        <input ref="cameraEl" type="file" accept="image/*" capture="environment" class="hidden" @change="onPickImage" />
+      </div>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label class="text-xs text-muted font-body sm:col-span-2">
           名称 *
@@ -155,11 +185,12 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import api from '@/api'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import CategoryPickerDialog from './CategoryPickerDialog.vue'
 import { useDismissable } from '@/composables/useDismissable'
+import { compressImageBlob } from '@/utils/image'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -186,16 +217,70 @@ const saving = ref(false)
 const error = ref('')
 const categoryOpen = ref(false)
 
+// 图片状态：previewUrl 可能是已有服务端地址或本地压缩后的 blob URL
+const galleryEl = ref(null)
+const cameraEl = ref(null)
+const previewUrl = ref('')
+const pendingBlob = ref(null)
+const removeExisting = ref(false)
+const compressing = ref(false)
+const imageError = ref('')
+const savedId = ref(0)
+
+function releasePreview() {
+  if (previewUrl.value.startsWith('blob:')) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = ''
+}
+
+async function onPickImage(event) {
+  const file = event.target.files && event.target.files[0]
+  event.target.value = ''
+  if (!file) return
+  imageError.value = ''
+  if (file.size > 25 * 1024 * 1024) {
+    imageError.value = '图片过大，请选择 25MB 以内的图片'
+    return
+  }
+  compressing.value = true
+  try {
+    const blob = await compressImageBlob(file)
+    releasePreview()
+    pendingBlob.value = blob
+    removeExisting.value = false
+    previewUrl.value = URL.createObjectURL(blob)
+  } catch (e) {
+    imageError.value = e.message || '图片处理失败'
+  } finally {
+    compressing.value = false
+  }
+}
+
+function clearImage() {
+  releasePreview()
+  pendingBlob.value = null
+  removeExisting.value = !!props.item
+  imageError.value = ''
+}
+
+onBeforeUnmount(releasePreview)
+
 const locationOptions = computed(() => [
   { label: '暂不入库', value: 0 },
   ...(props.locations || []).map((l) => ({ label: l.name, value: l.id })),
 ])
 
 function reset() {
+  releasePreview()
+  pendingBlob.value = null
+  removeExisting.value = false
+  compressing.value = false
+  imageError.value = ''
+  savedId.value = 0
   Object.assign(form, emptyForm())
   Object.assign(batch, { location_id: 0, quantity: 1, production_date: '', expiry_date: '' })
   error.value = ''
   if (props.item) {
+    previewUrl.value = props.item.image_path || ''
     Object.assign(form, {
       name: props.item.name || '',
       category: props.item.category || '',
@@ -230,6 +315,8 @@ watch(() => props.initial, (v) => {
 })
 
 function close() {
+  releasePreview()
+  pendingBlob.value = null
   emit('update:modelValue', false)
 }
 
@@ -252,6 +339,9 @@ async function save() {
     after_open_days: Number(form.after_open_days) || 0,
     default_shelf_life_days: Number(form.default_shelf_life_days) || 0,
   }
+  // 仅在需要清除时清空；否则保留已有图片，避免编辑文字时把图片弄丢
+  if (removeExisting.value) payload.image_path = ''
+  else if (props.item?.image_path) payload.image_path = props.item.image_path
   if (!props.item) {
     payload.first_batch = {
       location_id: Number(batch.location_id) || 0,
@@ -261,10 +351,16 @@ async function save() {
     }
   }
   try {
-    if (props.item) {
-      await api.updateInventoryItem(props.item.id, payload)
+    const targetId = props.item?.id || savedId.value
+    if (targetId) {
+      await api.updateInventoryItem(targetId, payload)
     } else {
-      await api.createInventoryItem(payload)
+      const res = await api.createInventoryItem(payload)
+      savedId.value = res?.data?.id || 0
+    }
+    if (pendingBlob.value && (props.item?.id || savedId.value)) {
+      await api.uploadInventoryImage(props.item?.id || savedId.value, pendingBlob.value)
+      pendingBlob.value = null
     }
     emit('saved')
     close()

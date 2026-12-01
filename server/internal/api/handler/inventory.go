@@ -6,9 +6,14 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"math"
+	"mime"
 	"net/http"
+	"os"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,16 +25,17 @@ import (
 
 // Inventory 提供库存/食品库的 REST 接口。
 type Inventory struct {
-	repo *store.InventoryRepo
-	fin  *store.FinanceRepo
-	inst *store.InstanceRepo
-	sync *InventorySync
-	ai   *AI
+	repo      *store.InventoryRepo
+	fin       *store.FinanceRepo
+	inst      *store.InstanceRepo
+	sync      *InventorySync
+	ai        *AI
+	uploadDir string
 }
 
-// NewInventory 构造 handler。
-func NewInventory(repo *store.InventoryRepo, fin *store.FinanceRepo, inst *store.InstanceRepo, sync *InventorySync, ai *AI) *Inventory {
-	return &Inventory{repo: repo, fin: fin, inst: inst, sync: sync, ai: ai}
+// NewInventory 构造 handler。uploadDir 为图片存储根目录（空串禁用图片上传/读取）。
+func NewInventory(repo *store.InventoryRepo, fin *store.FinanceRepo, inst *store.InstanceRepo, sync *InventorySync, ai *AI, uploadDir string) *Inventory {
+	return &Inventory{repo: repo, fin: fin, inst: inst, sync: sync, ai: ai, uploadDir: uploadDir}
 }
 
 // active 解析当前激活实例；未配置时写错误并返回 false。
@@ -304,9 +310,127 @@ func (h *Inventory) UpdateItem(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, it)
 }
 
+// inventoryImageExts 库存物品图片允许的扩展名（配合 MIME 嗅探双重校验）。
+var inventoryImageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".webp": true}
+
+// UploadItemImage POST /inventory/items/{id}/image  multipart{file}
+// 图片落盘 <uploadDir>/inventory/，随机文件名不可枚举；读取走公开的 ImageFiles。
+func (h *Inventory) UploadItemImage(w http.ResponseWriter, r *http.Request) {
+	instanceID, ok := h.active(w, r)
+	if !ok {
+		return
+	}
+	itemID, ok := invID(r, "id")
+	if !ok {
+		WriteErr(w, 404, "not_found", "物品不存在")
+		return
+	}
+	if h.uploadDir == "" {
+		WriteErr(w, 501, "not_implemented", "服务端未启用图片存储目录")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, imMaxUpload)
+	if err := r.ParseMultipartForm(imMaxUpload); err != nil {
+		WriteErr(w, 400, "bad_request", "图片上传失败或超过 8MB 限制")
+		return
+	}
+	f, hdr, err := r.FormFile("file")
+	if err != nil {
+		WriteErr(w, 400, "bad_request", "缺少 file 字段")
+		return
+	}
+	defer f.Close()
+	ext := strings.ToLower(filepath.Ext(hdr.Filename))
+	if ext == ".jpeg" {
+		ext = ".jpg"
+	}
+	if !inventoryImageExts[ext] {
+		WriteErr(w, 400, "bad_request", "仅支持 jpg/png/webp 图片")
+		return
+	}
+	head := make([]byte, 512)
+	n, _ := f.Read(head)
+	ctype := http.DetectContentType(head[:n])
+	if ctype != "image/jpeg" && ctype != "image/png" && ctype != "image/webp" {
+		WriteErr(w, 400, "bad_request", "文件内容不是受支持的图片")
+		return
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		WriteErr(w, 500, "internal", "读取文件失败")
+		return
+	}
+	dir := filepath.Join(h.uploadDir, "inventory")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		WriteErr(w, 500, "internal", "创建图片目录失败")
+		return
+	}
+	name := imRandName(ext)
+	full := filepath.Join(dir, name)
+	dst, err := os.Create(full)
+	if err != nil {
+		WriteErr(w, 500, "internal", "写入图片失败")
+		return
+	}
+	if _, err := io.Copy(dst, f); err != nil {
+		dst.Close()
+		_ = os.Remove(full)
+		WriteErr(w, 500, "internal", "写入图片失败")
+		return
+	}
+	dst.Close()
+	imagePath := "/api/v1/inventory-files/inventory/" + name
+	item, err := h.repo.SetItemImage(r.Context(), instanceID, itemID, imagePath)
+	if err != nil {
+		_ = os.Remove(full)
+		invErr(w, err)
+		return
+	}
+	h.changed(instanceID)
+	WriteJSON(w, 200, item)
+}
+
+// ImageFiles GET /inventory-files/*  库存图片公开读取。
+// 仅允许 inventory/ 子目录，清洗路径并做目录前缀双重校验防穿越。
+func (h *Inventory) ImageFiles(w http.ResponseWriter, r *http.Request) {
+	if h.uploadDir == "" {
+		WriteErr(w, 501, "not_implemented", "服务端未启用图片存储目录")
+		return
+	}
+	rel := chi.URLParam(r, "*")
+	cleaned := path.Clean("/" + rel)
+	if cleaned == "/" || strings.Contains(cleaned, "..") || !strings.HasPrefix(cleaned, "/inventory/") {
+		WriteErr(w, 404, "not_found", "file not found")
+		return
+	}
+	full := filepath.Join(h.uploadDir, filepath.FromSlash(strings.TrimPrefix(cleaned, "/")))
+	absRoot, err1 := filepath.Abs(h.uploadDir)
+	absFull, err2 := filepath.Abs(full)
+	if err1 != nil || err2 != nil || !strings.HasPrefix(absFull, absRoot+string(filepath.Separator)) {
+		WriteErr(w, 400, "bad_request", "invalid path")
+		return
+	}
+	fh, err := os.Open(absFull)
+	if err != nil {
+		WriteErr(w, 404, "not_found", "file not found")
+		return
+	}
+	defer fh.Close()
+	st, err := fh.Stat()
+	if err != nil || st.IsDir() {
+		WriteErr(w, 404, "not_found", "file not found")
+		return
+	}
+	ctype := mime.TypeByExtension(strings.ToLower(filepath.Ext(absFull)))
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	http.ServeContent(w, r, st.Name(), st.ModTime(), fh)
+}
+
 // DeleteItem DELETE /inventory/items/{id}
-func (h *Inventory) DeleteItem(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.active(w, r)
+func (h *Inventory) DeleteItem(w http.ResponseWriter, r *http.Request) {	id, ok := h.active(w, r)
 	if !ok {
 		return
 	}

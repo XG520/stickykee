@@ -67,15 +67,15 @@ const totalUnread = computed(() => imUnread.value + notifyUnread.value)
 // ===== 底栏 items：APK 用新设计（空间+消息），Web 保持原样 =====
 const items = computed(() => {
   if (isApk) {
-    // APK 新设计 7 项：首页/空间/设备/生活/消息/场景/设置
+    // APK 新设计 7 项：首页/空间/设备/消息/生活/场景/设置
     // 地图+户型图→空间；聊天+通知→消息
     return [
       { key: 'home',    to: '/',         icon: 'home',         label: '首页' },
       { key: 'space',   to: '/map',      icon: 'apartment',    label: '空间' },
       { key: 'devices', to: '/devices',  icon: 'devices',      label: '设备' },
-      { key: 'life',    to: '/inventory',icon: 'cottage',      label: '生活' },
       { key: 'message', to: null,        icon: 'chat',         label: '消息',
         showBadge: true, badge: totalUnread.value, isMessage: true },
+      { key: 'life',    to: '/inventory',icon: 'cottage',      label: '生活' },
       { key: 'scenes',  to: '/scenes',   icon: 'magic_button', label: '场景' },
       { key: 'settings',to: '/settings', icon: 'settings',     label: '设置' },
     ]

@@ -476,6 +476,20 @@ func (r *InventoryRepo) UpdateItem(ctx context.Context, instanceID, id int64, in
 	return r.GetItem(ctx, instanceID, id)
 }
 
+// SetItemImage 仅更新物品图片路径（上传接口使用），返回更新后的物品。
+func (r *InventoryRepo) SetItemImage(ctx context.Context, instanceID, id int64, imagePath string) (InventoryItem, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE inventory_items SET image_path=?, updated_at=datetime('now') WHERE id=? AND instance_id=?`,
+		imagePath, id, instanceID)
+	if err != nil {
+		return InventoryItem{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return InventoryItem{}, ErrNotFound
+	}
+	return r.GetItem(ctx, instanceID, id)
+}
+
 // DeleteItem 删除物品（批次与条码随外键级联）。
 func (r *InventoryRepo) DeleteItem(ctx context.Context, instanceID, id int64) error {
 	res, err := r.db.ExecContext(ctx, `DELETE FROM inventory_items WHERE id=? AND instance_id=?`, id, instanceID)

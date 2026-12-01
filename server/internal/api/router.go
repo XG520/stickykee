@@ -112,7 +112,10 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	media := handler.NewMedia(manager)
 	// 库存 / 食品库：本地 SQLite 存储 + HA 总数/临期传感器同步
 	inventorySync := handler.NewInventorySync(manager, repo, userRepo, userPrefs, invRepo, serverDev)
-	inventory := handler.NewInventory(invRepo, finRepo, repo, inventorySync, ai)
+	inventory := handler.NewInventory(invRepo, finRepo, repo, inventorySync, ai, uploadDir)
+	// 库存图片（公开读取，安全性同聊天图片：128-bit 随机文件名不可枚举 + 目录内路径校验）
+	r.Get("/api/v1/inventory-files/", inventory.ImageFiles)
+	r.Get("/api/v1/inventory-files/*", inventory.ImageFiles)
 	// 账本：本地 SQLite 存储 + HA 收支/预算/资产传感器同步
 	financeSync := handler.NewFinanceSync(manager, userRepo, userPrefs, finRepo, serverDev)
 	finance := handler.NewFinance(finRepo, repo, financeSync, ai)
@@ -226,6 +229,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Get("/items/{id}", inventory.GetItem)
 				r.Put("/items/{id}", inventory.UpdateItem)
 				r.Delete("/items/{id}", inventory.DeleteItem)
+				r.Post("/items/{id}/image", inventory.UploadItemImage)
 				r.Post("/items/{id}/batches", inventory.AddBatch)
 
 				r.Post("/batches/{id}/consume", inventory.ConsumeBatch)

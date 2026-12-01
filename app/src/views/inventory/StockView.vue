@@ -140,8 +140,17 @@
         @click="openDetail(it)"
       >
         <span v-if="it.low_stock" class="absolute left-0 top-3 bottom-3 w-[3px] rounded-full bg-error"></span>
-        <div class="w-10 h-10 rounded-full bg-surface-alt flex items-center justify-center flex-shrink-0 text-muted">
+        <div class="w-10 h-10 rounded-full bg-surface-alt relative overflow-hidden flex items-center justify-center flex-shrink-0 text-muted">
           <span class="material-symbols-outlined text-lg">inventory_2</span>
+          <img
+            v-if="it.image_path"
+            :src="it.image_path"
+            :alt="it.name"
+            class="absolute inset-0 w-full h-full object-cover"
+            loading="lazy"
+            decoding="async"
+            @error="$event.target.style.display = 'none'"
+          />
         </div>
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -183,70 +192,83 @@
       </div>
     </div>
 
-    <!-- 物品详情 -->
-    <div
-      v-if="detailItem"
-      class="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/50 sm:p-4"
-      @click.self="detailItem = null"
-    >
-      <div class="w-full max-w-lg max-h-[85vh] overflow-y-auto bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 space-y-4">
-        <div class="flex items-start justify-between">
-          <div>
-            <h3 class="font-headline text-lg font-semibold">{{ detailItem.name }}</h3>
-            <div class="text-xs text-muted font-body mt-0.5">
-              {{ detailItem.category || '未分类' }} · {{ fmt(detailItem.total_quantity) }} {{ detailItem.unit }}
+    <!-- 物品详情（统一抽屉动画：底部滑入/滑出，桌面悬浮淡入） -->
+    <Transition name="drawer-sheet">
+      <div
+        v-if="detailItem"
+        class="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/50 sm:p-4"
+        @click.self="detailItem = null"
+      >
+        <div class="drawer-sheet-panel w-full max-w-lg max-h-[85vh] overflow-y-auto bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 space-y-4">
+          <div class="flex items-start justify-between">
+            <div>
+              <h3 class="font-headline text-lg font-semibold">{{ detailItem.name }}</h3>
+              <div class="text-xs text-muted font-body mt-0.5">
+                {{ detailItem.category || '未分类' }} · {{ fmt(detailItem.total_quantity) }} {{ detailItem.unit }}
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="text-muted hover:text-primary lg:w-10 lg:h-10 lg:rounded-full lg:flex lg:items-center lg:justify-center lg:hover:bg-surface-alt lg:transition-colors" @click="openEdit(detailItem)">
+                <span class="material-symbols-outlined">edit</span>
+              </button>
+              <button class="text-muted hover:text-primary lg:w-10 lg:h-10 lg:rounded-full lg:flex lg:items-center lg:justify-center lg:hover:bg-surface-alt lg:transition-colors" title="加入购物清单" @click="toShopping(detailItem)">
+                <span class="material-symbols-outlined">add_shopping_cart</span>
+              </button>
+              <button class="text-muted hover:text-error lg:w-10 lg:h-10 lg:rounded-full lg:flex lg:items-center lg:justify-center lg:hover:bg-error/10 lg:transition-colors" @click="removeItem(detailItem)">
+                <span class="material-symbols-outlined">delete</span>
+              </button>
+              <button class="text-muted hover:text-on-surface lg:w-10 lg:h-10 lg:rounded-full lg:flex lg:items-center lg:justify-center lg:hover:bg-surface-alt lg:transition-colors" @click="detailItem = null">
+                <span class="material-symbols-outlined">close</span>
+              </button>
             </div>
           </div>
-          <div class="flex items-center gap-2">
-            <button class="text-muted hover:text-primary lg:w-10 lg:h-10 lg:rounded-full lg:flex lg:items-center lg:justify-center lg:hover:bg-surface-alt lg:transition-colors" @click="openEdit(detailItem)">
-              <span class="material-symbols-outlined">edit</span>
-            </button>
-            <button class="text-muted hover:text-primary lg:w-10 lg:h-10 lg:rounded-full lg:flex lg:items-center lg:justify-center lg:hover:bg-surface-alt lg:transition-colors" title="加入购物清单" @click="toShopping(detailItem)">
-              <span class="material-symbols-outlined">add_shopping_cart</span>
-            </button>
-            <button class="text-muted hover:text-error lg:w-10 lg:h-10 lg:rounded-full lg:flex lg:items-center lg:justify-center lg:hover:bg-error/10 lg:transition-colors" @click="removeItem(detailItem)">
-              <span class="material-symbols-outlined">delete</span>
-            </button>
-            <button class="text-muted hover:text-on-surface lg:w-10 lg:h-10 lg:rounded-full lg:flex lg:items-center lg:justify-center lg:hover:bg-surface-alt lg:transition-colors" @click="detailItem = null">
-              <span class="material-symbols-outlined">close</span>
-            </button>
-          </div>
-        </div>
 
-        <div class="text-xs font-medium text-muted font-body">在库批次</div>
-        <div v-if="detailItem.batches && detailItem.batches.length" class="space-y-2">
-          <div v-for="b in detailItem.batches" :key="b.id" class="rounded-xl border border-border p-3 space-y-2">
-            <div class="flex items-center justify-between text-sm">
-              <span class="font-medium">{{ b.location_name || '未指定位置' }}</span>
-              <span>{{ fmt(b.quantity) }} {{ detailItem.unit }}</span>
-            </div>
-            <div class="flex items-center justify-between text-xs">
-              <span :class="expiryView(b.expiry_date).cls">{{ expiryView(b.expiry_date).text }}</span>
-              <span v-if="b.opened" class="text-primary">已开封</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 pt-1">
-              <button class="px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-primary" @click="consume(b, 1)">消耗 1</button>
-              <button class="px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-primary" @click="consume(b, 0)">全部消耗</button>
-              <button v-if="!b.opened" class="px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-primary" @click="openBatch(b)">开封</button>
-              <button class="px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-error" @click="discard(b)">丢弃</button>
-              <select
-                class="px-2 py-1 rounded-md border border-border text-xs bg-surface-alt text-on-surface"
-                @change="moveBatch(b, $event)"
-              >
-                <option value="">移库到…</option>
-                <option
-                  v-for="l in locations"
-                  :key="l.id"
-                  :value="l.id"
-                  :disabled="l.id === b.location_id"
-                >{{ l.name }}</option>
-              </select>
+          <div v-if="detailItem.image_path" class="rounded-2xl overflow-hidden border border-border bg-surface-alt">
+            <img
+              :src="detailItem.image_path"
+              :alt="detailItem.name"
+              class="w-full h-40 sm:h-52 object-contain"
+              loading="lazy"
+              decoding="async"
+              @error="$event.target.style.display = 'none'"
+            />
+          </div>
+
+          <div class="text-xs font-medium text-muted font-body">在库批次</div>
+          <div v-if="detailItem.batches && detailItem.batches.length" class="space-y-2">
+            <div v-for="b in detailItem.batches" :key="b.id" class="rounded-xl border border-border p-3 space-y-2">
+              <div class="flex items-center justify-between text-sm">
+                <span class="font-medium">{{ b.location_name || '未指定位置' }}</span>
+                <span>{{ fmt(b.quantity) }} {{ detailItem.unit }}</span>
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span :class="expiryView(b.expiry_date).cls">{{ expiryView(b.expiry_date).text }}</span>
+                <span v-if="b.opened" class="text-primary">已开封</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <button class="px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-primary" @click="consume(b, 1)">消耗 1</button>
+                <button class="px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-primary" @click="consume(b, 0)">全部消耗</button>
+                <button v-if="!b.opened" class="px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-primary" @click="openBatch(b)">开封</button>
+                <button class="px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-error" @click="discard(b)">丢弃</button>
+                <select
+                  class="px-2 py-1 rounded-md border border-border text-xs bg-surface-alt text-on-surface"
+                  @change="moveBatch(b, $event)"
+                >
+                  <option value="">移库到…</option>
+                  <option
+                    v-for="l in locations"
+                    :key="l.id"
+                    :value="l.id"
+                    :disabled="l.id === b.location_id"
+                  >{{ l.name }}</option>
+                </select>
+              </div>
             </div>
           </div>
+          <div v-else class="text-xs text-muted font-body py-3">暂无在库批次，可在编辑中补充。</div>
         </div>
-        <div v-else class="text-xs text-muted font-body py-3">暂无在库批次，可在编辑中补充。</div>
       </div>
-    </div>
+    </Transition>
 
     <!-- 位置管理 -->
     <div
@@ -557,6 +579,8 @@ function openCreate() {
 }
 
 function openEdit(it) {
+  // 从详情进入编辑时先收起详情，避免保存后详情仍展示旧图片/旧字段
+  detailItem.value = null
   editingItem.value = it
   barcodeState.value = ''
   editorOpen.value = true
