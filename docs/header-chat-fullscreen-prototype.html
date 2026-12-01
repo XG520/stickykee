@@ -63,6 +63,14 @@ h1 em{font-style:italic;color:#F5A623}
 .content{position:absolute;top:44px;left:0;right:0;bottom:0;overflow-y:auto;overflow-x:hidden;padding:14px 14px 88px;scrollbar-width:none}
 .content::-webkit-scrollbar{display:none}
 
+/* 页内分段控件：设备 / 自动化（sticky 贴顶；设备再多，自动化独立 tab 不被顶掉） */
+.seg{position:sticky;top:0;z-index:8;display:flex;gap:6px;padding:8px 14px;margin:-14px -14px 6px;background:var(--bg);border-bottom:1px solid var(--border)}
+.seg button{flex:1;height:32px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--surface-alt);border:1px solid var(--border);transition:all .18s ease;display:flex;align-items:center;justify-content:center;gap:5px}
+.seg button .material-symbols-outlined{font-size:16px}
+.seg button.on{color:var(--primary);background:rgba(245,166,35,.12);border-color:rgba(245,166,35,.4)}
+.tab-panel{display:block}
+.tab-panel[hidden]{display:none}
+
 /* 搜索 + 计数（设备页） */
 .search-row{display:flex;align-items:center;gap:8px}
 .search{position:relative;flex:1;min-width:0}
@@ -328,7 +336,7 @@ h1 em{font-style:italic;color:#F5A623}
   <header class="masthead">
     <span class="eyebrow">Devices · Scenes · Merged</span>
     <h1>「设备」×「场景」<em>合并页原型</em></h1>
-    <p class="lede">把现有 <b>/devices</b>（设备主从页）与 <b>/scenes</b>（场景/自动化页）合并为一个滚动页「设备·场景」：预设场景置顶、一键执行；其下房间分组设备保留主从详情；再下是自动化规则与执行日志。场景与设备双向联动——执行场景即时刷新相关设备状态并高亮，设备详情内直接展示并可触发「所属场景」。底栏由 7 项减为 6 项。视觉沿用实际应用默认深色主题（primary #F5A623 · surface #1E1F22）。</p>
+    <p class="lede">把现有 <b>/devices</b>（设备主从页）与 <b>/scenes</b>（场景/自动化页）合并为一个「设备·场景」页，页内用「设备 / 自动化」两段切换：设备 tab 场景置顶一键执行 + 房间分组设备主从详情；自动化 tab 独立承载规则与日志——设备再多也不会把自动化顶出视口。场景与设备双向联动：执行场景即时刷新相关设备状态并高亮，设备详情内直接展示并可触发「所属场景」。底栏由 7 项减为 6 项。视觉沿用实际应用默认深色主题（primary #F5A623 · surface #1E1F22）。</p>
   </header>
 
   <div class="diff">
@@ -344,11 +352,11 @@ h1 em{font-style:italic;color:#F5A623}
     <div class="diff-card">
       <h4>After · 合并为「设备·场景」</h4>
       <div class="pill-row">
-        <span class="pill new">单一滚动页：场景 → 设备 → 规则 → 日志</span>
+        <span class="pill new">页内「设备 / 自动化」两段切换（sticky 贴顶）</span>
+        <span class="pill new">设备 tab：场景置顶 + 设备主从；自动化 tab：规则 + 日志</span>
+        <span class="pill new">设备再多，自动化独立 tab 不被顶出视口</span>
         <span class="pill new">执行场景即时刷新设备区 / 详情抽屉（乐观更新）</span>
-        <span class="pill new">设备详情内「所属场景」chip 直接触发</span>
-        <span class="pill new">统计卡并入区块标题计数，省约 140dp 首屏高度</span>
-        <span class="pill new">底栏 6 项：设备·场景 合并为 1 个 tab</span>
+        <span class="pill new">统计卡并入区块标题计数 · 底栏 7 → 6 项</span>
       </div>
       <div class="pill-row" style="margin-top:10px">
         <span class="pill">首页</span><span class="pill">空间</span><span class="pill new">设备·场景</span><span class="pill">生活</span><span class="pill">消息 · 3</span><span class="pill">设置</span>
@@ -364,6 +372,11 @@ h1 em{font-style:italic;color:#F5A623}
       <div class="phone">
         <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
         <div class="content">
+          <div class="seg">
+            <button class="on"><span class="material-symbols-outlined">devices</span>设备</button>
+            <button><span class="material-symbols-outlined">account_tree</span>自动化</button>
+          </div>
+          <div class="tab-panel">
           <div class="search-row">
             <div class="search"><span class="material-symbols-outlined">search</span><input type="text" placeholder="搜索设备 / 实体 / 厂商 / 房间…" readonly /></div>
             <span class="devcount">共 12 台 · 11 在线</span>
@@ -426,6 +439,8 @@ h1 em{font-style:italic;color:#F5A623}
             </div>
           </div>
 
+          </div>
+          <div class="tab-panel" hidden>
           <div class="sec-head"><h2>自动化规则</h2><span class="count">3 条</span><button class="more"><span class="material-symbols-outlined">add</span>新建规则</button></div>
           <div class="rules">
             <div class="rule is-on">
@@ -438,6 +453,20 @@ h1 em{font-style:italic;color:#F5A623}
               <div class="rl-main"><div class="rl-top"><b>日出开窗帘</b><span class="rl-state">已关闭</span></div><div class="rl-last">日出触发 · 上次：—</div></div>
               <div class="rl-toggle"><span></span></div>
             </div>
+          </div>
+          <div class="sec-head"><h2>执行日志</h2><span class="count">最近24小时</span><button class="more">刷新<span class="material-symbols-outlined">refresh</span></button></div>
+          <div class="logs">
+            <div class="log">
+              <div class="lg-ico"><span class="material-symbols-outlined">bolt</span></div>
+              <div class="lg-main"><div class="lg-top"><b>回家模式</b><span class="lg-eid">scene.living_home</span></div><p class="lg-msg">已执行 · 3 个设备</p></div>
+              <span class="lg-time">18:30</span>
+            </div>
+            <div class="log">
+              <div class="lg-ico"><span class="material-symbols-outlined">bolt</span></div>
+              <div class="lg-main"><div class="lg-top"><b>人来开玄关灯</b><span class="lg-eid">automation.hall_light</span></div><p class="lg-msg">触发 · 人体传感器</p></div>
+              <span class="lg-time">09:12</span>
+            </div>
+          </div>
           </div>
         </div>
         <nav class="tabbar">
@@ -458,6 +487,11 @@ h1 em{font-style:italic;color:#F5A623}
       <div class="phone" id="livePhone">
         <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
         <div class="content">
+          <div class="seg" id="lvSeg">
+            <button class="on" data-seg="device"><span class="material-symbols-outlined">devices</span>设备</button>
+            <button data-seg="auto"><span class="material-symbols-outlined">account_tree</span>自动化</button>
+          </div>
+          <div class="tab-panel" id="panelDevice">
           <div class="search-row">
             <div class="search"><span class="material-symbols-outlined">search</span><input type="text" id="lvInput" placeholder="搜索设备 / 实体 / 厂商 / 房间…" /></div>
             <span class="devcount" id="lvCount"></span>
@@ -473,11 +507,14 @@ h1 em{font-style:italic;color:#F5A623}
           <div class="sec-head"><h2>设备</h2><span class="count" id="lvDevTotal"></span></div>
           <div id="lvRooms"></div>
 
+          </div>
+          <div class="tab-panel" id="panelAuto" hidden>
           <div class="sec-head"><h2>自动化规则</h2><span class="count" id="lvRuleCount"></span><button class="more" id="lvNewRule"><span class="material-symbols-outlined">add</span>新建规则</button></div>
           <div class="rules" id="lvRules"></div>
 
           <div class="sec-head"><h2>最近执行日志</h2><span class="count">最近24小时</span><button class="more" id="lvLogRefresh">刷新<span class="material-symbols-outlined">refresh</span></button></div>
           <div class="logs" id="lvLogs"></div>
+          </div>
         </div>
 
         <!-- 设备详情抽屉 -->
@@ -507,14 +544,15 @@ h1 em{font-style:italic;color:#F5A623}
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
         </nav>
       </div>
-      <div class="cell-desc">可交互：点场景卡执行场景（相关设备即时点亮 + 抽屉同步）；点设备卡开详情抽屉（含「所属场景」chip）；实体开关乐观切换；房间头可折叠；搜索 / chips 过滤设备区；规则开关切换状态。下方按钮为快捷演示。</div>
+      <div class="cell-desc">可交互：顶部分段在「设备 / 自动化」间切换——设备 tab 放场景 + 设备列表，自动化 tab 放规则 + 日志，设备再多也不会把自动化顶出视口。设备 tab 内点场景卡执行（相关设备即时点亮 + 抽屉同步）、点设备卡开详情抽屉（含「所属场景」chip）、实体开关乐观切换、房间头可折叠、搜索 / chips 过滤；自动化 tab 内规则开关切换状态。下方按钮为快捷演示。</div>
       <div class="demo-controls">
         <button class="dbtn primary" id="btnRun">执行「回家模式」</button>
         <button class="dbtn" id="btnOpen">打开「主灯」详情</button>
+        <button class="dbtn" id="btnAuto">切到「自动化」</button>
         <button class="dbtn" id="btnFilter">筛选：灯光</button>
         <button class="dbtn" id="btnReset">重置</button>
       </div>
-      <div class="state-line">筛选 <b id="stFilter">全部</b> · 运行场景 <b id="stScenes">0</b> · 详情 <b id="stDev">—</b></div>
+      <div class="state-line">面板 <b id="stPanel">设备</b> · 筛选 <b id="stFilter">全部</b> · 运行场景 <b id="stScenes">0</b> · 详情 <b id="stDev">—</b></div>
     </div>
   </div>
 
@@ -558,12 +596,9 @@ h1 em{font-style:italic;color:#F5A623}
     <div class="spec-card">
       <h3>页面结构（信息架构）</h3>
       <ul>
-        <li><b>搜索 + 计数</b>（来自设备页）：作用于设备区，计数实时联动筛选</li>
-        <li><b>类型筛选 chips</b>（来自设备页）：全部 / 灯光 / 环境 / 开关 / 影音 / 安防 / 窗帘 / 传感器 / 其他</li>
-        <li><b>预设场景</b>（来自场景页，置顶）：高频「一键执行」放最上，减少滚动</li>
-        <li><b>设备房间分组</b>（来自设备页）：房间头可折叠，设备卡点按进详情</li>
-        <li><b>自动化规则</b>（来自场景页）：开关 / 编辑 / 删除 / 新建向导保留</li>
-        <li><b>最近执行日志</b>（来自场景页）：默认 3 条，点刷新重拉 24h</li>
+        <li><b>页内分段</b>「设备 / 自动化」（sticky 贴顶）：设备 tab = 场景 + 设备；自动化 tab = 规则 + 日志，二者互不挤占，设备再多也不顶出自动化</li>
+        <li><b>设备 tab</b>：搜索 + 计数、类型筛选 chips（全部 / 灯光 / 环境 / 开关 / 影音 / 安防 / 窗帘 / 传感器）；预设场景置顶一键执行；设备房间分组（房间头可折叠，点按进详情）</li>
+        <li><b>自动化 tab</b>：自动化规则（开关 / 编辑 / 删除 / 新建向导）+ 最近执行日志（默认 3 条，刷新重拉 24h）</li>
         <li><b>移除</b>：场景页 4 张统计卡 —— 计数并入各区块标题，省约 140dp 首屏高度</li>
       </ul>
     </div>
@@ -602,7 +637,7 @@ h1 em{font-style:italic;color:#F5A623}
       <ul>
         <li>场景区 = 顶部 <b>4 列横排</b>卡片，常驻可见，执行反馈与移动端一致</li>
         <li>下方保留设备页主从布局：左列 320dp 房间列表独立滚动，右列详情等高、内部滚动</li>
-        <li>规则与日志跟随<b>左列</b>向下滚动，右列仅承载详情</li>
+        <li>桌面视口较高，规则与日志可<b>随左列独立滚动</b>置于设备之下；若要与移动端完全一致，也可同样拆「设备 / 自动化」两段</li>
         <li>未选中设备时右列保留虚线空态占位（与现有实现一致）</li>
       </ul>
     </div>
@@ -684,7 +719,7 @@ const $ = (s, r) => (r || document).querySelector(s)
 const phone = $('#livePhone')
 const S = {
   keyword:'', filter:'all', collapsed:new Set(), sceneOn:new Set(), device:null,
-  ruleOn:new Set(['r1','r2']),
+  ruleOn:new Set(['r1','r2']), panel:'device',
   ents:{},
 }
 ROOMS.forEach((r) => r.devices.forEach((d) => d.ents.forEach((e) => (S.ents[e.id] = e.on))))
