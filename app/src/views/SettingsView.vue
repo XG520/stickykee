@@ -2561,13 +2561,25 @@ const barH = ref(96)
 let headerEl = null
 let headerRO = null
 let rafId = 0
+// 只认应用外壳的全局顶栏。
+// APK 端完全不渲染 TheHeader，此时 document.querySelector('header') 会命中
+// 「外观」页内 SettingGroup 自带的 <header>（如“顶栏品牌显示”分组），
+// 其位置远在页面下方，会把吸顶偏移错误地算成 120px，导致外观页顶栏整体下移。
+function appHeader() {
+  if (headerEl && headerEl.isConnected) return headerEl
+  headerEl = null
+  for (const h of document.querySelectorAll('header')) {
+    if (!h.closest('.hc-set-shell')) { headerEl = h; break }
+  }
+  return headerEl
+}
 function measureStickyTop() {
-  if (!headerEl) headerEl = document.querySelector('header')
-  const bottom = headerEl ? Math.round(headerEl.getBoundingClientRect().bottom) : 0
+  const h = appHeader()
+  const bottom = h ? Math.round(h.getBoundingClientRect().bottom) : 0
   stickyTop.value = bottom > 0 ? Math.min(bottom, 120) : 0
   if (barEl.value) {
-    const h = Math.round(barEl.value.offsetHeight)
-    if (h > 0) barH.value = h
+    const height = Math.round(barEl.value.offsetHeight)
+    if (height > 0) barH.value = height
   }
 }
 function scheduleMeasure() {

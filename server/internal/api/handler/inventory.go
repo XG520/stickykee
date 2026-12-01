@@ -149,6 +149,21 @@ func (h *Inventory) ListLocations(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, list)
 }
 
+// ListCategories GET /inventory/categories
+// 返回统一分类体系中对库存模块可见的分类树（与记账、计划共用同一份分类数据）。
+func (h *Inventory) ListCategories(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.active(w, r)
+	if !ok {
+		return
+	}
+	list, err := h.repo.ListCategories(r.Context(), id)
+	if err != nil {
+		WriteErr(w, 500, "internal", err.Error())
+		return
+	}
+	WriteJSON(w, 200, list)
+}
+
 // CreateLocation POST /inventory/locations
 func (h *Inventory) CreateLocation(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.active(w, r)

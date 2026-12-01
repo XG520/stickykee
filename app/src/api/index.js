@@ -279,6 +279,7 @@ export const api = {
   inventoryBarcode: (code) => api.get(`/inventory/barcodes/${encodeURIComponent(code)}`),
   inventoryBarcodeProduct: (code) => api.get(`/inventory/barcodes/${encodeURIComponent(code)}/product`),
   bindInventoryBarcode: (p) => api.post('/inventory/barcodes', p),
+  inventoryCategories: () => api.get('/inventory/categories'),
   recognizeInventoryImage: (image) => api.post('/inventory/recognize', { image }),
   inventoryStocktake: (lines) => api.post('/inventory/stocktake', { lines }),
   inventoryExport: () => api.get('/inventory/export'),
@@ -288,10 +289,17 @@ export const api = {
   createFinanceAccount: (p) => api.post('/finance/accounts', p),
   updateFinanceAccount: (id, p) => api.put(`/finance/accounts/${id}`, p),
   deleteFinanceAccount: (id) => api.del(`/finance/accounts/${id}`),
-  financeCategories: (type = '') => api.get(`/finance/categories${type ? `?type=${type}` : ''}`),
+  financeCategories: (type = '', module = '') => {
+    const qs = new URLSearchParams()
+    if (type) qs.set('type', type)
+    if (module) qs.set('module', module)
+    const q = qs.toString()
+    return api.get(`/finance/categories${q ? `?${q}` : ''}`)
+  },
   createFinanceCategory: (p) => api.post('/finance/categories', p),
   updateFinanceCategory: (id, p) => api.put(`/finance/categories/${id}`, p),
   deleteFinanceCategory: (id) => api.del(`/finance/categories/${id}`),
+  migrateFinanceCategory: (id, p) => api.post(`/finance/categories/${id}/migrate`, p),
   financeTransactions: (q = {}) => api.get(`/finance/transactions?${new URLSearchParams(q)}`),
   financeNoteSuggestions: (q = '', limit = 8) => api.get(`/finance/notes/suggestions?q=${encodeURIComponent(q)}&limit=${limit}`),
   createFinanceTransaction: (p) => api.post('/finance/transactions', p),

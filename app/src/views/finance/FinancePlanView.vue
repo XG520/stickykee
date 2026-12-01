@@ -92,8 +92,20 @@
         <button class="text-[11px] text-primary font-body" @click="openManager('recurring')">新增</button>
       </div>
 
-      <div v-if="recurring.length" class="divide-y divide-border">
-        <div v-for="x in recurring" :key="x.id" class="flex items-center gap-3 py-2.5">
+      <!-- 按分类筛选计划任务（计划模块可使用全部分类） -->
+      <div v-if="recurring.length" class="flex items-center gap-1.5 overflow-x-auto pb-0.5" style="scrollbar-width: none">
+        <button class="hc-chip shrink-0" :class="planCategoryFilter === 0 ? 'hc-chip--on' : ''" @click="planCategoryFilter = 0">全部</button>
+        <button
+          v-for="c in usedPlanCategories"
+          :key="c.id"
+          class="hc-chip shrink-0"
+          :class="planCategoryFilter === c.id ? 'hc-chip--on' : ''"
+          @click="planCategoryFilter = planCategoryFilter === c.id ? 0 : c.id"
+        >{{ c.name }}</button>
+      </div>
+
+      <div v-if="filteredRecurring.length" class="divide-y divide-border">
+        <div v-for="x in filteredRecurring" :key="x.id" class="flex items-center gap-3 py-2.5">
           <div class="w-9 h-9 rounded-full bg-surface-alt flex items-center justify-center flex-shrink-0 text-muted">
             <span class="material-symbols-outlined text-lg">{{ x.type === 'income' ? 'payments' : 'receipt_long' }}</span>
           </div>
@@ -103,7 +115,7 @@
               <span v-if="!x.enabled" class="shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-surface-alt text-muted font-body">已暂停</span>
             </div>
             <div class="text-[11px] text-muted font-body truncate">
-              {{ money(x.amount) }} · 每月 {{ x.day_of_month }} 日 · {{ x.account_name || '账户已删除' }}
+              {{ money(x.amount) }} · 每月 {{ x.day_of_month }} 日 · {{ x.account_name || '账户已删除' }}<template v-if="catName(x.category_id)"> · {{ catName(x.category_id) }}</template>
             </div>
           </div>
           <button class="h-8 px-2.5 rounded-full border text-[11px] font-body" :class="x.enabled ? 'border-border text-muted' : 'border-primary/40 text-primary'" @click="toggleRecurring(x)">
@@ -114,45 +126,58 @@
           </button>
         </div>
       </div>
-      <div v-else class="text-xs text-muted font-body py-3 text-center">暂无周期账单</div>
+      <div v-else class="text-xs text-muted font-body py-3 text-center">
+        {{ recurring.length ? '该分类下暂无周期账单' : '暂无周期账单' }}
+      </div>
     </section>
     </div>
 
     <BudgetDialog v-model="budgetOpen" :month="financeMonth" :categories="categories" @saved="load" />
-    <AccountManager
-      v-model="managerOpen"
-      :accounts="allAccounts"
-      :categories="categories"
-      initial-tab="recurring"
-      @changed="load"
-    />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import api from '@/api'
 import FinanceHeader from '@/components/finance/FinanceHeader.vue'
 import BudgetDialog from '@/components/finance/BudgetDialog.vue'
-import AccountManager from '@/components/finance/AccountManager.vue'
 import { financeMonth, shiftFinanceMonth } from '@/store/finance'
 import { currentMonth, money, monthText } from '@/utils/finance'
 import { confirmAction } from '@/composables/useConfirm'
 
 const currentMonthValue = currentMonth()
+const router = useRouter()
 
 const stats = ref({})
 const categories = ref([])
-const allAccounts = ref([])
 const recurring = ref([])
 const budgetOpen = ref(false)
-const managerOpen = ref(false)
 const error = ref('')
 
 const budgets = computed(() => (stats.value.budgets || []).filter((b) => Number(b.budget) > 0))
 
+// 计划任务（周期账单）按分类筛选：计划模块使用全部分类
+const planCategoryFilter = ref(0)
+const flatCategories = computed(() => (categories.value || []).flatMap((c) => [
+  { id: c.id, name: c.name },
+  ...(c.children || []).map((ch) => ({ id: ch.id, name: ch.name })),
+]))
+const usedPlanCategories = computed(() => {
+  const used = new Set(recurring.value.map((x) => x.category_id).filter(Boolean))
+  return flatCategories.value.filter((c) => used.has(c.id))
+})
+const filteredRecurring = computed(() => (planCategoryFilter.value
+  ? recurring.value.filter((x) => x.category_id === planCategoryFilter.value)
+  : recurring.value))
+
+function catName(id) {
+  if (!id) return ''
+  return (flatCategories.value.find((c) => c.id === id) || {}).name || ''
+}
+
 function openManager() {
-  managerOpen.value = true
+  router.push('/inventory/finance/recurring')
 }
 
 function recurringPayload(x, enabled) {
@@ -194,16 +219,14 @@ async function removeRecurring(x) {
 async function load() {
   error.value = ''
   try {
-    const [st, cats, rec, accs] = await Promise.all([
+    const [st, cats, rec] = await Promise.all([
       api.financeStats(financeMonth.value),
       api.financeCategories(),
       api.financeRecurring(),
-      api.financeAccounts(true),
     ])
     stats.value = st.data || {}
     categories.value = cats.data || []
     recurring.value = rec.data || []
-    allAccounts.value = accs.data || []
   } catch (e) {
     error.value = e.message || '加载失败'
   }
@@ -214,6 +237,24 @@ onMounted(load)
 </script>
 
 <style scoped>
+.hc-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid rgb(var(--c-border));
+  background: rgb(var(--c-surface-alt));
+  color: rgb(var(--c-muted));
+  font-size: 12px;
+  font-family: var(--font-body);
+  display: inline-flex;
+  align-items: center;
+  transition: background-color .15s, color .15s, border-color .15s;
+}
+.hc-chip--on {
+  background: rgb(var(--c-primary));
+  border-color: rgb(var(--c-primary));
+  color: rgb(var(--c-on-primary));
+}
 .hc-ic {
   width: 44px;
   height: 44px;

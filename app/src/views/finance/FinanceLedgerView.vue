@@ -131,6 +131,15 @@
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-sm truncate">{{ titleOf(tx) }}</span>
+                <!-- 来源标记：自动记账 / 账单导入等，保证记录出处一眼可辨 -->
+                <span
+                  v-if="txSource(tx)"
+                  class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] leading-4 font-body"
+                  :class="txSource(tx).cls"
+                  :title="txSource(tx).hint"
+                >
+                  <span class="material-symbols-outlined text-[11px]">{{ txSource(tx).icon }}</span>{{ txSource(tx).label }}
+                </span>
                 <!-- 记录创建者：辅助信息，字号为主内容的 71%（10px），柔和次要色 -->
                 <span
                   v-if="creatorOf(tx)"
@@ -280,8 +289,15 @@
     <!-- 流水操作 Sheet -->
     <div v-if="menuTx" class="fixed inset-0 z-[88] flex items-end justify-center bg-black/50" @click.self="menuTx = null">
       <div class="w-full max-w-lg bg-surface border-t border-border rounded-t-2xl p-2" style="padding-bottom: calc(0.5rem + env(safe-area-inset-bottom))">
-        <div class="px-3 py-2 text-[11px] text-muted font-body truncate">
-          {{ titleOf(menuTx) }} · {{ signedAmount(menuTx) }}
+        <div class="px-3 py-2 text-[11px] text-muted font-body truncate flex items-center gap-1.5">
+          <span class="truncate">{{ titleOf(menuTx) }} · {{ signedAmount(menuTx) }}</span>
+          <span
+            v-if="txSource(menuTx)"
+            class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] leading-4"
+            :class="txSource(menuTx).cls"
+          >
+            <span class="material-symbols-outlined text-[11px]">{{ txSource(menuTx).icon }}</span>{{ txSource(menuTx).label }}
+          </span>
         </div>
         <button class="hc-sheet-row" @click="editTx(menuTx)">
           <span class="material-symbols-outlined text-base">edit</span>编辑
@@ -312,6 +328,7 @@ import MonthPickerDialog from '@/components/finance/MonthPickerDialog.vue'
 import { financeCopy, financeEditing, financeMonth, financeVersion, shiftFinanceMonth } from '@/store/finance'
 import { currentMonth, money, monthText, payMethodLabel, shortMoney } from '@/utils/finance'
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
+import { txSource } from '@/utils/txSource'
 import { confirmAction } from '@/composables/useConfirm'
 import { syncAutoFinanceConfig } from '@/utils/autoFinance'
 import { useDismissable } from '@/composables/useDismissable'

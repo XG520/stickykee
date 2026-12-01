@@ -38,6 +38,11 @@ export const sharedRoutes = [
           { path: 'plan', name: 'finance-plan', component: () => import('@/views/finance/FinancePlanView.vue'), meta: { title: '计划' } },
           { path: 'me', name: 'finance-me', component: () => import('@/views/finance/FinanceMeView.vue'), meta: { title: '我的' } },
           { path: 'reports', name: 'finance-reports', component: () => import('@/views/finance/FinanceReportsView.vue'), meta: { title: '已保存报表' } },
+          // 账户 / 分类 / 周期账单 / 自动记账：独立全屏页（原「账户与分类」抽屉拆分为 4 个页面）
+          { path: 'accounts', name: 'finance-accounts', component: () => import('@/views/finance/FinanceManageView.vue'), meta: { title: '账户管理', section: 'account' } },
+          { path: 'categories', name: 'finance-categories', component: () => import('@/views/finance/FinanceManageView.vue'), meta: { title: '分类管理', section: 'category' } },
+          { path: 'recurring', name: 'finance-recurring', component: () => import('@/views/finance/FinanceManageView.vue'), meta: { title: '周期账单', section: 'recurring' } },
+          { path: 'auto', name: 'finance-auto', component: () => import('@/views/finance/FinanceManageView.vue'), meta: { title: '自动记账', section: 'auto' } },
         ],
       },
     ],

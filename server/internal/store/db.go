@@ -128,6 +128,7 @@ func migrate(db *sql.DB) error {
 			name TEXT NOT NULL,
 			barcode TEXT NOT NULL DEFAULT '',
 			category TEXT NOT NULL DEFAULT '',
+			category_id INTEGER NOT NULL DEFAULT 0,
 			unit TEXT NOT NULL DEFAULT '件',
 			image_path TEXT NOT NULL DEFAULT '',
 			default_shelf_life_days INTEGER NOT NULL DEFAULT 0,
@@ -237,6 +238,9 @@ func migrate(db *sql.DB) error {
 			icon TEXT NOT NULL DEFAULT '',
 			sort INTEGER NOT NULL DEFAULT 0,
 			monthly_budget INTEGER NOT NULL DEFAULT 0,
+			module_finance INTEGER NOT NULL DEFAULT 1,
+			module_inventory INTEGER NOT NULL DEFAULT 0,
+			module_plan INTEGER NOT NULL DEFAULT 1,
 			created_at TEXT NOT NULL DEFAULT (datetime('now'))
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_fin_categories_type ON fin_categories(instance_id, type, parent_id);`,
@@ -352,6 +356,32 @@ func migrate(db *sql.DB) error {
 		if _, err := db.Exec(`ALTER TABLE fin_transactions ADD COLUMN pay_method TEXT NOT NULL DEFAULT ''`); err != nil {
 			return fmt.Errorf("migrate fin_transactions.pay_method: %w", err)
 		}
+	}
+	// 迁移：分类三模块可见性（记账/库存/计划），旧库默认沿用历史行为：
+	// 记账与计划可见，库存不可见（由 EnsureCategorySystem 按实物白名单补齐）。
+	for _, col := range []struct{ name, ddl string }{
+		{"module_finance", `ALTER TABLE fin_categories ADD COLUMN module_finance INTEGER NOT NULL DEFAULT 1`},
+		{"module_inventory", `ALTER TABLE fin_categories ADD COLUMN module_inventory INTEGER NOT NULL DEFAULT 0`},
+		{"module_plan", `ALTER TABLE fin_categories ADD COLUMN module_plan INTEGER NOT NULL DEFAULT 1`},
+	} {
+		if has, err := hasColumn(db, "fin_categories", col.name); err != nil {
+			return err
+		} else if !has {
+			if _, err := db.Exec(col.ddl); err != nil {
+				return fmt.Errorf("migrate fin_categories.%s: %w", col.name, err)
+			}
+		}
+	}
+	// 迁移：库存物品关联统一分类 ID（历史数据按名称回填）
+	if has, err := hasColumn(db, "inventory_items", "category_id"); err != nil {
+		return err
+	} else if !has {
+		if _, err := db.Exec(`ALTER TABLE inventory_items ADD COLUMN category_id INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("migrate inventory_items.category_id: %w", err)
+		}
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_inventory_items_category ON inventory_items(instance_id, category_id)`); err != nil {
+		return err
 	}
 	return nil
 }

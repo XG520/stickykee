@@ -40,13 +40,17 @@ export function replaceIconsIn(root) {
     // Vue 重渲染会还原 class（hc-iconsvg 被覆盖）并把文本写回来，
     // 这种节点要重新替换，否则会退回字体图标/显示成坏样子。
     if (sp.dataset.hci && !sp.classList.contains('material-symbols-outlined')) return
-    const name = (sp.textContent || '').trim()
-    if (!name || !/^[a-z0-9_]+$/.test(name)) return // 模板文本/非法名保留
+    // 已替换过的节点文本被清空（静态文本不会再被 Vue 写回），
+    // 此时从 dataset 取回图标名，保证 class 被还原后仍能重新渲染。
+    const raw = (sp.textContent || '').trim()
+    const name = /^[a-z0-9_]+$/.test(raw) ? raw : (sp.dataset.hciName || '')
+    if (!name) return // 模板文本/非法名保留
     const fs = window.getComputedStyle(sp).fontSize // 保留原字体尺寸，交由 1em 缩放
     const url = iconUrl(name)
     sp.classList.remove('material-symbols-outlined')
     sp.classList.add('hc-iconsvg')
     sp.dataset.hci = '1'
+    sp.dataset.hciName = name
     sp.textContent = ''
     sp.style.fontSize = fs
     sp.style.maskImage = 'url("' + url + '")'
@@ -92,6 +96,13 @@ export function initIconWatcher() {
     new MutationObserver((muts) => {
       for (const m of muts) {
         if (inCard(m.target)) continue
+        // Vue 补丁把 class 还原为字体图标类（如动态 :class 变化）时，
+        // 需要重新套用 mask，否则图标会变成空白。
+        if (m.type === 'attributes') {
+          const el = m.target
+          if (el.nodeType === 1 && el.classList.contains('material-symbols-outlined')) targets.add(el)
+          continue
+        }
         let added = false
         for (const n of m.addedNodes) {
           if (n.nodeType === 1 && !inCard(n)) { targets.add(n); added = true }
@@ -106,6 +117,6 @@ export function initIconWatcher() {
         scheduled = true
         requestAnimationFrame(flush)
       }
-    }).observe(document.body, { childList: true, subtree: true })
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
   })
 }

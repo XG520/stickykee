@@ -15,6 +15,10 @@ import { useRoute } from 'vue-router'
 import FinanceTabBar from '@/components/finance/FinanceTabBar.vue'
 
 const route = useRoute()
-// 记一笔为全屏页，已保存报表为独立子页，均不渲染账本底栏。
-const showTab = computed(() => !['finance-add', 'finance-reports'].includes(route.name))
+// 记一笔、已保存报表、账户/分类/周期账单/自动记账为独立全屏子页，均不渲染账本底栏。
+const fullPages = [
+  'finance-add', 'finance-reports',
+  'finance-accounts', 'finance-categories', 'finance-recurring', 'finance-auto',
+]
+const showTab = computed(() => !fullPages.includes(route.name))
 </script>

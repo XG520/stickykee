@@ -3,137 +3,165 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>设备 × 场景 · 合并页原型</title>
+<title>StickyKee · 设备×场景合并页 · 高保真原型</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400&family=Space+Grotesk:wght@400..700&family=Source+Sans+3:wght@300..700&family=Noto+Sans+SC:wght@300..700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Outfit:wght@300..700&family=Noto+Sans+SC:wght@300..700&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..700,0..1,-50..200" rel="stylesheet" />
 <style>
 *,*::before,*::after{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#0A0A0C;color:#E8E5DD;font-family:'Noto Sans SC',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+:root{--pscale:min(1,calc((100vw - 48px) / 390px))}
+html{margin:0;background:
+  radial-gradient(ellipse 52% 40% at 12% -8%, rgba(245,166,35,.10), transparent 62%),
+  radial-gradient(ellipse 46% 36% at 92% 2%, rgba(107,163,217,.055), transparent 60%),
+  radial-gradient(ellipse 60% 46% at 50% 114%, rgba(245,166,35,.05), transparent 64%),
+  #0A0A0C;background-attachment:fixed}
+body{margin:0;background:transparent;color:#E8E5DD;font-family:'Outfit','Noto Sans SC',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;position:relative}
+body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.55;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E")}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-svg{display:block}
 .material-symbols-outlined{font-family:'Material Symbols Outlined';font-weight:normal;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;word-wrap:normal;font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24}
+::selection{background:rgba(245,166,35,.3)}
+:focus-visible{outline:2px solid rgba(245,166,35,.7);outline-offset:2px}
 
-.stage{max-width:1440px;margin:0 auto;padding:56px 32px 96px}
-.masthead{margin-bottom:36px}
-.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#8A8986}
-.eyebrow::before{content:'';width:22px;height:1px;background:#F5A623}
-h1{margin:14px 0 10px;font-family:'Fraunces','Noto Sans SC',serif;font-size:44px;font-weight:500;letter-spacing:-.02em;line-height:1.12}
-h1 em{font-style:italic;color:#F5A623}
-.lede{margin:0;font-size:14px;line-height:1.75;color:#8A8986;max-width:820px}
+.stage{max-width:1400px;margin:0 auto;padding:54px 32px 90px;position:relative;z-index:1}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:18px;margin-bottom:34px;border-bottom:1px solid #1E1F24;font-family:'Outfit',monospace;font-size:10.5px;letter-spacing:.18em;color:#6E6D69}
 
-.diff{display:flex;gap:14px;flex-wrap:wrap;margin:26px 0 38px}
-.diff-card{flex:1;min-width:300px;border:1px solid #26272C;border-radius:14px;padding:16px 18px;background:#121316}
-.diff-card h4{margin:0 0 12px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#6E6D69}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:#8A8986;font-family:'Outfit','Noto Sans SC'}
+.eyebrow::before{content:'';width:26px;height:1px;background:#F5A623}
+h1{margin:16px 0 12px;font-family:'Fraunces','Noto Sans SC',serif;font-size:46px;font-weight:460;letter-spacing:-.015em;line-height:1.1;color:#F2F0EB}
+h1 em{font-style:italic;color:#F5A623;font-weight:400}
+.lede{margin:0;font-size:14.5px;line-height:1.85;color:#8A8986;max-width:880px}
+.lede b{color:#C9C6BE;font-weight:500}
+.meta-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.meta-chip{font-size:11px;color:#8A8986;border:1px solid #26272C;background:#121316;border-radius:999px;padding:4px 11px;font-family:'Outfit','Noto Sans SC'}
+.meta-chip b{color:#F5A623;font-weight:500;font-family:ui-monospace,monospace}
+
+.diff{display:flex;gap:16px;flex-wrap:wrap;margin:30px 0 10px}
+.diff-card{flex:1;min-width:320px;border:1px solid #232429;border-radius:16px;padding:18px 20px;background:#121316}
+.diff-card h4{margin:0 0 14px;font-family:'Outfit','Noto Sans SC';font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#6E6D69;font-weight:600}
 .pill-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;border:1px solid #34353A;font-size:12px;color:#C9C6BE;background:#1A1B20}
+.pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;border:1px solid #303138;font-size:12px;color:#C9C6BE;background:#181920;font-family:'Outfit','Noto Sans SC'}
 .pill.removed{color:#6E6D69;border-style:dashed;text-decoration:line-through;text-decoration-color:#E5484D}
-.pill.new{border-color:rgba(245,166,35,.5);color:#F5A623;background:rgba(245,166,35,.1)}
+.pill.new{border-color:rgba(245,166,35,.5);color:#F5A623;background:rgba(245,166,35,.08)}
 .pill .dot{width:6px;height:6px;border-radius:50%;background:#E5484D}
-.pill .dot.green{background:#3FA37C}
+.mini-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
 
-.board{display:grid;grid-template-columns:repeat(2,390px);gap:44px 56px;justify-content:center;align-items:start}
-.cell{display:flex;flex-direction:column;gap:12px}
-.cell-head{display:flex;align-items:baseline;gap:10px;padding:0 2px}
-.cell-idx{font-family:'Space Grotesk',monospace;font-size:10px;letter-spacing:.2em;color:#6E6D69}
-.cell-name{font-family:'Fraunces','Noto Sans SC',serif;font-size:17px;color:#F2F0EB}
-.cell-desc{font-size:12px;line-height:1.6;color:#7C7B76;padding:0 2px}
+.sec-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:64px 0 22px}
+.sec-title .t-idx{font-family:'Outfit',monospace;font-size:10.5px;letter-spacing:.22em;color:#F5A623;border:1px solid rgba(245,166,35,.4);background:rgba(245,166,35,.07);padding:3px 10px;border-radius:999px}
+.sec-title h2{margin:0;font-family:'Fraunces','Noto Sans SC',serif;font-size:26px;font-weight:500;color:#F2F0EB;letter-spacing:-.01em}
+.sec-title .t-sub{font-size:12px;color:#6E6D69;font-family:'Outfit','Noto Sans SC'}
 
-/* ================= 手机（真实默认主题：深色） ================= */
-.phone{
-  position:relative;width:390px;height:844px;border-radius:38px;overflow:hidden;
+/* ================= 画板与单元 ================= */
+.board{display:grid;grid-template-columns:minmax(0,390px);gap:48px;justify-content:center;margin-top:8px}
+@media (min-width:900px){.board{grid-template-columns:repeat(2,390px);gap:48px 56px}}
+.cell{display:flex;flex-direction:column;gap:14px;min-width:0}
+.cell.wide{grid-column:1/-1}
+.cell-head{display:flex;align-items:baseline;gap:12px}
+.cell-idx{font-family:'Fraunces',serif;font-style:italic;font-size:30px;line-height:1;color:#3A3B42}
+.cell-name{font-family:'Fraunces','Noto Sans SC',serif;font-size:18px;font-weight:500;color:#F2F0EB}
+.cell-desc{font-size:12px;line-height:1.75;color:#8A8986;max-width:860px}
+
+/* ================= 手机框（真实默认主题：深色） ================= */
+.ph-wrap{position:relative;width:calc(390px * var(--pscale));height:calc(844px * var(--pscale));margin:0 auto}
+.phone{position:absolute;top:0;left:0;width:390px;height:844px;border-radius:38px;overflow:hidden;transform:scale(var(--pscale));transform-origin:top left;
   --bg:#0E0F12;--surface:#1E1F22;--surface-alt:#26272C;--surface-hover:#2F3036;
-  --on:#F2F0EB;--muted:#8A8986;--faint:#6E6D69;--border:#34353A;--on-primary:#0E0F12;
-  --primary:#F5A623;--success:#5EC4B0;--info:#6BA3D9;--warning:#E8A84C;--error:#E85D4C;
-  --appbar:#14151A;
+  --on:#F2F0EB;--on-surface:#E8E5DD;--muted:#8A8986;--faint:#6E6D69;--border:#34353A;--on-primary:#0E0F12;
+  --primary:#F5A623;--success:#5EC4B0;--info:#6BA3D9;--warning:#E8A84C;--error:#E85D4C;--appbar:#14151A;
   background:var(--bg);color:var(--on);
-  box-shadow:0 0 0 1px #26272C,0 30px 60px rgba(0,0,0,.55);
+  box-shadow:0 0 0 1px #26272C,0 0 0 6px rgba(0,0,0,.25),0 36px 70px rgba(0,0,0,.55);
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
-  font-family:'Source Sans 3','Noto Sans SC',sans-serif;
-}
-.statusbar{position:absolute;top:0;left:0;right:0;height:44px;z-index:30;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:11px;font-weight:600;color:var(--on);opacity:.75;pointer-events:none;font-family:'Space Grotesk',sans-serif}
+  font-family:'Outfit','Noto Sans SC',system-ui,sans-serif}
+.statusbar{position:absolute;top:0;left:0;right:0;height:44px;z-index:30;display:flex;align-items:center;justify-content:space-between;padding:0 26px;font-size:11.5px;font-weight:600;color:var(--on);opacity:.8;pointer-events:none}
+.island{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:112px;height:27px;border-radius:999px;background:#050507;box-shadow:inset 0 0 0 1px rgba(255,255,255,.04);z-index:31}
 .statusbar .sicons{display:flex;gap:4px;align-items:center}
 .statusbar .sicons i{display:block;width:3px;border-radius:1px;background:currentColor}
 .statusbar .sicons i:nth-child(1){height:5px}.statusbar .sicons i:nth-child(2){height:8px}
 .statusbar .sicons i:nth-child(3){height:11px}.statusbar .sicons i:nth-child(4){height:14px}
-.statusbar .batt{width:18px;height:9px;border:1.2px solid currentColor;border-radius:2px;position:relative;margin-left:4px}
+.statusbar .batt{width:18px;height:9px;border:1.2px solid currentColor;border-radius:2.5px;position:relative;margin-left:4px}
 .statusbar .batt::before{content:'';position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px}
+.statusbar .batt::after{content:'';position:absolute;right:-3px;top:2.5px;width:1.6px;height:4px;border-radius:1px;background:currentColor}
 
-.content{position:absolute;top:44px;left:0;right:0;bottom:0;overflow-y:auto;overflow-x:hidden;padding:14px 14px 88px;scrollbar-width:none}
+.content{position:absolute;top:44px;left:0;right:0;bottom:0;overflow-y:auto;overflow-x:hidden;padding:12px 14px 92px;scrollbar-width:none}
 .content::-webkit-scrollbar{display:none}
 
-/* 页内分段控件：设备 / 自动化（sticky 贴顶；设备再多，自动化独立 tab 不被顶掉） */
-.seg{position:sticky;top:0;z-index:8;display:flex;gap:6px;padding:8px 14px;margin:-14px -14px 6px;background:var(--bg);border-bottom:1px solid var(--border)}
-.seg button{flex:1;height:32px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--surface-alt);border:1px solid var(--border);transition:all .18s ease;display:flex;align-items:center;justify-content:center;gap:5px}
+/* 页内分段控件：设备 / 自动化（sticky 贴顶 + 滑动指示器） */
+.seg{position:sticky;top:0;z-index:8;display:flex;gap:6px;padding:8px 14px;margin:-12px -14px 10px;background:rgba(14,15,18,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+.seg .thumb{position:absolute;top:8px;left:14px;width:calc(50% - 3px);height:32px;border-radius:10px;background:rgba(245,166,35,.12);border:1px solid rgba(245,166,35,.42);transition:transform .26s cubic-bezier(.22,.61,.36,1);pointer-events:none}
+.seg.auto .thumb{transform:translateX(calc(100% + 6px))}
+.seg button{position:relative;z-index:1;flex:1;height:32px;border-radius:10px;font-size:12.5px;font-weight:600;color:var(--muted);background:transparent;border:1px solid transparent;transition:color .2s;display:flex;align-items:center;justify-content:center;gap:5px;overflow:hidden}
+.seg button.on{color:var(--primary)}
 .seg button .material-symbols-outlined{font-size:16px}
-.seg button.on{color:var(--primary);background:rgba(245,166,35,.12);border-color:rgba(245,166,35,.4)}
 .tab-panel{display:block}
 .tab-panel[hidden]{display:none}
 
-/* 搜索 + 计数（设备页） */
+/* 搜索 + 计数（设备 tab） */
 .search-row{display:flex;align-items:center;gap:8px}
 .search{position:relative;flex:1;min-width:0}
 .search .material-symbols-outlined{position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--faint)}
-.search input{width:100%;padding:8px 32px 8px 34px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);font-size:13px;font-family:inherit;color:var(--on);outline:none;transition:border-color .2s}
+.search input{width:100%;padding:8.5px 32px 8.5px 34px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);font-size:13px;font-family:inherit;color:var(--on);outline:none;transition:border-color .2s}
 .search input::placeholder{color:var(--faint)}
 .search input:focus{border-color:var(--primary)}
 .devcount{font-size:11px;color:var(--muted);white-space:nowrap}
 
-/* 类型筛选 chips（设备页） */
-.chips-row{display:flex;gap:8px;overflow-x:auto;padding:10px 2px;scrollbar-width:none}
+/* 类型筛选 chips（文本，与真实设备页一致） */
+.chips-row{display:flex;gap:8px;overflow-x:auto;padding:10px 2px 4px;scrollbar-width:none}
 .chips-row::-webkit-scrollbar{display:none}
-.fchip{flex:none;padding:6px 13px;border-radius:999px;border:1px solid var(--border);font-size:12px;color:var(--muted);background:transparent;transition:all .18s;white-space:nowrap}
-.fchip.on{border-color:var(--primary);background:rgba(245,166,35,.1);color:var(--primary)}
+.fchip{position:relative;overflow:hidden;flex:none;padding:6px 13px;border-radius:999px;border:1px solid var(--border);font-size:12px;color:var(--muted);background:transparent;transition:all .18s;white-space:nowrap}
+.fchip:hover{color:var(--on-surface)}
+.fchip.on{border-color:rgba(245,166,35,.55);background:rgba(245,166,35,.1);color:var(--primary)}
 
 /* 区块头 */
-.sec-head{display:flex;align-items:center;gap:8px;margin:16px 0 10px}
-.sec-head h2{margin:0;font-size:15.5px;font-weight:600;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on)}
+.sec-head{display:flex;align-items:center;gap:8px;margin:18px 0 10px}
+.sec-head h2{margin:0;font-size:15.5px;font-weight:700;color:var(--on)}
 .sec-head .count{font-size:11px;color:var(--muted);background:var(--surface-alt);border:1px solid var(--border);padding:1px 8px;border-radius:999px}
-.sec-head .more{margin-left:auto;font-size:11px;color:var(--muted);display:inline-flex;gap:3px;align-items:center;transition:color .15s}
+.sec-head .more{margin-left:auto;font-size:11px;color:var(--muted);display:inline-flex;gap:3px;align-items:center;transition:color .15s;padding:2px 0}
 .sec-head .more:hover{color:var(--primary)}
 .sec-head .more .material-symbols-outlined{font-size:15px}
 
-/* 预设场景（场景页，置顶） */
+/* 预设场景（置顶） */
 .scenes-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.scene-card{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:13px;cursor:pointer;overflow:hidden;transition:border-color .2s ease,transform .12s ease}
+.scene-card{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:13px;cursor:pointer;overflow:hidden;transition:border-color .2s ease,transform .16s ease,box-shadow .2s ease}
+.scene-card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--sc) 40%,var(--border))}
 .scene-card:active{transform:scale(.98)}
-.scene-card.on{border-color:color-mix(in srgb,var(--sc) 55%,transparent)}
-.scene-card.on::after{content:'';position:absolute;top:-20px;right:-20px;width:70px;height:70px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--sc) 24%,transparent),transparent 70%);pointer-events:none}
+.scene-card.on{border-color:color-mix(in srgb,var(--sc) 55%,transparent);box-shadow:0 0 24px -10px color-mix(in srgb,var(--sc) 60%,transparent)}
+.scene-card.on::after{content:'';position:absolute;top:-22px;right:-22px;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--sc) 26%,transparent),transparent 70%);pointer-events:none;animation:sceneGlow 2.6s ease-in-out infinite}
+@keyframes sceneGlow{0%,100%{opacity:.65}50%{opacity:1}}
 .sc-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:10px}
 .sc-ico{width:42px;height:42px;border-radius:12px;border:1px solid var(--border);background:var(--surface-alt);display:flex;align-items:center;justify-content:center;color:var(--muted);transition:all .2s}
 .sc-ico .material-symbols-outlined{font-size:22px}
 .scene-card.on .sc-ico{background:color-mix(in srgb,var(--sc) 14%,var(--surface-alt));border-color:color-mix(in srgb,var(--sc) 45%,transparent);color:var(--sc)}
 .sc-pill{font-size:10px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted);background:var(--surface-alt);white-space:nowrap}
 .scene-card.on .sc-pill{background:color-mix(in srgb,var(--sc) 14%,transparent);border-color:color-mix(in srgb,var(--sc) 38%,transparent);color:var(--sc)}
-.scene-card h3{margin:0 0 3px;font-size:13.5px;font-weight:600;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on)}
+.scene-card h3{margin:0 0 3px;font-size:13.5px;font-weight:600;color:var(--on)}
 .scene-card p{margin:0;font-size:11px;color:var(--muted);line-height:1.55}
 .sc-hint{display:inline-flex;align-items:center;gap:4px;margin-top:10px;font-size:10px;color:var(--faint)}
 .sc-hint .material-symbols-outlined{font-size:13px}
 
-/* 设备 · 房间分组（设备页） */
+/* 设备 · 房间分组 */
 .room{margin-bottom:6px}
-.room-head{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer;user-select:none}
+.room-head{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer;user-select:none;border-radius:8px}
 .rh-caret{color:var(--muted);font-size:18px;transition:transform .2s}
 .room-head.collapsed .rh-caret{transform:rotate(-90deg)}
 .rh-ico{color:var(--primary);font-size:19px}
-.room-head h2{margin:0;font-size:15px;font-weight:700;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on)}
+.room-head h2{margin:0;font-size:15px;font-weight:700;color:var(--on)}
 .rh-count{font-size:11px;color:var(--muted);background:var(--surface-alt);border:1px solid var(--border);padding:1px 8px;border-radius:999px}
 .rh-online{margin-left:auto;font-size:11px;color:var(--faint)}
 .rh-fold{margin-left:auto;color:var(--muted);font-size:19px}
 .room-devs{display:grid;gap:8px;margin-top:8px}
 
-.dev-card{display:flex;gap:10px;align-items:center;background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;transition:border-color .18s,transform .12s}
+.dev-card{position:relative;overflow:hidden;display:flex;gap:10px;align-items:center;background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;transition:border-color .18s,background .18s,transform .12s}
+.dev-card:hover{background:var(--surface-hover)}
 .dev-card:active{transform:scale(.99)}
-.dev-card.sel{border-color:var(--primary);box-shadow:0 0 0 1px rgba(245,166,35,.4)}
-.dc-ico{position:relative;width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:rgba(110,109,105,.12);color:var(--faint);display:flex;align-items:center;justify-content:center;flex:none}
-.dc-ico .material-symbols-outlined{font-size:21px}
-.dc-ico.d-light{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
-.dc-ico.d-climate{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
-.dc-ico.d-media,.dc-ico.d-lock,.dc-ico.d-camera{background:rgba(94,196,176,.14);border-color:rgba(94,196,176,.35);color:#5EC4B0}
-.dc-ico.d-cover{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
-.dc-ico.d-sensor{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
-.dc-ico.d-switch{background:rgba(245,166,35,.14);border-color:rgba(245,166,35,.35);color:#F5A623}
+.dev-card.sel{border-color:var(--primary);box-shadow:0 0 0 1px rgba(245,166,35,.35)}
+.dc-ico,.ent-ico,.dr-ico{position:relative;width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:rgba(110,109,105,.12);color:var(--faint);display:flex;align-items:center;justify-content:center;flex:none;transition:all .2s}
+.dc-ico .material-symbols-outlined,.dr-ico .material-symbols-outlined{font-size:21px}
+.ent-ico .material-symbols-outlined{font-size:20px}
+.dc-ico.d-light,.ent-ico.d-light,.dr-ico.d-light{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
+.dc-ico.d-climate,.ent-ico.d-climate,.dr-ico.d-climate{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
+.dc-ico.d-media,.dc-ico.d-lock,.dc-ico.d-camera,.ent-ico.d-media,.ent-ico.d-lock,.ent-ico.d-camera,.dr-ico.d-media,.dr-ico.d-lock,.dr-ico.d-camera{background:rgba(94,196,176,.14);border-color:rgba(94,196,176,.35);color:#5EC4B0}
+.dc-ico.d-cover,.ent-ico.d-cover,.dr-ico.d-cover{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
+.dc-ico.d-sensor,.ent-ico.d-sensor,.dr-ico.d-sensor{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
+.dc-ico.d-switch,.ent-ico.d-switch,.dr-ico.d-switch{background:rgba(245,166,35,.14);border-color:rgba(245,166,35,.35);color:#F5A623}
 .dot{position:absolute;bottom:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--success);box-shadow:0 0 0 2px var(--surface-alt)}
 .dot.off{background:var(--faint)}
 .dc-main{flex:1;min-width:0}
@@ -148,10 +176,10 @@ h1 em{font-style:italic;color:#F5A623}
 .dc-ent{margin:1px 0 0;font-size:10px;color:var(--faint)}
 .dc-ch{color:var(--muted);font-size:19px;flex:none}
 
-/* 自动化规则（场景页） */
+/* 自动化规则（自动化 tab） */
 .rules{display:flex;flex-direction:column;gap:8px}
-.rule{display:flex;gap:11px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:11px;transition:opacity .2s,border-color .2s}
-.rule.is-on{border-color:rgba(94,196,176,.25)}
+.rule{position:relative;overflow:hidden;display:flex;gap:11px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:11px;transition:opacity .2s,border-color .2s}
+.rule.is-on{border-color:rgba(94,196,176,.28)}
 .rule.is-off{opacity:.62}
 .rl-ico{width:34px;height:34px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center}
 .rl-ico .material-symbols-outlined{font-size:18px}
@@ -159,7 +187,7 @@ h1 em{font-style:italic;color:#F5A623}
 .rule.is-off .rl-ico{background:rgba(110,109,105,.15);border:1px solid var(--border);color:var(--faint)}
 .rl-main{flex:1;min-width:0}
 .rl-top{display:flex;align-items:center;gap:6px}
-.rl-top b{font-size:13px;font-weight:600;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rl-top b{font-size:13px;font-weight:600;color:var(--on);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rule.is-off .rl-top b{color:var(--muted)}
 .rl-state{font-size:10px;padding:1px 6px;border-radius:6px;flex:none}
 .rule.is-on .rl-state{background:rgba(94,196,176,.1);border:1px solid rgba(94,196,176,.25);color:var(--success)}
@@ -170,7 +198,7 @@ h1 em{font-style:italic;color:#F5A623}
 .rule.is-on .rl-toggle{background:rgba(94,196,176,.18);border-color:rgba(94,196,176,.4)}
 .rule.is-on .rl-toggle span{transform:translateX(14px);background:var(--success)}
 
-/* 执行日志（场景页） */
+/* 执行日志（自动化 tab） */
 .logs{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
 .log{display:flex;gap:10px;align-items:flex-start;padding:10px 12px}
 .log + .log{border-top:1px solid rgba(52,53,58,.6)}
@@ -179,38 +207,33 @@ h1 em{font-style:italic;color:#F5A623}
 .lg-main{flex:1;min-width:0}
 .lg-top{display:flex;align-items:center;gap:6px}
 .lg-top b{font-size:12.5px;font-weight:500;color:var(--on);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lg-eid{font-size:10px;padding:1px 6px;border-radius:5px;background:var(--surface-alt);border:1px solid var(--border);color:var(--faint);flex:none}
+.lg-eid{font-size:10px;padding:1px 6px;border-radius:5px;background:var(--surface-alt);border:1px solid var(--border);color:var(--faint);flex:none;font-family:ui-monospace,monospace}
 .lg-msg{margin-top:1px;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lg-time{font-size:11px;color:var(--faint);flex:none}
+.lg-time{font-size:11px;color:var(--faint);flex:none;font-family:'Outfit',monospace}
 
 /* 底栏：6 项（设备 + 场景 合并） */
 .tabbar{position:absolute;left:0;right:0;bottom:0;height:72px;z-index:20;background:var(--appbar);border-top:1px solid var(--border);display:flex;align-items:stretch;padding:0 2px 10px}
-.tab{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--faint)}
+.tab{position:relative;overflow:hidden;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--faint);transition:color .2s}
+.tab:hover{color:var(--muted)}
 .tab.active{color:var(--primary)}
 .tab svg{width:19px;height:19px;stroke-width:1.65}
-.tab .dot-badge{position:absolute;top:5px;left:calc(50% + 7px);min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--error);color:#fff;font-size:9.5px;font-weight:600;line-height:15px;text-align:center;font-family:'Space Grotesk',sans-serif}
+.tab .dot-badge{position:absolute;top:5px;left:calc(50% + 7px);min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--error);color:#fff;font-size:9.5px;font-weight:600;line-height:15px;text-align:center;font-family:'Outfit',sans-serif}
+.home-ind{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:120px;height:4px;border-radius:999px;background:rgba(242,240,235,.25)}
 
-/* 设备详情抽屉（移动端全屏，从右滑入） */
+/* 设备详情抽屉（移动端全屏，从右滑入；左缘右滑可关闭） */
 .drawer{position:absolute;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column;transform:translateX(100%);transition:transform .28s cubic-bezier(.22,.61,.36,1)}
 .phone.drawer-open .drawer{transform:none}
 .dr-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);flex:none}
-.dr-back{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);font-size:13px;color:var(--on);flex:none}
+.dr-back{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);font-size:13px;color:var(--on);flex:none}
 .dr-back .material-symbols-outlined{font-size:18px}
-.dr-ico{width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:rgba(110,109,105,.12);color:var(--faint);display:flex;align-items:center;justify-content:center;flex:none}
-.dr-ico .material-symbols-outlined{font-size:21px}
-.dr-ico.d-light{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
-.dr-ico.d-climate{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
-.dr-ico.d-media,.dr-ico.d-lock,.dr-ico.d-camera{background:rgba(94,196,176,.14);border-color:rgba(94,196,176,.35);color:#5EC4B0}
-.dr-ico.d-cover{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
-.dr-ico.d-sensor{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
-.dr-ico.d-switch{background:rgba(245,166,35,.14);border-color:rgba(245,166,35,.35);color:#F5A623}
 .dr-title{flex:1;min-width:0}
-.dr-title h2{margin:0;font-size:16px;font-weight:700;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on);display:flex;align-items:center;gap:7px}
+.dr-title h2{margin:0;font-size:16px;font-weight:700;color:var(--on);display:flex;align-items:center;gap:7px}
 .dr-title h2 .dot{position:static;box-shadow:none}
 .dr-title p{margin:1px 0 0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dr-close{width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.dr-close{position:relative;overflow:hidden;width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted);border-radius:8px}
+.dr-close:hover{background:var(--surface-alt);color:var(--on)}
 .dr-close .material-symbols-outlined{font-size:22px}
-.dr-body{flex:1;overflow-y:auto;overflow-x:hidden;padding-bottom:90px;scrollbar-width:none}
+.dr-body{flex:1;overflow-y:auto;overflow-x:hidden;padding-bottom:32px;scrollbar-width:none}
 .dr-body::-webkit-scrollbar{display:none}
 .dr-chips{display:flex;flex-wrap:wrap;gap:7px;padding:12px 14px;border-bottom:1px solid var(--border)}
 .chip{font-size:11px;padding:4px 10px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);color:var(--on)}
@@ -220,19 +243,12 @@ h1 em{font-style:italic;color:#F5A623}
 .dr-sec span{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .dr-sec i{font-style:normal;font-size:11px;color:var(--faint)}
 .ent-grid{display:grid;gap:8px;padding:8px 14px 16px}
-.ent{display:flex;align-items:center;gap:10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:10px;transition:border-color .2s}
+.ent{position:relative;overflow:hidden;display:flex;align-items:center;gap:10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:10px;transition:border-color .2s,background .2s}
+.ent:hover{background:var(--surface-hover)}
 .ent.on{border-color:rgba(245,166,35,.4)}
-.ent-ico{width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:rgba(110,109,105,.12);color:var(--faint);display:flex;align-items:center;justify-content:center;flex:none}
-.ent-ico .material-symbols-outlined{font-size:20px}
-.ent-ico.d-light{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
-.ent-ico.d-climate{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
-.ent-ico.d-media,.ent-ico.d-lock,.ent-ico.d-camera{background:rgba(94,196,176,.14);border-color:rgba(94,196,176,.35);color:#5EC4B0}
-.ent-ico.d-cover{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
-.ent-ico.d-sensor{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
-.ent-ico.d-switch{background:rgba(245,166,35,.14);border-color:rgba(245,166,35,.35);color:#F5A623}
 .ent-main{flex:1;min-width:0}
 .ent-main b{display:block;font-size:12.5px;font-weight:500;color:var(--on);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ent-main span{display:block;font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ent-main span{display:block;font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,monospace}
 .ent-val{font-size:12.5px;font-weight:600;color:var(--faint);white-space:nowrap;flex:none}
 .ent.on .ent-val{color:var(--on)}
 .sw{width:36px;height:20px;border-radius:999px;background:rgba(110,109,105,.4);position:relative;flex:none;cursor:pointer;transition:background .2s}
@@ -248,24 +264,44 @@ h1 em{font-style:italic;color:#F5A623}
 .ent-tune:hover{color:var(--primary);background:rgba(245,166,35,.1)}
 .ent-tune .material-symbols-outlined{font-size:18px}
 
-.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%) translateY(6px);z-index:60;max-width:82%;padding:8px 14px;border-radius:12px;background:rgba(20,21,25,.95);border:1px solid var(--border);color:#F2F0EB;font-size:11.5px;line-height:1.5;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease}
+.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%) translateY(8px);z-index:60;max-width:82%;padding:9px 14px;border-radius:12px;background:rgba(20,21,25,.95);border:1px solid var(--border);color:#F2F0EB;font-size:11.5px;line-height:1.5;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;backdrop-filter:blur(6px)}
 .toast.show{opacity:1;transform:translateX(-50%)}
 
-/* 演示控制条 */
-.demo-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
-.dbtn{height:34px;padding:0 14px;border-radius:999px;border:1px solid #34353A;background:#17181C;color:#D6D2C8;font-size:12px;transition:border-color .15s ease,color .15s ease}
-.dbtn:hover{border-color:rgba(245,166,35,.45);color:#F5A623}
-.dbtn.primary{background:rgba(245,166,35,.12);border-color:rgba(245,166,35,.45);color:#F5A623}
-.state-line{margin-top:10px;font-size:11px;color:#7C7B76;font-family:'Space Grotesk',monospace;letter-spacing:.04em}
+/* 涟漪反馈 */
+.ripple{position:absolute;border-radius:50%;background:currentColor;opacity:.16;transform:scale(0);animation:rip .5s ease-out forwards;pointer-events:none}
+@keyframes rip{to{transform:scale(1);opacity:0}}
+
+/* 可交互演示 · 侧栏 */
+.interact{display:flex;gap:28px;align-items:flex-start;justify-content:center;flex-wrap:wrap;width:100%}
+.demo-side{flex:1 1 300px;max-width:470px;min-width:270px;display:flex;flex-direction:column;gap:16px;padding-top:6px}
+.guide h4{margin:0 0 10px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#C9C6BE}
+.guide h4 .material-symbols-outlined{font-size:17px;color:#F5A623}
+.guide ol{margin:0;padding:0;list-style:none;counter-reset:g;display:grid;gap:8px}
+.guide li{counter-increment:g;position:relative;padding-left:28px;font-size:12px;line-height:1.65;color:#8A8986}
+.guide li::before{content:counter(g);position:absolute;left:0;top:1px;width:18px;height:18px;border-radius:6px;background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.3);color:#F5A623;font-size:10.5px;font-weight:600;font-family:'Outfit',monospace;display:flex;align-items:center;justify-content:center}
+.demo-controls{display:grid;gap:8px}
+.dbtn{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:10px;border:1px solid #303138;background:#14151A;color:#D6D2C8;font-size:12.5px;transition:border-color .15s ease,color .15s ease,background .15s ease;text-align:left}
+.dbtn .material-symbols-outlined{font-size:17px;color:#6E6D69;transition:color .15s}
+.dbtn:hover{border-color:rgba(245,166,35,.45);color:#F5A623;background:#17181D}
+.dbtn:hover .material-symbols-outlined{color:#F5A623}
+.dbtn.primary{background:rgba(245,166,35,.1);border-color:rgba(245,166,35,.45);color:#F5A623}
+.dbtn.primary .material-symbols-outlined{color:#F5A623}
+.state-line{margin-top:2px;font-size:11px;color:#7C7B76;font-family:'Outfit',monospace;letter-spacing:.03em}
 .state-line b{color:#F5A623;font-weight:600}
+.ns{font-size:12px;color:#8A8986}
 
 /* ================= 桌面端 mock ================= */
-.desk{width:100%;max-width:1040px;margin:8px auto 0;border:1px solid #26272C;border-radius:16px;overflow:hidden;background:#0E0F12;box-shadow:0 30px 60px rgba(0,0,0,.5)}
-.desk-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#14151A;border-bottom:1px solid #2A2B31}
+.desk-sec{margin-top:48px}
+.desk-wrap{max-width:1040px;margin:0 auto;width:100%}
+.desk{width:100%;border:1px solid #232429;border-radius:16px;overflow:hidden;background:#0E0F12;box-shadow:0 30px 60px rgba(0,0,0,.5)}
+.desk-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#14151A;border-bottom:1px solid #26272C}
 .dk-dots{display:flex;gap:6px}
 .dk-dots i{width:10px;height:10px;border-radius:50%;background:#34353A}
-.dk-url{font-family:'Space Grotesk',monospace;font-size:11px;color:#8A8986;background:#1A1B20;border:1px solid #2A2B31;border-radius:7px;padding:4px 12px}
+.dk-url{font-family:ui-monospace,monospace;font-size:11px;color:#8A8986;background:#181920;border:1px solid #26272C;border-radius:7px;padding:4px 12px}
 .dk-note{margin-left:auto;font-size:11px;color:#6E6D69}
+.desk-nav{display:flex;gap:2px;padding:0 10px;background:#101114;border-bottom:1px solid #26272C;overflow-x:auto;scrollbar-width:none}
+.desk-nav span{padding:10px 12px;font-size:12px;color:#8A8986;white-space:nowrap;border-bottom:2px solid transparent;font-family:'Outfit','Noto Sans SC'}
+.desk-nav span.on{color:#F5A623;border-bottom-color:#F5A623;font-weight:600}
 .desk-body{padding:16px;display:flex;flex-direction:column;gap:14px}
 .dk-scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .dk-scene{background:#1E1F22;border:1px solid #34353A;border-radius:12px;padding:12px;position:relative;overflow:hidden}
@@ -274,77 +310,125 @@ h1 em{font-style:italic;color:#F5A623}
 .dk-scene .row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .dk-scene .ic{width:30px;height:30px;border-radius:8px;background:rgba(245,166,35,.12);color:#F5A623;display:flex;align-items:center;justify-content:center}
 .dk-scene .ic .material-symbols-outlined{font-size:17px}
-.dk-scene b{font-size:12px;color:#F2F0EB;font-weight:600}
+.dk-scene b{font-size:12px;color:#F2F0EB;font-weight:600;font-family:'Outfit','Noto Sans SC'}
 .dk-scene .st{margin-left:auto;font-size:10px;color:#F5A623;background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.35);padding:1px 7px;border-radius:999px}
 .dk-scene p{margin:0;font-size:10.5px;color:#8A8986}
 .dk-cols{display:grid;grid-template-columns:300px 1fr;gap:14px}
-.dk-left,.dk-right{background:#14151A;border:1px solid #2A2B31;border-radius:12px;padding:12px}
-.dk-room{display:flex;align-items:center;gap:7px;margin:10px 0 7px;font-size:12px;font-weight:700;color:#F2F0EB}
+.dk-left,.dk-right{background:#14151A;border:1px solid #26272C;border-radius:12px;padding:12px}
+.dk-room{display:flex;align-items:center;gap:7px;margin:10px 0 7px;font-size:12px;font-weight:700;color:#F2F0EB;font-family:'Outfit','Noto Sans SC'}
 .dk-room:first-child{margin-top:0}
 .dk-room .material-symbols-outlined{font-size:15px;color:#F5A623}
 .dk-room .n{margin-left:auto;font-size:10px;color:#8A8986;font-weight:400}
-.dk-dev{display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;margin-bottom:6px;background:#1E1F22;border:1px solid #2A2B31}
+.dk-dev{display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;margin-bottom:6px;background:#1E1F22;border:1px solid #26272C}
 .dk-dev.sel{border-color:rgba(245,166,35,.55);box-shadow:0 0 0 1px rgba(245,166,35,.35)}
 .dk-dev .di{width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:rgba(232,168,76,.14);color:#E8A84C}
 .dk-dev .di .material-symbols-outlined{font-size:15px}
-.dk-dev b{font-size:11.5px;color:#F2F0EB;font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-dev b{font-size:11.5px;color:#F2F0EB;font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Outfit','Noto Sans SC'}
 .dk-dev i{font-style:normal;font-size:10px;color:#6E6D69}
-.dk-dh{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid #2A2B31;margin-bottom:10px}
+.dk-dh{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid #26272C;margin-bottom:10px}
 .dk-dh .di{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:rgba(232,168,76,.14);color:#E8A84C}
 .dk-dh .di .material-symbols-outlined{font-size:18px}
-.dk-dh b{font-size:14px;color:#F2F0EB;display:flex;align-items:center;gap:6px}
+.dk-dh b{font-size:14px;color:#F2F0EB;display:flex;align-items:center;gap:6px;font-family:'Outfit','Noto Sans SC'}
 .dk-dh b::after{content:'';width:7px;height:7px;border-radius:50%;background:#5EC4B0}
 .dk-dh span{display:block;font-size:10.5px;color:#8A8986;margin-top:1px}
 .dk-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.dk-chip{font-size:10.5px;padding:3px 9px;border-radius:7px;background:#26272C;border:1px solid #34353A;color:#C9C6BE}
+.dk-chip{font-size:10.5px;padding:3px 9px;border-radius:7px;background:#26272C;border:1px solid #34353A;color:#C9C6BE;font-family:'Outfit','Noto Sans SC'}
 .dk-chip.sc{background:rgba(245,166,35,.1);border-color:rgba(245,166,35,.4);color:#F5A623}
 .dk-ents{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .dk-ent{display:flex;align-items:center;gap:8px;padding:9px;border-radius:9px;background:#1E1F22;border:1px solid rgba(245,166,35,.4)}
 .dk-ent .di{width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:rgba(232,168,76,.14);color:#E8A84C}
 .dk-ent .di .material-symbols-outlined{font-size:15px}
 .dk-ent div{flex:1;min-width:0}
-.dk-ent b{display:block;font-size:11px;color:#F2F0EB;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dk-ent span{display:block;font-size:9.5px;color:#8A8986;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-ent b{display:block;font-size:11px;color:#F2F0EB;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Outfit','Noto Sans SC'}
+.dk-ent span{display:block;font-size:9.5px;color:#8A8986;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,monospace}
 .dk-sw{width:28px;height:16px;border-radius:999px;background:#F5A623;position:relative;flex:none}
 .dk-sw span{position:absolute;top:2px;right:2px;width:12px;height:12px;border-radius:50%;background:#0E0F12}
 
-/* 规格区 */
-.spec{margin-top:56px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}
-.spec-card{border:1px solid #26272C;border-radius:16px;padding:20px 22px;background:#101114}
-.spec-card h3{margin:0 0 14px;font-family:'Fraunces','Noto Sans SC',serif;font-size:16px;font-weight:500;color:#F5A623}
+/* ================= 视觉规范 ================= */
+.token-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.tok-card,.spec-card{border:1px solid #232429;border-radius:16px;padding:20px;background:#121316}
+.tok-card h3,.spec-card h3{margin:0 0 16px;display:flex;align-items:center;gap:8px;font-family:'Outfit','Noto Sans SC';font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#F5A623}
+.tok-card h3 .material-symbols-outlined,.spec-card h3 .material-symbols-outlined{font-size:17px}
+.sw-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sw{display:flex;align-items:center;gap:10px}
+.sw i{width:30px;height:30px;border-radius:8px;border:1px solid #2A2B31;flex:none}
+.sw b{display:block;font-size:11px;font-family:ui-monospace,monospace;color:#E8E5DD}
+.sw span{display:block;font-size:10.5px;color:#8A8986;margin-top:1px}
+.type-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px dashed #232429}
+.type-row:last-child{border-bottom:0}
+.type-row .sample{color:#F2F0EB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.type-row .meta{font-size:10.5px;color:#8A8986;font-family:ui-monospace,monospace;white-space:nowrap;flex:none}
+.ladder{display:flex;align-items:flex-end;gap:14px;margin-top:14px;flex-wrap:wrap;color:#C9C6BE}
+.t-sub{font-size:11px;color:#6E6D69;font-family:'Outfit','Noto Sans SC';margin-top:10px}
+.sp-row{display:flex;align-items:center;gap:10px;margin-bottom:9px}
+.sp-row .bar{height:8px;border-radius:4px;background:linear-gradient(90deg,rgba(245,166,35,.65),rgba(245,166,35,.22))}
+.sp-row .lab{font-size:10.5px;color:#8A8986;font-family:ui-monospace,monospace;width:34px;flex:none}
+.rad-row{display:flex;gap:12px;align-items:flex-end;margin-top:14px;flex-wrap:wrap}
+.rad{display:flex;flex-direction:column;align-items:center;gap:6px}
+.rad i{width:34px;height:34px;background:#26272C;border:1px solid #34353A}
+.rad small{font-size:9.5px;color:#6E6D69;font-family:ui-monospace,monospace}
+.elev{margin-top:14px;display:grid;gap:6px}
+.elev i{height:24px;border-radius:6px;border:1px solid #2A2B31;display:flex;align-items:center;padding:0 10px;font-size:10px;color:#8A8986;font-family:ui-monospace,monospace;font-style:normal}
+.m-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-bottom:1px dashed #232429;font-size:11.5px;color:#C9C6BE}
+.m-row:last-child{border-bottom:0}
+.m-row b{font-family:ui-monospace,monospace;font-size:10.5px;color:#8A8986;font-weight:400;white-space:nowrap;flex:none}
+
+/* ================= 规格卡 ================= */
+.spec{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}
 .spec-card ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
 .spec-card li{font-size:12.5px;line-height:1.65;color:#8A8986;padding-left:16px;position:relative}
 .spec-card li::before{content:'—';position:absolute;left:0;color:#4E4D4A}
 .spec-card li b{color:#E8E5DD;font-weight:500}
-.kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid #34353A;background:#1A1B20;font-family:'Space Grotesk',monospace;font-size:11px;color:#C9C6BE}
+.kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid #34353A;background:#181920;font-family:ui-monospace,monospace;font-size:11px;color:#C9C6BE}
 .flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#8A8986;margin-top:14px}
-.flow span{padding:4px 9px;border-radius:7px;background:#1A1B20;border:1px solid #2C2D33}
+.flow span{padding:4px 9px;border-radius:7px;background:#181920;border:1px solid #2C2D33}
 .flow i{color:#4E4D4A;font-style:normal}
+
+.colophon{margin-top:70px;padding-top:18px;border-top:1px solid #1E1F24;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-family:'Outfit',monospace;font-size:10.5px;letter-spacing:.14em;color:#6E6D69}
+
+/* 入场揭示 */
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .65s ease,transform .65s cubic-bezier(.22,.61,.36,1)}
+.reveal.in{opacity:1;transform:none}
 
 @media (max-width:880px){
   .stage{padding:32px 16px 64px}
-  h1{font-size:32px}
-  .board{grid-template-columns:1fr;justify-items:center;gap:36px}
-  .phone{transform:scale(.86);transform-origin:top center;margin-bottom:-110px}
+  h1{font-size:33px}
+  .sec-title h2{font-size:22px}
   .dk-scenes{grid-template-columns:1fr 1fr}
   .dk-cols{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
+  .reveal{opacity:1;transform:none}
 }
 </style>
 </head>
 <body>
 <div class="stage">
-  <header class="masthead">
-    <span class="eyebrow">Devices · Scenes · Merged</span>
-    <h1>「设备」×「场景」<em>合并页原型</em></h1>
-    <p class="lede">把现有 <b>/devices</b>（设备主从页）与 <b>/scenes</b>（场景/自动化页）合并为一个「设备·场景」页，页内用「设备 / 自动化」两段切换：设备 tab 场景置顶一键执行 + 房间分组设备主从详情；自动化 tab 独立承载规则与日志——设备再多也不会把自动化顶出视口。场景与设备双向联动：执行场景即时刷新相关设备状态并高亮，设备详情内直接展示并可触发「所属场景」。底栏由 7 项减为 6 项。视觉沿用实际应用默认深色主题（primary #F5A623 · surface #1E1F22）。</p>
+  <div class="topbar">
+    <span>STICKYKEE — DESIGN SPEC</span>
+    <span>DEVICES × SCENES · V2 · 2026-12-01</span>
+  </div>
+
+  <header class="masthead reveal">
+    <span class="eyebrow">Devices · Scenes · Merged Page</span>
+    <h1>「设备」×「场景」<em>合并页 · 高保真原型</em></h1>
+    <p class="lede">把现有 <b>/devices</b>（设备主从页）与 <b>/scenes</b>（场景/自动化页）合并为一个「设备·场景」页，页内用「设备 / 自动化」两段切换：设备 tab = 场景置顶一键执行 + 房间分组设备主从详情；自动化 tab = 规则 + 日志，两者互不挤占——<b>设备再多也不会把自动化顶出视口</b>。场景与设备双向联动：执行场景即时刷新相关设备状态并高亮，设备详情内可直接触发「所属场景」。底栏由 7 项减为 6 项。视觉沿用实际应用默认深色主题（primary #F5A623 · surface #1E1F22）。</p>
+    <div class="meta-row">
+      <span class="meta-chip">深色默认主题</span>
+      <span class="meta-chip">primary <b>#F5A623</b></span>
+      <span class="meta-chip">surface <b>#1E1F22</b></span>
+      <span class="meta-chip">断点 lg ≥ 1024</span>
+      <span class="meta-chip">底栏 7 → 6 项</span>
+    </div>
   </header>
 
-  <div class="diff">
+  <section class="diff reveal">
     <div class="diff-card">
       <h4>Before · 两个独立页面</h4>
       <div class="pill-row">
-        <span class="pill"><span class="dot"></span>/devices 设备页（房间分组 + 详情抽屉）</span>
-        <span class="pill"><span class="dot"></span>/scenes 场景页（场景 + 规则 + 日志 + 4 张统计卡）</span>
+        <span class="pill removed"><span class="dot"></span>/devices 设备页（房间分组 + 详情抽屉）</span>
+        <span class="pill removed"><span class="dot"></span>/scenes 场景页（场景 + 规则 + 日志 + 4 张统计卡）</span>
         <span class="pill">底栏 7 项：设备、场景各占 1 位</span>
         <span class="pill">场景执行后需切回设备页才能看到状态变化</span>
       </div>
@@ -352,296 +436,511 @@ h1 em{font-style:italic;color:#F5A623}
     <div class="diff-card">
       <h4>After · 合并为「设备·场景」</h4>
       <div class="pill-row">
-        <span class="pill new">页内「设备 / 自动化」两段切换（sticky 贴顶）</span>
+        <span class="pill new">页内「设备 / 自动化」两段切换（sticky 贴顶 + 滑动指示器）</span>
         <span class="pill new">设备 tab：场景置顶 + 设备主从；自动化 tab：规则 + 日志</span>
         <span class="pill new">设备再多，自动化独立 tab 不被顶出视口</span>
         <span class="pill new">执行场景即时刷新设备区 / 详情抽屉（乐观更新）</span>
         <span class="pill new">统计卡并入区块标题计数 · 底栏 7 → 6 项</span>
       </div>
-      <div class="pill-row" style="margin-top:10px">
+      <div class="mini-tabs">
         <span class="pill">首页</span><span class="pill">空间</span><span class="pill new">设备·场景</span><span class="pill">生活</span><span class="pill">消息 · 3</span><span class="pill">设置</span>
       </div>
     </div>
-  </div>
+  </section>
 
-  <div class="board">
+<section class="board">
 
-    <!-- ============ 01 默认态 · 场景运行中 ============ -->
-    <div class="cell">
-      <div class="cell-head"><span class="cell-idx">01</span><span class="cell-name">默认态 · 场景运行中联动</span></div>
-      <div class="phone">
-        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
-        <div class="content">
-          <div class="seg">
-            <button class="on"><span class="material-symbols-outlined">devices</span>设备</button>
-            <button><span class="material-symbols-outlined">account_tree</span>自动化</button>
-          </div>
-          <div class="tab-panel">
-          <div class="search-row">
-            <div class="search"><span class="material-symbols-outlined">search</span><input type="text" placeholder="搜索设备 / 实体 / 厂商 / 房间…" readonly /></div>
-            <span class="devcount">共 12 台 · 11 在线</span>
-          </div>
-          <div class="chips-row">
-            <span class="fchip on">全部</span><span class="fchip">💡 灯光</span><span class="fchip">🌡 环境</span><span class="fchip">⚡ 开关</span><span class="fchip">📺 影音</span><span class="fchip">🔒 安防</span><span class="fchip">🪟 窗帘</span><span class="fchip">📈 传感器</span>
-          </div>
-
-          <div class="sec-head">
-            <h2>预设场景</h2><span class="count">4 个</span>
-            <button class="more">在 HA 中管理<span class="material-symbols-outlined">open_in_new</span></button>
-          </div>
-          <div class="scenes-grid">
-            <div class="scene-card on" style="--sc:#F5A623">
-              <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">home</span></span><span class="sc-pill">运行中</span></div>
-              <h3>回家模式</h3><p>主灯 62% · 空调 26° · 窗帘开</p>
-              <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 3 个设备</span>
+    <!-- ============ 01 设备 tab · 默认态（场景运行中） ============ -->
+    <div class="cell reveal">
+      <div class="cell-head"><span class="cell-idx">01</span><span class="cell-name">设备 tab · 默认态（场景运行中）</span></div>
+      <div class="ph-wrap">
+        <div class="phone">
+          <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+          <div class="island"></div>
+          <div class="content">
+            <div class="seg">
+              <span class="thumb"></span>
+              <button disabled class="on"><span class="material-symbols-outlined">devices</span>设备</button>
+              <button disabled><span class="material-symbols-outlined">account_tree</span>自动化</button>
             </div>
-            <div class="scene-card" style="--sc:#6BA3D9">
-              <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">bed_time</span></span><span class="sc-pill">点击执行</span></div>
-              <h3>睡眠模式</h3><p>全屋关灯 · 空调关 · 门锁上锁</p>
-              <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 5 个设备</span>
-            </div>
-            <div class="scene-card" style="--sc:#5EC4B0">
-              <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">logout</span></span><span class="sc-pill">点击执行</span></div>
-              <h3>离家模式</h3><p>关断全部电源 · 摄像头布防</p>
-              <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 4 个设备</span>
-            </div>
-            <div class="scene-card" style="--sc:#E8A84C">
-              <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">movie</span></span><span class="sc-pill">点击执行</span></div>
-              <h3>观影模式</h3><p>主灯关 · 电视开 · 窗帘合</p>
-              <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 3 个设备</span>
-            </div>
-          </div>
-
-          <div class="sec-head"><h2>设备</h2><span class="count">12 台</span></div>
-          <div class="room">
-            <div class="room-head"><span class="material-symbols-outlined rh-caret">expand_more</span><span class="material-symbols-outlined rh-ico">weekend</span><h2>客厅</h2><span class="rh-count">5</span><span class="material-symbols-outlined rh-fold">unfold_less</span></div>
-            <div class="room-devs">
-              <div class="dev-card">
-                <div class="dc-ico d-light"><span class="material-symbols-outlined">lightbulb</span><span class="dot"></span></div>
-                <div class="dc-main"><div class="dc-name"><b>主灯</b><span class="dbadge b-light">灯光</span></div><p class="dc-meta">Philips · Hue</p><p class="dc-ent">1 个实体</p></div>
-                <span class="material-symbols-outlined dc-ch">chevron_right</span>
+            <div class="tab-panel">
+              <div class="search-row">
+                <div class="search"><span class="material-symbols-outlined">search</span><input type="text" placeholder="搜索设备 / 实体 / 厂商 / 房间…" readonly /></div>
+                <span class="devcount">共 12 台 · 11 在线</span>
               </div>
-              <div class="dev-card">
-                <div class="dc-ico d-climate"><span class="material-symbols-outlined">ac_unit</span><span class="dot"></span></div>
-                <div class="dc-main"><div class="dc-name"><b>空调</b><span class="dbadge b-climate">空调</span></div><p class="dc-meta">格力 · 1.5匹</p><p class="dc-ent">1 个实体</p></div>
-                <span class="material-symbols-outlined dc-ch">chevron_right</span>
+              <div class="chips-row">
+                <span class="fchip on">全部</span><span class="fchip">灯光</span><span class="fchip">环境</span><span class="fchip">开关</span><span class="fchip">影音</span><span class="fchip">安防</span><span class="fchip">窗帘</span><span class="fchip">传感器</span><span class="fchip">其他</span>
               </div>
-            </div>
-          </div>
-          <div class="room">
-            <div class="room-head"><span class="material-symbols-outlined rh-caret">expand_more</span><span class="material-symbols-outlined rh-ico">bed</span><h2>卧室</h2><span class="rh-count">3</span><span class="material-symbols-outlined rh-fold">unfold_less</span></div>
-            <div class="room-devs">
-              <div class="dev-card">
-                <div class="dc-ico off"><span class="material-symbols-outlined">lightbulb</span><span class="dot"></span></div>
-                <div class="dc-main"><div class="dc-name"><b>吸顶灯</b><span class="dbadge b-light">灯光</span></div><p class="dc-meta">Yeelight</p><p class="dc-ent">1 个实体</p></div>
-                <span class="material-symbols-outlined dc-ch">chevron_right</span>
-              </div>
-            </div>
-          </div>
 
-          </div>
-          <div class="tab-panel" hidden>
-          <div class="sec-head"><h2>自动化规则</h2><span class="count">3 条</span><button class="more"><span class="material-symbols-outlined">add</span>新建规则</button></div>
-          <div class="rules">
-            <div class="rule is-on">
-              <div class="rl-ico"><span class="material-symbols-outlined">schedule</span></div>
-              <div class="rl-main"><div class="rl-top"><b>23:00 全屋关灯</b><span class="rl-state">运行中</span></div><div class="rl-last">定时触发 · 上次：昨天 23:00</div></div>
-              <div class="rl-toggle"><span></span></div>
+              <div class="sec-head">
+                <h2>预设场景</h2><span class="count">4 个</span>
+                <span class="more">在 HA 中管理<span class="material-symbols-outlined">open_in_new</span></span>
+              </div>
+              <div class="scenes-grid">
+                <div class="scene-card on" style="--sc:#F5A623">
+                  <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">home</span></span><span class="sc-pill">运行中</span></div>
+                  <h3>回家模式</h3><p>主灯 62% · 空调 26° · 窗帘开</p>
+                  <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 3 个设备</span>
+                </div>
+                <div class="scene-card" style="--sc:#6BA3D9">
+                  <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">bed_time</span></span><span class="sc-pill">点击执行</span></div>
+                  <h3>睡眠模式</h3><p>全屋关灯 · 空调关 · 门锁上锁</p>
+                  <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 5 个设备</span>
+                </div>
+                <div class="scene-card" style="--sc:#5EC4B0">
+                  <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">logout</span></span><span class="sc-pill">点击执行</span></div>
+                  <h3>离家模式</h3><p>关断全部电源 · 摄像头布防</p>
+                  <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 4 个设备</span>
+                </div>
+                <div class="scene-card" style="--sc:#E8A84C">
+                  <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">movie</span></span><span class="sc-pill">点击执行</span></div>
+                  <h3>观影模式</h3><p>主灯关 · 电视开 · 窗帘合</p>
+                  <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 3 个设备</span>
+                </div>
+              </div>
+
+              <div class="sec-head"><h2>设备</h2><span class="count">12 台</span></div>
+              <div class="room">
+                <div class="room-head"><span class="material-symbols-outlined rh-caret">expand_more</span><span class="material-symbols-outlined rh-ico">weekend</span><h2>客厅</h2><span class="rh-count">5</span><span class="material-symbols-outlined rh-fold">unfold_less</span></div>
+                <div class="room-devs">
+                  <div class="dev-card">
+                    <div class="dc-ico d-light"><span class="material-symbols-outlined">lightbulb</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>主灯</b><span class="dbadge b-light">灯光</span></div><p class="dc-meta">Philips · Hue</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                  <div class="dev-card">
+                    <div class="dc-ico d-climate"><span class="material-symbols-outlined">ac_unit</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>空调</b><span class="dbadge b-climate">环境</span></div><p class="dc-meta">格力 · 1.5匹</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                  <div class="dev-card">
+                    <div class="dc-ico"><span class="material-symbols-outlined">tv</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>电视</b><span class="dbadge b-media">影音</span></div><p class="dc-meta">小米 · TV65</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                  <div class="dev-card">
+                    <div class="dc-ico d-cover"><span class="material-symbols-outlined">blinds</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>窗帘</b><span class="dbadge b-cover">窗帘</span></div><p class="dc-meta">Aqara · 开合帘</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                  <div class="dev-card">
+                    <div class="dc-ico"><span class="material-symbols-outlined">thermostat</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>温湿度</b><span class="dbadge b-sensor">传感器</span></div><p class="dc-meta">Aqara · 24.5°C · 52%</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                </div>
+              </div>
+              <div class="room">
+                <div class="room-head"><span class="material-symbols-outlined rh-caret">expand_more</span><span class="material-symbols-outlined rh-ico">bed</span><h2>卧室</h2><span class="rh-count">3</span><span class="material-symbols-outlined rh-fold">unfold_less</span></div>
+                <div class="room-devs">
+                  <div class="dev-card">
+                    <div class="dc-ico"><span class="material-symbols-outlined">lightbulb</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>吸顶灯</b><span class="dbadge b-light">灯光</span></div><p class="dc-meta">Yeelight</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                  <div class="dev-card">
+                    <div class="dc-ico"><span class="material-symbols-outlined">ac_unit</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>空调</b><span class="dbadge b-climate">环境</span></div><p class="dc-meta">格力</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                  <div class="dev-card">
+                    <div class="dc-ico"><span class="material-symbols-outlined">lightbulb</span><span class="dot off"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>台灯</b><span class="dbadge b-light">灯光</span></div><p class="dc-meta">小米 · 离线</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                </div>
+              </div>
+              <div class="room">
+                <div class="room-head"><span class="material-symbols-outlined rh-caret">expand_more</span><span class="material-symbols-outlined rh-ico">kitchen</span><h2>厨房</h2><span class="rh-count">2</span><span class="material-symbols-outlined rh-fold">unfold_less</span></div>
+                <div class="room-devs">
+                  <div class="dev-card">
+                    <div class="dc-ico"><span class="material-symbols-outlined">power</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>油烟机</b><span class="dbadge b-switch">开关</span></div><p class="dc-meta">方太</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                  <div class="dev-card">
+                    <div class="dc-ico d-switch"><span class="material-symbols-outlined">power</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>热水器</b><span class="dbadge b-switch">开关</span></div><p class="dc-meta">海尔</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                </div>
+              </div>
+              <div class="room">
+                <div class="room-head"><span class="material-symbols-outlined rh-caret">expand_more</span><span class="material-symbols-outlined rh-ico">entryway</span><h2>玄关</h2><span class="rh-count">2</span><span class="material-symbols-outlined rh-fold">unfold_less</span></div>
+                <div class="room-devs">
+                  <div class="dev-card">
+                    <div class="dc-ico d-lock"><span class="material-symbols-outlined">lock</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>门锁</b><span class="dbadge b-lock">安防</span></div><p class="dc-meta">Aqara · U200 · 已上锁</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                  <div class="dev-card">
+                    <div class="dc-ico d-camera"><span class="material-symbols-outlined">videocam</span><span class="dot"></span></div>
+                    <div class="dc-main"><div class="dc-name"><b>摄像头</b><span class="dbadge b-camera">安防</span></div><p class="dc-meta">TP-Link · 在线</p><p class="dc-ent">1 个实体</p></div>
+                    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="rule is-off">
-              <div class="rl-ico"><span class="material-symbols-outlined">wb_sunny</span></div>
-              <div class="rl-main"><div class="rl-top"><b>日出开窗帘</b><span class="rl-state">已关闭</span></div><div class="rl-last">日出触发 · 上次：—</div></div>
-              <div class="rl-toggle"><span></span></div>
-            </div>
           </div>
-          <div class="sec-head"><h2>执行日志</h2><span class="count">最近24小时</span><button class="more">刷新<span class="material-symbols-outlined">refresh</span></button></div>
-          <div class="logs">
-            <div class="log">
-              <div class="lg-ico"><span class="material-symbols-outlined">bolt</span></div>
-              <div class="lg-main"><div class="lg-top"><b>回家模式</b><span class="lg-eid">scene.living_home</span></div><p class="lg-msg">已执行 · 3 个设备</p></div>
-              <span class="lg-time">18:30</span>
-            </div>
-            <div class="log">
-              <div class="lg-ico"><span class="material-symbols-outlined">bolt</span></div>
-              <div class="lg-main"><div class="lg-top"><b>人来开玄关灯</b><span class="lg-eid">automation.hall_light</span></div><p class="lg-msg">触发 · 人体传感器</p></div>
-              <span class="lg-time">09:12</span>
-            </div>
-          </div>
-          </div>
+          <nav class="tabbar" aria-label="底部标签栏（示意）">
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
+            <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="7" width="19" height="10.5" rx="2"/><path d="M8 20.5h8M12 17.5v3"/><path d="m18.5 1.8.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z"/></svg>设备·场景</span>
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/></svg>生活</span>
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
+            <span class="home-ind"></span>
+          </nav>
         </div>
-        <nav class="tabbar">
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
-          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="7" width="19" height="10.5" rx="2"/><path d="M8 20.5h8M12 17.5v3"/><path d="m18.5 1.8.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z"/></svg>设备·场景</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/></svg>生活</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
-        </nav>
       </div>
-      <div class="cell-desc">合并后默认态：「回家模式」运行中（琥珀描边 + 角光），其驱动的客厅主灯 / 空调已点亮；设备区按房间分组，点按任一台进入全屏详情抽屉。搜索框与筛选 chips 沿用设备页，只作用于设备区。</div>
+      <div class="cell-desc">合并后默认态：「回家模式」运行中（琥珀描边 + 角光呼吸），其驱动的客厅主灯 / 空调 / 窗帘已点亮。设备区按房间分组（12 台完整展示，验证长列表下自动化仍独立可达），点按任一台进入全屏详情抽屉。搜索框与筛选 chips 沿用设备页，只作用于设备区。</div>
     </div>
 
-    <!-- ============ 02 可交互演示 ============ -->
-    <div class="cell">
-      <div class="cell-head"><span class="cell-idx">02</span><span class="cell-name">可交互演示</span></div>
-      <div class="phone" id="livePhone">
-        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
-        <div class="content">
-          <div class="seg" id="lvSeg">
-            <button class="on" data-seg="device"><span class="material-symbols-outlined">devices</span>设备</button>
-            <button data-seg="auto"><span class="material-symbols-outlined">account_tree</span>自动化</button>
-          </div>
-          <div class="tab-panel" id="panelDevice">
-          <div class="search-row">
-            <div class="search"><span class="material-symbols-outlined">search</span><input type="text" id="lvInput" placeholder="搜索设备 / 实体 / 厂商 / 房间…" /></div>
-            <span class="devcount" id="lvCount"></span>
-          </div>
-          <div class="chips-row" id="lvChips"></div>
+    <!-- ============ 02 自动化 tab · 规则与日志 ============ -->
+    <div class="cell reveal">
+      <div class="cell-head"><span class="cell-idx">02</span><span class="cell-name">自动化 tab · 规则与日志</span></div>
+      <div class="ph-wrap">
+        <div class="phone">
+          <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+          <div class="island"></div>
+          <div class="content">
+            <div class="seg auto">
+              <span class="thumb"></span>
+              <button disabled><span class="material-symbols-outlined">devices</span>设备</button>
+              <button disabled class="on"><span class="material-symbols-outlined">account_tree</span>自动化</button>
+            </div>
+            <div class="tab-panel">
+              <div class="sec-head">
+                <h2>自动化规则</h2><span class="count">3 条</span>
+                <span class="more"><span class="material-symbols-outlined">add</span>新建规则</span>
+              </div>
+              <div class="rules">
+                <div class="rule is-on">
+                  <div class="rl-ico"><span class="material-symbols-outlined">schedule</span></div>
+                  <div class="rl-main"><div class="rl-top"><b>23:00 全屋关灯</b><span class="rl-state">运行中</span></div><div class="rl-last">定时触发 · 上次：昨天 23:00</div></div>
+                  <div class="rl-toggle"><span></span></div>
+                </div>
+                <div class="rule is-on">
+                  <div class="rl-ico"><span class="material-symbols-outlined">sensors</span></div>
+                  <div class="rl-main"><div class="rl-top"><b>人来开玄关灯</b><span class="rl-state">运行中</span></div><div class="rl-last">状态触发 · 上次：09:12</div></div>
+                  <div class="rl-toggle"><span></span></div>
+                </div>
+                <div class="rule is-off">
+                  <div class="rl-ico"><span class="material-symbols-outlined">wb_sunny</span></div>
+                  <div class="rl-main"><div class="rl-top"><b>日出开窗帘</b><span class="rl-state">已关闭</span></div><div class="rl-last">日出触发 · 上次：—</div></div>
+                  <div class="rl-toggle"><span></span></div>
+                </div>
+              </div>
 
-          <div class="sec-head">
-            <h2>预设场景</h2><span class="count" id="lvSceneCount"></span>
-            <button class="more" id="lvHaScenes">在 HA 中管理<span class="material-symbols-outlined">open_in_new</span></button>
+              <div class="sec-head">
+                <h2>最近执行日志</h2><span class="count">最近24小时</span>
+                <span class="more">刷新<span class="material-symbols-outlined">refresh</span></span>
+              </div>
+              <div class="logs">
+                <div class="log">
+                  <div class="lg-ico"><span class="material-symbols-outlined">bolt</span></div>
+                  <div class="lg-main"><div class="lg-top"><b>回家模式</b><span class="lg-eid">scene.living_home</span></div><p class="lg-msg">已执行 · 3 个设备</p></div>
+                  <span class="lg-time">18:30</span>
+                </div>
+                <div class="log">
+                  <div class="lg-ico"><span class="material-symbols-outlined">bolt</span></div>
+                  <div class="lg-main"><div class="lg-top"><b>人来开玄关灯</b><span class="lg-eid">automation.hall_light</span></div><p class="lg-msg">触发 · 人体传感器</p></div>
+                  <span class="lg-time">09:12</span>
+                </div>
+                <div class="log">
+                  <div class="lg-ico"><span class="material-symbols-outlined">bolt</span></div>
+                  <div class="lg-main"><div class="lg-top"><b>23:00 全屋关灯</b><span class="lg-eid">automation.night_off</span></div><p class="lg-msg">已执行 · 5 个设备</p></div>
+                  <span class="lg-time">昨天 23:00</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="scenes-grid" id="lvScenes"></div>
-
-          <div class="sec-head"><h2>设备</h2><span class="count" id="lvDevTotal"></span></div>
-          <div id="lvRooms"></div>
-
-          </div>
-          <div class="tab-panel" id="panelAuto" hidden>
-          <div class="sec-head"><h2>自动化规则</h2><span class="count" id="lvRuleCount"></span><button class="more" id="lvNewRule"><span class="material-symbols-outlined">add</span>新建规则</button></div>
-          <div class="rules" id="lvRules"></div>
-
-          <div class="sec-head"><h2>最近执行日志</h2><span class="count">最近24小时</span><button class="more" id="lvLogRefresh">刷新<span class="material-symbols-outlined">refresh</span></button></div>
-          <div class="logs" id="lvLogs"></div>
-          </div>
+          <nav class="tabbar" aria-label="底部标签栏（示意）">
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
+            <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="7" width="19" height="10.5" rx="2"/><path d="M8 20.5h8M12 17.5v3"/><path d="m18.5 1.8.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z"/></svg>设备·场景</span>
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/></svg>生活</span>
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
+            <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
+            <span class="home-ind"></span>
+          </nav>
         </div>
-
-        <!-- 设备详情抽屉 -->
-        <div class="drawer" id="lvDrawer">
-          <div class="dr-head">
-            <button class="dr-back" id="drBack"><span class="material-symbols-outlined">arrow_back</span>返回</button>
-            <div class="dr-ico" id="drIco"><span class="material-symbols-outlined" id="drIcoI"></span></div>
-            <div class="dr-title"><h2><span id="drName"></span><span class="dot" id="drDot"></span></h2><p id="drMeta"></p></div>
-            <button class="dr-close" id="drClose"><span class="material-symbols-outlined">close</span></button>
-          </div>
-          <div class="dr-body">
-            <div class="dr-chips" id="drChips"></div>
-            <div class="dr-sec"><span>所属场景</span><i id="drScN"></i></div>
-            <div class="dr-chips" id="drScChips" style="padding-top:0;border-top:0"></div>
-            <div class="dr-sec"><span>实体</span><i id="drEntN"></i></div>
-            <div class="ent-grid" id="drEnts"></div>
-          </div>
-        </div>
-
-        <div class="toast" id="lvToast"></div>
-        <nav class="tabbar">
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
-          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="7" width="19" height="10.5" rx="2"/><path d="M8 20.5h8M12 17.5v3"/><path d="m18.5 1.8.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z"/></svg>设备·场景</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/></svg>生活</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
-        </nav>
       </div>
-      <div class="cell-desc">可交互：顶部分段在「设备 / 自动化」间切换——设备 tab 放场景 + 设备列表，自动化 tab 放规则 + 日志，设备再多也不会把自动化顶出视口。设备 tab 内点场景卡执行（相关设备即时点亮 + 抽屉同步）、点设备卡开详情抽屉（含「所属场景」chip）、实体开关乐观切换、房间头可折叠、搜索 / chips 过滤；自动化 tab 内规则开关切换状态。下方按钮为快捷演示。</div>
-      <div class="demo-controls">
-        <button class="dbtn primary" id="btnRun">执行「回家模式」</button>
-        <button class="dbtn" id="btnOpen">打开「主灯」详情</button>
-        <button class="dbtn" id="btnAuto">切到「自动化」</button>
-        <button class="dbtn" id="btnFilter">筛选：灯光</button>
-        <button class="dbtn" id="btnReset">重置</button>
-      </div>
-      <div class="state-line">面板 <b id="stPanel">设备</b> · 筛选 <b id="stFilter">全部</b> · 运行场景 <b id="stScenes">0</b> · 详情 <b id="stDev">—</b></div>
+      <div class="cell-desc">自动化 tab：规则行（开关 / 状态 / 上次触发）+ 最近执行日志，与设备区互不挤占——设备再多也不会把规则 / 日志顶出视口。运行中规则绿色描边，关闭规则整行降为 62% 不透明度；执行场景会实时写入日志（见 03 演示）。</div>
     </div>
-  </div>
 
-  <!-- ============ 03 桌面端布局 ============ -->
-  <div class="cell" style="max-width:1040px;margin:0 auto">
-    <div class="cell-head" style="padding-left:2px"><span class="cell-idx">03</span><span class="cell-name">桌面端（lg+）· 场景横排 + 主从布局</span></div>
-    <div class="desk">
-      <div class="desk-bar"><span class="dk-dots"><i></i><i></i><i></i></span><span class="dk-url">localhost:5199/devices</span><span class="dk-note">两栏等高 · 独立滚动</span></div>
-      <div class="desk-body">
-        <div class="dk-scenes">
-          <div class="dk-scene on"><div class="row"><span class="ic"><span class="material-symbols-outlined">home</span></span><b>回家模式</b><span class="st">运行中</span></div><p>主灯 62% · 空调 26°</p></div>
-          <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(107,163,217,.12);color:#6BA3D9"><span class="material-symbols-outlined">bed_time</span></span><b>睡眠模式</b></div><p>全屋关灯 · 上锁</p></div>
-          <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(94,196,176,.12);color:#5EC4B0"><span class="material-symbols-outlined">logout</span></span><b>离家模式</b></div><p>关断电源 · 布防</p></div>
-          <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(232,168,76,.12);color:#E8A84C"><span class="material-symbols-outlined">movie</span></span><b>观影模式</b></div><p>灯关 · 电视开</p></div>
-        </div>
-        <div class="dk-cols">
-          <div class="dk-left">
-            <div class="dk-room"><span class="material-symbols-outlined">weekend</span>客厅<span class="n">5</span></div>
-            <div class="dk-dev sel"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><b>主灯</b><i>灯光 · 开</i></div>
-            <div class="dk-dev"><span class="di" style="background:rgba(107,163,217,.14);color:#6BA3D9"><span class="material-symbols-outlined">ac_unit</span></span><b>空调</b><i>空调 · 制冷 26°</i></div>
-            <div class="dk-room"><span class="material-symbols-outlined">bed</span>卧室<span class="n">3</span></div>
-            <div class="dk-dev"><span class="di" style="background:rgba(110,109,105,.15);color:#6E6D69"><span class="material-symbols-outlined">lightbulb</span></span><b>吸顶灯</b><i>灯光 · 关</i></div>
+    <!-- ============ 03 可交互演示 ============ -->
+    <div class="cell wide reveal">
+      <div class="cell-head"><span class="cell-idx">03</span><span class="cell-name">可交互演示</span></div>
+      <div class="interact">
+        <div class="ph-wrap">
+          <div class="phone" id="livePhone">
+            <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+            <div class="island"></div>
+            <div class="content">
+              <div class="seg" id="lvSeg">
+                <span class="thumb"></span>
+                <button type="button" class="on" data-seg="device"><span class="material-symbols-outlined">devices</span>设备</button>
+                <button type="button" data-seg="auto"><span class="material-symbols-outlined">account_tree</span>自动化</button>
+              </div>
+              <div class="tab-panel" id="panelDevice">
+                <div class="search-row">
+                  <div class="search"><span class="material-symbols-outlined">search</span><input type="text" id="lvInput" placeholder="搜索设备 / 实体 / 厂商 / 房间…" /></div>
+                  <span class="devcount" id="lvCount"></span>
+                </div>
+                <div class="chips-row" id="lvChips"></div>
+
+                <div class="sec-head">
+                  <h2>预设场景</h2><span class="count" id="lvSceneCount"></span>
+                  <button class="more" id="lvHaScenes">在 HA 中管理<span class="material-symbols-outlined">open_in_new</span></button>
+                </div>
+                <div class="scenes-grid" id="lvScenes"></div>
+
+                <div class="sec-head"><h2>设备</h2><span class="count" id="lvDevTotal"></span></div>
+                <div id="lvRooms"></div>
+              </div>
+              <div class="tab-panel" id="panelAuto" hidden>
+                <div class="sec-head">
+                  <h2>自动化规则</h2><span class="count" id="lvRuleCount"></span>
+                  <button class="more" id="lvNewRule"><span class="material-symbols-outlined">add</span>新建规则</button>
+                </div>
+                <div class="rules" id="lvRules"></div>
+
+                <div class="sec-head">
+                  <h2>最近执行日志</h2><span class="count">最近24小时</span>
+                  <button class="more" id="lvLogRefresh">刷新<span class="material-symbols-outlined">refresh</span></button>
+                </div>
+                <div class="logs" id="lvLogs"></div>
+              </div>
+            </div>
+
+            <!-- 设备详情抽屉（移动端全屏，从右滑入；左缘右滑可关闭） -->
+            <div class="drawer" id="lvDrawer" role="dialog" aria-modal="true" aria-label="设备详情">
+              <div class="dr-head">
+                <button class="dr-back" id="drBack"><span class="material-symbols-outlined">arrow_back</span>返回</button>
+                <div class="dr-ico" id="drIco"><span class="material-symbols-outlined" id="drIcoI"></span></div>
+                <div class="dr-title"><h2><span id="drName"></span><span class="dot" id="drDot"></span></h2><p id="drMeta"></p></div>
+                <button class="dr-close" id="drClose" aria-label="关闭详情"><span class="material-symbols-outlined">close</span></button>
+              </div>
+              <div class="dr-body">
+                <div class="dr-chips" id="drChips"></div>
+                <div class="dr-sec"><span>所属场景</span><i id="drScN"></i></div>
+                <div class="dr-chips" id="drScChips" style="padding-top:0;border-top:0"></div>
+                <div class="dr-sec"><span>实体</span><i id="drEntN"></i></div>
+                <div class="ent-grid" id="drEnts"></div>
+              </div>
+            </div>
+
+            <div class="toast" id="lvToast" role="status" aria-live="polite"></div>
+            <nav class="tabbar" id="lvTabs" aria-label="底部标签栏">
+              <button type="button" class="tab" data-tab="首页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</button>
+              <button type="button" class="tab" data-tab="空间"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</button>
+              <button type="button" class="tab active" data-tab="设备·场景"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="7" width="19" height="10.5" rx="2"/><path d="M8 20.5h8M12 17.5v3"/><path d="m18.5 1.8.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z"/></svg>设备·场景</button>
+              <button type="button" class="tab" data-tab="生活"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/></svg>生活</button>
+              <button type="button" class="tab" data-tab="消息"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></button>
+              <button type="button" class="tab" data-tab="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</button>
+              <span class="home-ind"></span>
+            </nav>
           </div>
-          <div class="dk-right">
-            <div class="dk-dh"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><div><b>主灯</b><span>Philips · Hue · 客厅</span></div></div>
-            <div class="dk-chips"><span class="dk-chip">灯光</span><span class="dk-chip">客厅</span><span class="dk-chip">1 个实体</span><span class="dk-chip">Philips</span></div>
-            <div class="dk-chips" style="margin-bottom:12px"><span class="dk-chip sc">回家模式</span><span class="dk-chip sc">观影模式</span></div>
-            <div class="dk-ents">
-              <div class="dk-ent"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><div><b>客厅主灯</b><span>light.living_main</span></div><span class="dk-sw"><span></span></span></div>
-              <div class="dk-ent" style="border-color:#34353A"><span class="di" style="background:rgba(110,109,105,.15);color:#6E6D69"><span class="material-symbols-outlined">lightbulb</span></span><div><b>氛围灯带</b><span>light.living_strip</span></div><span class="dk-sw" style="background:#6E6D69"><span style="left:2px;right:auto"></span></span></div>
+        </div>
+        <div class="demo-side">
+          <div class="guide">
+            <h4><span class="material-symbols-outlined">open_with</span>操作指南</h4>
+            <ol>
+              <li>点「场景卡」执行场景：被驱动设备即时点亮（乐观更新），执行日志实时写入</li>
+              <li>点「设备卡」进入全屏详情抽屉；抽屉<b>左缘向右滑</b>可手势关闭</li>
+              <li>点「房间头」折叠 / 展开；搜索与 chips 只过滤设备区</li>
+              <li>切「自动化」查看规则开关与执行日志——与设备区互不挤占</li>
+            </ol>
+          </div>
+          <div class="demo-controls">
+            <button class="dbtn primary" id="btnRun"><span class="material-symbols-outlined">play_circle</span>执行「回家模式」</button>
+            <button class="dbtn" id="btnOpen"><span class="material-symbols-outlined">lightbulb</span>打开「主灯」详情</button>
+            <button class="dbtn" id="btnAuto"><span class="material-symbols-outlined">account_tree</span>切到「自动化」</button>
+            <button class="dbtn" id="btnFilter"><span class="material-symbols-outlined">filter_alt</span>筛选：灯光</button>
+            <button class="dbtn" id="btnReset"><span class="material-symbols-outlined">restart_alt</span>重置演示</button>
+          </div>
+          <div class="state-line">面板 <b id="stPanel">设备</b> · 筛选 <b id="stFilter">全部</b> · 运行场景 <b id="stScenes">0</b> · 详情 <b id="stDev">—</b></div>
+        </div>
+      </div>
+      <div class="cell-desc">可交互：顶部分段在「设备 / 自动化」间切换（滑动指示器）。设备 tab 内点场景卡执行、点设备卡开详情抽屉（含「所属场景」chip 可直接触发场景）、实体开关乐观切换、房间头可折叠、搜索 / chips 过滤；自动化 tab 内规则开关切换状态。手机按视口流式缩放（min(1, (100vw−48)/390)），任意宽度无横向溢出。</div>
+    </div>
+  </section>
+
+  <!-- ============ 04 桌面端布局 ============ -->
+  <section class="desk-sec reveal">
+    <div class="cell-head" style="max-width:1040px;margin:0 auto"><span class="cell-idx">04</span><span class="cell-name">桌面端（lg+）· 场景横排 + 主从布局</span></div>
+    <div class="desk-wrap">
+      <div class="desk">
+        <div class="desk-bar"><span class="dk-dots"><i></i><i></i><i></i></span><span class="dk-url">localhost:5199/devices</span><span class="dk-note">两栏等高 · 独立滚动</span></div>
+        <div class="desk-nav">
+          <span>首页</span><span>空间</span><span class="on">设备·场景</span><span>生活</span><span>消息</span><span>设置</span>
+        </div>
+        <div class="desk-body">
+          <div class="dk-scenes">
+            <div class="dk-scene on"><div class="row"><span class="ic"><span class="material-symbols-outlined">home</span></span><b>回家模式</b><span class="st">运行中</span></div><p>主灯 62% · 空调 26°</p></div>
+            <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(107,163,217,.12);color:#6BA3D9"><span class="material-symbols-outlined">bed_time</span></span><b>睡眠模式</b></div><p>全屋关灯 · 上锁</p></div>
+            <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(94,196,176,.12);color:#5EC4B0"><span class="material-symbols-outlined">logout</span></span><b>离家模式</b></div><p>关断电源 · 布防</p></div>
+            <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(232,168,76,.12);color:#E8A84C"><span class="material-symbols-outlined">movie</span></span><b>观影模式</b></div><p>灯关 · 电视开</p></div>
+          </div>
+          <div class="dk-cols">
+            <div class="dk-left">
+              <div class="dk-room"><span class="material-symbols-outlined">weekend</span>客厅<span class="n">5</span></div>
+              <div class="dk-dev sel"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><b>主灯</b><i>灯光 · 开</i></div>
+              <div class="dk-dev"><span class="di" style="background:rgba(107,163,217,.14);color:#6BA3D9"><span class="material-symbols-outlined">ac_unit</span></span><b>空调</b><i>空调 · 制冷 26°</i></div>
+              <div class="dk-room"><span class="material-symbols-outlined">bed</span>卧室<span class="n">3</span></div>
+              <div class="dk-dev"><span class="di" style="background:rgba(110,109,105,.15);color:#6E6D69"><span class="material-symbols-outlined">lightbulb</span></span><b>吸顶灯</b><i>灯光 · 关</i></div>
+            </div>
+            <div class="dk-right">
+              <div class="dk-dh"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><div><b>主灯</b><span>Philips · Hue · 客厅</span></div></div>
+              <div class="dk-chips"><span class="dk-chip">灯光</span><span class="dk-chip">客厅</span><span class="dk-chip">1 个实体</span><span class="dk-chip">Philips</span></div>
+              <div class="dk-chips" style="margin-bottom:12px"><span class="dk-chip sc">回家模式</span><span class="dk-chip sc">观影模式</span></div>
+              <div class="dk-ents">
+                <div class="dk-ent"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><div><b>客厅主灯</b><span>light.living_main</span></div><span class="dk-sw"><span></span></span></div>
+                <div class="dk-ent" style="border-color:#34353A"><span class="di" style="background:rgba(110,109,105,.15);color:#6E6D69"><span class="material-symbols-outlined">lightbulb</span></span><div><b>氛围灯带</b><span>light.living_strip</span></div><span class="dk-sw" style="background:#6E6D69"><span style="left:2px;right:auto"></span></span></div>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </div>
-    <div class="cell-desc" style="max-width:1040px">桌面沿用设备页主从骨架：场景区改为顶部 4 列横排常驻；左列房间列表独立滚动，右列详情面板等高、内部滚动（沿用现有 <span style="font-family:'Space Grotesk',monospace">lg:h-[calc(100vh-18rem)]</span> 约束）；规则与日志随左列向下滚动。</div>
-  </div>
+    <div class="cell-desc" style="max-width:1040px;margin:14px auto 0">桌面沿用设备页主从骨架：场景区改为顶部 4 列横排常驻；左列房间列表独立滚动，右列详情面板等高、内部滚动（沿用现有 <span style="font-family:ui-monospace,monospace">lg:h-[calc(100vh-18rem)]</span> 约束）；规则与日志随左列向下滚动，或同样拆「设备 / 自动化」两段。</div>
+  </section>
 
-  <!-- ============ 规格 ============ -->
+<!-- ============ 视觉规范 · Design Tokens ============ -->
+<section class="reveal">
+  <div class="sec-title"><span class="t-idx">TOKENS</span><h2>视觉规范</h2><span class="t-sub">与真实应用默认深色主题（main.css --c-*）一一对应</span></div>
+  <div class="token-grid">
+    <div class="tok-card">
+      <h3><span class="material-symbols-outlined">palette</span>色彩体系</h3>
+      <div class="sw-grid">
+        <div class="sw"><i style="background:#F5A623"></i><div><b>#F5A623</b><span>primary · 主操作 / 高亮 / 运行中</span></div></div>
+        <div class="sw"><i style="background:#0E0F12"></i><div><b>#0E0F12</b><span>background · 页面 / 抽屉底</span></div></div>
+        <div class="sw"><i style="background:#1E1F22"></i><div><b>#1E1F22</b><span>surface · 卡片 / 场景卡</span></div></div>
+        <div class="sw"><i style="background:#26272C"></i><div><b>#26272C</b><span>surface-alt · 设备卡 / chips</span></div></div>
+        <div class="sw"><i style="background:#2F3036"></i><div><b>#2F3036</b><span>surface-hover · 悬停态</span></div></div>
+        <div class="sw"><i style="background:#F2F0EB"></i><div><b>#F2F0EB</b><span>on · 主文字</span></div></div>
+        <div class="sw"><i style="background:#8A8986"></i><div><b>#8A8986</b><span>muted · 次要文字</span></div></div>
+        <div class="sw"><i style="background:#6E6D69"></i><div><b>#6E6D69</b><span>faint · 辅助 / 离线点</span></div></div>
+        <div class="sw"><i style="background:#34353A"></i><div><b>#34353A</b><span>border · 1px 描边</span></div></div>
+        <div class="sw"><i style="background:#5EC4B0"></i><div><b>#5EC4B0</b><span>success · 在线 / 规则运行中</span></div></div>
+        <div class="sw"><i style="background:#6BA3D9"></i><div><b>#6BA3D9</b><span>info · 空调 / 传感器域</span></div></div>
+        <div class="sw"><i style="background:#E8A84C"></i><div><b>#E8A84C</b><span>warning · 灯光 / 窗帘域</span></div></div>
+        <div class="sw"><i style="background:#E85D4C"></i><div><b>#E85D4C</b><span>error · 徽标 / 同步失败</span></div></div>
+        <div class="sw"><i style="background:#14151A"></i><div><b>#14151A</b><span>appbar · 底栏 / 桌面侧栏</span></div></div>
+      </div>
+    </div>
+    <div class="tok-card">
+      <h3><span class="material-symbols-outlined">text_fields</span>字体排印</h3>
+      <div class="type-row"><div class="sample" style="font-family:'Fraunces',serif;font-size:24px;font-style:italic">StickyKee</div><span class="meta">Fraunces · 展示 / 强调</span></div>
+      <div class="type-row"><div class="sample" style="font-family:'Outfit',sans-serif;font-size:14px;font-weight:600">Devices × Scenes</div><span class="meta">Outfit · 拉丁 UI / 数字</span></div>
+      <div class="type-row"><div class="sample" style="font-family:'Noto Sans SC',sans-serif;font-size:14px;font-weight:500">设备与场景合并页</div><span class="meta">Noto Sans SC · 中文</span></div>
+      <div class="type-row"><div class="sample"><span class="material-symbols-outlined" style="font-size:20px">devices</span>&nbsp;<span class="material-symbols-outlined" style="font-size:20px">home</span>&nbsp;<span class="material-symbols-outlined" style="font-size:20px">lightbulb</span></div><span class="meta">Material Symbols · 图标</span></div>
+      <div class="ladder">
+        <span style="font-size:44px;line-height:1">A</span>
+        <span style="font-size:22px;line-height:1">Aa</span>
+        <span style="font-size:16px;line-height:1">Aa Bb</span>
+        <span style="font-size:14px;line-height:1">Aa Bb Cc</span>
+        <span style="font-size:12px;line-height:1">Aa Bb Cc Dd</span>
+        <span style="font-size:11px;line-height:1">设备场景自动化</span>
+      </div>
+      <div class="t-sub">字号阶梯 44 / 22 / 16 / 14 / 12 / 11 · 正文行高 1.5–1.85 · APK 原生端按 17px 根字号整体放大（.native-app）</div>
+    </div>
+    <div class="tok-card">
+      <h3><span class="material-symbols-outlined">tune</span>间距 · 圆角 · 层级</h3>
+      <div class="sp-row"><span class="lab">4px</span><span class="bar" style="width:8px"></span></div>
+      <div class="sp-row"><span class="lab">8px</span><span class="bar" style="width:16px"></span></div>
+      <div class="sp-row"><span class="lab">12px</span><span class="bar" style="width:24px"></span></div>
+      <div class="sp-row"><span class="lab">16px</span><span class="bar" style="width:32px"></span></div>
+      <div class="sp-row"><span class="lab">24px</span><span class="bar" style="width:48px"></span></div>
+      <div class="sp-row"><span class="lab">44px</span><span class="bar" style="width:88px"></span></div>
+      <div class="rad-row">
+        <span class="rad"><i style="border-radius:8px"></i><small>8</small></span>
+        <span class="rad"><i style="border-radius:12px"></i><small>12</small></span>
+        <span class="rad"><i style="border-radius:16px"></i><small>16</small></span>
+        <span class="rad"><i style="border-radius:38px"></i><small>38</small></span>
+        <span class="rad"><i style="border-radius:999px;width:56px"></i><small>999</small></span>
+      </div>
+      <div class="elev">
+        <i style="background:#0E0F12">bg #0E0F12</i>
+        <i style="background:#1E1F22">surface #1E1F22</i>
+        <i style="background:#26272C">surface-alt #26272C</i>
+        <i style="background:#2F3036">hover #2F3036</i>
+      </div>
+      <div class="t-sub">描边 1px #34353A · 焦点环 2px #F5A623/75 · 层级仅靠底色抬升，无投影叠加（与真实应用一致）</div>
+    </div>
+    <div class="tok-card">
+      <h3><span class="material-symbols-outlined">animation</span>动效 · 反馈</h3>
+      <div class="m-row"><span>抽屉滑入 / 滑出</span><b>280ms · cubic-bezier(.22,.61,.36,1)</b></div>
+      <div class="m-row"><span>分段滑块</span><b>260ms · ease-out</b></div>
+      <div class="m-row"><span>面板 / 路由切换</span><b>150ms · fade</b></div>
+      <div class="m-row"><span>Toast</span><b>200ms · slide-up</b></div>
+      <div class="m-row"><span>触控涟漪</span><b>500ms · scale + fade</b></div>
+      <div class="m-row"><span>乐观更新</span><b>即时生效 · WS 确认 / 8s 超时回滚</b></div>
+      <div class="m-row"><span>场景运行中</span><b>角光呼吸 2.6s · opacity only</b></div>
+      <div class="t-sub">全部动效仅动 transform / opacity（GPU 合成）；prefers-reduced-motion 时全静态化</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 交互说明 · 设计决策 ============ -->
+<section class="reveal">
+  <div class="sec-title"><span class="t-idx">SPEC</span><h2>交互说明 · 设计决策</h2><span class="t-sub">与真实页面（DevicesView / ScenesView / MobileTabBar）行为对齐</span></div>
   <div class="spec">
     <div class="spec-card">
-      <h3>页面结构（信息架构）</h3>
+      <h3><span class="material-symbols-outlined">account_tree</span>页面结构（信息架构）</h3>
       <ul>
-        <li><b>页内分段</b>「设备 / 自动化」（sticky 贴顶）：设备 tab = 场景 + 设备；自动化 tab = 规则 + 日志，二者互不挤占，设备再多也不顶出自动化</li>
-        <li><b>设备 tab</b>：搜索 + 计数、类型筛选 chips（全部 / 灯光 / 环境 / 开关 / 影音 / 安防 / 窗帘 / 传感器）；预设场景置顶一键执行；设备房间分组（房间头可折叠，点按进详情）</li>
+        <li><b>页内分段</b>「设备 / 自动化」（sticky 贴顶 + 滑动指示器）：设备 tab = 场景 + 设备；自动化 tab = 规则 + 日志，二者互不挤占，设备再多也不顶出自动化</li>
+        <li><b>设备 tab</b>：搜索 + 计数、类型筛选 chips（全部 / 灯光 / 环境 / 开关 / 影音 / 安防 / 窗帘 / 传感器 / 其他，纯文本与真实页面一致）；预设场景置顶一键执行；设备房间分组（房间头可折叠，点按进详情）</li>
         <li><b>自动化 tab</b>：自动化规则（开关 / 编辑 / 删除 / 新建向导）+ 最近执行日志（默认 3 条，刷新重拉 24h）</li>
         <li><b>移除</b>：场景页 4 张统计卡 —— 计数并入各区块标题，省约 140dp 首屏高度</li>
       </ul>
     </div>
     <div class="spec-card">
-      <h3>场景 ↔ 设备 联动</h3>
+      <h3><span class="material-symbols-outlined">sync</span>场景 ↔ 设备 联动</h3>
       <ul>
-        <li>点场景卡 = 执行：按场景实体映射<b>乐观更新</b>各实体状态，卡片进入「运行中」（主色描边 + 角光 + 图标着色）</li>
-        <li>设备区即时反馈：被驱动设备图标点亮、房间「N 在线」同步刷新</li>
+        <li>点场景卡 = 执行：按场景实体映射<b>乐观更新</b>各实体状态，卡片进入「运行中」（主色描边 + 角光呼吸 + 图标着色）</li>
+        <li>设备区即时反馈：被驱动设备图标点亮、房间「N 在线」同步刷新；执行日志实时写入新条目（「刚刚」）</li>
         <li>详情抽屉顶部显示<b>「所属场景」chips</b>，点击直接执行对应场景</li>
         <li>再次点击运行中场景 = 重新执行（HA 语义：场景无「卸载」）</li>
         <li>实体开关手动切换后，场景映射以最新状态为准，不互相覆盖回滚</li>
       </ul>
-      <div class="flow"><span>点场景卡</span><i>→</i><span>乐观更新实体</span><i>→</i><span>卡片「运行中」</span><i>→</i><span>设备区 / 抽屉同步</span></div>
+      <div class="flow"><span>点场景卡</span><i>→</i><span>乐观更新实体</span><i>→</i><span>卡片「运行中」</span><i>→</i><span>设备区 / 抽屉 / 日志同步</span></div>
     </div>
     <div class="spec-card">
-      <h3>底栏与路由</h3>
+      <h3><span class="material-symbols-outlined">route</span>底栏与路由</h3>
       <ul>
         <li>底栏 <b>7 → 6</b>：「设备」「场景」两 tab 合并为「设备·场景」（图标 = 设备 + 星光）</li>
         <li><span class="kbd">/devices</span> 与 <span class="kbd">/scenes</span> 均路由到合并页，旧链接 / 深链不失效</li>
         <li>入口锚点：来自旧「场景」入口带 <span class="kbd">?anchor=scenes</span> 滚动到场景区；「设备」入口滚到设备区</li>
-        <li>消息页签徽标逻辑不变（会话 + 通知合计）</li>
+        <li>消息页签徽标逻辑不变（会话 + 通知合计，&gt;99 显示 99+）</li>
       </ul>
     </div>
     <div class="spec-card">
-      <h3>交互细节</h3>
+      <h3><span class="material-symbols-outlined">touch_app</span>交互细节</h3>
       <ul>
-        <li>设备详情移动端为<b>全屏抽屉</b>（从右滑入，280ms），边缘手势 / 系统返回优先关抽屉（沿用 <span class="kbd">useDismissable</span>）</li>
+        <li>设备详情移动端为<b>全屏抽屉</b>（从右滑入 280ms）；<b>左缘右滑</b>可手势关闭（对齐 <span class="kbd">useDismissable</span> 边缘手势），返回键 / 关闭钮优先关抽屉</li>
         <li>实体开关沿用 <span class="kbd">useOptimistic</span>：点击即时切换，WS 确认 / 8s 超时回滚</li>
-        <li>规则关闭后整行 <span class="kbd">opacity .62</span>，开关绿色（success 域色）</li>
-        <li>房间折叠态显示「N 在线」替代展开箭头</li>
-        <li>搜索空态 / 后端不可达沿用设备页 EmptyState 文案</li>
+        <li>规则关闭后整行 <span class="kbd">opacity .62</span>，开关绿色（success 域色）；房间折叠态显示「N 在线」替代展开箭头</li>
+        <li>触控反馈：卡片 / chips / 底栏均带 500ms 涟漪（对齐 <span class="kbd">hc-ripple</span>）；搜索空态 / 后端不可达沿用设备页 EmptyState 文案</li>
       </ul>
     </div>
     <div class="spec-card">
-      <h3>桌面端（lg+）</h3>
+      <h3><span class="material-symbols-outlined">desktop_windows</span>桌面端（lg+）</h3>
       <ul>
         <li>场景区 = 顶部 <b>4 列横排</b>卡片，常驻可见，执行反馈与移动端一致</li>
         <li>下方保留设备页主从布局：左列 320dp 房间列表独立滚动，右列详情等高、内部滚动</li>
         <li>桌面视口较高，规则与日志可<b>随左列独立滚动</b>置于设备之下；若要与移动端完全一致，也可同样拆「设备 / 自动化」两段</li>
-        <li>未选中设备时右列保留虚线空态占位（与现有实现一致）</li>
+        <li>未选中设备时右列保留虚线空态占位（与现有实现一致）；桌面顶栏 6 项，当前页「设备·场景」下划线高亮</li>
       </ul>
     </div>
   </div>
+</section>
+
+<footer class="colophon">
+  <span>STICKYKEE · DEVICES × SCENES · HI-FI PROTOTYPE</span>
+  <span>SINGLE-FILE SELF-CONTAINED · V2 · 2026-12-01</span>
+</footer>
 </div>
 <script>
 /* ================= 数据（与真实页面字段结构一致） ================= */
@@ -672,7 +971,7 @@ const ROOMS = [
     { id:'dev_heater', name:'热水器', domain:'switch', icon:'power', badge:'开关', meta:'海尔', ents:[
       { id:'switch.kitchen_heater', name:'电热水器', icon:'power', on:true } ] },
   ]},
-  { id:'entry', name:'玄关', icon:'entry', devices:[
+  { id:'entry', name:'玄关', icon:'entryway', devices:[
     { id:'dev_lock', name:'门锁', domain:'lock', icon:'lock', badge:'门锁', meta:'Aqara · U200', ents:[
       { id:'lock.front', name:'前门锁', icon:'lock', on:true, val:'已上锁' } ] },
     { id:'dev_cam', name:'摄像头', domain:'camera', icon:'videocam', badge:'摄像头', meta:'TP-Link', ents:[
@@ -691,24 +990,25 @@ const SCENES = [
 ]
 const RULES = [
   { id:'r1', icon:'schedule',      name:'23:00 全屋关灯', trig:'定时触发', last:'昨天 23:00' },
-  { id:'r2', icon:'motion_sensor', name:'人来开玄关灯',   trig:'状态触发', last:'09:12' },
+  { id:'r2', icon:'sensors',       name:'人来开玄关灯',   trig:'状态触发', last:'09:12' },
   { id:'r3', icon:'wb_sunny',      name:'日出开窗帘',     trig:'日出触发', last:'—' },
 ]
-const LOGS = [
+const LOGS0 = [
   { name:'回家模式',      eid:'scene.living_home',    msg:'已执行 · 3 个设备', time:'18:30' },
   { name:'人来开玄关灯',  eid:'automation.hall_light', msg:'触发 · 人体传感器', time:'09:12' },
   { name:'23:00 全屋关灯', eid:'automation.night_off', msg:'已执行 · 5 个设备', time:'昨天 23:00' },
 ]
+let LOGS = LOGS0.map((l) => Object.assign({}, l))
 const TABS = [
-  { k:'all',      l:'全部',        t:'全部' },
-  { k:'light',    l:'💡 灯光',     t:'灯光' },
-  { k:'climate',  l:'🌡 环境',     t:'环境' },
-  { k:'switch',   l:'⚡ 开关',     t:'开关' },
-  { k:'media',    l:'📺 影音',     t:'影音' },
-  { k:'security', l:'🔒 安防',     t:'安防' },
-  { k:'cover',    l:'🪟 窗帘',     t:'窗帘' },
-  { k:'sensor',   l:'📈 传感器',   t:'传感器' },
-  { k:'other',    l:'⚙ 其他',      t:'其他' },
+  { k:'all',      l:'全部' },
+  { k:'light',    l:'灯光' },
+  { k:'climate',  l:'环境' },
+  { k:'switch',   l:'开关' },
+  { k:'media',    l:'影音' },
+  { k:'security', l:'安防' },
+  { k:'cover',    l:'窗帘' },
+  { k:'sensor',   l:'传感器' },
+  { k:'other',    l:'其他' },
 ]
 const TAB_DOMAINS = { light:['light'], climate:['climate'], switch:['switch'], media:['media_player'], security:['lock','camera'], cover:['cover'], sensor:['sensor'] }
 const DOM_CLS  = { light:'d-light', climate:'d-climate', media_player:'d-media', cover:'d-cover', sensor:'d-sensor', switch:'d-switch', lock:'d-lock', camera:'d-camera' }
@@ -719,8 +1019,7 @@ const $ = (s, r) => (r || document).querySelector(s)
 const phone = $('#livePhone')
 const S = {
   keyword:'', filter:'all', collapsed:new Set(), sceneOn:new Set(), device:null,
-  ruleOn:new Set(['r1','r2']), panel:'device',
-  ents:{},
+  ruleOn:new Set(['r1','r2']), panel:'device', ents:{},
 }
 ROOMS.forEach((r) => r.devices.forEach((d) => d.ents.forEach((e) => (S.ents[e.id] = e.on))))
 
@@ -755,7 +1054,7 @@ function visibleDevices() {
 /* ================= 渲染 ================= */
 function renderChips() {
   $('#lvChips').innerHTML = TABS.map((t) =>
-    `<span class="fchip ${S.filter === t.k ? 'on' : ''}" data-k="${t.k}">${t.l}</span>`).join('')
+    `<button type="button" class="fchip ${S.filter === t.k ? 'on' : ''}" data-k="${t.k}">${t.l}</button>`).join('')
 }
 
 function renderScenes() {
@@ -777,7 +1076,7 @@ function devCard(d) {
   const active = activeCount(d) > 0
   const sel = S.device && S.device.id === d.id
   return `<div class="dev-card ${sel ? 'sel' : ''}" data-dev="${d.id}">
-    <div class="dc-ico ${active ? (DOM_CLS[d.domain] || '') : 'off'}">
+    <div class="dc-ico ${active ? (DOM_CLS[d.domain] || '') : ''}">
       <span class="material-symbols-outlined">${d.icon}</span>
       <span class="dot ${deviceOnline(d) ? '' : 'off'}"></span>
     </div>
@@ -818,7 +1117,7 @@ function renderRules() {
         <div class="rl-top"><b>${r.name}</b><span class="rl-state">${on ? '运行中' : '已关闭'}</span></div>
         <div class="rl-last">${r.trig} · 上次：${r.last}</div>
       </div>
-      <div class="rl-toggle"><span></span></div>
+      <button type="button" class="rl-toggle" aria-label="${r.name} 开关" aria-pressed="${on}"><span></span></button>
     </div>`
   }).join('')
 }
@@ -839,7 +1138,7 @@ function entRow(e) {
   const on = S.ents[e.id]
   const cls = DOM_CLS[e.domain] || ''
   const ctrl = e.sensor ? '' :
-    `<div class="sw ${cls} ${on ? 'on' : ''}" data-sw="${e.id}"><span></span></div>` +
+    `<button type="button" class="sw ${cls} ${on ? 'on' : ''}" data-sw="${e.id}" aria-pressed="${on}" aria-label="${e.name} 开关"><span></span></button>` +
     `<span class="ent-lab">${on ? '开' : '关'}</span>` +
     `<div class="ent-tune"><span class="material-symbols-outlined">tune</span></div>`
   return `<div class="ent ${on ? 'on' : ''}">
@@ -865,7 +1164,7 @@ function renderDrawer() {
   const scs = SCENES.filter((s) => d.ents.some((e) => e.id in s.map))
   $('#drScN').textContent = scs.length ? scs.length + ' 个' : ''
   $('#drScChips').innerHTML = scs.length
-    ? scs.map((s) => `<span class="chip sc-chip" style="--sc:${s.color}" data-sc="${s.id}">${s.name}</span>`).join('')
+    ? scs.map((s) => `<button type="button" class="chip sc-chip" style="--sc:${s.color}" data-sc="${s.id}">${s.name}</button>`).join('')
     : '<span class="chip muted">未关联场景</span>'
   $('#drEntN').textContent = d.ents.length + ' 个'
   $('#drEnts').innerHTML = d.ents.map(entRow).join('')
@@ -879,7 +1178,7 @@ function renderCounts() {
   $('#lvDevTotal').textContent = vs.length + ' 台'
   $('#lvSceneCount').textContent = SCENES.length + ' 个'
   $('#lvRuleCount').textContent = RULES.length + ' 条'
-  $('#stFilter').textContent = (TABS.find((t) => t.k === S.filter) || TABS[0]).t
+  $('#stFilter').textContent = (TABS.find((t) => t.k === S.filter) || TABS[0]).l
   $('#stScenes').textContent = S.sceneOn.size
 }
 
@@ -896,11 +1195,18 @@ function runScene(id) {
     if (S.ents[eid] !== on) { S.ents[eid] = on; changed++ }
   }
   S.sceneOn.add(id)
+  LOGS.unshift({ name:s.name, eid:'scene.' + s.id.replace('sc_', ''), msg:`已执行 · ${Object.keys(s.map).length} 个设备`, time:'刚刚' })
+  if (LOGS.length > 6) LOGS.length = 6
   toast(`已执行「${s.name}」· 更新 ${changed} 个设备状态`)
   renderAll()
 }
 function openDevice(id) {
   S.device = ROOMS.flatMap((r) => r.devices).find((d) => d.id === id) || null
+  renderDrawer()
+}
+function closeDrawer() {
+  if (!S.device) return
+  S.device = null
   renderDrawer()
 }
 
@@ -909,10 +1215,12 @@ function setPanel(name) {
   const dev = $('#panelDevice'), auto = $('#panelAuto')
   if (dev) dev.hidden = name !== 'device'
   if (auto) auto.hidden = name !== 'auto'
+  $('#lvSeg').classList.toggle('auto', name === 'auto')
   document.querySelectorAll('#lvSeg button').forEach((b) => b.classList.toggle('on', b.dataset.seg === name))
   const sp = $('#stPanel'); if (sp) sp.textContent = name === 'auto' ? '自动化' : '设备'
 }
 
+/* ================= 事件 ================= */
 $('#lvInput').addEventListener('input', (e) => { S.keyword = e.target.value; renderAll() })
 $('#lvChips').addEventListener('click', (e) => {
   const c = e.target.closest('.fchip')
@@ -953,16 +1261,19 @@ $('#lvRules').addEventListener('click', (e) => {
   renderRules()
   toast(on ? `「${rule.name}」已关闭` : `「${rule.name}」已开启`)
 })
-$('#lvLogRefresh').addEventListener('click', () => toast('日志已刷新 · 最近 24 小时'))
+$('#lvLogRefresh').addEventListener('click', () => { renderLogs(); toast('日志已刷新 · 最近 24 小时') })
 $('#lvHaScenes').addEventListener('click', () => toast('在 HA 中管理（原型演示）'))
 $('#lvNewRule').addEventListener('click', () => toast('打开新建自动化向导（原型演示）'))
-$('#drBack').addEventListener('click', () => { S.device = null; renderDrawer() })
-$('#drClose').addEventListener('click', () => { S.device = null; renderDrawer() })
+$('#drBack').addEventListener('click', closeDrawer)
+$('#drClose').addEventListener('click', closeDrawer)
 $('#lvSeg').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-seg]')
   if (b) setPanel(b.dataset.seg)
 })
-
+$('#lvTabs').addEventListener('click', (e) => {
+  const t = e.target.closest('button.tab')
+  if (t && !t.classList.contains('active')) toast(`切到「${t.dataset.tab}」（原型演示）`)
+})
 $('#btnRun').addEventListener('click', () => { setPanel('device'); runScene('sc_home') })
 $('#btnOpen').addEventListener('click', () => { setPanel('device'); openDevice('dev_lamp') })
 $('#btnAuto').addEventListener('click', () => setPanel('auto'))
@@ -971,12 +1282,62 @@ $('#btnReset').addEventListener('click', () => {
   S.keyword = ''; S.filter = 'all'; S.collapsed.clear()
   S.sceneOn.clear(); S.device = null
   S.ruleOn = new Set(['r1', 'r2'])
+  LOGS = LOGS0.map((l) => Object.assign({}, l))
   ROOMS.forEach((r) => r.devices.forEach((d) => d.ents.forEach((e) => (S.ents[e.id] = e.on))))
   $('#lvInput').value = ''
   renderAll()
   setPanel('device')
   toast('已重置演示状态')
 })
+
+/* ================= 抽屉：左缘右滑关闭（useDismissable 对齐） ================= */
+const drawer = $('#lvDrawer')
+let drag = null
+function phoneScale() { return phone.getBoundingClientRect().width / 390 || 1 }
+drawer.addEventListener('pointerdown', (e) => {
+  const localX = (e.clientX - phone.getBoundingClientRect().left) / phoneScale()
+  if (localX > 16) return
+  drag = { x: e.clientX, scale: phoneScale() }
+  drawer.style.transition = 'none'
+  e.preventDefault()
+})
+window.addEventListener('pointermove', (e) => {
+  if (!drag) return
+  const dx = (e.clientX - drag.x) / drag.scale
+  if (dx > 0) drawer.style.transform = `translateX(${Math.min(dx, 390)}px)`
+})
+window.addEventListener('pointerup', (e) => {
+  if (!drag) return
+  const dx = (e.clientX - drag.x) / drag.scale
+  drawer.style.transition = ''
+  if (dx > 110) closeDrawer()
+  else drawer.style.transform = ''
+  drag = null
+})
+
+/* ================= 触控涟漪（hc-ripple 对齐） ================= */
+phone.addEventListener('pointerdown', (e) => {
+  const host = e.target.closest('.dev-card, .scene-card, .rule, .ent, .seg button, .fchip, .room-head, button.tab, .dr-back, .dr-close, .dbtn')
+  if (!host) return
+  const scale = phoneScale()
+  const rect = host.getBoundingClientRect()
+  const size = Math.max(rect.width, rect.height) * 2.1
+  const span = document.createElement('span')
+  span.className = 'ripple'
+  span.style.width = span.style.height = size + 'px'
+  span.style.left = (e.clientX - rect.left) / scale - size / 2 + 'px'
+  span.style.top = (e.clientY - rect.top) / scale - size / 2 + 'px'
+  host.appendChild(span)
+  setTimeout(() => span.remove(), 520)
+})
+
+/* ================= 入场揭示 ================= */
+const io = new IntersectionObserver((entries) => {
+  entries.forEach((en) => {
+    if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target) }
+  })
+}, { threshold: 0.12 })
+document.querySelectorAll('.reveal').forEach((el) => io.observe(el))
 
 /* ================= 初始化 ================= */
 renderAll()

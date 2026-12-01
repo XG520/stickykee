@@ -342,6 +342,15 @@
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="text-sm font-body truncate">{{ tx.note || tx.category_name || (type === 'income' ? '收入' : '支出') }}</span>
+              <!-- 来源标记：自动记账 / 账单导入等 -->
+              <span
+                v-if="txSource(tx)"
+                class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] leading-4 font-body"
+                :class="txSource(tx).cls"
+                :title="txSource(tx).hint"
+              >
+                <span class="material-symbols-outlined text-[11px]">{{ txSource(tx).icon }}</span>{{ txSource(tx).label }}
+              </span>
               <!-- 记录创建者：辅助信息，字号为主内容的 71%（10px），柔和次要色 -->
               <span
                 v-if="creatorOf(tx)"
@@ -380,6 +389,7 @@ import FinanceHeader from '@/components/finance/FinanceHeader.vue'
 import { financeMonth, financeVersion, shiftFinanceMonth } from '@/store/finance'
 import { currentMonth, money, monthText, pad2, payMethodLabel } from '@/utils/finance'
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
+import { txSource } from '@/utils/txSource'
 import { useDismissable } from '@/composables/useDismissable'
 
 defineOptions({ name: 'FinanceChartsView' })

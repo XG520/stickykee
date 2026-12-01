@@ -19,7 +19,7 @@
     <section class="rounded-2xl bg-surface border border-border p-4 space-y-2.5">
       <div class="flex items-center justify-between">
         <div class="text-sm font-medium font-body">账户</div>
-        <button class="text-[11px] text-primary font-body" @click="openManager('account')">管理</button>
+        <button class="text-[11px] text-primary font-body" @click="goManage('account')">管理</button>
       </div>
       <div v-if="allAccounts.length" class="divide-y divide-border">
         <div v-for="a in allAccounts" :key="a.id" class="flex items-center gap-3 py-2">
@@ -43,17 +43,17 @@
 
     <!-- 功能入口 -->
     <section class="rounded-2xl lg:rounded-3xl bg-surface border border-border overflow-hidden divide-y divide-border lg:col-span-5 lg:col-start-8 lg:row-start-1">
-      <button class="hc-row" @click="openManager('account')">
+      <button class="hc-row" @click="goManage('account')">
         <span class="material-symbols-outlined text-base text-muted">account_balance_wallet</span>
         <span class="flex-1 text-left">账户管理</span>
         <span class="material-symbols-outlined text-base text-muted">chevron_right</span>
       </button>
-      <button class="hc-row" @click="openManager('category')">
+      <button class="hc-row" @click="goManage('category')">
         <span class="material-symbols-outlined text-base text-muted">category</span>
         <span class="flex-1 text-left">分类管理</span>
         <span class="material-symbols-outlined text-base text-muted">chevron_right</span>
       </button>
-      <button class="hc-row" @click="router.push('/inventory/finance/plan')">
+      <button class="hc-row" @click="goManage('recurring')">
         <span class="material-symbols-outlined text-base text-muted">receipt_long</span>
         <span class="flex-1 text-left">周期账单</span>
         <span class="material-symbols-outlined text-base text-muted">chevron_right</span>
@@ -73,7 +73,7 @@
         <span class="flex-1 text-left">导出本月 CSV</span>
         <span class="material-symbols-outlined text-base text-muted">chevron_right</span>
       </button>
-      <button class="hc-row" @click="openManager('auto')">
+      <button class="hc-row" @click="goManage('auto')">
         <span class="material-symbols-outlined text-base text-muted">notifications_active</span>
         <span class="flex-1 text-left">自动记账</span>
         <span class="material-symbols-outlined text-base text-muted">chevron_right</span>
@@ -86,14 +86,6 @@
     </section>
     </div>
 
-    <AccountManager
-      v-model="managerOpen"
-      :accounts="allAccounts"
-      :categories="categories"
-      :initial-tab="managerTab"
-      @changed="load"
-      @import="openImport"
-    />
     <ImportDialog v-model="importOpen" :accounts="allAccounts" @changed="load" />
   </div>
 </template>
@@ -103,7 +95,6 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
 import FinanceHeader from '@/components/finance/FinanceHeader.vue'
-import AccountManager from '@/components/finance/AccountManager.vue'
 import ImportDialog from '@/components/finance/ImportDialog.vue'
 import { financeMonth } from '@/store/finance'
 import { money } from '@/utils/finance'
@@ -112,9 +103,6 @@ const router = useRouter()
 
 const stats = ref({})
 const allAccounts = ref([])
-const categories = ref([])
-const managerOpen = ref(false)
-const managerTab = ref('account')
 const importOpen = ref(false)
 const error = ref('')
 
@@ -130,25 +118,20 @@ function iconOf(kind) {
   return icons[kind] || 'wallet'
 }
 
-function openManager(tab) {
-  managerTab.value = tab || 'account'
-  managerOpen.value = true
-}
+const MANAGE_SLUG = { account: 'accounts', category: 'categories', recurring: 'recurring', auto: 'auto' }
 
-function openImport() {
-  importOpen.value = true
+function goManage(section) {
+  router.push(`/inventory/finance/${MANAGE_SLUG[section] || 'accounts'}`)
 }
 
 async function load() {
   error.value = ''
   try {
-    const [st, cats, accs] = await Promise.all([
+    const [st, accs] = await Promise.all([
       api.financeStats(financeMonth.value),
-      api.financeCategories(),
       api.financeAccounts(true),
     ])
     stats.value = st.data || {}
-    categories.value = cats.data || []
     allAccounts.value = accs.data || []
   } catch (e) {
     error.value = e.message || '加载失败'

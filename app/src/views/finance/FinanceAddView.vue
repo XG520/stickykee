@@ -22,21 +22,30 @@
 
     <!-- 分类与识图结果 -->
     <div class="hc-add-col flex-1 min-h-0 overflow-y-auto px-4 pt-3">
+      <!-- 来源提示：编辑自动记账生成的流水时保留出处 -->
+      <div
+        v-if="editingSource"
+        class="mb-3 flex items-start gap-2 px-3 py-2 rounded-xl text-[11px] font-body leading-relaxed"
+        :class="editingSource.cls"
+      >
+        <span class="material-symbols-outlined text-sm shrink-0">{{ editingSource.icon }}</span>
+        <span>此记录来自{{ editingSource.label }}，保存修改后会保留来源标记。</span>
+      </div>
       <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-surface-alt">
         <button
           class="hc-type"
-          :class="type === 'expense' ? 'bg-surface text-on-surface shadow-sm' : 'text-muted'"
+          :class="type === 'expense' ? 'hc-type--on bg-surface text-on-surface shadow-sm' : 'text-muted'"
           @click="setType('expense')"
         >
-          <span class="material-symbols-outlined text-base" :class="type === 'expense' ? 'text-primary' : ''">south_west</span>
+          <span class="material-symbols-outlined hc-type__icon text-base">south_west</span>
           支出
         </button>
         <button
           class="hc-type"
-          :class="type === 'income' ? 'bg-surface text-on-surface shadow-sm' : 'text-muted'"
+          :class="type === 'income' ? 'hc-type--on bg-surface text-on-surface shadow-sm' : 'text-muted'"
           @click="setType('income')"
         >
-          <span class="material-symbols-outlined text-base" :class="type === 'income' ? 'text-primary' : ''">north_east</span>
+          <span class="material-symbols-outlined hc-type__icon text-base">north_east</span>
           收入
         </button>
       </div>
@@ -57,54 +66,66 @@
       <div v-if="recognizeError" class="mt-2 text-xs text-error font-body">{{ recognizeError }}</div>
 
       <!-- 分类九宫格 -->
-      <div class="mt-3 grid grid-cols-4 gap-2">
-        <button
-          v-for="c in topCategories"
-          :key="c.id"
-          class="relative flex flex-col items-center gap-1.5 pt-3 pb-2.5 rounded-2xl border transition-colors"
-          :class="isTopActive(c)
-            ? 'border-primary bg-primary/10 text-primary'
-            : 'border-border bg-surface-alt/50 text-on-surface active:border-primary/40'"
-          @click="chooseCategory(c)"
-        >
-          <span
-            class="w-10 h-10 rounded-full flex items-center justify-center"
-            :class="isTopActive(c) ? 'bg-primary text-on-primary' : 'bg-surface-alt text-muted'"
+      <div class="mt-3 space-y-2">
+        <template v-for="(row, ri) in categoryRows" :key="'cat-row-' + ri">
+          <div class="grid grid-cols-4 gap-2">
+            <button
+              v-for="c in row"
+              :key="c.id"
+              class="relative flex flex-col items-center gap-1.5 pt-3 pb-2.5 rounded-2xl border transition-colors"
+              :class="isTopActive(c)
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-surface-alt/50 text-on-surface active:border-primary/40'"
+              @click="chooseCategory(c)"
+            >
+              <span
+                class="w-10 h-10 rounded-full flex items-center justify-center"
+                :class="isTopActive(c) ? 'bg-primary text-on-primary' : 'bg-surface-alt text-muted'"
+              >
+                <span class="material-symbols-outlined text-[22px]">{{ c.icon || 'label' }}</span>
+              </span>
+              <span class="text-[11px] font-body truncate max-w-full px-1">{{ c.name }}</span>
+              <span
+                v-if="isTopActive(c)"
+                class="absolute top-1.5 right-1.5 material-symbols-outlined text-[15px] text-primary"
+              >check_circle</span>
+              <span
+                v-else-if="hasChildren(c)"
+                class="absolute top-1.5 right-1.5 material-symbols-outlined text-[15px] text-muted"
+              >{{ expandedParent && expandedParent.id === c.id ? 'expand_less' : 'expand_more' }}</span>
+            </button>
+          </div>
+
+          <!-- 子分类就地展开：直接挤开下一排，避免跑到列表最底部 -->
+          <div
+            v-if="expandedParent && row.some((c) => c.id === expandedParent.id)"
+            data-subcat-panel
+            class="rounded-2xl border border-border bg-surface-alt/40 px-2.5 pt-2 pb-2.5"
           >
-            <span class="material-symbols-outlined text-[22px]">{{ c.icon || 'label' }}</span>
-          </span>
-          <span class="text-[11px] font-body truncate max-w-full px-1">{{ c.name }}</span>
-          <span
-            v-if="isTopActive(c)"
-            class="absolute top-1.5 right-1.5 material-symbols-outlined text-[15px] text-primary"
-          >check_circle</span>
-          <span
-            v-else-if="hasChildren(c)"
-            class="absolute top-1.5 right-1.5 material-symbols-outlined text-[15px] text-muted"
-          >chevron_right</span>
-        </button>
-        <div v-if="!topCategories.length" class="col-span-4 text-xs text-muted py-6 text-center font-body">
+            <div class="flex items-center justify-between mb-1.5 px-0.5">
+              <span class="text-[11px] text-muted font-body">{{ expandedParent.name }} · 子分类</span>
+              <span class="material-symbols-outlined text-[14px] text-faint">subdirectory_arrow_right</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                class="hc-chip"
+                :class="categoryId === expandedParent.id ? 'hc-chip--on' : ''"
+                @click="selectCategory(expandedParent)"
+              >「{{ expandedParent.name }}」本身</button>
+              <button
+                v-for="ch in expandedParent.children"
+                :key="ch.id"
+                class="hc-chip"
+                :class="categoryId === ch.id ? 'hc-chip--on' : ''"
+                @click="selectCategory(ch)"
+              >{{ ch.name }}</button>
+            </div>
+          </div>
+        </template>
+
+        <div v-if="!topCategories.length" class="text-xs text-muted py-6 text-center font-body">
           暂无分类
           <button class="block mx-auto mt-2 text-primary" @click="loadCategories">重新加载分类</button>
-        </div>
-      </div>
-
-      <!-- 子分类 -->
-      <div v-if="drillParent" class="mt-3">
-        <div class="text-[11px] text-muted font-body mb-1.5">{{ drillParent.name }} 子分类</div>
-        <div class="flex flex-wrap gap-1.5">
-          <button
-            class="hc-chip"
-            :class="categoryId === drillParent.id ? 'hc-chip--on' : ''"
-            @click="selectCategory(drillParent)"
-          >直接用「{{ drillParent.name }}」</button>
-          <button
-            v-for="ch in drillParent.children"
-            :key="ch.id"
-            class="hc-chip"
-            :class="categoryId === ch.id ? 'hc-chip--on' : ''"
-            @click="selectCategory(ch)"
-          >{{ ch.name }}</button>
         </div>
       </div>
 
@@ -259,18 +280,20 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { financeCopy, financeEditing, bumpFinanceVersion } from '@/store/finance'
 import { PAY_METHOD_OPTIONS, pad2, payMethodLabel } from '@/utils/finance'
+import { txSource } from '@/utils/txSource'
 import { useDismissable } from '@/composables/useDismissable'
 
 defineOptions({ name: 'FinanceAddView' })
 
 const router = useRouter()
 const editing = financeEditing.value
+const editingSource = txSource(editing)
 const copySource = financeCopy.value
 
 const keyRow1 = ['7', '8', '9']
@@ -293,7 +316,7 @@ const tags = ref('')
 const currency = ref('CNY')
 const fxRate = ref('')
 const payMethod = ref('')
-const drillParent = ref(null)
+const expandedParent = ref(null)
 const moreOpen = ref(false)
 // 「补充信息」Sheet：系统返回手势优先关闭浮层
 useDismissable(() => moreOpen.value, () => { moreOpen.value = false })
@@ -315,6 +338,14 @@ const accountName = computed(() => {
 })
 
 const topCategories = computed(() => categories.value.filter((c) => c.type === type.value))
+// 每行 4 个：子分类面板按行插入，点击父分类时直接挤开下一排
+const categoryRows = computed(() => {
+  const rows = []
+  for (let i = 0; i < topCategories.value.length; i += 4) {
+    rows.push(topCategories.value.slice(i, i + 4))
+  }
+  return rows
+})
 
 const flatCategories = computed(() => {
   const out = []
@@ -379,16 +410,16 @@ function defaultCategory(t) {
 function syncDrill() {
   const c = selectedCategory.value
   if (c && c.parent_id) {
-    drillParent.value = topCategories.value.find((x) => x.id === c.parent_id) || null
+    expandedParent.value = topCategories.value.find((x) => x.id === c.parent_id) || null
   } else {
-    drillParent.value = null
+    expandedParent.value = null
   }
 }
 
 function setType(t) {
   if (type.value === t) return
   type.value = t
-  drillParent.value = null
+  expandedParent.value = null
   categoryId.value = defaultCategory(t)
   error.value = ''
 }
@@ -396,7 +427,19 @@ function setType(t) {
 function chooseCategory(c) {
   categoryId.value = c.id
   error.value = ''
-  drillParent.value = hasChildren(c) ? c : null
+  if (!hasChildren(c)) {
+    expandedParent.value = null
+    return
+  }
+  // 再次点击已展开的分类则收起；否则就地展开到当前行下方
+  expandedParent.value = expandedParent.value && expandedParent.value.id === c.id ? null : c
+  // 点击行贴近可视区底部时，保证展开的子分类面板可见
+  if (expandedParent.value) {
+    nextTick(() => {
+      const el = document.querySelector('[data-subcat-panel]')
+      if (el) el.scrollIntoView({ block: 'nearest' })
+    })
+  }
 }
 
 function selectCategory(c) {
@@ -606,7 +649,7 @@ function applyCandidate(c) {
   if (c.note) note.value = c.note
   if (c.tags) tags.value = c.tags
   if (c.occurred_at) date.value = String(c.occurred_at).slice(0, 10)
-  drillParent.value = null
+  expandedParent.value = null
   error.value = ''
   candidates.value = []
 }
@@ -811,6 +854,9 @@ onBeforeUnmount(() => {
   font-family: var(--font-body);
   transition: background-color .18s, color .18s, box-shadow .18s;
 }
+/* 选中态颜色放在按钮上，图标节点不参与动态 class 补丁，避免图标被重建 */
+.hc-type__icon { color: inherit; }
+.hc-type--on .hc-type__icon { color: rgb(var(--c-primary)); }
 
 .hc-chip {
   height: 32px;

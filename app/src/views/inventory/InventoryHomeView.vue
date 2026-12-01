@@ -77,7 +77,15 @@
                   :class="{ 'hc-ticker__row--dup': i >= tickerBase.length }"
                 >
                   <div class="min-w-0 flex-1">
-                    <div class="hc-ticker__title">{{ hcTitle(tx) }}</div>
+                    <div class="hc-ticker__title">
+                      <span
+                        v-if="txSource(tx)"
+                        class="hc-ticker__tag"
+                        :class="txSource(tx).cls"
+                        :title="txSource(tx).hint"
+                      >{{ txSource(tx).label }}</span>
+                      <span class="hc-ticker__title-text">{{ hcTitle(tx) }}</span>
+                    </div>
                     <div class="hc-ticker__meta">{{ hcSub(tx) }}</div>
                   </div>
                   <span class="hc-ticker__amount">{{ amountText(tx) }}</span>
@@ -214,6 +222,7 @@ import { financeMonth, shiftFinanceMonth } from '@/store/finance'
 import { money, monthText, pad2, shortMoney } from '@/utils/finance'
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
 import { pageItems } from '@/utils/listPayload'
+import { txSource } from '@/utils/txSource'
 
 const router = useRouter()
 
@@ -553,13 +562,30 @@ onBeforeUnmount(teardownViewportFit)
   gap: 8px;
 }
 .hc-ticker__title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   line-height: 1.25;
   font-family: var(--font-body);
   color: rgb(var(--c-on-surface) / .78);
+  min-width: 0;
+}
+.hc-ticker__title-text {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.hc-ticker__tag {
+  flex-shrink: 0;
+  height: 14px;
+  line-height: 14px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  font-size: 9px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 .hc-ticker__meta {
   margin-top: 1px;

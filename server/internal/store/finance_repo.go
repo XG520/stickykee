@@ -29,15 +29,21 @@ type FinAccount struct {
 }
 
 // FinCategory 收支分类；一级分类带 children。
+// 统一分类体系：同一份分类同时服务记账、库存、计划三个模块，
+// 通过 ModuleXxx 开关控制其在各模块中的可见性。
 type FinCategory struct {
-	ID            int64         `json:"id"`
-	Name          string        `json:"name"`
-	Type          string        `json:"type"`
-	ParentID      int64         `json:"parent_id"`
-	Icon          string        `json:"icon"`
-	Sort          int           `json:"sort"`
-	MonthlyBudget int64         `json:"monthly_budget"`
-	Children      []FinCategory `json:"children,omitempty"`
+	ID              int64         `json:"id"`
+	Name            string        `json:"name"`
+	Type            string        `json:"type"`
+	ParentID        int64         `json:"parent_id"`
+	Icon            string        `json:"icon"`
+	Sort            int           `json:"sort"`
+	MonthlyBudget   int64         `json:"monthly_budget"`
+	ModuleFinance   bool          `json:"module_finance"`
+	ModuleInventory bool          `json:"module_inventory"`
+	ModulePlan      bool          `json:"module_plan"`
+	Usage           int           `json:"usage"`
+	Children        []FinCategory `json:"children,omitempty"`
 }
 
 // FinTransaction 交易流水（金额单位为分）。
@@ -78,13 +84,17 @@ type FinAccountInput struct {
 }
 
 // FinCategoryInput 分类新建/编辑入参。
+// 模块开关使用指针：新建时缺省为「记账/计划可见、库存不可见」；编辑时缺省保留原值。
 type FinCategoryInput struct {
-	Name          string `json:"name"`
-	Type          string `json:"type"`
-	ParentID      int64  `json:"parent_id"`
-	Icon          string `json:"icon"`
-	Sort          int    `json:"sort"`
-	MonthlyBudget int64  `json:"monthly_budget"`
+	Name            string `json:"name"`
+	Type            string `json:"type"`
+	ParentID        int64  `json:"parent_id"`
+	Icon            string `json:"icon"`
+	Sort            int    `json:"sort"`
+	MonthlyBudget   int64  `json:"monthly_budget"`
+	ModuleFinance   *bool  `json:"module_finance"`
+	ModuleInventory *bool  `json:"module_inventory"`
+	ModulePlan      *bool  `json:"module_plan"`
 }
 
 // FinTransactionInput 记账/改账入参。
@@ -301,13 +311,19 @@ func (r *FinanceRepo) ensureDefaults(ctx context.Context, instanceID int64) erro
 // insertMissingCategory 仅在该名称的顶层分类不存在时插入。
 // 语句级 NOT EXISTS 让并发加载账户/分类时也不会生成重复分类。
 func (r *FinanceRepo) insertMissingCategory(ctx context.Context, instanceID int64, typ string, c seedCategory, sort int) error {
+	// 记账/计划默认可见；库存仅实物相关支出默认可见，避免旅游、餐饮等非实物分类混入库存。
+	inventory := 0
+	if typ == "expense" && inventoryPhysicalExpenseNames[c.name] {
+		inventory = 1
+	}
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO fin_categories(instance_id, name, type, icon, sort)
-		 SELECT ?,?,?,?,? WHERE NOT EXISTS (
+		`INSERT INTO fin_categories(instance_id, name, type, icon, sort,
+			module_finance, module_inventory, module_plan)
+		 SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (
 		   SELECT 1 FROM fin_categories
 		   WHERE instance_id=? AND type=? AND name=? AND parent_id=0
 		 )`,
-		instanceID, c.name, typ, c.icon, sort,
+		instanceID, c.name, typ, c.icon, sort, 1, inventory, 1,
 		instanceID, typ, c.name)
 	return err
 }
@@ -465,19 +481,43 @@ func (r *FinanceRepo) DeleteAccount(ctx context.Context, instanceID, id int64) (
 	return false, nil
 }
 
-// ── 分类 ──────────────────────────────────────────────────────────
+// ── 分类（统一分类体系：记账 / 库存 / 计划共用） ────────────────────
 
-// ListCategories 返回分类树（type 为空时返回全部）。
-func (r *FinanceRepo) ListCategories(ctx context.Context, instanceID int64, typ string) ([]FinCategory, error) {
+const finCategoryCols = `id, name, type, parent_id, icon, sort, monthly_budget,
+	module_finance, module_inventory, module_plan`
+
+func scanFinCategory(row interface{ Scan(...any) error }) (FinCategory, error) {
+	var c FinCategory
+	var mf, mi, mp int
+	err := row.Scan(&c.ID, &c.Name, &c.Type, &c.ParentID, &c.Icon, &c.Sort,
+		&c.MonthlyBudget, &mf, &mi, &mp)
+	c.ModuleFinance = mf != 0
+	c.ModuleInventory = mi != 0
+	c.ModulePlan = mp != 0
+	return c, err
+}
+
+// ListCategories 返回分类树（type 为空时返回全部；module 非空时只返回该模块可见的分类）。
+func (r *FinanceRepo) ListCategories(ctx context.Context, instanceID int64, typ, module string) ([]FinCategory, error) {
 	if err := r.ensureDefaults(ctx, instanceID); err != nil {
 		return nil, err
 	}
-	q := `SELECT id, name, type, parent_id, icon, sort, monthly_budget
-		FROM fin_categories WHERE instance_id=?`
+	if err := EnsureCategorySystem(ctx, r.db, instanceID); err != nil {
+		return nil, err
+	}
+	q := `SELECT ` + finCategoryCols + ` FROM fin_categories WHERE instance_id=?`
 	args := []any{instanceID}
 	if typ != "" {
 		q += ` AND type=?`
 		args = append(args, typ)
+	}
+	switch module {
+	case "finance":
+		q += ` AND module_finance=1`
+	case "inventory":
+		q += ` AND module_inventory=1`
+	case "plan":
+		q += ` AND module_plan=1`
 	}
 	q += ` ORDER BY sort, id`
 	rows, err := r.db.QueryContext(ctx, q, args...)
@@ -487,8 +527,8 @@ func (r *FinanceRepo) ListCategories(ctx context.Context, instanceID int64, typ 
 	defer rows.Close()
 	var all []FinCategory
 	for rows.Next() {
-		var c FinCategory
-		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.ParentID, &c.Icon, &c.Sort, &c.MonthlyBudget); err != nil {
+		c, err := scanFinCategory(rows)
+		if err != nil {
 			return nil, err
 		}
 		all = append(all, c)
@@ -496,35 +536,78 @@ func (r *FinanceRepo) ListCategories(ctx context.Context, instanceID int64, typ 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	children := map[int64][]FinCategory{}
-	roots := []FinCategory{}
-	for _, c := range all {
-		if c.ParentID == 0 {
-			roots = append(roots, c)
-		} else {
-			children[c.ParentID] = append(children[c.ParentID], c)
-		}
+	usage, err := r.categoryUsage(ctx, instanceID)
+	if err != nil {
+		return nil, err
 	}
-	for i := range roots {
-		if ch, ok := children[roots[i].ID]; ok {
-			roots[i].Children = ch
-		} else {
-			roots[i].Children = []FinCategory{}
-		}
+	for i := range all {
+		all[i].Usage = usage[all[i].ID]
 	}
-	return roots, nil
+	return buildCategoryTree(all), nil
+}
+
+// categoryUsage 汇总各分类被业务数据引用的次数（记账流水/周期账单/预算/库存物品）。
+func (r *FinanceRepo) categoryUsage(ctx context.Context, instanceID int64) (map[int64]int, error) {
+	out := map[int64]int{}
+	queries := []string{
+		`SELECT category_id, COUNT(1) FROM fin_transactions
+			WHERE instance_id=? AND deleted_at='' AND category_id>0 GROUP BY category_id`,
+		`SELECT category_id, COUNT(1) FROM fin_recurring
+			WHERE instance_id=? AND category_id>0 GROUP BY category_id`,
+		`SELECT category_id, COUNT(1) FROM fin_budgets
+			WHERE instance_id=? AND category_id>0 GROUP BY category_id`,
+		`SELECT category_id, COUNT(1) FROM inventory_items
+			WHERE instance_id=? AND category_id>0 GROUP BY category_id`,
+	}
+	for _, q := range queries {
+		rows, err := r.db.QueryContext(ctx, q, instanceID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var n int
+			if err := rows.Scan(&id, &n); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] += n
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
 }
 
 func (r *FinanceRepo) getCategory(ctx context.Context, instanceID, id int64) (FinCategory, error) {
-	var c FinCategory
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, name, type, parent_id, icon, sort, monthly_budget
-		 FROM fin_categories WHERE id=? AND instance_id=?`, id, instanceID).
-		Scan(&c.ID, &c.Name, &c.Type, &c.ParentID, &c.Icon, &c.Sort, &c.MonthlyBudget)
+	row := r.db.QueryRowContext(ctx,
+		`SELECT `+finCategoryCols+` FROM fin_categories WHERE id=? AND instance_id=?`, id, instanceID)
+	c, err := scanFinCategory(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return FinCategory{}, ErrNotFound
 	}
 	return c, err
+}
+
+// resolveCategoryFlags 计算新建/编辑时最终生效的三模块开关。
+// 未显式传入时：编辑沿用原值，新建默认「记账/计划可见、库存不可见」，子分类继承父分类。
+func resolveCategoryFlags(in *FinCategoryInput, base FinCategory) {
+	mf, mi, mp := base.ModuleFinance, base.ModuleInventory, base.ModulePlan
+	if in.ModuleFinance != nil {
+		mf = *in.ModuleFinance
+	}
+	if in.ModuleInventory != nil {
+		mi = *in.ModuleInventory
+	}
+	if in.ModulePlan != nil {
+		mp = *in.ModulePlan
+	}
+	in.ModuleFinance = &mf
+	in.ModuleInventory = &mi
+	in.ModulePlan = &mp
 }
 
 // CreateCategory 新增分类。
@@ -536,17 +619,26 @@ func (r *FinanceRepo) CreateCategory(ctx context.Context, instanceID int64, in F
 	if in.Type != "income" {
 		in.Type = "expense"
 	}
+	// 新建默认值：记账/计划可见，库存不可见
+	base := FinCategory{ModuleFinance: true, ModuleInventory: false, ModulePlan: true}
 	if in.ParentID > 0 {
 		parent, err := r.getCategory(ctx, instanceID, in.ParentID)
 		if err != nil {
 			return FinCategory{}, errors.New("上级分类不存在")
 		}
 		in.Type = parent.Type
+		base = parent
 	}
+	if err := r.ensureUniqueName(ctx, instanceID, 0, in.Type, in.ParentID, in.Name); err != nil {
+		return FinCategory{}, err
+	}
+	resolveCategoryFlags(&in, base)
 	res, err := r.db.ExecContext(ctx,
-		`INSERT INTO fin_categories(instance_id, name, type, parent_id, icon, sort, monthly_budget)
-		 VALUES(?,?,?,?,?,?,?)`,
-		instanceID, in.Name, in.Type, in.ParentID, in.Icon, in.Sort, in.MonthlyBudget)
+		`INSERT INTO fin_categories(instance_id, name, type, parent_id, icon, sort, monthly_budget,
+			module_finance, module_inventory, module_plan)
+		 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		instanceID, in.Name, in.Type, in.ParentID, in.Icon, in.Sort, in.MonthlyBudget,
+		boolInt(*in.ModuleFinance), boolInt(*in.ModuleInventory), boolInt(*in.ModulePlan))
 	if err != nil {
 		return FinCategory{}, err
 	}
@@ -554,7 +646,7 @@ func (r *FinanceRepo) CreateCategory(ctx context.Context, instanceID int64, in F
 	return r.getCategory(ctx, instanceID, id)
 }
 
-// UpdateCategory 编辑分类。
+// UpdateCategory 编辑分类（含三模块可见性）。
 func (r *FinanceRepo) UpdateCategory(ctx context.Context, instanceID, id int64, in FinCategoryInput) (FinCategory, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
@@ -566,27 +658,117 @@ func (r *FinanceRepo) UpdateCategory(ctx context.Context, instanceID, id int64, 
 	if in.ParentID == id {
 		return FinCategory{}, errors.New("上级分类不能是自己")
 	}
+	current, err := r.getCategory(ctx, instanceID, id)
+	if err != nil {
+		return FinCategory{}, err
+	}
 	if in.ParentID > 0 {
 		parent, err := r.getCategory(ctx, instanceID, in.ParentID)
 		if err != nil {
 			return FinCategory{}, errors.New("上级分类不存在")
 		}
+		if err := r.ensureNoCycle(ctx, instanceID, id, in.ParentID); err != nil {
+			return FinCategory{}, err
+		}
 		in.Type = parent.Type
 	}
+	if err := r.ensureUniqueName(ctx, instanceID, id, in.Type, in.ParentID, in.Name); err != nil {
+		return FinCategory{}, err
+	}
+	resolveCategoryFlags(&in, current)
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE fin_categories SET name=?, type=?, parent_id=?, icon=?, sort=?, monthly_budget=?
+		`UPDATE fin_categories SET name=?, type=?, parent_id=?, icon=?, sort=?, monthly_budget=?,
+			module_finance=?, module_inventory=?, module_plan=?
 		 WHERE id=? AND instance_id=?`,
-		in.Name, in.Type, in.ParentID, in.Icon, in.Sort, in.MonthlyBudget, id, instanceID)
+		in.Name, in.Type, in.ParentID, in.Icon, in.Sort, in.MonthlyBudget,
+		boolInt(*in.ModuleFinance), boolInt(*in.ModuleInventory), boolInt(*in.ModulePlan),
+		id, instanceID)
 	if err != nil {
 		return FinCategory{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return FinCategory{}, ErrNotFound
 	}
+	// 一级分类的模块开关变化时同步到子分类，避免子分类失去可见父级而“消失”。
+	if in.ParentID == 0 {
+		for _, m := range []struct {
+			col    string
+			now    bool
+			before bool
+		}{
+			{"module_finance", *in.ModuleFinance, current.ModuleFinance},
+			{"module_inventory", *in.ModuleInventory, current.ModuleInventory},
+			{"module_plan", *in.ModulePlan, current.ModulePlan},
+		} {
+			if m.now == m.before {
+				continue
+			}
+			if _, err := r.db.ExecContext(ctx,
+				`UPDATE fin_categories SET `+m.col+`=? WHERE instance_id=? AND parent_id=?`,
+				boolInt(m.now), instanceID, id); err != nil {
+				return FinCategory{}, err
+			}
+		}
+	}
+	// 分类改名后同步库存物品上的冗余名称，保证三个模块展示一致。
+	if current.Name != in.Name {
+		if _, err := r.db.ExecContext(ctx,
+			`UPDATE inventory_items SET category=? WHERE instance_id=? AND category_id=?`,
+			in.Name, instanceID, id); err != nil {
+			return FinCategory{}, err
+		}
+		// 仅当没有其他同名分类时才同步未回填 ID 的历史物品，
+		// 避免同名分类并存时把物品误挂到别的分类上。
+		var sameName int
+		if err := r.db.QueryRowContext(ctx,
+			`SELECT COUNT(1) FROM fin_categories WHERE instance_id=? AND name=? AND id<>?`,
+			instanceID, current.Name, id).Scan(&sameName); err != nil {
+			return FinCategory{}, err
+		}
+		if sameName == 0 {
+			if _, err := r.db.ExecContext(ctx,
+				`UPDATE inventory_items SET category=? WHERE instance_id=? AND category_id=0 AND category=?`,
+				in.Name, instanceID, current.Name); err != nil {
+				return FinCategory{}, err
+			}
+		}
+	}
 	return r.getCategory(ctx, instanceID, id)
 }
 
-// DeleteCategory 删除分类（有子分类或被流水引用时拒绝）。
+// ensureUniqueName 保证同一实例、同一收支类型、同一层级下分类名称唯一，统一命名规范。
+func (r *FinanceRepo) ensureUniqueName(ctx context.Context, instanceID, excludeID int64, typ string, parentID int64, name string) error {
+	var n int
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM fin_categories
+		 WHERE instance_id=? AND type=? AND parent_id=? AND name=? AND id<>?`,
+		instanceID, typ, parentID, name, excludeID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return errors.New("同层级已存在同名分类")
+	}
+	return nil
+}
+
+// ensureNoCycle 防止把分类挂到自己的后代下面形成环。
+func (r *FinanceRepo) ensureNoCycle(ctx context.Context, instanceID, id, parentID int64) error {
+	cur := parentID
+	for cur > 0 {
+		if cur == id {
+			return errors.New("上级分类不能是自己的子分类")
+		}
+		var next int64
+		if err := r.db.QueryRowContext(ctx,
+			`SELECT parent_id FROM fin_categories WHERE id=? AND instance_id=?`, cur, instanceID).Scan(&next); err != nil {
+			return nil
+		}
+		cur = next
+	}
+	return nil
+}
+
+// DeleteCategory 删除分类：存在子分类或被任一模块业务数据引用时拒绝，避免关联异常。
 func (r *FinanceRepo) DeleteCategory(ctx context.Context, instanceID, id int64) error {
 	var children int
 	if err := r.db.QueryRowContext(ctx,
@@ -595,16 +777,28 @@ func (r *FinanceRepo) DeleteCategory(ctx context.Context, instanceID, id int64) 
 		return err
 	}
 	if children > 0 {
-		return errors.New("请先删除子分类")
+		return errors.New("请先删除或迁移子分类")
 	}
-	var used int
-	if err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(1) FROM fin_transactions WHERE instance_id=? AND category_id=?`,
-		instanceID, id).Scan(&used); err != nil {
+	usage, err := r.categoryUsage(ctx, instanceID)
+	if err != nil {
 		return err
 	}
-	if used > 0 {
-		return errors.New("该分类已被流水使用，无法删除")
+	if n := usage[id]; n > 0 {
+		return fmt.Errorf("该分类已被 %d 条业务数据使用，无法删除；请先迁移到其他分类", n)
+	}
+	// 兼容历史库存数据：未回填 category_id 的物品按名称关联分类
+	cat, err := r.getCategory(ctx, instanceID, id)
+	if err != nil {
+		return err
+	}
+	var legacy int
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM inventory_items WHERE instance_id=? AND category_id=0 AND category=?`,
+		instanceID, cat.Name).Scan(&legacy); err != nil {
+		return err
+	}
+	if legacy > 0 {
+		return fmt.Errorf("该分类仍被 %d 件库存物品使用，无法删除；请先迁移到其他分类", legacy)
 	}
 	res, err := r.db.ExecContext(ctx, `DELETE FROM fin_categories WHERE id=? AND instance_id=?`, id, instanceID)
 	if err != nil {
@@ -615,6 +809,97 @@ func (r *FinanceRepo) DeleteCategory(ctx context.Context, instanceID, id int64) 
 	}
 	return nil
 }
+
+// MigrateCategory 把某分类下的业务数据批量迁移到目标分类，可选迁移后删除源分类。
+func (r *FinanceRepo) MigrateCategory(ctx context.Context, instanceID, fromID, toID int64, deleteSource bool) (map[string]int64, error) {
+	if fromID == toID {
+		return nil, errors.New("源分类与目标分类不能相同")
+	}
+	src, err := r.getCategory(ctx, instanceID, fromID)
+	if err != nil {
+		return nil, errors.New("源分类不存在")
+	}
+	dst, err := r.getCategory(ctx, instanceID, toID)
+	if err != nil {
+		return nil, errors.New("目标分类不存在")
+	}
+	if err := r.ensureNoCycle(ctx, instanceID, fromID, toID); err != nil {
+		return nil, errors.New("不能迁移到自己的子分类")
+	}
+	// 目标与源类型不同时，流水类型会失真，直接拒绝。
+	if src.Type != dst.Type {
+		return nil, errors.New("只能迁移到相同收支类型的分类")
+	}
+	var moved = map[string]int64{}
+	// 先做删除前置校验，避免已改动数据后再回滚（回滚虽安全，但失败要尽早）。
+	if deleteSource {
+		var children int
+		if err := r.db.QueryRowContext(ctx,
+			`SELECT COUNT(1) FROM fin_categories WHERE instance_id=? AND parent_id=?`,
+			instanceID, fromID).Scan(&children); err != nil {
+			return nil, err
+		}
+		if children > 0 {
+			return nil, errors.New("源分类仍有子分类，请先处理子分类")
+		}
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	// 记账流水、周期账单直接改挂到目标分类（历史数据只增不删）。
+	for _, st := range []struct{ key, q string }{
+		{"transactions", `UPDATE fin_transactions SET category_id=? WHERE instance_id=? AND category_id=?`},
+		{"recurring", `UPDATE fin_recurring SET category_id=? WHERE instance_id=? AND category_id=?`},
+	} {
+		res, e := tx.ExecContext(ctx, st.q, toID, instanceID, fromID)
+		if e != nil {
+			return nil, e
+		}
+		n, _ := res.RowsAffected()
+		moved[st.key] = n
+	}
+	// 预算受 UNIQUE(instance_id, month, category_id) 约束：
+	// 目标分类同月已有预算时保留目标值，仅清理源分类的重复行，绝不覆盖用户已设预算。
+	res, err := tx.ExecContext(ctx,
+		`DELETE FROM fin_budgets WHERE instance_id=? AND category_id=? AND month IN (
+			SELECT month FROM fin_budgets WHERE instance_id=? AND category_id=?)`,
+		instanceID, fromID, instanceID, toID)
+	if err != nil {
+		return nil, err
+	}
+	conflicted, _ := res.RowsAffected()
+	res, err = tx.ExecContext(ctx,
+		`UPDATE fin_budgets SET category_id=? WHERE instance_id=? AND category_id=?`,
+		toID, instanceID, fromID)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	moved["budgets"] = n
+	moved["budgets_merged"] = conflicted
+	// 库存物品同时更新关联 ID 与冗余名称，兼容尚未回填 ID 的历史数据。
+	res, err = tx.ExecContext(ctx,
+		`UPDATE inventory_items SET category_id=?, category=?
+		 WHERE instance_id=? AND (category_id=? OR (category_id=0 AND category=?))`,
+		toID, dst.Name, instanceID, fromID, src.Name)
+	if err != nil {
+		return nil, err
+	}
+	n, _ = res.RowsAffected()
+	moved["inventory"] = n
+	if deleteSource {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM fin_categories WHERE id=? AND instance_id=?`, fromID, instanceID); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return moved, nil
+}
+
 
 // ── 流水 ──────────────────────────────────────────────────────────
 

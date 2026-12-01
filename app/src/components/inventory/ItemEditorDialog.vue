@@ -179,7 +179,8 @@
     <CategoryPickerDialog
       v-model="categoryOpen"
       :value="form.category"
-      @select="form.category = $event"
+      :value-id="form.category_id"
+      @select="onPickCategory"
     />
   </div>
 </template>
@@ -205,6 +206,7 @@ const emit = defineEmits(['update:modelValue', 'saved'])
 const emptyForm = () => ({
   name: '',
   category: '',
+  category_id: 0,
   unit: '件',
   barcode: '',
   min_quantity: 0,
@@ -284,6 +286,7 @@ function reset() {
     Object.assign(form, {
       name: props.item.name || '',
       category: props.item.category || '',
+      category_id: props.item.category_id || 0,
       unit: props.item.unit || '件',
       barcode: props.item.barcode || '',
       min_quantity: props.item.min_quantity || 0,
@@ -293,6 +296,7 @@ function reset() {
   } else if (props.initial) {
     form.name = props.initial.name || ''
     form.category = props.initial.category || ''
+    form.category_id = props.initial.category_id || 0
     form.unit = props.initial.unit || '件'
     form.barcode = props.initial.barcode || ''
   } else if (props.initialBarcode) {
@@ -311,8 +315,15 @@ watch(() => props.initial, (v) => {
   if (!v || !props.modelValue || props.item) return
   if (!form.name.trim() && v.name) form.name = v.name
   if (!form.category && v.category) form.category = v.category
+  if (!form.category_id && v.category_id) form.category_id = v.category_id
   if (!form.unit && v.unit) form.unit = v.unit
 })
+
+// 分类选择器返回 {id, name}（不分类时均为空），同时写入 ID 与名称保持双向一致
+function onPickCategory(cat) {
+  form.category_id = Number(cat?.id || 0)
+  form.category = cat?.name || ''
+}
 
 function close() {
   releasePreview()
@@ -334,6 +345,7 @@ async function save() {
     name: form.name.trim(),
     barcode: form.barcode.trim(),
     category: form.category,
+    category_id: Number(form.category_id) || 0,
     unit: form.unit || '件',
     min_quantity: Number(form.min_quantity) || 0,
     after_open_days: Number(form.after_open_days) || 0,

@@ -159,7 +159,8 @@ func (h *Finance) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 
 // ── 分类 ──────────────────────────────────────────────────────────
 
-// ListCategories GET /finance/categories?type=
+// ListCategories GET /finance/categories?type=&module=
+// module 取 finance/inventory/plan 时仅返回该模块可见的分类；缺省返回全部。
 func (h *Finance) ListCategories(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.active(w, r)
 	if !ok {
@@ -169,7 +170,11 @@ func (h *Finance) ListCategories(w http.ResponseWriter, r *http.Request) {
 	if typ != "income" && typ != "expense" {
 		typ = ""
 	}
-	list, err := h.repo.ListCategories(r.Context(), id, typ)
+	module := r.URL.Query().Get("module")
+	if module != "finance" && module != "inventory" && module != "plan" {
+		module = ""
+	}
+	list, err := h.repo.ListCategories(r.Context(), id, typ, module)
 	if err != nil {
 		WriteErr(w, 500, "internal", err.Error())
 		return
@@ -236,6 +241,35 @@ func (h *Finance) DeleteCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, true)
+}
+
+// MigrateCategory POST /finance/categories/{id}/migrate
+// 把该分类下的记账流水/周期账单/预算/库存物品批量迁移到目标分类，可选迁移后删除源分类。
+func (h *Finance) MigrateCategory(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.active(w, r)
+	if !ok {
+		return
+	}
+	cid, ok := finID(r, "id")
+	if !ok {
+		WriteErr(w, 404, "not_found", "分类不存在")
+		return
+	}
+	var p struct {
+		ToID         int64 `json:"to_id"`
+		DeleteSource bool  `json:"delete_source"`
+	}
+	if err := DecodeBody(r, &p); err != nil || p.ToID <= 0 {
+		WriteErr(w, 400, "bad_request", "请选择目标分类")
+		return
+	}
+	moved, err := h.repo.MigrateCategory(r.Context(), id, cid, p.ToID, p.DeleteSource)
+	if err != nil {
+		finErr(w, err)
+		return
+	}
+	h.changed(id)
+	WriteJSON(w, 200, map[string]any{"moved": moved})
 }
 
 // ── 流水 ──────────────────────────────────────────────────────────
@@ -887,7 +921,7 @@ func (h *Finance) Recognize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var names []string
-	if list, err := h.repo.ListCategories(r.Context(), id, "expense"); err == nil {
+	if list, err := h.repo.ListCategories(r.Context(), id, "expense", "finance"); err == nil {
 		for _, c := range list {
 			names = append(names, c.Name)
 		}

@@ -220,6 +220,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			// 库存 / 食品库（P1：位置、物品、批次、流水、统计）
 			r.Route("/inventory", func(r chi.Router) {
 				r.Get("/locations", inventory.ListLocations)
+				r.Get("/categories", inventory.ListCategories)
 				r.Post("/locations", inventory.CreateLocation)
 				r.Put("/locations/{id}", inventory.UpdateLocation)
 				r.Delete("/locations/{id}", inventory.DeleteLocation)
@@ -291,6 +292,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 					r.Post("/categories", finance.CreateCategory)
 					r.Put("/categories/{id}", finance.UpdateCategory)
 					r.Delete("/categories/{id}", finance.DeleteCategory)
+					r.Post("/categories/{id}/migrate", finance.MigrateCategory)
 
 					r.Post("/transactions", finance.CreateTransaction)
 					r.Put("/transactions/{id}", finance.UpdateTransaction)

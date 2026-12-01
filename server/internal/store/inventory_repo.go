@@ -42,6 +42,7 @@ type InventoryItem struct {
 	Name                 string           `json:"name"`
 	Barcode              string           `json:"barcode"`
 	Category             string           `json:"category"`
+	CategoryID           int64            `json:"category_id"`
 	Unit                 string           `json:"unit"`
 	ImagePath            string           `json:"image_path"`
 	DefaultShelfLifeDays int              `json:"default_shelf_life_days"`
@@ -77,6 +78,7 @@ type InventoryItemInput struct {
 	Name                 string  `json:"name"`
 	Barcode              string  `json:"barcode"`
 	Category             string  `json:"category"`
+	CategoryID           int64   `json:"category_id"`
 	Unit                 string  `json:"unit"`
 	ImagePath            string  `json:"image_path"`
 	DefaultShelfLifeDays int     `json:"default_shelf_life_days"`
@@ -234,12 +236,67 @@ func (r *InventoryRepo) DeleteLocation(ctx context.Context, instanceID, id int64
 
 // ── 物品 ──────────────────────────────────────────────────────────
 
-const itemCols = `id, name, barcode, category, unit, image_path, default_shelf_life_days,
+// ── 分类（统一分类体系：仅返回库存可见的分类） ─────────────────────
+
+// ListCategories 返回对库存模块可见的分类树（记账/计划的分类变更会实时同步到这里）。
+func (r *InventoryRepo) ListCategories(ctx context.Context, instanceID int64) ([]FinCategory, error) {
+	if err := EnsureCategorySystem(ctx, r.db, instanceID); err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+finCategoryCols+` FROM fin_categories
+		 WHERE instance_id=? AND module_inventory=1 ORDER BY sort, id`, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var all []FinCategory
+	for rows.Next() {
+		c, err := scanFinCategory(rows)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return buildCategoryTree(all), nil
+}
+
+// resolveItemCategory 把统一分类 ID 解析为名称，并校验其对库存模块可见。
+// currentID 为物品原有的分类 ID：若未更换分类，则即使该分类后来被关闭库存可见性也允许保留，
+// 避免因分类配置调整而无法编辑既有物品、破坏历史关联。
+func (r *InventoryRepo) resolveItemCategory(ctx context.Context, instanceID int64, in *InventoryItemInput, currentID int64) error {
+	in.Category = strings.TrimSpace(in.Category)
+	if in.CategoryID <= 0 {
+		in.CategoryID = 0
+		return nil
+	}
+	var name string
+	var inv int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT name, module_inventory FROM fin_categories WHERE id=? AND instance_id=?`,
+		in.CategoryID, instanceID).Scan(&name, &inv)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("分类不存在")
+	}
+	if err != nil {
+		return err
+	}
+	if inv == 0 && in.CategoryID != currentID {
+		return errors.New("该分类未对库存模块启用")
+	}
+	in.Category = name
+	return nil
+}
+
+const itemCols = `id, name, barcode, category, category_id, unit, image_path, default_shelf_life_days,
 	after_open_days, min_quantity, pack_size, pack_unit, tags, notes, created_by, created_at, updated_at`
 
 func scanItem(row interface{ Scan(...any) error }) (InventoryItem, error) {
 	var it InventoryItem
-	err := row.Scan(&it.ID, &it.Name, &it.Barcode, &it.Category, &it.Unit, &it.ImagePath,
+	err := row.Scan(&it.ID, &it.Name, &it.Barcode, &it.Category, &it.CategoryID, &it.Unit, &it.ImagePath,
 		&it.DefaultShelfLifeDays, &it.AfterOpenDays, &it.MinQuantity, &it.PackSize, &it.PackUnit,
 		&it.Tags, &it.Notes, &it.CreatedBy, &it.CreatedAt, &it.UpdatedAt)
 	return it, err
@@ -407,16 +464,19 @@ func (r *InventoryRepo) CreateItem(ctx context.Context, instanceID int64, in Inv
 	if in.PackSize <= 0 {
 		in.PackSize = 1
 	}
+	if err := r.resolveItemCategory(ctx, instanceID, &in, 0); err != nil {
+		return InventoryItem{}, err
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return InventoryItem{}, err
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO inventory_items(instance_id, name, barcode, category, unit, image_path,
+		`INSERT INTO inventory_items(instance_id, name, barcode, category, category_id, unit, image_path,
 			default_shelf_life_days, after_open_days, min_quantity, pack_size, pack_unit, tags, notes, created_by)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		instanceID, in.Name, in.Barcode, in.Category, in.Unit, in.ImagePath,
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		instanceID, in.Name, in.Barcode, in.Category, in.CategoryID, in.Unit, in.ImagePath,
 		in.DefaultShelfLifeDays, in.AfterOpenDays, in.MinQuantity, in.PackSize, in.PackUnit, in.Tags, in.Notes, user)
 	if err != nil {
 		return InventoryItem{}, err
@@ -460,11 +520,24 @@ func (r *InventoryRepo) UpdateItem(ctx context.Context, instanceID, id int64, in
 	if in.PackSize <= 0 {
 		in.PackSize = 1
 	}
+	// 读取原分类 ID，用于允许「不改分类」时保留既有（即使已被关闭库存可见）的关联。
+	var currentCategoryID int64
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT category_id FROM inventory_items WHERE id=? AND instance_id=?`,
+		id, instanceID).Scan(&currentCategoryID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return InventoryItem{}, ErrNotFound
+		}
+		return InventoryItem{}, err
+	}
+	if err := r.resolveItemCategory(ctx, instanceID, &in, currentCategoryID); err != nil {
+		return InventoryItem{}, err
+	}
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE inventory_items SET name=?, barcode=?, category=?, unit=?, image_path=?,
+		`UPDATE inventory_items SET name=?, barcode=?, category=?, category_id=?, unit=?, image_path=?,
 			default_shelf_life_days=?, after_open_days=?, min_quantity=?, pack_size=?, pack_unit=?, tags=?, notes=?,
 			updated_at=datetime('now') WHERE id=? AND instance_id=?`,
-		in.Name, in.Barcode, in.Category, in.Unit, in.ImagePath,
+		in.Name, in.Barcode, in.Category, in.CategoryID, in.Unit, in.ImagePath,
 		in.DefaultShelfLifeDays, in.AfterOpenDays, in.MinQuantity, in.PackSize, in.PackUnit, in.Tags, in.Notes,
 		id, instanceID)
 	if err != nil {
