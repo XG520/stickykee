@@ -8,7 +8,8 @@
     <h1 class="sr-only">户型图</h1>
   <!-- 高度必须是确定值：移动端也要给 h-*（仅 min-h 会让 h-full 百分比链失效，
        画布 holder 塌陷为 0 高 → 缩放控件锚到顶部压住工具条、画布不可见） -->
-  <div class="flex flex-col border border-border rounded-2xl overflow-hidden h-[calc(100dvh-12rem)] min-h-[24rem] lg:h-[calc(100vh-13rem)] lg:min-h-[26rem] bg-background/30">
+  <div class="flex flex-col border border-border rounded-2xl overflow-hidden h-[calc(100dvh-12rem)] min-h-[24rem] lg:h-[calc(100vh-13rem)] lg:min-h-[26rem] bg-background/30"
+    :style="apkLandscape ? { height: 'calc(100dvh - 4.5rem)', minHeight: '14rem' } : null">
     <!-- 工具栏 -->
     <FloorplanToolbar
       :view="view" @update:view="setView"
@@ -525,6 +526,7 @@ import EntityMoreInfo from '@/components/EntityMoreInfo.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { diveActive, diveFrom, diveExit, setDiveStage, diveStage } from '@/store'
 import { isApk } from '@/utils/serverConfig'
+import { orientation } from '@/utils/orientation'
 import { DIVE_CONFIG, EASE_OUT_CUBIC_CSS } from '@/utils/diveTimeline'
 import api from '@/api'
 import { store, entityStates, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
@@ -534,6 +536,9 @@ import { parseDoc, defaultFloor, placementFromDevice, snap, clamp, uid, snapWall
 import { toast } from '@/utils/browserCommands'
 
 // ================= 文档 =================
+// APK 横屏：底栏改为右侧竖栏，不再占用底部高度，画布只需让出顶部工具条，
+// 否则沿用竖屏的 12rem 预留会在矮视口下把画布压成溢出屏幕的高块。
+const apkLandscape = computed(() => isApk && orientation.landscape)
 // 纹理/材质下拉选项（key 为字符串，直接作为 UiSelect 的 value）
 const floorTextureOptions = FLOOR_TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const wallTextureOptions = WALL_TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))

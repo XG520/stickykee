@@ -12,6 +12,7 @@
         <div class="im-card-in drawer-sheet-panel absolute flex flex-col overflow-hidden bg-surface border border-border rounded-t-2xl rounded-b-none shadow-2xl
                        left-0 right-0 bottom-0 top-auto h-[78dvh]
                        sm:left-auto sm:right-4 sm:bottom-auto sm:top-[4.5rem] sm:w-[24rem] sm:h-[min(36rem,calc(100vh-6rem))] sm:rounded-2xl"
+          :style="apkLandscape ? { right: 'calc(80px + var(--sai-right))' } : null"
           @click.stop>
           <!-- 会话列表面板 -->
           <div :class="['flex-1 min-h-0 flex-col bg-surface-alt/60', listVisible ? 'flex' : 'hidden']">
@@ -463,11 +464,15 @@ import { dashboardCardCount, layoutKey, layoutKeyFor } from '@/utils/dashboard'
 import { getDeviceId } from '@/utils/device'
 import { getPrefs, putPrefs, invalidate } from '@/utils/prefs'
 import { isApk } from '@/utils/serverConfig'
+import { orientation } from '@/utils/orientation'
 import { VoiceRecorder, WavRecorder, NativeWavRecorder } from '@/utils/recorder'
 import { startCall } from '@/utils/call'
 import { openEnvelope, withCrypto } from '@/utils/crypto'
 import { useDismissable } from '@/composables/useDismissable'
 import UiSelect from '@/components/ui/UiSelect.vue'
+
+// APK 横屏：右侧是竖向底栏，消息浮窗向左让出竖栏宽度，避免遮住导航入口
+const apkLandscape = computed(() => isApk && orientation.landscape && orientation.wide)
 
 // ---- 对话代理选择（智家助手会话头部下拉）----
 const haAgents = ref([])

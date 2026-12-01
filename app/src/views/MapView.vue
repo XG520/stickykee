@@ -16,6 +16,7 @@
 import { nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ui } from '@/store'
 import HomeMap from '@/components/map/HomeMap.vue'
+import { orientation } from '@/utils/orientation'
 
 // 命名供 <keep-alive include> 缓存：切走再切回地图不重新加载
 defineOptions({ name: 'MapView' })
@@ -33,9 +34,15 @@ function measure() {
   const tab = document.querySelector('[data-hc-tabbar]')
   let height = 0
   if (tab && tab.offsetHeight > 0) {
-    // 用「地图顶边 → 标签栏顶边」的实际屏幕距离，而不是 innerHeight 相减：
-    // 部分 Android WebView 的 innerHeight 与实际可视高度不一致，会多减出一截留白。
-    height = Math.round(tab.getBoundingClientRect().top - rect.top)
+    if (tab.dataset.hcTabbar === 'rail') {
+      // APK 横屏：底栏是右侧竖栏，不占底部高度，地图直接贴到可视视口底部
+      const vh = window.visualViewport?.height || window.innerHeight
+      height = Math.round(vh - rect.top - 14)
+    } else {
+      // 用「地图顶边 → 标签栏顶边」的实际屏幕距离，而不是 innerHeight 相减：
+      // 部分 Android WebView 的 innerHeight 与实际可视高度不一致，会多减出一截留白。
+      height = Math.round(tab.getBoundingClientRect().top - rect.top)
+    }
   } else {
     // 无底栏（桌面端 / 沉浸收起）：贴到可视视口底部，留 14px 呼吸位
     const vh = window.visualViewport?.height || window.innerHeight
@@ -62,8 +69,8 @@ function settle() {
   settleTimer = setTimeout(measure, 360)
 }
 
-// 沉浸模式、仪表盘编辑态都会收起底部 Tab，可用高度随之变化
-watch([() => ui.immersive, () => ui.dashEditing], settle)
+// 沉浸模式、仪表盘编辑态、横竖屏切换都会改变可用高度
+watch([() => ui.immersive, () => ui.dashEditing, () => orientation.landscape], settle)
 
 onMounted(() => {
   measure()

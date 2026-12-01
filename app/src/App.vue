@@ -1,6 +1,7 @@
 <template>
   <!-- 根容器不设不透明白底：底色由 body 兜底（默认主题）或主题背景装饰层（body::before 固定层）提供 -->
-  <div class="min-h-screen text-on-background">
+  <div class="min-h-screen text-on-background"
+    :style="railPad ? { paddingRight: 'calc(64px + var(--sai-right))', paddingLeft: 'var(--sai-left)' } : null">
     <!-- 公开页（登录/注册）：无顶部导航与应用外壳 -->
     <router-view v-if="isPublic" v-slot="{ Component, route }">
       <transition name="fade" appear>
@@ -142,6 +143,7 @@ import { useAutoHide } from '@/composables/useAutoHide'
 import { checkApkUpdate, downloadAndInstallApk } from '@/utils/appUpdate'
 import { startFrontendUpdateGuard } from '@/utils/frontendUpdate'
 import { isApk } from '@/utils/serverConfig'
+import { orientation, startOrientationWatch } from '@/utils/orientation'
 
 // APK 更新提示：登录后自动检测一次（每会话），发现新版本弹窗提示一键更新
 const apkUpdate = ref(null) // { version } 或 null
@@ -172,6 +174,11 @@ let profilesTimer = 0
 const isPublic = computed(() => !!route.meta.public)
 // 账本子应用（/inventory/finance/*）自带 5 位底栏，隐藏全局底栏。
 const hideGlobalTab = computed(() => route.path.startsWith('/inventory/finance') || !!route.meta.hideGlobalTab)
+// APK 横屏：全局底栏 / 账本底栏都改为右侧竖栏，页面内容让出右侧宽度（沉浸模式与编辑态底栏收起时不占位）
+const financeTabRail = computed(() => isApk && orientation.landscape && orientation.compact
+  && route.path.startsWith('/inventory/finance'))
+const globalTabRail = computed(() => isApk && orientation.landscape && !hideGlobalTab.value && !ui.dashEditing)
+const railPad = computed(() => !!auth.user && !ui.immersive && (globalTabRail.value || financeTabRail.value))
 // 双指捏合/张开切全屏只对首页与户型图开放：
 // 地图页的双指手势属于高德地图缩放，不能被外层全屏手势截走（地图也不需要全屏）。
 const gestureFsPages = ['home', 'floorplan']
@@ -270,6 +277,7 @@ router.beforeEach(async (to, from) => {
 
 // 启动时先应用本地缓存外观（防闪烁），已登录刷新时再异步对齐后端权威值。
 onMounted(() => {
+  startOrientationWatch()
   loadAppearanceFromCache()
   restoreTheme()
   restoreTemplates()

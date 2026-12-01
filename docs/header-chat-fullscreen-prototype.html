@@ -3,27 +3,28 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>顶部栏整合 · 手势全屏 · 交互原型</title>
+<title>设备 × 场景 · 合并页原型</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400&family=Space+Grotesk:wght@400..700&family=Noto+Sans+SC:wght@300..700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400&family=Space+Grotesk:wght@400..700&family=Source+Sans+3:wght@300..700&family=Noto+Sans+SC:wght@300..700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..700,0..1,-50..200" rel="stylesheet" />
 <style>
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#0A0A0C;color:#E8E5DD;font-family:'Noto Sans SC',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 svg{display:block}
+.material-symbols-outlined{font-family:'Material Symbols Outlined';font-weight:normal;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;word-wrap:normal;font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24}
 
 .stage{max-width:1440px;margin:0 auto;padding:56px 32px 96px}
-.masthead{margin-bottom:40px}
+.masthead{margin-bottom:36px}
 .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#8A8986}
 .eyebrow::before{content:'';width:22px;height:1px;background:#F5A623}
 h1{margin:14px 0 10px;font-family:'Fraunces','Noto Sans SC',serif;font-size:44px;font-weight:500;letter-spacing:-.02em;line-height:1.12}
 h1 em{font-style:italic;color:#F5A623}
-.lede{margin:0;font-size:14px;line-height:1.75;color:#8A8986;max-width:720px}
+.lede{margin:0;font-size:14px;line-height:1.75;color:#8A8986;max-width:820px}
 
-/* ---------- 改动对比条 ---------- */
 .diff{display:flex;gap:14px;flex-wrap:wrap;margin:26px 0 38px}
-.diff-card{flex:1;min-width:280px;border:1px solid #26272C;border-radius:14px;padding:16px 18px;background:#121316}
+.diff-card{flex:1;min-width:300px;border:1px solid #26272C;border-radius:14px;padding:16px 18px;background:#121316}
 .diff-card h4{margin:0 0 12px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#6E6D69}
 .pill-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;border:1px solid #34353A;font-size:12px;color:#C9C6BE;background:#1A1B20}
@@ -32,8 +33,6 @@ h1 em{font-style:italic;color:#F5A623}
 .pill .dot{width:6px;height:6px;border-radius:50%;background:#E5484D}
 .pill .dot.green{background:#3FA37C}
 
-/* ---------- 手机 ---------- */
-/* 2×2 舞台：四个状态两行两列，避免 3+1 造成的右侧留白 */
 .board{display:grid;grid-template-columns:repeat(2,390px);gap:44px 56px;justify-content:center;align-items:start}
 .cell{display:flex;flex-direction:column;gap:12px}
 .cell-head{display:flex;align-items:baseline;gap:10px;padding:0 2px}
@@ -41,314 +40,267 @@ h1 em{font-style:italic;color:#F5A623}
 .cell-name{font-family:'Fraunces','Noto Sans SC',serif;font-size:17px;color:#F2F0EB}
 .cell-desc{font-size:12px;line-height:1.6;color:#7C7B76;padding:0 2px}
 
+/* ================= 手机（真实默认主题：深色） ================= */
 .phone{
   position:relative;width:390px;height:844px;border-radius:38px;overflow:hidden;
+  --bg:#0E0F12;--surface:#1E1F22;--surface-alt:#26272C;--surface-hover:#2F3036;
+  --on:#F2F0EB;--muted:#8A8986;--faint:#6E6D69;--border:#34353A;--on-primary:#0E0F12;
+  --primary:#F5A623;--success:#5EC4B0;--info:#6BA3D9;--warning:#E8A84C;--error:#E85D4C;
+  --appbar:#14151A;
   background:var(--bg);color:var(--on);
   box-shadow:0 0 0 1px #26272C,0 30px 60px rgba(0,0,0,.55);
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
-  transition:background-color .3s ease,color .3s ease;
+  font-family:'Source Sans 3','Noto Sans SC',sans-serif;
 }
-.phone[data-theme="light"]{
-  --bg:#FAF6EE;--surface:#FFFFFF;--surface-2:#F3ECDD;--surface-3:#EDE3CE;
-  --on:#241D13;--muted:#8A7A62;--faint:#B8A98F;--border:#E8DDC8;
-  --primary:#E2703A;--primary-soft:rgba(226,112,58,.12);
-  --accent:#3FA37C;--accent-soft:rgba(63,163,124,.14);--badge:#E5484D;
-  --appbar:#F5EFE3;
-}
-.phone[data-theme="dark"]{
-  --bg:#0E0F12;--surface:#17181D;--surface-2:#1F2027;--surface-3:#282A32;
-  --on:#F0EDE6;--muted:#8A8986;--faint:#5C5B58;--border:#2A2B31;
-  --primary:#F5A623;--primary-soft:rgba(245,166,35,.14);
-  --accent:#4FC3A1;--accent-soft:rgba(79,195,161,.15);--badge:#E5484D;
-  --appbar:#121317;
-}
-
 .statusbar{position:absolute;top:0;left:0;right:0;height:44px;z-index:30;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:11px;font-weight:600;color:var(--on);opacity:.75;pointer-events:none;font-family:'Space Grotesk',sans-serif}
 .statusbar .sicons{display:flex;gap:4px;align-items:center}
 .statusbar .sicons i{display:block;width:3px;border-radius:1px;background:currentColor}
-.statusbar .sicons i:nth-child(1){height:5px}
-.statusbar .sicons i:nth-child(2){height:8px}
-.statusbar .sicons i:nth-child(3){height:11px}
-.statusbar .sicons i:nth-child(4){height:14px}
+.statusbar .sicons i:nth-child(1){height:5px}.statusbar .sicons i:nth-child(2){height:8px}
+.statusbar .sicons i:nth-child(3){height:11px}.statusbar .sicons i:nth-child(4){height:14px}
 .statusbar .batt{width:18px;height:9px;border:1.2px solid currentColor;border-radius:2px;position:relative;margin-left:4px}
 .statusbar .batt::before{content:'';position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px}
 
-/* 顶栏已移除：应用切换（四宫格浮钮）一并取消，功能归入底栏「空间」入口 */
+.content{position:absolute;top:44px;left:0;right:0;bottom:0;overflow-y:auto;overflow-x:hidden;padding:14px 14px 88px;scrollbar-width:none}
+.content::-webkit-scrollbar{display:none}
 
-.badge{
-  position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;
-  background:var(--badge);color:#fff;font-size:10px;font-weight:600;line-height:17px;text-align:center;
-  font-family:'Space Grotesk',sans-serif;box-shadow:0 0 0 2px var(--appbar);
-}
-.badge.zero{display:none}
+/* 搜索 + 计数（设备页） */
+.search-row{display:flex;align-items:center;gap:8px}
+.search{position:relative;flex:1;min-width:0}
+.search .material-symbols-outlined{position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--faint)}
+.search input{width:100%;padding:8px 32px 8px 34px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);font-size:13px;font-family:inherit;color:var(--on);outline:none;transition:border-color .2s}
+.search input::placeholder{color:var(--faint)}
+.search input:focus{border-color:var(--primary)}
+.devcount{font-size:11px;color:var(--muted);white-space:nowrap}
 
-/* 页面主体：无顶栏，直接从状态栏下方开始 */
-.content{position:absolute;top:44px;left:0;right:0;bottom:0;overflow:hidden;padding:16px 16px 90px;display:flex;flex-direction:column;gap:12px;transition:padding-top .3s ease}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:16px}
-.card h3{margin:0 0 4px;font-size:13px;font-weight:600}
-.card p{margin:0;font-size:11px;color:var(--muted);line-height:1.6}
-.hero{display:flex;align-items:center;justify-content:space-between}
-.hero .temp{font-family:'Space Grotesk',sans-serif;font-size:38px;font-weight:600;letter-spacing:-.03em;line-height:1}
-.hero .sub{font-size:11px;color:var(--muted);margin-top:6px}
-.hero .ring{width:54px;height:54px;border-radius:50%;border:6px solid var(--surface-3);border-top-color:var(--primary);border-right-color:var(--primary);transform:rotate(-30deg)}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.tile{background:var(--surface-2);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
-.tile .row{display:flex;align-items:center;justify-content:space-between}
-.tile .name{font-size:12px;color:var(--on)}
-.tile .state{font-size:10px;color:var(--muted)}
-.tile .sw{width:34px;height:20px;border-radius:999px;background:var(--surface-3);position:relative;transition:background-color .2s ease}
-.tile .sw::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .2s ease}
-.tile .sw.on{background:var(--primary)}
-.tile .sw.on::after{transform:translateX(14px)}
+/* 类型筛选 chips（设备页） */
+.chips-row{display:flex;gap:8px;overflow-x:auto;padding:10px 2px;scrollbar-width:none}
+.chips-row::-webkit-scrollbar{display:none}
+.fchip{flex:none;padding:6px 13px;border-radius:999px;border:1px solid var(--border);font-size:12px;color:var(--muted);background:transparent;transition:all .18s;white-space:nowrap}
+.fchip.on{border-color:var(--primary);background:rgba(245,166,35,.1);color:var(--primary)}
 
-/* 空间切换浮层：承接原四宫格应用切换，合并地图与户型图 */
-.space-sheet{
-  position:absolute;left:10px;right:10px;bottom:82px;z-index:48;
-  background:var(--surface);border:1px solid var(--border);border-radius:18px;
-  box-shadow:0 16px 44px rgba(0,0,0,.26);
-  padding:10px 8px 8px;
-  transform:translateY(12px) scale(.96);opacity:0;pointer-events:none;
-  transform-origin:bottom center;
-  transition:transform .26s cubic-bezier(.22,.61,.36,1),opacity .2s ease;
-}
-.phone.space-open .space-sheet{transform:none;opacity:1;pointer-events:auto}
-.space-head{display:flex;align-items:center;justify-content:space-between;padding:2px 6px 8px 10px;font-size:12px;font-weight:600;color:var(--on)}
-.space-head button{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted)}
-.space-head button:hover{background:var(--surface-2)}
-.space-list{display:flex;flex-direction:column;gap:2px}
-.space-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;text-align:left;transition:background-color .16s ease}
-.space-item:hover{background:var(--surface-2)}
-.space-item .sp-ico{width:32px;height:32px;border-radius:10px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;color:var(--muted);flex:none}
-.space-item .sp-ico svg{width:17px;height:17px}
-.space-item.on .sp-ico{background:var(--accent-soft);color:var(--accent)}
-.space-item .sp-meta{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
-.space-item .sp-meta b{font-size:12.5px;font-weight:600;color:var(--on)}
-.space-item .sp-meta i{font-style:normal;font-size:10.5px;color:var(--muted)}
-.space-item .sp-check{width:18px;height:18px;color:var(--accent);opacity:0;flex:none}
-.space-item.on .sp-check{opacity:1}
+/* 区块头 */
+.sec-head{display:flex;align-items:center;gap:8px;margin:16px 0 10px}
+.sec-head h2{margin:0;font-size:15.5px;font-weight:600;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on)}
+.sec-head .count{font-size:11px;color:var(--muted);background:var(--surface-alt);border:1px solid var(--border);padding:1px 8px;border-radius:999px}
+.sec-head .more{margin-left:auto;font-size:11px;color:var(--muted);display:inline-flex;gap:3px;align-items:center;transition:color .15s}
+.sec-head .more:hover{color:var(--primary)}
+.sec-head .more .material-symbols-outlined{font-size:15px}
 
-/* 聊天悬浮球：仅全屏态出现（底栏已收起，靠近拇指区） */
-.chat-fab{
-  position:absolute;right:16px;bottom:24px;z-index:25;width:54px;height:54px;border-radius:50%;
-  background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 10px 24px rgba(63,163,124,.35);
-  transform:translateY(90px) scale(.8);opacity:0;pointer-events:none;
-  transition:transform .32s cubic-bezier(.22,.61,.36,1),opacity .24s ease,bottom .32s cubic-bezier(.22,.61,.36,1);
-}
-.chat-fab .badge{box-shadow:0 0 0 2px var(--bg)}
-.phone.is-fs .chat-fab{transform:none;opacity:1;pointer-events:auto}
+/* 预设场景（场景页，置顶） */
+.scenes-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.scene-card{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:13px;cursor:pointer;overflow:hidden;transition:border-color .2s ease,transform .12s ease}
+.scene-card:active{transform:scale(.98)}
+.scene-card.on{border-color:color-mix(in srgb,var(--sc) 55%,transparent)}
+.scene-card.on::after{content:'';position:absolute;top:-20px;right:-20px;width:70px;height:70px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--sc) 24%,transparent),transparent 70%);pointer-events:none}
+.sc-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:10px}
+.sc-ico{width:42px;height:42px;border-radius:12px;border:1px solid var(--border);background:var(--surface-alt);display:flex;align-items:center;justify-content:center;color:var(--muted);transition:all .2s}
+.sc-ico .material-symbols-outlined{font-size:22px}
+.scene-card.on .sc-ico{background:color-mix(in srgb,var(--sc) 14%,var(--surface-alt));border-color:color-mix(in srgb,var(--sc) 45%,transparent);color:var(--sc)}
+.sc-pill{font-size:10px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted);background:var(--surface-alt);white-space:nowrap}
+.scene-card.on .sc-pill{background:color-mix(in srgb,var(--sc) 14%,transparent);border-color:color-mix(in srgb,var(--sc) 38%,transparent);color:var(--sc)}
+.scene-card h3{margin:0 0 3px;font-size:13.5px;font-weight:600;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on)}
+.scene-card p{margin:0;font-size:11px;color:var(--muted);line-height:1.55}
+.sc-hint{display:inline-flex;align-items:center;gap:4px;margin-top:10px;font-size:10px;color:var(--faint)}
+.sc-hint .material-symbols-outlined{font-size:13px}
 
-/* 底部 tab：真实 7 项（首页/空间/设备/生活/消息/场景/设置）
-   空间 = 地图 + 户型图合并；消息 = 聊天 + 通知合并。 */
-.tabbar{position:absolute;left:0;right:0;bottom:0;height:74px;z-index:20;background:var(--appbar);border-top:1px solid var(--border);display:flex;align-items:stretch;padding:0 2px 10px;transition:transform .32s cubic-bezier(.22,.61,.36,1)}
-.tab{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;letter-spacing:-.03em;color:var(--faint);transition:color .18s ease}
+/* 设备 · 房间分组（设备页） */
+.room{margin-bottom:6px}
+.room-head{display:flex;align-items:center;gap:8px;padding:7px 2px;cursor:pointer;user-select:none}
+.rh-caret{color:var(--muted);font-size:18px;transition:transform .2s}
+.room-head.collapsed .rh-caret{transform:rotate(-90deg)}
+.rh-ico{color:var(--primary);font-size:19px}
+.room-head h2{margin:0;font-size:15px;font-weight:700;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on)}
+.rh-count{font-size:11px;color:var(--muted);background:var(--surface-alt);border:1px solid var(--border);padding:1px 8px;border-radius:999px}
+.rh-online{margin-left:auto;font-size:11px;color:var(--faint)}
+.rh-fold{margin-left:auto;color:var(--muted);font-size:19px}
+.room-devs{display:grid;gap:8px;margin-top:8px}
+
+.dev-card{display:flex;gap:10px;align-items:center;background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;transition:border-color .18s,transform .12s}
+.dev-card:active{transform:scale(.99)}
+.dev-card.sel{border-color:var(--primary);box-shadow:0 0 0 1px rgba(245,166,35,.4)}
+.dc-ico{position:relative;width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:rgba(110,109,105,.12);color:var(--faint);display:flex;align-items:center;justify-content:center;flex:none}
+.dc-ico .material-symbols-outlined{font-size:21px}
+.dc-ico.d-light{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
+.dc-ico.d-climate{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
+.dc-ico.d-media,.dc-ico.d-lock,.dc-ico.d-camera{background:rgba(94,196,176,.14);border-color:rgba(94,196,176,.35);color:#5EC4B0}
+.dc-ico.d-cover{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
+.dc-ico.d-sensor{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
+.dc-ico.d-switch{background:rgba(245,166,35,.14);border-color:rgba(245,166,35,.35);color:#F5A623}
+.dot{position:absolute;bottom:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--success);box-shadow:0 0 0 2px var(--surface-alt)}
+.dot.off{background:var(--faint)}
+.dc-main{flex:1;min-width:0}
+.dc-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dc-name b{font-size:13px;font-weight:600;color:var(--on);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dbadge{font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid var(--border);color:var(--muted);flex:none}
+.dbadge.b-light,.dbadge.b-cover{background:rgba(232,168,76,.14);color:#E8A84C;border-color:rgba(232,168,76,.3)}
+.dbadge.b-climate,.dbadge.b-sensor{background:rgba(107,163,217,.14);color:#6BA3D9;border-color:rgba(107,163,217,.3)}
+.dbadge.b-media,.dbadge.b-lock,.dbadge.b-camera{background:rgba(94,196,176,.14);color:#5EC4B0;border-color:rgba(94,196,176,.3)}
+.dbadge.b-switch{background:rgba(245,166,35,.14);color:#F5A623;border-color:rgba(245,166,35,.3)}
+.dc-meta{margin:1px 0 0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc-ent{margin:1px 0 0;font-size:10px;color:var(--faint)}
+.dc-ch{color:var(--muted);font-size:19px;flex:none}
+
+/* 自动化规则（场景页） */
+.rules{display:flex;flex-direction:column;gap:8px}
+.rule{display:flex;gap:11px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:11px;transition:opacity .2s,border-color .2s}
+.rule.is-on{border-color:rgba(94,196,176,.25)}
+.rule.is-off{opacity:.62}
+.rl-ico{width:34px;height:34px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center}
+.rl-ico .material-symbols-outlined{font-size:18px}
+.rule.is-on .rl-ico{background:rgba(94,196,176,.1);color:var(--success)}
+.rule.is-off .rl-ico{background:rgba(110,109,105,.15);border:1px solid var(--border);color:var(--faint)}
+.rl-main{flex:1;min-width:0}
+.rl-top{display:flex;align-items:center;gap:6px}
+.rl-top b{font-size:13px;font-weight:600;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rule.is-off .rl-top b{color:var(--muted)}
+.rl-state{font-size:10px;padding:1px 6px;border-radius:6px;flex:none}
+.rule.is-on .rl-state{background:rgba(94,196,176,.1);border:1px solid rgba(94,196,176,.25);color:var(--success)}
+.rule.is-off .rl-state{background:var(--surface-alt);border:1px solid var(--border);color:var(--faint)}
+.rl-last{margin-top:2px;font-size:11px;color:var(--faint)}
+.rl-toggle{width:32px;height:18px;border-radius:999px;position:relative;background:var(--surface-hover);border:1px solid var(--border);flex:none;cursor:pointer;transition:all .2s}
+.rl-toggle span{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--faint);transition:all .2s}
+.rule.is-on .rl-toggle{background:rgba(94,196,176,.18);border-color:rgba(94,196,176,.4)}
+.rule.is-on .rl-toggle span{transform:translateX(14px);background:var(--success)}
+
+/* 执行日志（场景页） */
+.logs{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.log{display:flex;gap:10px;align-items:flex-start;padding:10px 12px}
+.log + .log{border-top:1px solid rgba(52,53,58,.6)}
+.log .lg-ico{width:28px;height:28px;border-radius:8px;background:rgba(110,109,105,.15);display:flex;align-items:center;justify-content:center;flex:none;color:var(--muted)}
+.log .lg-ico .material-symbols-outlined{font-size:16px}
+.lg-main{flex:1;min-width:0}
+.lg-top{display:flex;align-items:center;gap:6px}
+.lg-top b{font-size:12.5px;font-weight:500;color:var(--on);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lg-eid{font-size:10px;padding:1px 6px;border-radius:5px;background:var(--surface-alt);border:1px solid var(--border);color:var(--faint);flex:none}
+.lg-msg{margin-top:1px;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lg-time{font-size:11px;color:var(--faint);flex:none}
+
+/* 底栏：6 项（设备 + 场景 合并） */
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:72px;z-index:20;background:var(--appbar);border-top:1px solid var(--border);display:flex;align-items:stretch;padding:0 2px 10px}
+.tab{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--faint)}
 .tab.active{color:var(--primary)}
-.tab svg{width:20px;height:20px;stroke-width:1.65}
-.tab .dot-badge{
-  position:absolute;top:6px;left:calc(50% + 7px);min-width:15px;height:15px;padding:0 4px;border-radius:999px;
-  background:var(--badge);color:#fff;font-size:9.5px;font-weight:600;line-height:15px;text-align:center;
-  font-family:'Space Grotesk',sans-serif;box-shadow:0 0 0 2px var(--appbar);
-}
-.tab .dot-badge.zero{display:none}
+.tab svg{width:19px;height:19px;stroke-width:1.65}
+.tab .dot-badge{position:absolute;top:5px;left:calc(50% + 7px);min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--error);color:#fff;font-size:9.5px;font-weight:600;line-height:15px;text-align:center;font-family:'Space Grotesk',sans-serif}
 
-/* 全屏态 */
-.phone.is-fs .statusbar{opacity:0}
-.phone.is-fs .tabbar{transform:translateY(100%)}
-.phone.is-fs .content{top:0;padding-top:52px;padding-bottom:24px}
-/* 面板打开时底栏让位 */
-.phone.panel-open .tabbar{transform:translateY(100%)}
-.fs-exit-hint{
-  position:absolute;top:12px;left:50%;transform:translateX(-50%) translateY(-8px);z-index:40;
-  display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
-  background:rgba(10,10,12,.72);color:#F2F0EB;font-size:11px;backdrop-filter:blur(6px);
-  opacity:0;transition:opacity .25s ease,transform .25s ease;pointer-events:none;
-}
-.phone.is-fs .fs-exit-hint{opacity:1;transform:translateX(-50%) translateY(0)}
+/* 设备详情抽屉（移动端全屏，从右滑入） */
+.drawer{position:absolute;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column;transform:translateX(100%);transition:transform .28s cubic-bezier(.22,.61,.36,1)}
+.phone.drawer-open .drawer{transform:none}
+.dr-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);flex:none}
+.dr-back{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);font-size:13px;color:var(--on);flex:none}
+.dr-back .material-symbols-outlined{font-size:18px}
+.dr-ico{width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:rgba(110,109,105,.12);color:var(--faint);display:flex;align-items:center;justify-content:center;flex:none}
+.dr-ico .material-symbols-outlined{font-size:21px}
+.dr-ico.d-light{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
+.dr-ico.d-climate{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
+.dr-ico.d-media,.dr-ico.d-lock,.dr-ico.d-camera{background:rgba(94,196,176,.14);border-color:rgba(94,196,176,.35);color:#5EC4B0}
+.dr-ico.d-cover{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
+.dr-ico.d-sensor{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
+.dr-ico.d-switch{background:rgba(245,166,35,.14);border-color:rgba(245,166,35,.35);color:#F5A623}
+.dr-title{flex:1;min-width:0}
+.dr-title h2{margin:0;font-size:16px;font-weight:700;font-family:'Space Grotesk','Noto Sans SC',sans-serif;color:var(--on);display:flex;align-items:center;gap:7px}
+.dr-title h2 .dot{position:static;box-shadow:none}
+.dr-title p{margin:1px 0 0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr-close{width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.dr-close .material-symbols-outlined{font-size:22px}
+.dr-body{flex:1;overflow-y:auto;overflow-x:hidden;padding-bottom:90px;scrollbar-width:none}
+.dr-body::-webkit-scrollbar{display:none}
+.dr-chips{display:flex;flex-wrap:wrap;gap:7px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.chip{font-size:11px;padding:4px 10px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);color:var(--on)}
+.chip.muted{color:var(--muted)}
+.chip.sc-chip{cursor:pointer;background:color-mix(in srgb,var(--sc) 12%,transparent);border-color:color-mix(in srgb,var(--sc) 38%,transparent);color:var(--sc)}
+.dr-sec{display:flex;align-items:center;gap:7px;padding:12px 14px 2px}
+.dr-sec span{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.dr-sec i{font-style:normal;font-size:11px;color:var(--faint)}
+.ent-grid{display:grid;gap:8px;padding:8px 14px 16px}
+.ent{display:flex;align-items:center;gap:10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:10px;transition:border-color .2s}
+.ent.on{border-color:rgba(245,166,35,.4)}
+.ent-ico{width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:rgba(110,109,105,.12);color:var(--faint);display:flex;align-items:center;justify-content:center;flex:none}
+.ent-ico .material-symbols-outlined{font-size:20px}
+.ent-ico.d-light{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
+.ent-ico.d-climate{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
+.ent-ico.d-media,.ent-ico.d-lock,.ent-ico.d-camera{background:rgba(94,196,176,.14);border-color:rgba(94,196,176,.35);color:#5EC4B0}
+.ent-ico.d-cover{background:rgba(232,168,76,.14);border-color:rgba(232,168,76,.35);color:#E8A84C}
+.ent-ico.d-sensor{background:rgba(107,163,217,.14);border-color:rgba(107,163,217,.35);color:#6BA3D9}
+.ent-ico.d-switch{background:rgba(245,166,35,.14);border-color:rgba(245,166,35,.35);color:#F5A623}
+.ent-main{flex:1;min-width:0}
+.ent-main b{display:block;font-size:12.5px;font-weight:500;color:var(--on);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ent-main span{display:block;font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ent-val{font-size:12.5px;font-weight:600;color:var(--faint);white-space:nowrap;flex:none}
+.ent.on .ent-val{color:var(--on)}
+.sw{width:36px;height:20px;border-radius:999px;background:rgba(110,109,105,.4);position:relative;flex:none;cursor:pointer;transition:background .2s}
+.sw span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--on);transition:transform .2s}
+.sw.on{background:var(--primary)}
+.sw.on span{transform:translateX(16px);background:var(--on-primary)}
+.sw.d-light.on,.sw.d-cover.on{background:#E8A84C}
+.sw.d-climate.on,.sw.d-sensor.on{background:#6BA3D9}
+.sw.d-media.on,.sw.d-lock.on,.sw.d-camera.on{background:#5EC4B0}
+.ent-lab{font-size:11px;font-weight:500;color:var(--faint);flex:none}
+.ent.on .ent-lab{color:var(--muted)}
+.ent-tune{width:28px;height:28px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted);border-radius:8px}
+.ent-tune:hover{color:var(--primary);background:rgba(245,166,35,.1)}
+.ent-tune .material-symbols-outlined{font-size:18px}
 
-/* 面板：消息 / 通知 */
-.panel{
-  position:absolute;left:0;right:0;bottom:0;z-index:50;height:76%;background:var(--surface);
-  border-radius:24px 24px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.22);
-  transform:translateY(100%);transition:transform .34s cubic-bezier(.22,.61,.36,1);
-  display:flex;flex-direction:column;
-}
-.phone.panel-open .panel{transform:none}
-.panel-veil{position:absolute;inset:0;z-index:45;background:rgba(0,0,0,.32);opacity:0;pointer-events:none;transition:opacity .25s ease}
-.phone.panel-open .panel-veil{opacity:1;pointer-events:auto}
-.panel-handle{width:38px;height:4px;border-radius:999px;background:var(--border);margin:10px auto 6px;flex:none}
-.panel-head{padding:0 16px 10px;flex:none}
-.panel-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.panel-title h3{margin:0;font-size:15px;font-weight:600}
-.panel-title .mark-read{font-size:11px;color:var(--primary)}
-.seg{display:flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px}
-.seg button{flex:1;height:32px;border-radius:8px;font-size:12px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:6px;transition:background-color .16s ease,color .16s ease}
-.seg button.on{background:var(--surface);color:var(--on);box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.seg .mini-badge{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--badge);color:#fff;font-size:10px;line-height:16px;font-family:'Space Grotesk',sans-serif}
-.panel-body{flex:1;overflow:hidden;padding:6px 16px 16px}
-.msg{display:flex;gap:10px;padding:12px 0;border-bottom:1px solid var(--border)}
-.msg:last-child{border-bottom:0}
-.avatar{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#fff;background:var(--accent)}
-.avatar.notice{background:var(--primary)}
-.msg-main{flex:1;min-width:0}
-.msg-top{display:flex;align-items:center;gap:6px}
-.msg-name{font-size:13px;font-weight:600}
-.msg-time{margin-left:auto;font-size:10px;color:var(--faint)}
-.msg-text{margin-top:3px;font-size:11px;color:var(--muted);line-height:1.55;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msg.unread .msg-text{color:var(--on)}
-.udot{width:7px;height:7px;border-radius:50%;background:var(--badge);flex:none}
-.empty{display:none}
-
-/* ================= 空间 · 地图视图（对齐真实 MapView / HomeMap） ================= */
-.view-map{position:absolute;inset:0;z-index:2;background:var(--surface-2);overflow:hidden;visibility:hidden;will-change:transform,opacity}
-.view-floorplan{position:absolute;inset:0;z-index:1;background:var(--surface-2);overflow:hidden;visibility:hidden;will-change:transform,opacity}
-.view-map.on{visibility:visible}
-.map-bg{position:absolute;inset:0;transform-origin:50% 40%;will-change:transform;transition:transform .28s cubic-bezier(.22,.61,.36,1)}
-.map-bg .park{position:absolute;left:4%;top:9%;width:34%;height:26%;border-radius:38% 62% 55% 45%/50% 44% 56% 50%;background:color-mix(in srgb,#7FC68F 26%,transparent)}
-.map-bg .water{position:absolute;right:-8%;bottom:4%;width:34%;height:30%;border-radius:45% 55% 50% 50%/60% 40% 60% 40%;background:color-mix(in srgb,#7FB8E8 32%,transparent)}
-.map-bg .roads{
-  position:absolute;inset:0;
-  background:
-    repeating-linear-gradient(90deg,transparent 0 84px,color-mix(in srgb,#EADFC6 92%,transparent) 84px 100px),
-    repeating-linear-gradient(0deg,transparent 0 84px,color-mix(in srgb,#EADFC6 88%,transparent) 84px 100px);
-}
-.map-bg .main-road{
-  position:absolute;left:-10%;top:44%;width:120%;height:32px;transform:rotate(-6deg);
-  background:color-mix(in srgb,#FFFFFF 70%,transparent);
-}
-.map-bg .main-road::after{
-  content:'';position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;
-  background:repeating-linear-gradient(90deg,#F2C879 0 14px,transparent 14px 28px);
-}
-/* 家标记独立叠层：位于地图纹理（.map-bg，可缩放）之上、动感叠层之下；点击后图标自身放大居中并锚定 */
-.map-markers{position:absolute;inset:0;z-index:2;pointer-events:none}
-.map-markers .house-marker{pointer-events:auto}
-.house-marker{
-  position:absolute;left:50%;top:40%;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;
-  background:#F59E0B;border:2px solid #fff;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 4px 12px rgba(245,158,11,.42),0 0 0 1px rgba(245,158,11,.2);
-  cursor:pointer;user-select:none;-webkit-touch-callout:none;will-change:transform;
-}
-.house-marker::before{
-  content:'';position:absolute;inset:-38px;border-radius:50%;
-  border:1.5px dashed #F59E0B;background:rgba(245,158,11,.07);pointer-events:none;
-}
-.house-marker::after{
-  content:'';position:absolute;inset:-2px;border-radius:50%;border:2px solid rgba(245,158,11,.55);
-  animation:housePulse 1.8s ease-out infinite;
-}
-/* 锚定阶段停用脉冲光环，保证图标位置与尺寸完全稳定 */
-.house-marker.no-pulse::after{animation:none;opacity:0}
-.house-marker svg{width:16px;height:16px;color:#fff;z-index:1}
-@keyframes housePulse{0%{transform:scale(1);opacity:.8}70%,100%{transform:scale(2.5);opacity:0}}
-.loc-dot{
-  position:absolute;left:31%;top:60%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;
-  background:#6366f1;border:2.5px solid #fff;box-shadow:0 0 0 6px rgba(99,102,241,.18);
-}
-.member-dot{
-  position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #fff;
-  display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:#fff;
-  box-shadow:0 2px 8px rgba(0,0,0,.2);
-}
-.map-topbar{
-  position:absolute;top:10px;left:12px;right:12px;height:40px;z-index:5;
-  display:flex;align-items:center;gap:8px;border-radius:12px;
-  background:color-mix(in srgb,var(--surface) 92%,transparent);
-  backdrop-filter:blur(8px);border:1px solid var(--border);box-shadow:0 4px 16px rgba(0,0,0,.1);
-  padding:0 8px;
-}
-.map-topbar .mt-title{display:flex;align-items:center;gap:7px;flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--on)}
-.map-topbar .mt-title svg{width:17px;height:17px;color:var(--primary);flex:none}
-.map-topbar .mt-update{height:27px;padding:0 12px;border-radius:999px;background:var(--primary);color:var(--on-primary);font-size:11px;font-weight:600;transition:opacity .15s ease}
-.map-topbar .mt-update:active{opacity:.85}
-.map-topbar .mt-close{width:30px;height:30px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:background-color .15s ease}
-.map-topbar .mt-close:hover{background:var(--surface-2);color:var(--on)}
-/* 家标记下方的轻提示：引导点击 */
-.map-hint{
-  position:absolute;top:calc(100% + 14px);left:50%;transform:translateX(-50%);
-  padding:4px 10px;border-radius:999px;white-space:nowrap;
-  background:rgba(10,10,14,.72);color:#F2F0EB;font-size:10px;font-family:'Space Grotesk','Noto Sans SC',sans-serif;
-  pointer-events:none;transition:opacity .25s ease;
-}
-/* 进入锚定流程后隐藏引导提示，避免放大后的提示随图标居中 */
-.house-marker.no-pulse .map-hint{opacity:0}
-.map-zoom{
-  position:absolute;right:12px;bottom:88px;z-index:5;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;
-  background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(8px);border:1px solid var(--border);box-shadow:0 4px 12px rgba(0,0,0,.1);
-}
-.map-zoom button{width:32px;height:32px;font-size:16px;color:var(--on);display:flex;align-items:center;justify-content:center}
-.map-zoom button:first-child{border-bottom:1px solid var(--border)}
-.map-loc-status{
-  position:absolute;left:12px;bottom:88px;z-index:5;display:flex;align-items:center;gap:6px;
-  padding:6px 11px;border-radius:999px;font-size:10.5px;color:var(--muted);
-  background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(8px);border:1px solid var(--border);
-}
-.map-loc-status .ok{width:7px;height:7px;border-radius:50%;background:#22C55E}
-/* 俯冲转场：向家标记推进的动感叠层（速度线 + 暗角），纯装饰、不挡交互 */
-.dive-overlay{
-  position:absolute;inset:0;z-index:4;pointer-events:none;opacity:0;
-  background:radial-gradient(130% 95% at 50% 26%,transparent 42%,rgba(10,10,14,.42) 100%);
-}
-.dive-overlay::after{
-  content:'';position:absolute;inset:0;opacity:var(--streak,0);
-  background:repeating-linear-gradient(0deg,transparent 0 7px,rgba(10,10,14,.05) 7px 9px);
-}
-
-/* ================= 空间 · 户型图视图（对齐真实 FloorplanView） ================= */
-.fp-toolbar{
-  position:relative;z-index:2;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;
-  background:color-mix(in srgb,var(--surface) 94%,transparent);border-bottom:1px solid var(--border);
-}
-.fp-back{width:30px;height:30px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:background-color .15s ease}
-.fp-back:hover{background:var(--surface-2);color:var(--on)}
-.fp-back svg{width:17px;height:17px}
-.fp-title{flex:1;font-size:13.5px;font-weight:600;color:var(--on)}
-.fp-title i{font-style:normal;font-weight:400;font-size:10px;color:var(--faint);margin-left:4px}
-.fp-2d{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:600}
-.fp-body{position:absolute;top:44px;left:0;right:0;bottom:0}
-.fp-floorrow{display:flex;gap:7px;padding:10px 12px 2px;overflow-x:auto}
-.fp-floor{
-  height:28px;padding:0 13px;flex:none;border-radius:999px;border:1px solid var(--border);
-  background:var(--surface);color:var(--muted);font-size:11px;font-weight:500;transition:all .16s ease;
-}
-.fp-floor.on{border-color:color-mix(in srgb,var(--primary) 60%,transparent);background:var(--primary-soft);color:var(--primary)}
-.fp-canvas{position:absolute;inset:50px 0 0;display:flex;align-items:center;justify-content:center;padding:6px 12px}
-.fp-canvas svg{
-  width:100%;max-width:318px;max-height:calc(100% - 20px);border-radius:14px;background:var(--surface);
-  border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.08);
-}
-.fp-device{transition:opacity .2s ease}
-.fp-zoomctl{
-  position:absolute;right:12px;bottom:84px;z-index:3;display:flex;flex-direction:column;
-  border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--surface) 94%,transparent);
-  border:1px solid var(--border);box-shadow:0 4px 12px rgba(0,0,0,.1);
-}
-.fp-zoomctl button{width:34px;height:30px;font-size:15px;color:var(--on);display:flex;align-items:center;justify-content:center}
-.fp-zoomctl .fp-pct{width:34px;height:24px;font-size:9px;color:var(--faint);display:flex;align-items:center;justify-content:center;border-block:1px solid var(--border);font-family:'Space Grotesk',monospace}
-.phone[data-theme="dark"] .fp-device-on{fill:#F5A623;stroke:#F5A623}
-.phone[data-theme="dark"] .fp-device-off{fill:#8A8986;stroke:#8A8986}
-.phone[data-theme="light"] .fp-device-on{fill:#FFFFFF;stroke:#F5A623}
-.phone[data-theme="light"] .fp-device-off{fill:#FFFFFF;stroke:#8A8986}
-
-/* 手势演示层 */
-.pinch-hud{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);z-index:35;padding:6px 10px;border-radius:10px;background:rgba(10,10,12,.66);color:#EDE9DF;font-size:10px;font-family:'Space Grotesk',sans-serif;opacity:0;transition:opacity .15s ease;pointer-events:none;white-space:nowrap}
-.phone.pinching .pinch-hud{opacity:1}
-.toast{position:absolute;left:50%;bottom:150px;transform:translateX(-50%) translateY(6px);z-index:60;max-width:78%;padding:9px 14px;border-radius:12px;background:rgba(18,18,22,.9);color:#F2F0EB;font-size:11.5px;line-height:1.5;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease}
-.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-
-/* 长按演示区 */
-.select-demo{margin-top:6px;border:1px dashed var(--border);border-radius:14px;padding:12px;background:var(--surface-2)}
-.select-demo .t{font-size:12px;font-weight:600;margin-bottom:4px}
-.select-demo .d{font-size:11px;color:var(--muted);line-height:1.6}
+.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%) translateY(6px);z-index:60;max-width:82%;padding:8px 14px;border-radius:12px;background:rgba(20,21,25,.95);border:1px solid var(--border);color:#F2F0EB;font-size:11.5px;line-height:1.5;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease}
+.toast.show{opacity:1;transform:translateX(-50%)}
 
 /* 演示控制条 */
-.demo-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.demo-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
 .dbtn{height:34px;padding:0 14px;border-radius:999px;border:1px solid #34353A;background:#17181C;color:#D6D2C8;font-size:12px;transition:border-color .15s ease,color .15s ease}
 .dbtn:hover{border-color:rgba(245,166,35,.45);color:#F5A623}
 .dbtn.primary{background:rgba(245,166,35,.12);border-color:rgba(245,166,35,.45);color:#F5A623}
 .state-line{margin-top:10px;font-size:11px;color:#7C7B76;font-family:'Space Grotesk',monospace;letter-spacing:.04em}
 .state-line b{color:#F5A623;font-weight:600}
 
-/* 规则区 */
+/* ================= 桌面端 mock ================= */
+.desk{width:100%;max-width:1040px;margin:8px auto 0;border:1px solid #26272C;border-radius:16px;overflow:hidden;background:#0E0F12;box-shadow:0 30px 60px rgba(0,0,0,.5)}
+.desk-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#14151A;border-bottom:1px solid #2A2B31}
+.dk-dots{display:flex;gap:6px}
+.dk-dots i{width:10px;height:10px;border-radius:50%;background:#34353A}
+.dk-url{font-family:'Space Grotesk',monospace;font-size:11px;color:#8A8986;background:#1A1B20;border:1px solid #2A2B31;border-radius:7px;padding:4px 12px}
+.dk-note{margin-left:auto;font-size:11px;color:#6E6D69}
+.desk-body{padding:16px;display:flex;flex-direction:column;gap:14px}
+.dk-scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.dk-scene{background:#1E1F22;border:1px solid #34353A;border-radius:12px;padding:12px;position:relative;overflow:hidden}
+.dk-scene.on{border-color:rgba(245,166,35,.5)}
+.dk-scene.on::after{content:'';position:absolute;top:-18px;right:-18px;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle,rgba(245,166,35,.22),transparent 70%)}
+.dk-scene .row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.dk-scene .ic{width:30px;height:30px;border-radius:8px;background:rgba(245,166,35,.12);color:#F5A623;display:flex;align-items:center;justify-content:center}
+.dk-scene .ic .material-symbols-outlined{font-size:17px}
+.dk-scene b{font-size:12px;color:#F2F0EB;font-weight:600}
+.dk-scene .st{margin-left:auto;font-size:10px;color:#F5A623;background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.35);padding:1px 7px;border-radius:999px}
+.dk-scene p{margin:0;font-size:10.5px;color:#8A8986}
+.dk-cols{display:grid;grid-template-columns:300px 1fr;gap:14px}
+.dk-left,.dk-right{background:#14151A;border:1px solid #2A2B31;border-radius:12px;padding:12px}
+.dk-room{display:flex;align-items:center;gap:7px;margin:10px 0 7px;font-size:12px;font-weight:700;color:#F2F0EB}
+.dk-room:first-child{margin-top:0}
+.dk-room .material-symbols-outlined{font-size:15px;color:#F5A623}
+.dk-room .n{margin-left:auto;font-size:10px;color:#8A8986;font-weight:400}
+.dk-dev{display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;margin-bottom:6px;background:#1E1F22;border:1px solid #2A2B31}
+.dk-dev.sel{border-color:rgba(245,166,35,.55);box-shadow:0 0 0 1px rgba(245,166,35,.35)}
+.dk-dev .di{width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:rgba(232,168,76,.14);color:#E8A84C}
+.dk-dev .di .material-symbols-outlined{font-size:15px}
+.dk-dev b{font-size:11.5px;color:#F2F0EB;font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-dev i{font-style:normal;font-size:10px;color:#6E6D69}
+.dk-dh{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid #2A2B31;margin-bottom:10px}
+.dk-dh .di{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:rgba(232,168,76,.14);color:#E8A84C}
+.dk-dh .di .material-symbols-outlined{font-size:18px}
+.dk-dh b{font-size:14px;color:#F2F0EB;display:flex;align-items:center;gap:6px}
+.dk-dh b::after{content:'';width:7px;height:7px;border-radius:50%;background:#5EC4B0}
+.dk-dh span{display:block;font-size:10.5px;color:#8A8986;margin-top:1px}
+.dk-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.dk-chip{font-size:10.5px;padding:3px 9px;border-radius:7px;background:#26272C;border:1px solid #34353A;color:#C9C6BE}
+.dk-chip.sc{background:rgba(245,166,35,.1);border-color:rgba(245,166,35,.4);color:#F5A623}
+.dk-ents{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dk-ent{display:flex;align-items:center;gap:8px;padding:9px;border-radius:9px;background:#1E1F22;border:1px solid rgba(245,166,35,.4)}
+.dk-ent .di{width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:rgba(232,168,76,.14);color:#E8A84C}
+.dk-ent .di .material-symbols-outlined{font-size:15px}
+.dk-ent div{flex:1;min-width:0}
+.dk-ent b{display:block;font-size:11px;color:#F2F0EB;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-ent span{display:block;font-size:9.5px;color:#8A8986;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-sw{width:28px;height:16px;border-radius:999px;background:#F5A623;position:relative;flex:none}
+.dk-sw span{position:absolute;top:2px;right:2px;width:12px;height:12px;border-radius:50%;background:#0E0F12}
+
+/* 规格区 */
 .spec{margin-top:56px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}
 .spec-card{border:1px solid #26272C;border-radius:16px;padding:20px 22px;background:#101114}
 .spec-card h3{margin:0 0 14px;font-family:'Fraunces','Noto Sans SC',serif;font-size:16px;font-weight:500;color:#F5A623}
@@ -357,7 +309,7 @@ h1 em{font-style:italic;color:#F5A623}
 .spec-card li::before{content:'—';position:absolute;left:0;color:#4E4D4A}
 .spec-card li b{color:#E8E5DD;font-weight:500}
 .kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid #34353A;background:#1A1B20;font-family:'Space Grotesk',monospace;font-size:11px;color:#C9C6BE}
-.flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#8A8986;margin-top:4px}
+.flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#8A8986;margin-top:14px}
 .flow span{padding:4px 9px;border-radius:7px;background:#1A1B20;border:1px solid #2C2D33}
 .flow i{color:#4E4D4A;font-style:normal}
 
@@ -366,918 +318,618 @@ h1 em{font-style:italic;color:#F5A623}
   h1{font-size:32px}
   .board{grid-template-columns:1fr;justify-items:center;gap:36px}
   .phone{transform:scale(.86);transform-origin:top center;margin-bottom:-110px}
+  .dk-scenes{grid-template-columns:1fr 1fr}
+  .dk-cols{grid-template-columns:1fr}
 }
 </style>
 </head>
 <body>
-
 <div class="stage">
   <header class="masthead">
-    <span class="eyebrow">Header · Gesture · Mobile</span>
-    <h1>顶栏移除 <em>&</em> 手势全屏</h1>
-    <p class="lede">按真实业务重做：顶栏的「品牌 / 全屏 / 通知 / 聊天 / 退出」整行移除，只保留聊天与通知合并后的消息中心，下沉为底栏「消息」页签；地图与户型图合并为「空间」腾出位置；底栏不加「+」记一笔悬浮主操作。取消独立全屏按键，改用双指张开 / 捏合切换全屏。手机端全程禁止文字选择与长按复制。下方 4 屏覆盖默认、通知未读、全屏、可交互演示四种状态。</p>
+    <span class="eyebrow">Devices · Scenes · Merged</span>
+    <h1>「设备」×「场景」<em>合并页原型</em></h1>
+    <p class="lede">把现有 <b>/devices</b>（设备主从页）与 <b>/scenes</b>（场景/自动化页）合并为一个滚动页「设备·场景」：预设场景置顶、一键执行；其下房间分组设备保留主从详情；再下是自动化规则与执行日志。场景与设备双向联动——执行场景即时刷新相关设备状态并高亮，设备详情内直接展示并可触发「所属场景」。底栏由 7 项减为 6 项。视觉沿用实际应用默认深色主题（primary #F5A623 · surface #1E1F22）。</p>
   </header>
 
   <div class="diff">
     <div class="diff-card">
-      <h4>Before · 现状</h4>
+      <h4>Before · 两个独立页面</h4>
       <div class="pill-row">
-        <span class="pill removed">顶栏：品牌 / 全屏 / 通知 / 聊天 / 退出</span>
-        <span class="pill removed">聊天 = MessageCenter 浮层</span>
-        <span class="pill removed">通知 = HANotifyCenter 浮层</span>
-      </div>
-      <div class="pill-row" style="margin-top:10px">
-        <span class="pill">首页</span><span class="pill">地图</span><span class="pill">户型图</span><span class="pill">设备</span>
-        <span class="pill">生活</span><span class="pill">场景</span><span class="pill">设置</span>
+        <span class="pill"><span class="dot"></span>/devices 设备页（房间分组 + 详情抽屉）</span>
+        <span class="pill"><span class="dot"></span>/scenes 场景页（场景 + 规则 + 日志 + 4 张统计卡）</span>
+        <span class="pill">底栏 7 项：设备、场景各占 1 位</span>
+        <span class="pill">场景执行后需切回设备页才能看到状态变化</span>
       </div>
     </div>
     <div class="diff-card">
-      <h4>After · 顶栏移除 + 消息入底栏</h4>
+      <h4>After · 合并为「设备·场景」</h4>
       <div class="pill-row">
-        <span class="pill removed">顶栏整行（含品牌与退出）</span>
-        <span class="pill new">消息 = 聊天 + 通知合并为单一浮层</span>
-        <span class="pill new">地图 + 户型图 → 「空间」</span>
-        <span class="pill new">双指捏合 / 张开切全屏</span>
-        <span class="pill removed">「+」记一笔悬浮主操作（底栏不放）</span>
+        <span class="pill new">单一滚动页：场景 → 设备 → 规则 → 日志</span>
+        <span class="pill new">执行场景即时刷新设备区 / 详情抽屉（乐观更新）</span>
+        <span class="pill new">设备详情内「所属场景」chip 直接触发</span>
+        <span class="pill new">统计卡并入区块标题计数，省约 140dp 首屏高度</span>
+        <span class="pill new">底栏 6 项：设备·场景 合并为 1 个 tab</span>
       </div>
       <div class="pill-row" style="margin-top:10px">
-        <span class="pill">首页</span><span class="pill new">空间</span><span class="pill">设备</span><span class="pill">生活</span>
-        <span class="pill new">消息 · 3</span><span class="pill">场景</span><span class="pill">设置</span>
+        <span class="pill">首页</span><span class="pill">空间</span><span class="pill new">设备·场景</span><span class="pill">生活</span><span class="pill">消息 · 3</span><span class="pill">设置</span>
       </div>
     </div>
   </div>
 
   <div class="board">
 
-    <!-- ============ 01 默认 · 未读 ============ -->
+    <!-- ============ 01 默认态 · 场景运行中 ============ -->
     <div class="cell">
-      <div class="cell-head"><span class="cell-idx">01</span><span class="cell-name">默认态 · 未读徽标</span></div>
-      <div class="phone" data-theme="light">
+      <div class="cell-head"><span class="cell-idx">01</span><span class="cell-name">默认态 · 场景运行中联动</span></div>
+      <div class="phone">
         <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
         <div class="content">
-          <div class="card">
-            <div class="hero">
-              <div>
-                <h3>客厅</h3>
-                <div class="temp">24°</div>
-                <div class="sub">湿度 52% · 空气优</div>
-              </div>
-              <div class="ring"></div>
-            </div>
+          <div class="search-row">
+            <div class="search"><span class="material-symbols-outlined">search</span><input type="text" placeholder="搜索设备 / 实体 / 厂商 / 房间…" readonly /></div>
+            <span class="devcount">共 12 台 · 11 在线</span>
           </div>
-          <div class="grid2">
-            <div class="tile"><div class="row"><span class="name">主灯</span><span class="sw on"></span></div><span class="state">已开启 · 62%</span></div>
-            <div class="tile"><div class="row"><span class="name">空调</span><span class="sw on"></span></div><span class="state">制冷 · 26°C</span></div>
-            <div class="tile"><div class="row"><span class="name">窗帘</span><span class="sw"></span></div><span class="state">已关闭</span></div>
-            <div class="tile"><div class="row"><span class="name">新风</span><span class="sw"></span></div><span class="state">待机</span></div>
+          <div class="chips-row">
+            <span class="fchip on">全部</span><span class="fchip">💡 灯光</span><span class="fchip">🌡 环境</span><span class="fchip">⚡ 开关</span><span class="fchip">📺 影音</span><span class="fchip">🔒 安防</span><span class="fchip">🪟 窗帘</span><span class="fchip">📈 传感器</span>
           </div>
-          <div class="card">
-            <h3>今日场景</h3>
-            <p>回家模式 18:30 · 睡眠模式 23:00</p>
-          </div>
-        </div>
-        <nav class="tabbar">
-          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>设备</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/><path d="M12 17.4c-1.7-1.2-2.7-2.2-2.7-3.3a1.5 1.5 0 0 1 2.7-.9 1.5 1.5 0 0 1 2.7.9c0 1.1-1 2.1-2.7 3.3z"/></svg>生活</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
-        </nav>
-      </div>
-      <div class="cell-desc">顶栏整行移除（含「糯米」标题与通知铃铛）。真实底栏 7 项，地图与户型图合并为「空间」腾出 1 位，插入「消息」页签承载聊天 + 通知（徽标 3 = 消息 1 + 通知 2）。</div>
-    </div>
 
-    <!-- ============ 02 聊天入口内 · 通知 ============ -->
-    <div class="cell">
-      <div class="cell-head"><span class="cell-idx">02</span><span class="cell-name">聊天入口 · 通知未读</span></div>
-      <div class="phone panel-open" data-theme="light">
-        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
-        <div class="content">
-          <div class="card"><h3>客厅</h3><p>全部设备在线</p></div>
-          <div class="grid2">
-            <div class="tile"><div class="row"><span class="name">主灯</span><span class="sw on"></span></div><span class="state">已开启</span></div>
-            <div class="tile"><div class="row"><span class="name">空调</span><span class="sw on"></span></div><span class="state">制冷中</span></div>
+          <div class="sec-head">
+            <h2>预设场景</h2><span class="count">4 个</span>
+            <button class="more">在 HA 中管理<span class="material-symbols-outlined">open_in_new</span></button>
+          </div>
+          <div class="scenes-grid">
+            <div class="scene-card on" style="--sc:#F5A623">
+              <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">home</span></span><span class="sc-pill">运行中</span></div>
+              <h3>回家模式</h3><p>主灯 62% · 空调 26° · 窗帘开</p>
+              <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 3 个设备</span>
+            </div>
+            <div class="scene-card" style="--sc:#6BA3D9">
+              <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">bed_time</span></span><span class="sc-pill">点击执行</span></div>
+              <h3>睡眠模式</h3><p>全屋关灯 · 空调关 · 门锁上锁</p>
+              <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 5 个设备</span>
+            </div>
+            <div class="scene-card" style="--sc:#5EC4B0">
+              <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">logout</span></span><span class="sc-pill">点击执行</span></div>
+              <h3>离家模式</h3><p>关断全部电源 · 摄像头布防</p>
+              <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 4 个设备</span>
+            </div>
+            <div class="scene-card" style="--sc:#E8A84C">
+              <div class="sc-top"><span class="sc-ico"><span class="material-symbols-outlined">movie</span></span><span class="sc-pill">点击执行</span></div>
+              <h3>观影模式</h3><p>主灯关 · 电视开 · 窗帘合</p>
+              <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 3 个设备</span>
+            </div>
+          </div>
+
+          <div class="sec-head"><h2>设备</h2><span class="count">12 台</span></div>
+          <div class="room">
+            <div class="room-head"><span class="material-symbols-outlined rh-caret">expand_more</span><span class="material-symbols-outlined rh-ico">weekend</span><h2>客厅</h2><span class="rh-count">5</span><span class="material-symbols-outlined rh-fold">unfold_less</span></div>
+            <div class="room-devs">
+              <div class="dev-card">
+                <div class="dc-ico d-light"><span class="material-symbols-outlined">lightbulb</span><span class="dot"></span></div>
+                <div class="dc-main"><div class="dc-name"><b>主灯</b><span class="dbadge b-light">灯光</span></div><p class="dc-meta">Philips · Hue</p><p class="dc-ent">1 个实体</p></div>
+                <span class="material-symbols-outlined dc-ch">chevron_right</span>
+              </div>
+              <div class="dev-card">
+                <div class="dc-ico d-climate"><span class="material-symbols-outlined">ac_unit</span><span class="dot"></span></div>
+                <div class="dc-main"><div class="dc-name"><b>空调</b><span class="dbadge b-climate">空调</span></div><p class="dc-meta">格力 · 1.5匹</p><p class="dc-ent">1 个实体</p></div>
+                <span class="material-symbols-outlined dc-ch">chevron_right</span>
+              </div>
+            </div>
+          </div>
+          <div class="room">
+            <div class="room-head"><span class="material-symbols-outlined rh-caret">expand_more</span><span class="material-symbols-outlined rh-ico">bed</span><h2>卧室</h2><span class="rh-count">3</span><span class="material-symbols-outlined rh-fold">unfold_less</span></div>
+            <div class="room-devs">
+              <div class="dev-card">
+                <div class="dc-ico off"><span class="material-symbols-outlined">lightbulb</span><span class="dot"></span></div>
+                <div class="dc-main"><div class="dc-name"><b>吸顶灯</b><span class="dbadge b-light">灯光</span></div><p class="dc-meta">Yeelight</p><p class="dc-ent">1 个实体</p></div>
+                <span class="material-symbols-outlined dc-ch">chevron_right</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec-head"><h2>自动化规则</h2><span class="count">3 条</span><button class="more"><span class="material-symbols-outlined">add</span>新建规则</button></div>
+          <div class="rules">
+            <div class="rule is-on">
+              <div class="rl-ico"><span class="material-symbols-outlined">schedule</span></div>
+              <div class="rl-main"><div class="rl-top"><b>23:00 全屋关灯</b><span class="rl-state">运行中</span></div><div class="rl-last">定时触发 · 上次：昨天 23:00</div></div>
+              <div class="rl-toggle"><span></span></div>
+            </div>
+            <div class="rule is-off">
+              <div class="rl-ico"><span class="material-symbols-outlined">wb_sunny</span></div>
+              <div class="rl-main"><div class="rl-top"><b>日出开窗帘</b><span class="rl-state">已关闭</span></div><div class="rl-last">日出触发 · 上次：—</div></div>
+              <div class="rl-toggle"><span></span></div>
+            </div>
           </div>
         </div>
-        <div class="panel-veil"></div>
-        <section class="panel">
-          <div class="panel-handle"></div>
-          <div class="panel-head">
-            <div class="panel-title">
-              <h3>消息与通知</h3>
-              <button class="mark-read">全部已读</button>
-            </div>
-            <div class="seg">
-              <button>会话 <span class="mini-badge">1</span></button>
-              <button class="on">通知 <span class="mini-badge">2</span></button>
-            </div>
-          </div>
-          <div class="panel-body">
-            <div class="msg unread">
-              <div class="avatar notice">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
-              </div>
-              <div class="msg-main">
-                <div class="msg-top"><span class="msg-name">门锁</span><span class="udot"></span><span class="msg-time">09:38</span></div>
-                <div class="msg-text">前门已解锁 · 用户「小米」指纹开锁</div>
-              </div>
-            </div>
-            <div class="msg unread">
-              <div class="avatar notice">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M21 11v2"/></svg>
-              </div>
-              <div class="msg-main">
-                <div class="msg-top"><span class="msg-name">设备告警</span><span class="udot"></span><span class="msg-time">08:12</span></div>
-                <div class="msg-text">客厅温湿度传感器电量低于 15%</div>
-              </div>
-            </div>
-            <div class="msg">
-              <div class="avatar notice">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>
-              </div>
-              <div class="msg-main">
-                <div class="msg-top"><span class="msg-name">自动化</span><span class="msg-time">昨天</span></div>
-                <div class="msg-text">「回家模式」已执行，共 6 个设备</div>
-              </div>
-            </div>
-          </div>
-        </section>
         <nav class="tabbar">
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>设备</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/><path d="M12 17.4c-1.7-1.2-2.7-2.2-2.7-3.3a1.5 1.5 0 0 1 2.7-.9 1.5 1.5 0 0 1 2.7.9c0 1.1-1 2.1-2.7 3.3z"/></svg>生活</span>
-          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
-        </nav>
-      </div>
-      <div class="cell-desc">「消息」页签激活、底栏自动隐藏让位给面板。通知不再是任何独立入口，而是消息中心内的第二个分段；徽标数是「会话 + 通知」总和，读完自动递减，面板支持下拉关闭。</div>
-    </div>
-
-    <!-- ============ 03 全屏态 ============ -->
-    <div class="cell">
-      <div class="cell-head"><span class="cell-idx">03</span><span class="cell-name">全屏态 · 捏合退出</span></div>
-      <div class="phone is-fs" data-theme="light">
-        <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
-        <div class="fs-exit-hint">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
-          双指捏合退出全屏
-        </div>
-        <div class="content">
-          <div class="card">
-            <div class="hero">
-              <div>
-                <h3>客厅</h3>
-                <div class="temp">24°</div>
-                <div class="sub">湿度 52% · 空气优</div>
-              </div>
-              <div class="ring"></div>
-            </div>
-          </div>
-          <div class="grid2">
-            <div class="tile"><div class="row"><span class="name">主灯</span><span class="sw on"></span></div><span class="state">已开启 · 62%</span></div>
-            <div class="tile"><div class="row"><span class="name">空调</span><span class="sw on"></span></div><span class="state">制冷 · 26°C</span></div>
-            <div class="tile"><div class="row"><span class="name">窗帘</span><span class="sw"></span></div><span class="state">已关闭</span></div>
-            <div class="tile"><div class="row"><span class="name">新风</span><span class="sw"></span></div><span class="state">待机</span></div>
-          </div>
-          <div class="card">
-            <h3>今日场景</h3>
-            <p>回家模式 18:30 · 睡眠模式 23:00</p>
-          </div>
-        </div>
-        <button class="chat-fab" aria-label="聊天，3 条未读">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
-          <span class="badge">3</span>
-        </button>
-        <nav class="tabbar">
-          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>设备</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/><path d="M12 17.4c-1.7-1.2-2.7-2.2-2.7-3.3a1.5 1.5 0 0 1 2.7-.9 1.5 1.5 0 0 1 2.7.9c0 1.1-1 2.1-2.7 3.3z"/></svg>生活</span>
+          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="7" width="19" height="10.5" rx="2"/><path d="M8 20.5h8M12 17.5v3"/><path d="m18.5 1.8.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z"/></svg>设备·场景</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/></svg>生活</span>
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
         </nav>
-        
       </div>
-      <div class="cell-desc">进入全屏后底栏收起，内容上移到屏幕顶端；聊天入口转为右下角悬浮球（贴近拇指区），未读徽标保留。顶部仅保留 3 秒手势提示，不干扰操作。</div>
+      <div class="cell-desc">合并后默认态：「回家模式」运行中（琥珀描边 + 角光），其驱动的客厅主灯 / 空调已点亮；设备区按房间分组，点按任一台进入全屏详情抽屉。搜索框与筛选 chips 沿用设备页，只作用于设备区。</div>
     </div>
 
-    <!-- ============ 04 交互演示 ============ -->
+    <!-- ============ 02 可交互演示 ============ -->
     <div class="cell">
-      <div class="cell-head"><span class="cell-idx">04</span><span class="cell-name">可交互演示</span></div>
-      <div class="phone" id="livePhone" data-theme="light">
+      <div class="cell-head"><span class="cell-idx">02</span><span class="cell-name">可交互演示</span></div>
+      <div class="phone" id="livePhone">
         <div class="statusbar"><span>9:41</span><span class="sicons"><i></i><i></i><i></i><i></i><span class="batt"></span></span></div>
+        <div class="content">
+          <div class="search-row">
+            <div class="search"><span class="material-symbols-outlined">search</span><input type="text" id="lvInput" placeholder="搜索设备 / 实体 / 厂商 / 房间…" /></div>
+            <span class="devcount" id="lvCount"></span>
+          </div>
+          <div class="chips-row" id="lvChips"></div>
 
-        <div class="fs-exit-hint">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
-          双指捏合退出全屏
+          <div class="sec-head">
+            <h2>预设场景</h2><span class="count" id="lvSceneCount"></span>
+            <button class="more" id="lvHaScenes">在 HA 中管理<span class="material-symbols-outlined">open_in_new</span></button>
+          </div>
+          <div class="scenes-grid" id="lvScenes"></div>
+
+          <div class="sec-head"><h2>设备</h2><span class="count" id="lvDevTotal"></span></div>
+          <div id="lvRooms"></div>
+
+          <div class="sec-head"><h2>自动化规则</h2><span class="count" id="lvRuleCount"></span><button class="more" id="lvNewRule"><span class="material-symbols-outlined">add</span>新建规则</button></div>
+          <div class="rules" id="lvRules"></div>
+
+          <div class="sec-head"><h2>最近执行日志</h2><span class="count">最近24小时</span><button class="more" id="lvLogRefresh">刷新<span class="material-symbols-outlined">refresh</span></button></div>
+          <div class="logs" id="lvLogs"></div>
         </div>
 
-        <div class="content" id="liveContent">
-          <div class="card">
-            <div class="hero">
-              <div>
-                <h3>客厅</h3>
-                <div class="temp">24°</div>
-                <div class="sub">湿度 52% · 空气优</div>
-              </div>
-              <div class="ring"></div>
-            </div>
+        <!-- 设备详情抽屉 -->
+        <div class="drawer" id="lvDrawer">
+          <div class="dr-head">
+            <button class="dr-back" id="drBack"><span class="material-symbols-outlined">arrow_back</span>返回</button>
+            <div class="dr-ico" id="drIco"><span class="material-symbols-outlined" id="drIcoI"></span></div>
+            <div class="dr-title"><h2><span id="drName"></span><span class="dot" id="drDot"></span></h2><p id="drMeta"></p></div>
+            <button class="dr-close" id="drClose"><span class="material-symbols-outlined">close</span></button>
           </div>
-          <div class="grid2">
-            <div class="tile"><div class="row"><span class="name">主灯</span><span class="sw on"></span></div><span class="state">已开启 · 62%</span></div>
-            <div class="tile"><div class="row"><span class="name">空调</span><span class="sw on"></span></div><span class="state">制冷 · 26°C</span></div>
-          </div>
-          <div class="select-demo">
-            <div class="t">长按这段文字试试</div>
-            <div class="d">手机上不会出现选中高亮、放大镜或「复制 / 全选」菜单 —— 行为与原生 App 一致。</div>
-          </div>
-        </div>
-
-        <button class="chat-fab" id="chatFab" aria-label="聊天">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>
-          <span class="badge" id="fabBadge">3</span>
-        </button>
-
-        <div class="panel-veil" id="veil"></div>
-
-        <!-- 空间切换浮层：替代原四宫格应用切换，合并地图与户型图 -->
-        <section class="space-sheet" id="spaceSheet">
-          <div class="space-head">
-            <span>切换空间</span>
-            <button id="spaceClose" aria-label="关闭">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg>
-            </button>
-          </div>
-          <div class="space-list">
-            <button class="space-item on" data-space="客厅">
-              <span class="sp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg></span>
-              <span class="sp-meta"><b>主宅 · 客厅</b><i>4 个设备在线</i></span>
-              <span class="sp-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
-            </button>
-            <button class="space-item" data-space="次宅">
-              <span class="sp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg></span>
-              <span class="sp-meta"><b>次宅 · 别墅</b><i>2 个设备在线</i></span>
-              <span class="sp-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
-            </button>
-            <button class="space-item" data-space="户型">
-              <span class="sp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 10h8V3M11 21v-6h10"/></svg></span>
-              <span class="sp-meta"><b>户型图</b><i>按房间查看布局</i></span>
-              <span class="sp-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
-            </button>
-          </div>
-        </section>
-
-        <!-- 空间 · 地图视图：点「空间」默认落位；点家标记 → 图标放大居中锚定 → 俯冲进入户型图 -->
-        <div class="view-map" id="mapView">
-          <div class="map-bg" id="mapBg">
-            <div class="park"></div>
-            <div class="water"></div>
-            <div class="roads"></div>
-            <div class="main-road"></div>
-            <span class="loc-dot"></span>
-          </div>
-          <!-- 家标记独立于地图纹理层：点击后图标自身放大并移动到屏幕正中，期间不随底图缩放 -->
-          <div class="map-markers">
-            <button class="house-marker" id="houseBtn" aria-label="进入户型图">
-              <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
-              <span class="map-hint" id="mapHint">点我 · 进户型图</span>
-            </button>
-          </div>
-          <div class="dive-overlay" id="diveOverlay"></div>
-          <div class="map-topbar">
-            <button class="mt-close" id="mapClose" aria-label="关闭地图">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 6 12 12M18 6 6 18"/></svg>
-            </button>
-            <span class="mt-title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>
-              地图定位
-            </span>
-            <button class="mt-update">更新位置</button>
-          </div>
-          <div class="map-zoom">
-            <button id="mapZoomIn">+</button>
-            <button id="mapZoomOut">−</button>
-          </div>
-          <div class="map-loc-status"><span class="ok"></span>定位成功 · 主宅 · 精度 5m</div>
-        </div>
-
-        <!-- 空间 · 户型图视图：俯冲转场终点；左上返回可反向飞回地图 -->
-        <div class="view-floorplan" id="floorplanView">
-          <div class="fp-toolbar">
-            <button class="fp-back" id="fpBack" aria-label="返回地图">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>
-            </button>
-            <span class="fp-title">户型图<i>主宅 · 客厅</i></span>
-            <span class="fp-2d">2D 视图</span>
-          </div>
-          <div class="fp-body">
-            <div class="fp-floorrow">
-              <button class="fp-floor on">1F 客厅</button>
-              <button class="fp-floor">2F 卧室</button>
-              <button class="fp-floor">3F 露台</button>
-            </div>
-            <div class="fp-canvas">
-              <svg viewBox="0 0 300 224" role="img" aria-label="客厅户型图">
-                <g stroke="var(--border)" stroke-width="1">
-                  <path d="M0 40 H300 M0 40 V224 M120 40 V224 M120 150 H300 M210 40 V150" fill="none"/>
-                </g>
-                <g stroke="var(--on)" stroke-width="3" opacity=".85">
-                  <path d="M2 2 V222 M288 2 V132 M2 2 H182 M214 2 H288" fill="none"/>
-                </g>
-                <path d="M120 122 V150" stroke="var(--surface)" stroke-width="4"/>
-                <path d="M210 62 V96 M210 62 h14" stroke="var(--faint)" stroke-width="1.6" fill="none"/>
-                <g font-size="10" fill="var(--muted)" font-family="'Noto Sans SC',sans-serif" text-anchor="middle">
-                  <text x="62" y="104">客厅</text>
-                  <text x="168" y="104">餐厅</text>
-                  <text x="249" y="90">厨房</text>
-                  <text x="170" y="192">卧室</text>
-                  <text x="255" y="192">卫浴</text>
-                  <text x="62" y="192">阳台</text>
-                </g>
-                <g>
-                  <circle cx="48" cy="152" r="13" class="fp-device fp-device-on" stroke-width="1.5"/>
-                  <circle cx="48" cy="152" r="18" fill="none" stroke="var(--primary)" stroke-width="1" opacity=".35"/>
-                  <text x="48" y="156.5" font-size="11" text-anchor="middle" fill="var(--primary)" font-family="'Space Grotesk',monospace">26°</text>
-                  <text x="48" y="184" font-size="8" text-anchor="middle" fill="var(--muted)">空调</text>
-                  <circle cx="100" cy="72" r="13" class="fp-device fp-device-on" stroke-width="1.5"/>
-                  <text x="100" y="76.5" font-size="11" text-anchor="middle" fill="var(--primary)" font-family="'Space Grotesk',monospace">62%</text>
-                  <text x="100" y="104" font-size="8" text-anchor="middle" fill="var(--muted)">主灯</text>
-                  <circle cx="249" cy="118" r="13" class="fp-device fp-device-off" stroke-width="1.5"/>
-                  <text x="249" y="122.5" font-size="11" text-anchor="middle" fill="var(--muted)" font-family="'Space Grotesk',monospace">—</text>
-                  <text x="249" y="150" font-size="8" text-anchor="middle" fill="var(--muted)">灶台</text>
-                </g>
-              </svg>
-            </div>
-            <div class="fp-zoomctl">
-              <button aria-label="放大">+</button>
-              <span class="fp-pct">100%</span>
-              <button aria-label="缩小">−</button>
-            </div>
+          <div class="dr-body">
+            <div class="dr-chips" id="drChips"></div>
+            <div class="dr-sec"><span>所属场景</span><i id="drScN"></i></div>
+            <div class="dr-chips" id="drScChips" style="padding-top:0;border-top:0"></div>
+            <div class="dr-sec"><span>实体</span><i id="drEntN"></i></div>
+            <div class="ent-grid" id="drEnts"></div>
           </div>
         </div>
 
-        <section class="panel" id="panel">
-          <div class="panel-handle"></div>
-          <div class="panel-head">
-            <div class="panel-title">
-              <h3>消息与通知</h3>
-              <button class="mark-read" id="readAll">全部已读</button>
-            </div>
-            <div class="seg">
-              <button id="tabChat">会话 <span class="mini-badge" id="chatCount">1</span></button>
-              <button class="on" id="tabNotice">通知 <span class="mini-badge" id="noticeCount">2</span></button>
-            </div>
-          </div>
-          <div class="panel-body" id="panelBody"></div>
-        </section>
-
-
+        <div class="toast" id="lvToast"></div>
         <nav class="tabbar">
-          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
-          <span class="tab" id="spaceBtn" role="button" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>设备</span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/><path d="M12 17.4c-1.7-1.2-2.7-2.2-2.7-3.3a1.5 1.5 0 0 1 2.7-.9 1.5 1.5 0 0 1 2.7.9c0 1.1-1 2.1-2.7 3.3z"/></svg>生活</span>
-          <span class="tab" id="chatBtn" role="button" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
-          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.6 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>场景</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>首页</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 4 6 2 5-2v14l-5 2-6-2-5 2V6z"/><path d="M9 4v14M15 6v14"/></svg>空间</span>
+          <span class="tab active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="7" width="19" height="10.5" rx="2"/><path d="M8 20.5h8M12 17.5v3"/><path d="m18.5 1.8.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z"/></svg>设备·场景</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 11 12 4l9 7"/><path d="M5.5 10.2V20h13v-9.8"/></svg>生活</span>
+          <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.6a8.4 8.4 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg>消息<span class="dot-badge">3</span></span>
           <span class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.8M12 18.7v2.8M2.5 12h2.8M18.7 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M18.8 5.2l-2 2M7.2 16.8l-2 2"/></svg>设置</span>
         </nav>
-
-        <div class="pinch-hud" id="pinchHud">scale 1.00</div>
-        <div class="toast" id="toast"></div>
       </div>
-
-      <div class="cell-desc">真实底栏 7 项，无顶栏、无四宫格浮钮。「空间」承接原地图+户型图，「消息」承载聊天与通知。点「空间」落位地图，点房子图标经高空俯冲转场进入户型图，左上角返回反向飞回地图。真机可直接双指张开 / 捏合；桌面用下方按钮模拟。点消息页签打开消息中心，读通知会让页签徽标递减到消失。</div>
+      <div class="cell-desc">可交互：点场景卡执行场景（相关设备即时点亮 + 抽屉同步）；点设备卡开详情抽屉（含「所属场景」chip）；实体开关乐观切换；房间头可折叠；搜索 / chips 过滤设备区；规则开关切换状态。下方按钮为快捷演示。</div>
       <div class="demo-controls">
-        <button class="dbtn primary" id="btnEnter">模拟张开 → 全屏</button>
-        <button class="dbtn" id="btnExit">模拟捏合 → 退出</button>
-        <button class="dbtn" id="btnChat">打开消息中心</button>
-        <button class="dbtn" id="btnDive">点房子标记 → 俯冲进户型图</button>
-        <button class="dbtn" id="btnLong">演示长按</button>
+        <button class="dbtn primary" id="btnRun">执行「回家模式」</button>
+        <button class="dbtn" id="btnOpen">打开「主灯」详情</button>
+        <button class="dbtn" id="btnFilter">筛选：灯光</button>
+        <button class="dbtn" id="btnReset">重置</button>
       </div>
-      <div class="state-line">状态：<b id="stateText">非全屏</b> · 视图 <b id="viewText">首页</b> · 手势比例 <b id="ratioText">1.00</b> · 阈值 <b>1.30 / 0.77</b></div>
+      <div class="state-line">筛选 <b id="stFilter">全部</b> · 运行场景 <b id="stScenes">0</b> · 详情 <b id="stDev">—</b></div>
     </div>
+  </div>
 
+  <!-- ============ 03 桌面端布局 ============ -->
+  <div class="cell" style="max-width:1040px;margin:0 auto">
+    <div class="cell-head" style="padding-left:2px"><span class="cell-idx">03</span><span class="cell-name">桌面端（lg+）· 场景横排 + 主从布局</span></div>
+    <div class="desk">
+      <div class="desk-bar"><span class="dk-dots"><i></i><i></i><i></i></span><span class="dk-url">localhost:5199/devices</span><span class="dk-note">两栏等高 · 独立滚动</span></div>
+      <div class="desk-body">
+        <div class="dk-scenes">
+          <div class="dk-scene on"><div class="row"><span class="ic"><span class="material-symbols-outlined">home</span></span><b>回家模式</b><span class="st">运行中</span></div><p>主灯 62% · 空调 26°</p></div>
+          <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(107,163,217,.12);color:#6BA3D9"><span class="material-symbols-outlined">bed_time</span></span><b>睡眠模式</b></div><p>全屋关灯 · 上锁</p></div>
+          <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(94,196,176,.12);color:#5EC4B0"><span class="material-symbols-outlined">logout</span></span><b>离家模式</b></div><p>关断电源 · 布防</p></div>
+          <div class="dk-scene"><div class="row"><span class="ic" style="background:rgba(232,168,76,.12);color:#E8A84C"><span class="material-symbols-outlined">movie</span></span><b>观影模式</b></div><p>灯关 · 电视开</p></div>
+        </div>
+        <div class="dk-cols">
+          <div class="dk-left">
+            <div class="dk-room"><span class="material-symbols-outlined">weekend</span>客厅<span class="n">5</span></div>
+            <div class="dk-dev sel"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><b>主灯</b><i>灯光 · 开</i></div>
+            <div class="dk-dev"><span class="di" style="background:rgba(107,163,217,.14);color:#6BA3D9"><span class="material-symbols-outlined">ac_unit</span></span><b>空调</b><i>空调 · 制冷 26°</i></div>
+            <div class="dk-room"><span class="material-symbols-outlined">bed</span>卧室<span class="n">3</span></div>
+            <div class="dk-dev"><span class="di" style="background:rgba(110,109,105,.15);color:#6E6D69"><span class="material-symbols-outlined">lightbulb</span></span><b>吸顶灯</b><i>灯光 · 关</i></div>
+          </div>
+          <div class="dk-right">
+            <div class="dk-dh"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><div><b>主灯</b><span>Philips · Hue · 客厅</span></div></div>
+            <div class="dk-chips"><span class="dk-chip">灯光</span><span class="dk-chip">客厅</span><span class="dk-chip">1 个实体</span><span class="dk-chip">Philips</span></div>
+            <div class="dk-chips" style="margin-bottom:12px"><span class="dk-chip sc">回家模式</span><span class="dk-chip sc">观影模式</span></div>
+            <div class="dk-ents">
+              <div class="dk-ent"><span class="di"><span class="material-symbols-outlined">lightbulb</span></span><div><b>客厅主灯</b><span>light.living_main</span></div><span class="dk-sw"><span></span></span></div>
+              <div class="dk-ent" style="border-color:#34353A"><span class="di" style="background:rgba(110,109,105,.15);color:#6E6D69"><span class="material-symbols-outlined">lightbulb</span></span><div><b>氛围灯带</b><span>light.living_strip</span></div><span class="dk-sw" style="background:#6E6D69"><span style="left:2px;right:auto"></span></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cell-desc" style="max-width:1040px">桌面沿用设备页主从骨架：场景区改为顶部 4 列横排常驻；左列房间列表独立滚动，右列详情面板等高、内部滚动（沿用现有 <span style="font-family:'Space Grotesk',monospace">lg:h-[calc(100vh-18rem)]</span> 约束）；规则与日志随左列向下滚动。</div>
   </div>
 
   <!-- ============ 规格 ============ -->
   <div class="spec">
     <div class="spec-card">
-      <h3>手势规则</h3>
+      <h3>页面结构（信息架构）</h3>
       <ul>
-        <li><b>进入全屏</b>：双指张开，间距达到起始的 <span class="kbd">1.30×</span> 触发</li>
-        <li><b>退出全屏</b>：双指捏合，间距缩小到 <span class="kbd">0.77×</span> 触发</li>
-        <li><b>防误触</b>：需保持 100ms，且两次切换间隔 ≥ 600ms</li>
-        <li><b>反馈</b>：触发瞬间 8ms 轻震 + 320ms 显隐动画</li>
-        <li><b>兼容</b>：桌面无触屏时，支持 <span class="kbd">Ctrl</span> + 滚轮模拟捏合</li>
+        <li><b>搜索 + 计数</b>（来自设备页）：作用于设备区，计数实时联动筛选</li>
+        <li><b>类型筛选 chips</b>（来自设备页）：全部 / 灯光 / 环境 / 开关 / 影音 / 安防 / 窗帘 / 传感器 / 其他</li>
+        <li><b>预设场景</b>（来自场景页，置顶）：高频「一键执行」放最上，减少滚动</li>
+        <li><b>设备房间分组</b>（来自设备页）：房间头可折叠，设备卡点按进详情</li>
+        <li><b>自动化规则</b>（来自场景页）：开关 / 编辑 / 删除 / 新建向导保留</li>
+        <li><b>最近执行日志</b>（来自场景页）：默认 3 条，点刷新重拉 24h</li>
+        <li><b>移除</b>：场景页 4 张统计卡 —— 计数并入各区块标题，省约 140dp 首屏高度</li>
       </ul>
     </div>
     <div class="spec-card">
-      <h3>顶栏移除与入口落位</h3>
+      <h3>场景 ↔ 设备 联动</h3>
       <ul>
-        <li>顶栏整行删除，<b>不保留任何标题文字</b>，首屏直接是内容</li>
-        <li>四宫格应用切换浮钮一并取消，<b>不再占用内容区</b></li>
-        <li>地图与户型图合并为底栏「空间」，腾出 1 位给「消息」</li>
-        <li>底栏维持 7 项，聊天为一级入口、单击直达</li>
-        <li>通知不再有独立入口，仅作消息中心内的分段</li>
-        <li>腾出的顶部空间让内容区<b>上移约 56dp</b>，首屏可视高度增加</li>
+        <li>点场景卡 = 执行：按场景实体映射<b>乐观更新</b>各实体状态，卡片进入「运行中」（主色描边 + 角光 + 图标着色）</li>
+        <li>设备区即时反馈：被驱动设备图标点亮、房间「N 在线」同步刷新</li>
+        <li>详情抽屉顶部显示<b>「所属场景」chips</b>，点击直接执行对应场景</li>
+        <li>再次点击运行中场景 = 重新执行（HA 语义：场景无「卸载」）</li>
+        <li>实体开关手动切换后，场景映射以最新状态为准，不互相覆盖回滚</li>
       </ul>
-      <div class="flow">
-        <span>点消息</span><i>→</i><span>消息中心</span><i>→</i><span>通知页签</span><i>→</i><span>已读递减</span>
-      </div>
+      <div class="flow"><span>点场景卡</span><i>→</i><span>乐观更新实体</span><i>→</i><span>卡片「运行中」</span><i>→</i><span>设备区 / 抽屉同步</span></div>
     </div>
     <div class="spec-card">
-      <h3>空间 · 俯冲转场</h3>
+      <h3>底栏与路由</h3>
       <ul>
-        <li>点「空间」默认落位<b>地图界面</b>；地图上点<b>房子图标</b>触发场景切换进户型图</li>
-        <li>相机轨迹：12° 高空斜视 → 0° 俯视，同步底图 1× → 3.4× 拉近，后段叠暗角 / 速度线</li>
-        <li>房子图标：<b>一段连续动画、中间无停顿</b>——点击后滑向屏幕正中并持续放大（位置先到位、尺寸随后收住），到达中心后保持锚定直至户型图过渡完成；返回时反向播放同一条曲线</li>
-        <li>转场只动 <span class="kbd">transform</span> 与 <span class="kbd">opacity</span>（合成层），单 rAF 时间轴，稳定 60fps 无跳帧</li>
-        <li>点击当帧启动动画（≈16ms 内首帧），交互响应低于 100ms；动画中锁定入口防重入</li>
-        <li>户型图左上返回 750ms 反向飞回地图；全程相对缩放，各分辨率表现一致</li>
-      </ul>
-      <div class="flow">
-        <span>点空间</span><i>→</i><span>地图</span><i>→</i><span>点房子图标</span><i>→</i><span>俯冲</span><i>→</i><span>户型图</span>
-      </div>
-    </div>
-    <div class="spec-card">
-      <h3>移动端禁选</h3>
-      <ul>
-        <li>全局 <span class="kbd">user-select: none</span> + <span class="kbd">-webkit-touch-callout: none</span></li>
-        <li>输入框、可复制字段显式放开，不影响正常填写</li>
-        <li>长按不再出现放大镜与「复制 / 全选」菜单</li>
-        <li>点击高亮、双击缩放一并禁用，贴近原生手感</li>
-        <li>桌面端仍可按需放开选择，便于调试</li>
+        <li>底栏 <b>7 → 6</b>：「设备」「场景」两 tab 合并为「设备·场景」（图标 = 设备 + 星光）</li>
+        <li><span class="kbd">/devices</span> 与 <span class="kbd">/scenes</span> 均路由到合并页，旧链接 / 深链不失效</li>
+        <li>入口锚点：来自旧「场景」入口带 <span class="kbd">?anchor=scenes</span> 滚动到场景区；「设备」入口滚到设备区</li>
+        <li>消息页签徽标逻辑不变（会话 + 通知合计）</li>
       </ul>
     </div>
     <div class="spec-card">
-      <h3>全屏态布局</h3>
+      <h3>交互细节</h3>
       <ul>
-        <li>底栏与浮钮同时收起，内容上移到屏幕顶端</li>
-        <li>聊天入口转为右下角悬浮球，未读徽标保留</li>
-        <li>顶部中央显示 3 秒「捏合退出」提示，随后淡出</li>
-        <li>全屏下仍可正常打开消息中心与设备控制</li>
+        <li>设备详情移动端为<b>全屏抽屉</b>（从右滑入，280ms），边缘手势 / 系统返回优先关抽屉（沿用 <span class="kbd">useDismissable</span>）</li>
+        <li>实体开关沿用 <span class="kbd">useOptimistic</span>：点击即时切换，WS 确认 / 8s 超时回滚</li>
+        <li>规则关闭后整行 <span class="kbd">opacity .62</span>，开关绿色（success 域色）</li>
+        <li>房间折叠态显示「N 在线」替代展开箭头</li>
+        <li>搜索空态 / 后端不可达沿用设备页 EmptyState 文案</li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h3>桌面端（lg+）</h3>
+      <ul>
+        <li>场景区 = 顶部 <b>4 列横排</b>卡片，常驻可见，执行反馈与移动端一致</li>
+        <li>下方保留设备页主从布局：左列 320dp 房间列表独立滚动，右列详情等高、内部滚动</li>
+        <li>规则与日志跟随<b>左列</b>向下滚动，右列仅承载详情</li>
+        <li>未选中设备时右列保留虚线空态占位（与现有实现一致）</li>
       </ul>
     </div>
   </div>
 </div>
-
 <script>
-/* ================= 数据 ================= */
-const chatThreads = [
-  { id:'c1', name:'小米', time:'09:41', text:'晚上回家吃饭吗？我买了排骨', unread:true },
-  { id:'c2', name:'家庭群', time:'昨天', text:'妈：周末去爬山吧', unread:false },
+/* ================= 数据（与真实页面字段结构一致） ================= */
+const ROOMS = [
+  { id:'living', name:'客厅', icon:'weekend', devices:[
+    { id:'dev_lamp', name:'主灯', domain:'light', icon:'lightbulb', badge:'灯光', meta:'Philips · Hue', ents:[
+      { id:'light.living_main', name:'客厅主灯', icon:'lightbulb', on:true, val:'62%' } ] },
+    { id:'dev_ac', name:'空调', domain:'climate', icon:'ac_unit', badge:'空调', meta:'格力 · 1.5匹', ents:[
+      { id:'climate.living_ac', name:'客厅空调', icon:'ac_unit', on:true, val:'制冷 26°C' } ] },
+    { id:'dev_tv', name:'电视', domain:'media_player', icon:'tv', badge:'影音', meta:'小米 · TV65', ents:[
+      { id:'media_player.tv', name:'客厅电视', icon:'tv', on:false } ] },
+    { id:'dev_curtain', name:'窗帘', domain:'cover', icon:'blinds', badge:'窗帘', meta:'Aqara · 开合帘', ents:[
+      { id:'cover.living_curtain', name:'客厅窗帘', icon:'blinds', on:true, val:'开 80%' } ] },
+    { id:'dev_sensor', name:'温湿度', domain:'sensor', icon:'thermostat', badge:'传感器', meta:'Aqara · 温湿度', ents:[
+      { id:'sensor.living_temp', name:'温湿度传感器', icon:'thermostat', on:false, val:'24.5°C · 52%', sensor:true } ] },
+  ]},
+  { id:'bedroom', name:'卧室', icon:'bed', devices:[
+    { id:'dev_bed_lamp', name:'吸顶灯', domain:'light', icon:'lightbulb', badge:'灯光', meta:'Yeelight', ents:[
+      { id:'light.bed_main', name:'卧室吸顶灯', icon:'lightbulb', on:false } ] },
+    { id:'dev_bed_ac', name:'空调', domain:'climate', icon:'ac_unit', badge:'空调', meta:'格力', ents:[
+      { id:'climate.bed_ac', name:'卧室空调', icon:'ac_unit', on:false } ] },
+    { id:'dev_bed_table', name:'台灯', domain:'light', icon:'lightbulb', badge:'灯光', meta:'小米', online:false, ents:[
+      { id:'light.bed_table', name:'床头台灯', icon:'lightbulb', on:false } ] },
+  ]},
+  { id:'kitchen', name:'厨房', icon:'kitchen', devices:[
+    { id:'dev_hood', name:'油烟机', domain:'switch', icon:'power', badge:'开关', meta:'方太', ents:[
+      { id:'switch.kitchen_hood', name:'油烟机', icon:'power', on:false } ] },
+    { id:'dev_heater', name:'热水器', domain:'switch', icon:'power', badge:'开关', meta:'海尔', ents:[
+      { id:'switch.kitchen_heater', name:'电热水器', icon:'power', on:true } ] },
+  ]},
+  { id:'entry', name:'玄关', icon:'entry', devices:[
+    { id:'dev_lock', name:'门锁', domain:'lock', icon:'lock', badge:'门锁', meta:'Aqara · U200', ents:[
+      { id:'lock.front', name:'前门锁', icon:'lock', on:true, val:'已上锁' } ] },
+    { id:'dev_cam', name:'摄像头', domain:'camera', icon:'videocam', badge:'摄像头', meta:'TP-Link', ents:[
+      { id:'camera.entry', name:'玄关摄像头', icon:'videocam', on:true, val:'在线', sensor:true } ] },
+  ]},
 ]
-const notices = [
-  { id:'n1', name:'门锁', time:'09:38', text:'前门已解锁 · 用户「小米」指纹开锁', unread:true },
-  { id:'n2', name:'设备告警', time:'08:12', text:'客厅温湿度传感器电量低于 15%', unread:true },
-  { id:'n3', name:'自动化', time:'昨天', text:'「回家模式」已执行，共 6 个设备', unread:false },
+const SCENES = [
+  { id:'sc_home',  name:'回家模式', icon:'home',      color:'#F5A623', desc:'主灯 62% · 空调 26° · 窗帘开',
+    map:{ 'light.living_main':true, 'climate.living_ac':true, 'cover.living_curtain':true } },
+  { id:'sc_sleep', name:'睡眠模式', icon:'bed_time',  color:'#6BA3D9', desc:'全屋关灯 · 空调关 · 门锁上锁',
+    map:{ 'light.living_main':false, 'light.bed_main':false, 'light.bed_table':false, 'climate.living_ac':false, 'lock.front':true } },
+  { id:'sc_away',  name:'离家模式', icon:'logout',    color:'#5EC4B0', desc:'关断全部电源 · 摄像头布防',
+    map:{ 'light.living_main':false, 'climate.living_ac':false, 'switch.kitchen_heater':false, 'camera.entry':true } },
+  { id:'sc_movie', name:'观影模式', icon:'movie',     color:'#E8A84C', desc:'主灯关 · 电视开 · 窗帘合',
+    map:{ 'light.living_main':false, 'media_player.tv':true, 'cover.living_curtain':false } },
 ]
+const RULES = [
+  { id:'r1', icon:'schedule',      name:'23:00 全屋关灯', trig:'定时触发', last:'昨天 23:00' },
+  { id:'r2', icon:'motion_sensor', name:'人来开玄关灯',   trig:'状态触发', last:'09:12' },
+  { id:'r3', icon:'wb_sunny',      name:'日出开窗帘',     trig:'日出触发', last:'—' },
+]
+const LOGS = [
+  { name:'回家模式',      eid:'scene.living_home',    msg:'已执行 · 3 个设备', time:'18:30' },
+  { name:'人来开玄关灯',  eid:'automation.hall_light', msg:'触发 · 人体传感器', time:'09:12' },
+  { name:'23:00 全屋关灯', eid:'automation.night_off', msg:'已执行 · 5 个设备', time:'昨天 23:00' },
+]
+const TABS = [
+  { k:'all',      l:'全部',        t:'全部' },
+  { k:'light',    l:'💡 灯光',     t:'灯光' },
+  { k:'climate',  l:'🌡 环境',     t:'环境' },
+  { k:'switch',   l:'⚡ 开关',     t:'开关' },
+  { k:'media',    l:'📺 影音',     t:'影音' },
+  { k:'security', l:'🔒 安防',     t:'安防' },
+  { k:'cover',    l:'🪟 窗帘',     t:'窗帘' },
+  { k:'sensor',   l:'📈 传感器',   t:'传感器' },
+  { k:'other',    l:'⚙ 其他',      t:'其他' },
+]
+const TAB_DOMAINS = { light:['light'], climate:['climate'], switch:['switch'], media:['media_player'], security:['lock','camera'], cover:['cover'], sensor:['sensor'] }
+const DOM_CLS  = { light:'d-light', climate:'d-climate', media_player:'d-media', cover:'d-cover', sensor:'d-sensor', switch:'d-switch', lock:'d-lock', camera:'d-camera' }
+const BADGE_CLS = { light:'b-light', climate:'b-climate', media_player:'b-media', cover:'b-cover', sensor:'b-sensor', switch:'b-switch', lock:'b-lock', camera:'b-camera' }
 
-const state = { tab:'notice', panel:false, fs:false, chatUnread:1, noticeUnread:2, busyUntil:0, view:'home', animating:false }
-
-/* ================= 工具 ================= */
-const $ = (s) => document.querySelector(s)
+/* ================= 状态 ================= */
+const $ = (s, r) => (r || document).querySelector(s)
 const phone = $('#livePhone')
-const panel = $('#panel')
-const veil = $('#veil')
-const toastEl = $('#toast')
-const stateText = $('#stateText')
-const ratioText = $('#ratioText')
-const pinchHud = $('#pinchHud')
+const S = {
+  keyword:'', filter:'all', collapsed:new Set(), sceneOn:new Set(), device:null,
+  ruleOn:new Set(['r1','r2']),
+  ents:{},
+}
+ROOMS.forEach((r) => r.devices.forEach((d) => d.ents.forEach((e) => (S.ents[e.id] = e.on))))
 
 let toastTimer = null
 function toast(msg) {
-  toastEl.textContent = msg
-  toastEl.classList.add('show')
+  const el = $('#lvToast')
+  el.textContent = msg
+  el.classList.add('show')
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200)
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200)
 }
 
-function haptic(ms = 8) {
-  try { navigator.vibrate && navigator.vibrate(ms) } catch (e) {}
-}
+function activeCount(d) { return d.ents.filter((e) => S.ents[e.id]).length }
+function deviceOnline(d) { return d.online !== false }
 
-function totalUnread() { return state.chatUnread + state.noticeUnread }
-
-function syncBadges() {
-  const n = totalUnread()
-  ;['#fabBadge', '#livePhone .dot-badge'].forEach((sel) => {
-    document.querySelectorAll(sel).forEach((el) => {
-      el.textContent = n
-      el.classList.toggle('zero', n === 0)
-    })
-  })
-  $('#chatCount').textContent = state.chatUnread
-  $('#noticeCount').textContent = state.noticeUnread
-  $('#chatCount').style.display = state.chatUnread ? '' : 'none'
-  $('#noticeCount').style.display = state.noticeUnread ? '' : 'none'
-  $('#chatBtn').setAttribute('aria-label', `消息，${n} 条未读`)
-}
-
-function iconFor(kind) {
-  if (kind === 'door') return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>'
-  if (kind === 'batt') return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M21 11v2"/></svg>'
-  return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>'
-}
-
-function renderPanel() {
-  const body = $('#panelBody')
-  if (state.tab === 'chat') {
-    body.innerHTML = chatThreads.map((t) => `
-      <div class="msg ${t.unread ? 'unread' : ''}" data-kind="chat" data-id="${t.id}">
-        <div class="avatar">${t.name.slice(0, 1)}</div>
-        <div class="msg-main">
-          <div class="msg-top"><span class="msg-name">${t.name}</span>${t.unread ? '<span class="udot"></span>' : ''}<span class="msg-time">${t.time}</span></div>
-          <div class="msg-text">${t.text}</div>
-        </div>
-      </div>`).join('')
-  } else {
-    body.innerHTML = notices.map((n, i) => `
-      <div class="msg ${n.unread ? 'unread' : ''}" data-kind="notice" data-id="${n.id}">
-        <div class="avatar notice">${iconFor(i === 1 ? 'batt' : i === 0 ? 'door' : 'auto')}</div>
-        <div class="msg-main">
-          <div class="msg-top"><span class="msg-name">${n.name}</span>${n.unread ? '<span class="udot"></span>' : ''}<span class="msg-time">${n.time}</span></div>
-          <div class="msg-text">${n.text}</div>
-        </div>
-      </div>`).join('')
+function devVisible(d) {
+  if (S.filter !== 'all' && !(TAB_DOMAINS[S.filter] || []).includes(d.domain)) return false
+  const kw = S.keyword.trim().toLowerCase()
+  if (kw) {
+    const room = ROOMS.find((r) => r.devices.includes(d))
+    const hay = [d.name, d.meta, d.badge, room ? room.name : '', ...d.ents.map((e) => e.name)].join(' ').toLowerCase()
+    if (!hay.includes(kw)) return false
   }
+  return true
+}
+function visibleDevices() {
+  const out = []
+  ROOMS.forEach((r) => r.devices.forEach((d) => { if (devVisible(d)) out.push(d) }))
+  return out
 }
 
-function openPanel(tab) {
-  if (tab) state.tab = tab
-  state.panel = true
-  phone.classList.add('panel-open')
-  renderPanel()
-  syncTabs()
+/* ================= 渲染 ================= */
+function renderChips() {
+  $('#lvChips').innerHTML = TABS.map((t) =>
+    `<span class="fchip ${S.filter === t.k ? 'on' : ''}" data-k="${t.k}">${t.l}</span>`).join('')
 }
 
-function closePanel() {
-  state.panel = false
-  phone.classList.remove('panel-open')
+function renderScenes() {
+  $('#lvScenes').innerHTML = SCENES.map((s) => {
+    const on = S.sceneOn.has(s.id)
+    return `<div class="scene-card ${on ? 'on' : ''}" style="--sc:${s.color}" data-scene="${s.id}">
+      <div class="sc-top">
+        <span class="sc-ico"><span class="material-symbols-outlined">${s.icon}</span></span>
+        <span class="sc-pill">${on ? '运行中' : '点击执行'}</span>
+      </div>
+      <h3>${s.name}</h3>
+      <p>${s.desc}</p>
+      <span class="sc-hint"><span class="material-symbols-outlined">touch_app</span>触 ${Object.keys(s.map).length} 个设备</span>
+    </div>`
+  }).join('')
 }
 
-function syncTabs() {
-  $('#tabChat').classList.toggle('on', state.tab === 'chat')
-  $('#tabNotice').classList.toggle('on', state.tab === 'notice')
+function devCard(d) {
+  const active = activeCount(d) > 0
+  const sel = S.device && S.device.id === d.id
+  return `<div class="dev-card ${sel ? 'sel' : ''}" data-dev="${d.id}">
+    <div class="dc-ico ${active ? (DOM_CLS[d.domain] || '') : 'off'}">
+      <span class="material-symbols-outlined">${d.icon}</span>
+      <span class="dot ${deviceOnline(d) ? '' : 'off'}"></span>
+    </div>
+    <div class="dc-main">
+      <div class="dc-name"><b>${d.name}</b><span class="dbadge ${BADGE_CLS[d.domain] || ''}">${d.badge}</span></div>
+      <p class="dc-meta">${d.meta}</p>
+      <p class="dc-ent">${d.ents.length} 个实体</p>
+    </div>
+    <span class="material-symbols-outlined dc-ch">chevron_right</span>
+  </div>`
 }
 
-function enterFs() {
-  if (state.fs || Date.now() < state.busyUntil) return
-  state.fs = true
-  state.busyUntil = Date.now() + 600
-  phone.classList.add('is-fs')
-  stateText.textContent = '全屏'
-  haptic(10)
-  toast('已进入全屏 · 双指捏合可退出')
+function renderRooms() {
+  $('#lvRooms').innerHTML = ROOMS.map((r) => {
+    const vis = r.devices.filter(devVisible)
+    if (!vis.length) return ''
+    const collapsed = S.collapsed.has(r.id)
+    const onlineN = r.devices.filter(deviceOnline).length
+    return `<div class="room">
+      <div class="room-head ${collapsed ? 'collapsed' : ''}" data-room="${r.id}">
+        <span class="material-symbols-outlined rh-caret">expand_more</span>
+        <span class="material-symbols-outlined rh-ico">${r.icon}</span>
+        <h2>${r.name}</h2>
+        <span class="rh-count">${vis.length}</span>
+        ${collapsed ? `<span class="rh-online">${onlineN} 在线</span>` : '<span class="material-symbols-outlined rh-fold">unfold_less</span>'}
+      </div>
+      <div class="room-devs" ${collapsed ? 'hidden' : ''}>${vis.map(devCard).join('')}</div>
+    </div>`
+  }).join('')
 }
 
-function exitFs() {
-  if (!state.fs || Date.now() < state.busyUntil) return
-  state.fs = false
-  state.busyUntil = Date.now() + 600
-  phone.classList.remove('is-fs')
-  stateText.textContent = '非全屏'
-  haptic(10)
-  toast('已退出全屏')
+function renderRules() {
+  $('#lvRules').innerHTML = RULES.map((r) => {
+    const on = S.ruleOn.has(r.id)
+    return `<div class="rule ${on ? 'is-on' : 'is-off'}" data-id="${r.id}">
+      <div class="rl-ico"><span class="material-symbols-outlined">${r.icon}</span></div>
+      <div class="rl-main">
+        <div class="rl-top"><b>${r.name}</b><span class="rl-state">${on ? '运行中' : '已关闭'}</span></div>
+        <div class="rl-last">${r.trig} · 上次：${r.last}</div>
+      </div>
+      <div class="rl-toggle"><span></span></div>
+    </div>`
+  }).join('')
 }
 
-/* ================= 事件 ================= */
-$('#chatBtn').addEventListener('click', () => openPanel(state.noticeUnread ? 'notice' : 'chat'))
-$('#chatFab').addEventListener('click', () => openPanel(state.noticeUnread ? 'notice' : 'chat'))
-veil.addEventListener('click', closePanel)
-$('#tabChat').addEventListener('click', () => { state.tab = 'chat'; renderPanel(); syncTabs() })
-$('#tabNotice').addEventListener('click', () => { state.tab = 'notice'; renderPanel(); syncTabs() })
-
-/* 空间切换：替代原四宫格浮钮 */
-const mapView = $('#mapView')
-const floorplanView = $('#floorplanView')
-const diveOverlay = $('#diveOverlay')
-const mapBg = $('#mapBg')
-const houseBtn = $('#houseBtn')
-const homeTab = $('#livePhone .tabbar .tab:first-child')
-const spaceTab = $('#spaceBtn')
-let diveRaf = 0
-let mapZoom = 1
-
-/* 相机俯冲转场时间轴：单 rAF 循环驱动，全程仅 transform/opacity（合成层），保证 60fps */
-const easeInOutCubic = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
-const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3)
-const clamp01 = (v) => Math.min(1, Math.max(0, v))
-
-function setViewText() {
-  $('#viewText').textContent = { home: '首页', map: '地图', floorplan: '户型图' }[state.view] || '首页'
+function renderLogs() {
+  $('#lvLogs').innerHTML = LOGS.map((l) => `
+    <div class="log">
+      <div class="lg-ico"><span class="material-symbols-outlined">bolt</span></div>
+      <div class="lg-main">
+        <div class="lg-top"><b>${l.name}</b><span class="lg-eid">${l.eid}</span></div>
+        <p class="lg-msg">${l.msg}</p>
+      </div>
+      <span class="lg-time">${l.time}</span>
+    </div>`).join('')
 }
 
-function setMapZoom(z) {
-  mapZoom = Math.min(2, Math.max(1, z))
-  mapBg.style.transform = mapZoom === 1 ? '' : `scale(${mapZoom})`
+function entRow(e) {
+  const on = S.ents[e.id]
+  const cls = DOM_CLS[e.domain] || ''
+  const ctrl = e.sensor ? '' :
+    `<div class="sw ${cls} ${on ? 'on' : ''}" data-sw="${e.id}"><span></span></div>` +
+    `<span class="ent-lab">${on ? '开' : '关'}</span>` +
+    `<div class="ent-tune"><span class="material-symbols-outlined">tune</span></div>`
+  return `<div class="ent ${on ? 'on' : ''}">
+    <div class="ent-ico ${cls}"><span class="material-symbols-outlined">${e.icon}</span></div>
+    <div class="ent-main"><b>${e.name}</b><span>${e.id}</span></div>
+    <span class="ent-val">${e.val || ''}</span>
+    ${ctrl}
+  </div>`
 }
 
-function showMap(msg) {
-  if (state.animating) return
-  state.view = 'map'
-  mapView.classList.add('on')
-  mapView.style.transform = ''
-  mapView.style.opacity = '1'
-  floorplanView.style.visibility = 'hidden'
-  mapBg.style.transition = ''
-  mapBg.style.transform = ''
-  houseBtn.style.transition = ''
-  houseBtn.style.transform = ''
-  houseBtn.classList.remove('no-pulse')
-  homeTab.classList.remove('active')
-  spaceTab.classList.add('active')
-  setViewText()
-  if (msg) toast(msg)
+function renderDrawer() {
+  const d = S.device
+  phone.classList.toggle('drawer-open', !!d)
+  if (!d) { $('#stDev').textContent = '—'; return }
+  const room = ROOMS.find((r) => r.devices.includes(d))
+  $('#drIco').className = 'dr-ico ' + (activeCount(d) > 0 ? (DOM_CLS[d.domain] || '') : '')
+  $('#drIcoI').textContent = d.icon
+  $('#drName').textContent = d.name
+  $('#drDot').className = 'dot' + (deviceOnline(d) ? '' : ' off')
+  $('#drMeta').textContent = d.meta + (room ? ' · ' + room.name : ' · 未分配区域')
+  $('#drChips').innerHTML = [d.badge, room ? room.name : '未分配区域', d.ents.length + ' 个实体']
+    .map((c, i) => `<span class="chip ${i === 2 ? 'muted' : ''}">${c}</span>`).join('')
+  const scs = SCENES.filter((s) => d.ents.some((e) => e.id in s.map))
+  $('#drScN').textContent = scs.length ? scs.length + ' 个' : ''
+  $('#drScChips').innerHTML = scs.length
+    ? scs.map((s) => `<span class="chip sc-chip" style="--sc:${s.color}" data-sc="${s.id}">${s.name}</span>`).join('')
+    : '<span class="chip muted">未关联场景</span>'
+  $('#drEntN').textContent = d.ents.length + ' 个'
+  $('#drEnts').innerHTML = d.ents.map(entRow).join('')
+  $('#stDev').textContent = d.name
 }
 
-function goHome() {
-  if (state.animating) return
-  mapView.classList.remove('on')
-  setMapZoom(1)
-  spaceTab.classList.remove('active')
-  homeTab.classList.add('active')
-  state.view = 'home'
-  setViewText()
+function renderCounts() {
+  const vs = visibleDevices()
+  const on = vs.filter(deviceOnline).length
+  $('#lvCount').textContent = `共 ${vs.length} 台 · ${on} 在线`
+  $('#lvDevTotal').textContent = vs.length + ' 台'
+  $('#lvSceneCount').textContent = SCENES.length + ' 个'
+  $('#lvRuleCount').textContent = RULES.length + ' 条'
+  $('#stFilter').textContent = (TABS.find((t) => t.k === S.filter) || TABS[0]).t
+  $('#stScenes').textContent = S.sceneOn.size
 }
 
-/* 点房子图标 → 户型图：一段连续动画（1100ms，单 rAF 时间轴，仅 transform/opacity，中间无停顿）
-   图标：前 55% 滑向屏幕正中并锚定，放大延续到 75% 才定住（位置先到位、尺寸后收尾，同一方向持续运动）
-   相机：12° 斜视归零 + 1×→3.4× 拉近走同一条 0–100% 曲线，全程不停
-   场景：户型图放大淡入与地图淡出嵌在 55%–100% 区间，与图标锚定段自然叠化衔接 */
-function diveToFloorplan() {
-  if (state.animating || state.view === 'floorplan') return
-  state.animating = true
-  phone.classList.remove('space-open')
-  haptic(8)
-  /* 唯一一次布局读取：图标 40%→50% 的位移量 = 手机视高 10%，各分辨率一致 */
-  const dy = phone.clientHeight * 0.1
-  const t0 = performance.now()
-  const DUR = 1100
-  setMapZoom(1)
-  mapBg.style.transition = 'none'
-  mapBg.style.transform = ''
-  floorplanView.style.visibility = 'visible'
-  floorplanView.style.opacity = '0'
-  floorplanView.style.transform = 'scale(1.08)'
-  houseBtn.classList.add('no-pulse')
-  const frame = (now) => {
-    const p = clamp01((now - t0) / DUR)
-    const cam = easeInOutCubic(p)
-    /* 图标：位置 55% 前滑到正中并锁定，尺寸缓到 75% 才到顶 —— 两段曲线错位叠加，观感无停顿 */
-    const mp = easeInOutCubic(clamp01(p / 0.55))
-    const ms = easeInOutCubic(clamp01(p / 0.75))
-    houseBtn.style.transform = `translate3d(0,${(dy * mp).toFixed(2)}px,0) scale(${(1 + 1.4 * ms).toFixed(4)})`
-    /* 相机：单条曲线贯穿 0–100% */
-    mapBg.style.transform =
-      `perspective(900px) rotateX(${(12 * (1 - cam)).toFixed(3)}deg) scale(${(1 + 2.4 * cam).toFixed(4)})`
-    const pulse = p < 0.5 ? p / 0.5 : 1 - (p - 0.5) / 0.5
-    diveOverlay.style.opacity = (0.55 * pulse).toFixed(3)
-    diveOverlay.style.setProperty('--streak', (0.6 * pulse).toFixed(3))
-    const fp = easeOutCubic(clamp01((p - 0.55) / 0.4))
-    floorplanView.style.opacity = fp.toFixed(3)
-    floorplanView.style.transform = `scale(${(1.08 - 0.08 * fp).toFixed(4)})`
-    mapView.style.opacity = (1 - easeOutCubic(clamp01((p - 0.75) / 0.25))).toFixed(3)
-    if (p < 1) {
-      diveRaf = requestAnimationFrame(frame)
-    } else {
-      /* 收尾：全部复位，户型图就位 */
-      state.animating = false
-      houseBtn.style.transform = ''
-      houseBtn.style.transition = ''
-      mapBg.style.transform = ''
-      mapBg.style.transition = ''
-      mapView.style.transform = ''
-      mapView.style.opacity = '1'
-      diveOverlay.style.opacity = '0'
-      diveOverlay.style.setProperty('--streak', '0')
-      floorplanView.style.opacity = '1'
-      floorplanView.style.transform = 'scale(1)'
-      mapView.classList.remove('on')
-      state.view = 'floorplan'
-      setViewText()
-      toast('已进入户型图 · 左上角返回地图')
-    }
+function renderAll() {
+  renderChips(); renderScenes(); renderRooms(); renderRules(); renderLogs(); renderDrawer(); renderCounts()
+}
+
+/* ================= 行为 ================= */
+function runScene(id) {
+  const s = SCENES.find((x) => x.id === id)
+  if (!s) return
+  let changed = 0
+  for (const [eid, on] of Object.entries(s.map)) {
+    if (S.ents[eid] !== on) { S.ents[eid] = on; changed++ }
   }
-  diveRaf = requestAnimationFrame(frame)
+  S.sceneOn.add(id)
+  toast(`已执行「${s.name}」· 更新 ${changed} 个设备状态`)
+  renderAll()
+}
+function openDevice(id) {
+  S.device = ROOMS.flatMap((r) => r.devices).find((d) => d.id === id) || null
+  renderDrawer()
 }
 
-/* 反向飞回：同一条时间轴的反向播放（900ms）——户型图放大淡出与地图淡入叠化，
-   图标保持居中锚定起步，位置先缩回原位、尺寸随后收小，末段完全回到初始地图画面 */
-function diveBackToMap() {
-  if (state.animating || state.view !== 'floorplan') return
-  state.animating = true
-  haptic(8)
-  const dy = phone.clientHeight * 0.1
-  const t0 = performance.now()
-  const DUR = 900
-  mapView.classList.add('on')
-  mapView.style.opacity = '0'
-  mapBg.style.transition = 'none'
-  houseBtn.classList.add('no-pulse')
-  const frame = (now) => {
-    const p = clamp01((now - t0) / DUR)
-    const cam = easeInOutCubic(p)
-    /* 图标：位置 55% 内回位、尺寸 75% 内收回 1×（与正向对称错位），全程连续 */
-    const mp = easeInOutCubic(clamp01(1 - p / 0.55))
-    const ms = easeInOutCubic(clamp01(1 - p / 0.75))
-    houseBtn.style.transform = `translate3d(0,${(dy * mp).toFixed(2)}px,0) scale(${(1 + 1.4 * ms).toFixed(4)})`
-    mapBg.style.transform =
-      `perspective(900px) rotateX(${(12 * cam).toFixed(3)}deg) scale(${(3.4 - 2.4 * cam).toFixed(4)})`
-    const pulse = p < 0.5 ? p / 0.5 : 1 - (p - 0.5) / 0.5
-    diveOverlay.style.opacity = (0.5 * pulse).toFixed(3)
-    diveOverlay.style.setProperty('--streak', (0.5 * pulse).toFixed(3))
-    mapView.style.opacity = easeOutCubic(clamp01(p / 0.5)).toFixed(3)
-    const fpFade = easeOutCubic(clamp01((p - 0.35) / 0.55))
-    floorplanView.style.opacity = (1 - fpFade).toFixed(3)
-    floorplanView.style.transform = `scale(${(1 + 0.08 * fpFade).toFixed(4)})`
-    if (p < 1) {
-      diveRaf = requestAnimationFrame(frame)
-    } else {
-      state.animating = false
-      houseBtn.style.transform = ''
-      houseBtn.style.transition = ''
-      houseBtn.classList.remove('no-pulse')
-      mapBg.style.transform = ''
-      mapBg.style.transition = ''
-      mapView.style.transform = ''
-      mapView.style.opacity = '1'
-      diveOverlay.style.opacity = '0'
-      diveOverlay.style.setProperty('--streak', '0')
-      floorplanView.style.visibility = 'hidden'
-      floorplanView.style.opacity = '0'
-      floorplanView.style.transform = 'scale(1.08)'
-      state.view = 'map'
-      spaceTab.classList.add('active')
-      setViewText()
-      toast('已返回地图 · 点房子图标可再进户型图')
-    }
+$('#lvInput').addEventListener('input', (e) => { S.keyword = e.target.value; renderAll() })
+$('#lvChips').addEventListener('click', (e) => {
+  const c = e.target.closest('.fchip')
+  if (c) { S.filter = c.dataset.k; renderAll() }
+})
+$('#lvRooms').addEventListener('click', (e) => {
+  const rh = e.target.closest('.room-head')
+  if (rh) {
+    const id = rh.dataset.room
+    if (S.collapsed.has(id)) S.collapsed.delete(id); else S.collapsed.add(id)
+    renderRooms()
+    return
   }
-  diveRaf = requestAnimationFrame(frame)
-}
-
-/* 空间入口：默认落位地图界面；已在地图时再点打开空间切换浮层 */
-spaceTab.addEventListener('click', () => {
-  if (state.animating) return
-  haptic(6)
-  if (state.view === 'map') phone.classList.toggle('space-open')
-  else {
-    phone.classList.remove('space-open')
-    showMap('已打开地图 · 点房子图标进入户型图')
+  const dc = e.target.closest('.dev-card')
+  if (dc) openDevice(dc.dataset.dev)
+})
+$('#lvScenes').addEventListener('click', (e) => {
+  const sc = e.target.closest('.scene-card')
+  if (sc) runScene(sc.dataset.scene)
+})
+$('#drScChips').addEventListener('click', (e) => {
+  const c = e.target.closest('.sc-chip')
+  if (c) runScene(c.dataset.sc)
+})
+$('#drEnts').addEventListener('click', (e) => {
+  const sw = e.target.closest('[data-sw]')
+  if (sw) {
+    S.ents[sw.dataset.sw] = !S.ents[sw.dataset.sw]
+    renderAll()
   }
 })
-$('#spaceClose').addEventListener('click', () => phone.classList.remove('space-open'))
-$('#spaceSheet').addEventListener('click', (e) => {
-  const item = e.target.closest('.space-item')
-  if (!item) return
-  $('#spaceSheet').querySelectorAll('.space-item').forEach((n) => n.classList.remove('on'))
-  item.classList.add('on')
-  haptic(8)
-  toast('已切换到「' + item.dataset.space + '」')
-  setTimeout(() => phone.classList.remove('space-open'), 260)
+$('#lvRules').addEventListener('click', (e) => {
+  const r = e.target.closest('.rule')
+  if (!r) return
+  const rule = RULES.find((x) => x.id === r.dataset.id)
+  const on = S.ruleOn.has(r.dataset.id)
+  if (on) S.ruleOn.delete(r.dataset.id); else S.ruleOn.add(r.dataset.id)
+  renderRules()
+  toast(on ? `「${rule.name}」已关闭` : `「${rule.name}」已开启`)
 })
+$('#lvLogRefresh').addEventListener('click', () => toast('日志已刷新 · 最近 24 小时'))
+$('#lvHaScenes').addEventListener('click', () => toast('在 HA 中管理（原型演示）'))
+$('#lvNewRule').addEventListener('click', () => toast('打开新建自动化向导（原型演示）'))
+$('#drBack').addEventListener('click', () => { S.device = null; renderDrawer() })
+$('#drClose').addEventListener('click', () => { S.device = null; renderDrawer() })
 
-/* 地图控件 */
-$('#houseBtn').addEventListener('click', () => diveToFloorplan())
-$('#fpBack').addEventListener('click', () => diveBackToMap())
-$('#mapClose').addEventListener('click', () => goHome())
-$('#mapZoomIn').addEventListener('click', () => { if (!state.animating) setMapZoom(mapZoom + 0.5) })
-$('#mapZoomOut').addEventListener('click', () => { if (!state.animating) setMapZoom(mapZoom - 0.5) })
-$('#mapView .mt-update').addEventListener('click', () => toast('位置已更新 · 主宅'))
-
-$('#readAll').addEventListener('click', () => {
-  state.chatUnread = 0
-  state.noticeUnread = 0
-  chatThreads.forEach((t) => (t.unread = false))
-  notices.forEach((n) => (n.unread = false))
-  renderPanel(); syncBadges(); haptic(8)
-  toast('已全部标记为已读')
+$('#btnRun').addEventListener('click', () => runScene('sc_home'))
+$('#btnOpen').addEventListener('click', () => openDevice('dev_lamp'))
+$('#btnFilter').addEventListener('click', () => { S.filter = 'light'; renderAll() })
+$('#btnReset').addEventListener('click', () => {
+  S.keyword = ''; S.filter = 'all'; S.collapsed.clear()
+  S.sceneOn.clear(); S.device = null
+  S.ruleOn = new Set(['r1', 'r2'])
+  ROOMS.forEach((r) => r.devices.forEach((d) => d.ents.forEach((e) => (S.ents[e.id] = e.on))))
+  $('#lvInput').value = ''
+  renderAll()
+  toast('已重置演示状态')
 })
-
-$('#panelBody').addEventListener('click', (e) => {
-  const row = e.target.closest('.msg')
-  if (!row) return
-  const list = row.dataset.kind === 'chat' ? chatThreads : notices
-  const item = list.find((x) => x.id === row.dataset.id)
-  if (item && item.unread) {
-    item.unread = false
-    if (row.dataset.kind === 'chat') state.chatUnread = Math.max(0, state.chatUnread - 1)
-    else state.noticeUnread = Math.max(0, state.noticeUnread - 1)
-    renderPanel(); syncBadges(); haptic(6)
-  }
-})
-
-$('#btnEnter').addEventListener('click', enterFs)
-$('#btnExit').addEventListener('click', exitFs)
-$('#btnChat').addEventListener('click', () => openPanel())
-$('#btnLong').addEventListener('click', () => toast('长按不选中 · 复制菜单已禁用'))
-/* 演示按钮：模拟点房子标记，完整走一遍俯冲转场（首页会先自动落位地图） */
-$('#btnDive').addEventListener('click', () => {
-  if (state.animating) return
-  if (state.view !== 'map') showMap()
-  diveToFloorplan()
-})
-
-/* ---- 双指捏合手势 ---- */
-const pointers = new Map()
-let startDist = 0
-let pinching = false
-
-function dist() {
-  const [a, b] = [...pointers.values()]
-  return Math.hypot(a.x - b.x, a.y - b.y)
-}
-
-phone.addEventListener('pointerdown', (e) => {
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  if (pointers.size === 2) {
-    // 双指按下即取消长按计时，避免捏合过程中弹出提示
-    clearTimeout(pressTimer)
-    startDist = dist()
-    pinching = true
-    phone.classList.add('pinching')
-    pinchHud.textContent = 'scale 1.00'
-  }
-})
-
-phone.addEventListener('pointermove', (e) => {
-  if (!pointers.has(e.pointerId)) return
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  if (!pinching || pointers.size < 2) return
-  const ratio = dist() / (startDist || 1)
-  pinchHud.textContent = `scale ${ratio.toFixed(2)}`
-  ratioText.textContent = ratio.toFixed(2)
-  if (ratio >= 1.3) { pinching = false; enterFs() }
-  else if (ratio <= 0.77) { pinching = false; exitFs() }
-})
-
-function endPointer(e) {
-  pointers.delete(e.pointerId)
-  if (pointers.size < 2) {
-    pinching = false
-    phone.classList.remove('pinching')
-  }
-}
-phone.addEventListener('pointerup', endPointer)
-phone.addEventListener('pointercancel', endPointer)
-
-// Ctrl + 滚轮：桌面模拟捏合
-phone.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey) return
-  e.preventDefault()
-  if (e.deltaY < 0) enterFs(); else exitFs()
-}, { passive: false })
-
-/* ---- 长按：模拟系统行为，仅提示，不产生选区 ---- */
-let pressTimer = null
-$('#liveContent').addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'mouse' && e.button !== 0) return
-  clearTimeout(pressTimer)
-  pressTimer = setTimeout(() => {
-    toast('长按不选中 · 复制菜单已禁用')
-    haptic(6)
-  }, 550)
-})
-;['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach((ev) => {
-  $('#liveContent').addEventListener(ev, () => clearTimeout(pressTimer))
-})
-
-/* ---- 下拉关闭面板 ---- */
-let dragStartY = 0
-let dragDy = 0
-let dragging = false
-panel.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('.panel-body')) return
-  dragging = true
-  dragStartY = e.clientY
-  dragDy = 0
-  panel.style.transition = 'none'
-})
-panel.addEventListener('pointermove', (e) => {
-  if (!dragging) return
-  dragDy = Math.max(0, e.clientY - dragStartY)
-  panel.style.transform = `translateY(${dragDy}px)`
-})
-function endDrag() {
-  if (!dragging) return
-  dragging = false
-  panel.style.transition = ''
-  panel.style.transform = ''
-  if (dragDy > 90) closePanel()
-  dragDy = 0
-}
-panel.addEventListener('pointerup', endDrag)
-panel.addEventListener('pointercancel', endDrag)
 
 /* ================= 初始化 ================= */
-renderPanel()
-syncTabs()
-syncBadges()
+renderAll()
 // 就绪标记：便于自动化检查脚本是否正常执行
 document.body.dataset.prototypeReady = '1'
 </script>

@@ -1509,11 +1509,13 @@ function onFsChange() { if (!document.fullscreenElement) ui.immersive = false }
 
 // 顶部工具条落位：桌面端（≥768px，与导航栏的 hidden md:flex 同断点）Teleport 进导航栏右侧槽位；
 // 窄屏时导航栏不渲染、沉浸模式下导航栏整体折叠，两种情况都回落为原地渲染，自动隐藏行为不变。
+// APK 无顶部导航（TheHeader/TheNavBar 不渲染），横屏宽度越过 md 断点后不能 Teleport，
+// 否则目标 #hc-nav-slot 不存在会导致整条工具条不显示。
 // 初始值同步取一次，避免首帧先原地渲染再跳进导航栏。
 const isDesktop = ref(window.matchMedia('(min-width: 768px)').matches)
 let mqDesktop = null
 function onMqDesktop(e) { isDesktop.value = e.matches }
-const teleportToNav = computed(() => isDesktop.value && !ui.immersive)
+const teleportToNav = computed(() => !isApk && isDesktop.value && !ui.immersive)
 // 原地渲染（窄屏/沉浸回落）时按钮常显：触屏没有 hover 感应，「隐藏」只是 opacity-0
 // 仍占布局，会在顶栏与卡片之间撑出一条空白；桌面端整条 Teleport 进导航栏，保留感应隐藏。
 const btnVisible = computed(() => !teleportToNav.value || editing.value || toolbarShow.value)

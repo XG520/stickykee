@@ -1,7 +1,11 @@
 <template>
-  <div class="py-2 space-y-4 max-w-3xl mx-auto lg:max-w-none">
+  <div
+    ref="pageEl"
+    class="pt-2 pb-3 flex flex-col gap-4 max-w-3xl mx-auto lg:max-w-none"
+    :class="{ 'hc-life-fit': fitEnabled }"
+  >
     <!-- 标题 -->
-    <header class="flex items-end justify-between gap-3">
+    <header class="shrink-0 flex items-end justify-between gap-3">
       <div>
         <h1 class="font-headline text-2xl font-semibold leading-tight">
           <span class="lg:hidden">生活</span>
@@ -22,10 +26,10 @@
       </button>
     </header>
 
-    <div v-if="error" class="text-xs text-error font-body">{{ error }}</div>
+    <div v-if="error" class="shrink-0 text-xs text-error font-body">{{ error }}</div>
 
     <!-- 仪表盘栅格：移动端保持「主卡 → 库存/购物 → 快捷操作」，桌面端重排为 8/4 分栏 -->
-    <div class="grid grid-cols-2 gap-3 lg:grid-cols-12 lg:gap-4">
+    <div class="shrink-0 grid grid-cols-2 gap-3 lg:grid-cols-12 lg:gap-4">
       <!-- 账本主卡：视觉焦点（需管理员授权的记账查看权限） -->
       <button
         v-if="auth.financeView"
@@ -42,14 +46,14 @@
           <span class="material-symbols-outlined text-muted text-xl">chevron_right</span>
         </div>
 
-        <div class="mt-3 flex items-center gap-3 text-[11px] font-body">
-          <span class="text-muted">收入 <span class="text-accent font-medium">{{ money(stats.income) }}</span></span>
-          <span class="text-muted">结余 <span :class="balance >= 0 ? 'text-accent' : 'text-error'" class="font-medium">{{ money(balance) }}</span></span>
+        <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-body">
+          <span class="text-muted whitespace-nowrap">收入 <span class="text-accent font-medium">{{ money(stats.income) }}</span></span>
+          <span class="text-muted whitespace-nowrap">结余 <span :class="balance >= 0 ? 'text-accent' : 'text-error'" class="font-medium">{{ money(balance) }}</span></span>
         </div>
 
-        <!-- 近 7 天支出迷你折线 -->
-        <div class="mt-3 lg:mt-4 flex items-end gap-3">
-          <svg class="flex-1 h-10 lg:h-16" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+        <!-- 近 7 天折线：账目列表在折线图上方的右侧，背景透明；折线绘制在最上层 -->
+        <div class="mt-3 lg:mt-4 relative h-[104px]">
+          <svg class="absolute inset-x-0 bottom-0 w-full h-8 z-10 pointer-events-none" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
             <polyline
               :points="sparkPoints"
               fill="none"
@@ -60,7 +64,28 @@
               vector-effect="non-scaling-stroke"
             />
           </svg>
-          <span class="text-[10px] text-faint font-body whitespace-nowrap">近 7 天</span>
+          <span class="absolute left-0 top-0 text-[9px] text-faint font-body leading-none z-10 pointer-events-none">近 7 天</span>
+
+          <!-- 最近账目：透明背景竖向循环滚动；悬停/按住暂停 -->
+          <div class="absolute top-0 right-0 h-[72px] w-[54%] max-w-[200px]" aria-hidden="true">
+            <div v-if="recent.length" class="hc-ticker">
+              <div class="hc-ticker__track" :style="{ animationDuration: tickerDuration }">
+                <div
+                  v-for="(tx, i) in tickerItems"
+                  :key="`${tx.id || 'tx'}-${i}`"
+                  class="hc-ticker__row"
+                  :class="{ 'hc-ticker__row--dup': i >= tickerBase.length }"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="hc-ticker__title">{{ hcTitle(tx) }}</div>
+                    <div class="hc-ticker__meta">{{ hcSub(tx) }}</div>
+                  </div>
+                  <span class="hc-ticker__amount">{{ amountText(tx) }}</span>
+                </div>
+              </div>
+            </div>
+            <div v-else class="text-[10px] text-faint font-body py-2">{{ loading ? '加载中…' : '还没有账目记录' }}</div>
+          </div>
         </div>
 
         <div v-if="Number(stats.budget_total) > 0" class="mt-3">
@@ -138,62 +163,157 @@
       </button>
     </div>
 
-    <!-- 最近账目（参照原型图，仅账本可见权限用户展示） -->
+    <!-- 收支日历：按月展示每日收支 -->
     <section
       v-if="auth.financeView"
-      class="rounded-2xl bg-surface border border-border overflow-hidden lg:rounded-3xl"
+      class="grow shrink-0 flex flex-col rounded-2xl bg-surface border border-border p-4 lg:rounded-3xl lg:p-5"
     >
-      <div class="flex items-center justify-between px-4 py-3 lg:px-5 lg:py-3.5">
-        <div class="text-sm font-medium font-body">最近账目</div>
-        <button
-          class="text-[11px] text-primary font-body flex items-center gap-0.5 hover:text-primary/80"
-          @click="go('/inventory/finance/ledger')"
-        >
-          全部
-          <span class="material-symbols-outlined text-base">chevron_right</span>
-        </button>
+      <div class="shrink-0 flex items-center justify-between gap-3 mb-3">
+        <div class="text-sm font-medium font-body">收支日历</div>
+        <div class="flex items-center gap-0.5">
+          <button class="hc-cal-nav" aria-label="上个月" @click="shiftMonth(-1)">
+            <span class="material-symbols-outlined text-base">chevron_left</span>
+          </button>
+          <span class="min-w-[74px] text-center text-xs font-body text-muted">{{ monthText(financeMonth) }}</span>
+          <button class="hc-cal-nav" aria-label="下个月" @click="shiftMonth(1)">
+            <span class="material-symbols-outlined text-base">chevron_right</span>
+          </button>
+        </div>
       </div>
-
-      <div v-if="recent.length" class="divide-y divide-border">
-        <button
-          v-for="tx in recent"
-          :key="tx.id"
-          class="w-full hc-tx-row"
-          @click="go(`/inventory/finance/ledger?open=${tx.id}`)"
-        >
-          <span class="hc-tx-row__icon" :class="tx.type === 'expense' ? '' : 'hc-tx-row__icon--income'">
-            <span class="material-symbols-outlined text-base">{{ hcIcon(tx) }}</span>
-          </span>
-          <div class="flex-1 min-w-0 text-left">
-            <div class="hc-tx-row__title">{{ hcTitle(tx) }}</div>
-            <div class="hc-tx-row__sub">{{ hcSub(tx) }}</div>
-          </div>
-          <div class="text-right shrink-0 ml-2">
-            <div class="font-headline text-[15px] font-semibold tabular-nums leading-none" :class="tx.type === 'income' ? 'text-accent' : 'text-on-surface'">
-              {{ tx.type === 'expense' ? '-' : tx.type === 'income' ? '+' : '' }}{{ money(tx.amount) }}
-            </div>
-            <div v-if="hcCreator(tx)" class="mt-1 text-[10px] text-faint font-body truncate max-w-[5rem] ml-auto">{{ hcCreator(tx) }}</div>
-          </div>
-        </button>
+      <div class="shrink-0 grid grid-cols-7 gap-1 text-center text-[10px] font-body text-muted mb-1">
+        <span v-for="w in weekLabels" :key="w">{{ w }}</span>
       </div>
-      <div v-else class="px-4 py-5 text-center text-[11px] text-muted font-body">{{ loading ? '加载中…' : '还没有账目记录' }}</div>
+      <div class="flex-1 hc-cal-grid grid grid-cols-7 gap-1">
+        <div
+          v-for="(c, i) in calendarCells"
+          :key="i"
+          class="h-full min-h-9 rounded-lg flex flex-col items-center justify-center gap-0.5"
+          :class="c ? 'bg-surface-alt/50' : ''"
+        >
+          <template v-if="c">
+            <span class="text-[11px] leading-none" :class="c.isToday ? 'text-primary font-semibold' : 'text-on-surface'">{{ c.day }}</span>
+            <span v-if="c.expense > 0" class="text-[9px] leading-none text-muted">{{ shortMoney(c.expense) }}</span>
+            <span v-else-if="c.income > 0" class="text-[9px] leading-none text-accent">+{{ shortMoney(c.income) }}</span>
+          </template>
+        </div>
+      </div>
     </section>
 
-    <p v-if="loading" class="text-center text-[11px] text-muted font-body py-2">加载中…</p>
+    <p v-if="loading" class="shrink-0 text-center text-[11px] text-muted font-body py-2">加载中…</p>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
-import { auth, store } from '@/store'
-import { financeMonth } from '@/store/finance'
-import { money, monthText, pad2 } from '@/utils/finance'
+import { auth, store, ui } from '@/store'
+import { orientation } from '@/utils/orientation'
+import { isApk } from '@/utils/serverConfig'
+import { financeMonth, shiftFinanceMonth } from '@/store/finance'
+import { money, monthText, pad2, shortMoney } from '@/utils/finance'
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'
 import { pageItems } from '@/utils/listPayload'
 
 const router = useRouter()
+
+// ---- 生活页视口自适应 ----
+// 容器高度 = 可视区实际可用高度（顶部到固定底栏/安全区之间），内容超出时在容器内滚动，
+// 避免全局 body 最小高度与底部预留造成的多余空白，也避免内容被底栏遮挡。
+const pageEl = ref(null)
+const fitEnabled = computed(() => isApk || orientation.compact)
+let fitRaf = 0
+const fitTimers = new Set()
+let fitRO = null
+let fitTabEl = null
+
+function applyFitHeight() {
+  const el = pageEl.value
+  if (!el) return
+  if (!fitEnabled.value) {
+    el.style.height = ''
+    document.body.classList.remove('hc-fit-view')
+    document.documentElement.classList.remove('hc-fit-view')
+    return
+  }
+  document.body.classList.add('hc-fit-view')
+  document.documentElement.classList.add('hc-fit-view')
+  const vv = window.visualViewport
+  const viewportH = vv ? vv.height : window.innerHeight
+  const top = Math.max(0, el.getBoundingClientRect().top)
+  const tab = document.querySelector('[data-hc-tabbar="bottom"]')
+  const tabRect = tab ? tab.getBoundingClientRect() : null
+  let bottom = viewportH
+  if (tabRect && tabRect.height > 0 && !ui.immersive) {
+    // 用底栏自身高度反推顶部，避免底栏进场动画（transform）导致测量偏差；
+    // 页面底部止于底栏上沿，内容再由容器底部内边距兜底，绝不被底栏覆盖。
+    bottom = viewportH - tabRect.height
+  } else {
+    const safeBottom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sai-bottom')) || 0
+    bottom -= safeBottom
+  }
+  el.style.height = `${Math.max(180, Math.floor(bottom - top))}px`
+}
+
+function scheduleFit() {
+  if (fitRaf) cancelAnimationFrame(fitRaf)
+  fitRaf = requestAnimationFrame(() => {
+    fitRaf = 0
+    applyFitHeight()
+  })
+}
+
+// 底栏可能因横竖屏切换在底部横栏 / 右侧竖栏间变化，尺寸变化时重新测量
+function bindFitTab() {
+  const tab = document.querySelector('[data-hc-tabbar]')
+  if (!tab || tab === fitTabEl) return
+  if (fitRO) fitRO.disconnect()
+  fitTabEl = tab
+  if (!fitRO && typeof ResizeObserver !== 'undefined') fitRO = new ResizeObserver(scheduleFit)
+  fitRO?.observe(tab)
+  scheduleFit()
+}
+
+function onFitOrientation() {
+  scheduleFit()
+  const t = setTimeout(scheduleFit, 220)
+  fitTimers.add(t)
+}
+
+function setupViewportFit() {
+  window.addEventListener('resize', scheduleFit)
+  window.addEventListener('orientationchange', onFitOrientation)
+  window.visualViewport?.addEventListener('resize', scheduleFit)
+  bindFitTab()
+  nextTick(() => { applyFitHeight(); bindFitTab() })
+  // 原生壳注入安全区 / 字体与布局稳定的补测
+  for (const ms of [60, 250, 600, 1200]) {
+    const t = setTimeout(() => {
+      fitTimers.delete(t)
+      scheduleFit()
+      bindFitTab()
+    }, ms)
+    fitTimers.add(t)
+  }
+}
+
+function teardownViewportFit() {
+  window.removeEventListener('resize', scheduleFit)
+  window.removeEventListener('orientationchange', onFitOrientation)
+  window.visualViewport?.removeEventListener('resize', scheduleFit)
+  if (fitRaf) cancelAnimationFrame(fitRaf)
+  fitTimers.forEach(clearTimeout)
+  fitTimers.clear()
+  if (fitRO) { fitRO.disconnect(); fitRO = null }
+  fitTabEl = null
+  document.body.classList.remove('hc-fit-view')
+  document.documentElement.classList.remove('hc-fit-view')
+  if (pageEl.value) pageEl.value.style.height = ''
+}
+
+watch(fitEnabled, () => nextTick(() => { applyFitHeight(); bindFitTab() }))
+// 全屏沉浸时底栏滑出，可用高度需要随之变化
+watch(() => ui.immersive, () => nextTick(scheduleFit))
 
 const stats = ref({})
 const inv = ref({})
@@ -206,6 +326,42 @@ const painted = ref(false)
 
 const balance = computed(() => Number(stats.value.income || 0) - Number(stats.value.expense || 0))
 const hasStockAlert = computed(() => Number(inv.value.expiring || 0) > 0 || Number(inv.value.low_stock || 0) > 0)
+
+// ---- 收支日历 ----
+const weekLabels = ['一', '二', '三', '四', '五', '六', '日']
+const todayKey = (() => {
+  const d = new Date()
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+})()
+const dayStatMap = computed(() => {
+  const m = {}
+  for (const d of stats.value.by_day || []) m[d.day] = d
+  return m
+})
+const calendarCells = computed(() => {
+  const [y, mo] = financeMonth.value.split('-').map(Number)
+  if (!y || !mo) return []
+  // 周一作为一周起点，与账本内日历保持一致
+  const lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7
+  const days = new Date(y, mo, 0).getDate()
+  const cells = Array.from({ length: lead }, () => null)
+  for (let d = 1; d <= days; d += 1) {
+    const key = `${financeMonth.value}-${String(d).padStart(2, '0')}`
+    const s = dayStatMap.value[key] || {}
+    cells.push({
+      day: d,
+      key,
+      expense: Number(s.expense || 0),
+      income: Number(s.income || 0),
+      isToday: key === todayKey,
+    })
+  }
+  return cells
+})
+function shiftMonth(n) {
+  shiftFinanceMonth(n)
+  loadFinanceStats().catch(() => { /* 失败时保留旧数据，页面已有错误提示 */ })
+}
 
 const todayLabel = computed(() => {
   const d = new Date()
@@ -229,16 +385,31 @@ const sparkPoints = computed(() => {
     .join(' ')
 })
 
+// ---- 最近账目纵向循环滚动 ----
+// 取最近 6 条；若不足 6 条则整体重复补齐，保证滚动窗口始终有内容、首尾衔接无空白。
+const tickerBase = computed(() => {
+  const src = recent.value.slice(0, 6)
+  if (!src.length) return []
+  const repeat = Math.max(1, Math.ceil(6 / src.length))
+  const out = []
+  for (let i = 0; i < repeat; i += 1) out.push(...src)
+  return out
+})
+// 渲染两份相同内容，位移 -50% 即完成一次无缝循环
+const tickerItems = computed(() => [...tickerBase.value, ...tickerBase.value])
+// 每条约 3.6s，条目越多滚动周期越长，视觉速度保持一致
+const tickerDuration = computed(() => `${Math.max(16, Math.round(tickerBase.value.length * 3))}s`)
+
+function amountText(tx) {
+  const prefix = tx.type === 'expense' ? '-' : tx.type === 'income' ? '+' : ''
+  return `${prefix}${money(tx.amount)}`
+}
+
 function go(path) {
   router.push(path)
 }
 
 // 最近账目 helper（与 FinanceLedgerView 保持一致）
-function hcIcon(tx) {
-  if (tx.type === 'transfer') return 'sync_alt'
-  if (tx.type === 'income') return 'payments'
-  return 'receipt_long'
-}
 function hcTitle(tx) {
   const c = tx.category_name ? String(tx.category_name).trim() : ''
   return c || String(tx.note || '').trim() || '未分类'
@@ -254,9 +425,6 @@ function hcSub(tx) {
     if (tx.account_name) parts.push(tx.account_name)
   }
   return parts.join(' · ')
-}
-function hcCreator(tx) {
-  return String(tx.created_by || '').trim() || ''
 }
 function formatWhen(iso) {
   if (!iso) return ''
@@ -331,59 +499,99 @@ async function load() {
 }
 
 onMounted(async () => {
+  setupViewportFit()
   await hydrate()
   load()
 })
 
+onBeforeUnmount(teardownViewportFit)
+
 </script>
 
 <style scoped>
-.hc-tx-row {
+/* 视口自适应容器：内容不足时由日历卡片撑满，超出时在容器内滚动 */
+.hc-life-fit {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  scroll-padding-bottom: 12px;
+}
+.hc-life-fit::-webkit-scrollbar { display: none; }
+/* 日历行高随剩余空间伸缩，避免底部留白；最小高度保证小屏可读 */
+.hc-cal-grid { grid-auto-rows: minmax(2.25rem, 1fr); }
+@media (min-width: 1024px) {
+  .hc-cal-grid { grid-auto-rows: minmax(2.5rem, 1fr); }
+}
+
+/* 最近账目：折线图上方右侧的次要信息，透明背景竖向循环滚动 */
+.hc-ticker {
+  height: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 8%, #000 92%, transparent 100%);
+}
+.hc-ticker__track {
+  animation-name: hc-recent-scroll;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes hc-recent-scroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -50%, 0); }
+}
+/* 悬停或按住时暂停，移开/松开后自动恢复 */
+.hc-ticker:hover .hc-ticker__track,
+.hc-ticker:active .hc-ticker__track {
+  animation-play-state: paused;
+}
+.hc-ticker__row {
+  height: 36px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px 16px;
-  text-align: left;
-  transition: background-color .12s ease;
-  color: rgb(var(--c-on-surface));
+  gap: 8px;
 }
-.hc-tx-row:hover { background: rgb(var(--c-surface-alt) / .6); }
-.hc-tx-row:active { background: rgb(var(--c-surface-alt)); }
-.hc-tx-row__icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 9999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgb(var(--c-surface-alt));
-  color: rgb(var(--c-on-surface));
+.hc-ticker__title {
+  font-size: 12px;
+  line-height: 1.25;
+  font-family: var(--font-body);
+  color: rgb(var(--c-on-surface) / .78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hc-ticker__meta {
+  margin-top: 1px;
+  font-size: 10px;
+  line-height: 1.25;
+  font-family: var(--font-body);
+  color: rgb(var(--c-faint));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hc-ticker__amount {
   flex-shrink: 0;
-}
-.hc-tx-row__icon--income { color: rgb(var(--c-accent)); }
-.hc-tx-row__title {
-  font-size: 14px;
   font-family: var(--font-body);
-  font-weight: 500;
-  line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hc-tx-row__sub {
-  margin-top: 2px;
   font-size: 11px;
-  font-family: var(--font-body);
   color: rgb(var(--c-muted));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 @media (min-width: 1024px) {
-  .hc-tx-row { padding: 14px 20px; gap: 14px; }
-  .hc-tx-row__icon { width: 40px; height: 40px; }
-  .hc-tx-row__title { font-size: 15px; }
+  .hc-ticker__title { font-size: 13px; }
+}
+/* 尊重系统减少动态效果：改为可手动滚动的静态列表 */
+@media (prefers-reduced-motion: reduce) {
+  .hc-ticker {
+    height: auto;
+    max-height: 176px;
+    overflow-y: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .hc-ticker__track { animation: none; }
+  .hc-ticker__row--dup { display: none; }
 }
 .hc-quick {
   display: flex;
@@ -413,6 +621,17 @@ onMounted(async () => {
 .hc-quick:active .hc-quick__icon {
   transform: scale(.94);
 }
+.hc-cal-nav {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--c-muted));
+  transition: background-color .12s ease, color .12s ease;
+}
+.hc-cal-nav:hover { background: rgb(var(--c-surface-alt)); color: rgb(var(--c-on-surface)); }
 .hc-quick__label {
   font-size: 11px;
   color: rgb(var(--c-muted));

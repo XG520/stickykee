@@ -414,6 +414,17 @@ html.theme-china body::after {
     }
   }
 
+  /* 手机横屏：视口很矮，底栏已改为右侧竖栏（或按 md 断点隐藏），
+     若继续沿用竖屏的 884px 最小高度与 96px 底部预留，所有页面都会多出一大截
+     无意义滚动与底部空白。这里按“横屏 + 矮视口”收口，竖屏布局不受影响。 */
+  @media (orientation: landscape) and (max-height: 700px) {
+    body {
+      min-height: 100dvh;
+      /* 只保留系统手势条安全区，不再为底部 Tab 预留 96px */
+      padding-bottom: var(--sai-bottom);
+    }
+  }
+
   /* 键盘焦点统一可见，保证桌面端可操作性 */
   :focus-visible {
     outline: 2px solid rgb(var(--c-primary) / .75);
@@ -425,6 +436,24 @@ html.theme-china body::after {
     background-color: rgb(var(--c-background) / 1);
     color: rgb(var(--c-on-background) / 1);
   }
+}
+
+/* 生活页视口自适应：页面容器由脚本按真实可视高度设置并在内部滚动，
+   移除全局 884px 最小高度与底部 96px 预留，避免额外空白和整页滚动。
+   仅在该页面挂载时生效，其他页面布局不受影响。 */
+body.hc-fit-view {
+  height: 100dvh;
+  min-height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+html.hc-fit-view {
+  height: 100%;
+  overflow: hidden;
+}
+body.hc-fit-view main {
+  padding-bottom: 0;
 }
 
 /* ================= 滚动条样式 =================
