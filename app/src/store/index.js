@@ -289,7 +289,7 @@ export async function saveMyProfile(patch) {
 // ---- 设备自动关联 ----
 // 登录后由服务端把「当前账号注册设备生成的 device_tracker」自动关联到地图/人员信息卡，
 // 无需用户手动选择设备。失败时保留状态与重试入口，不阻塞任何页面操作。
-export const deviceAssoc = reactive({ status: 'idle', message: '', entityIds: [] })
+export const deviceAssoc = reactive({ status: 'idle', message: '', entityIds: [], deviceMap: {} })
 const ASSOC_RETRY_DELAYS = [3000, 8000, 20000, 45000]
 let assocSeq = 0
 let assocTimer = 0
@@ -299,6 +299,7 @@ export function startDeviceAssociation({ retry = true } = {}) {
   const seq = ++assocSeq
   if (assocTimer) { clearTimeout(assocTimer); assocTimer = 0 }
   deviceAssoc.entityIds = []
+  deviceAssoc.deviceMap = {}
   let attempt = 0
   const run = async () => {
     if (seq !== assocSeq || !auth.user) return
@@ -310,6 +311,13 @@ export function startDeviceAssociation({ retry = true } = {}) {
       const { data } = await api.associateMyDevice(store.activeID)
       if (seq !== assocSeq) return
       deviceAssoc.entityIds = Array.isArray(data?.entity_ids) ? data.entity_ids.slice() : []
+      // 后端返回的 devices[] 含「本账号每台注册设备 DevID → HA device_tracker 实体 ID」映射，
+      // 前端此前丢弃了它，导致地图无法把「本机」与 HA 里自己的 device_tracker 对上。
+      const dm = {}
+      for (const d of Array.isArray(data?.devices) ? data.devices : []) {
+        if (d && d.dev_id && d.entity_id) dm[d.dev_id] = d.entity_id
+      }
+      deviceAssoc.deviceMap = dm
       message = data?.message || ''
       ok = !!data?.ok
     } catch (e) {

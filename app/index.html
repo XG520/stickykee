@@ -1,8 +1,14 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN" class="dark" style="background:#0E0F12">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <!-- 防 WebView 冷启动白闪：首帧即画主题底色（深色主题默认 #0E0F12），
+         在 main.css 解析前 <html> 已为深色，避免 Vue 挂载前露白。 -->
+    <style>
+      html { background-color: #0E0F12; }
+      body { background-color: #0E0F12; }
+    </style>
     <title>Sticky Kee</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

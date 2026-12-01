@@ -144,13 +144,14 @@
 import { ref, computed, watch, onMounted, onUnmounted, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
-import { store, startDive, endDive, diveActive, diveFrom, setDiveOverlay, setDiveStage } from '@/store'
+import { store, startDive, endDive, diveActive, diveFrom, setDiveOverlay, setDiveStage, deviceAssoc, refreshEntities } from '@/store'
 import { DIVE_CONFIG, forwardFrame, backwardFrame, progressOf, cameraTransform, iconTransform } from '@/utils/diveTimeline'
 import { loadAMap } from '@/utils/amap'
 import { getPrefs } from '@/utils/prefs'
 import { isApk } from '@/utils/serverConfig'
 import { isCapDevice, locateOnly, syncCurrentLocation, locErrorMessage } from '@/utils/location'
 import { wgs84ToGcj02 } from '@/utils/gcj02'
+import { getDeviceId } from '@/utils/device'
 import { usePersonMarkers, useZones } from '@/composables/useLive'
 import MapActions from './MapActions.vue'
 
@@ -169,6 +170,21 @@ const props = defineProps({
 const markers = usePersonMarkers()
 const zones = useZones()
 const mapEl = ref(null)
+
+// ========== 「本机」自我识别 ==========
+// 此前地图上的「我」是一个前端临时画的蓝点（updateMyMarker），与 HA 里本设备的
+// device_tracker 实体完全脱节：初始永远「等待定位」，点一次就多画一个点，且永远
+// 匹配不到用户上传的头像。这里用后端设备关联结果（deviceAssoc.deviceMap[DevID]）
+// 找到本机在 HA 里的 device_tracker 实体 ID，再从 markers 里取出它——它经
+// usePersonMarkers 的 avatarForEntity 关联过用户头像，于是头像/位置「一屏一致」。
+const selfTrackerEntityId = computed(() => {
+  const devId = getDeviceId()
+  return deviceAssoc.deviceMap[devId] || ''
+})
+// 本机对应的位置标记（含头像），没有关联到时为 null。
+const selfMarker = computed(() =>
+  selfTrackerEntityId.value ? markers.value.find((m) => m.entity_id === selfTrackerEntityId.value) || null : null,
+)
 
 const cfg = ref({ amap_key: '' })
 const configured = computed(() => !!cfg.value.amap_key)
@@ -203,13 +219,18 @@ async function loadConfig() {
 // 标记内容里的头像地址来自用户上传的 data URL 或 HA 图片接口，转义后再拼 HTML
 const escAttr = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-function avatarHTML(mk) {
+function avatarHTML(mk, isSelf = false) {
   // 优先「关联该实体的用户自定义头像」，其次 HA 实体图片，最后首字母兜底
   const pic = mk.avatar || (mk.picture ? api.pictureUrl(store.activeID, mk.entity_id) : '')
   const initial = (mk.name || '?').slice(0, 1)
   const bg = mk.away ? '#94a3b8' : '#22c55e'
   const img = pic ? `<img src="${escAttr(pic)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'">` : ''
-  return `<div style="width:38px;height:38px;border-radius:50%;overflow:hidden;border:2px solid #fff;background:${bg};box-shadow:0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-family:sans-serif;font-weight:600;font-size:16px;position:relative">${img}<span style="position:relative;z-index:0">${initial}</span></div>`
+  // 「本机」：外圈加蓝色高亮环 + 底部小「我」标，一眼认出这台设备就是当前设备。
+  const shadow = isSelf
+    ? 'box-shadow:0 0 0 3px #6366f1,0 0 0 7px rgba(99,102,241,.28),0 2px 6px rgba(0,0,0,.35)'
+    : 'box-shadow:0 2px 6px rgba(0,0,0,.35)'
+  const selfTag = isSelf ? '<div style="position:absolute;bottom:-9px;left:50%;transform:translateX(-50%);background:#6366f1;color:#fff;font-size:9px;line-height:1;padding:1px 5px;border-radius:7px;border:1px solid #fff">我</div>' : ''
+  return `<div style="width:38px;height:38px;border-radius:50%;overflow:hidden;border:2px solid #fff;background:${bg};${shadow};display:flex;align-items:center;justify-content:center;color:#fff;font-family:sans-serif;font-weight:600;font-size:16px;position:relative">${img}<span style="position:relative;z-index:0">${initial}</span>${selfTag}</div>`
 }
 
 const homeZone = computed(() => zones.value.find((z) => z.home) || zones.value[0] || null)
@@ -307,19 +328,21 @@ function renderMarkers() {
   if (!map || mapStatus.value !== 'ready') return
   const AMap = window.AMap
   const seen = new Set()
+  const selfId = selfTrackerEntityId.value
   markers.value.forEach((mk) => {
+    const isSelf = mk.entity_id === selfId
     const pos = gcjPt(mk.lng, mk.lat)
     let m = personMarkMap.get(mk.entity_id)
     if (m) {
       // 已存在：只更新位置与外观，不重建（避免标记闪烁）
       m.setPosition(pos)
-      m.setContent(avatarHTML(mk))
+      m.setContent(avatarHTML(mk, isSelf))
       m.setExtData(mk)
     } else {
       m = new AMap.Marker({
         position: pos,
         title: mk.name,
-        content: avatarHTML(mk),
+        content: avatarHTML(mk, isSelf),
         anchor: 'bottom-center',
         offset: new AMap.Pixel(0, -2),
       })
@@ -352,6 +375,10 @@ async function refreshLocation() {
   try {
     // 经 HA 官方 mobile_app webhook 上报本机定位，HA 自动绑定到该注册设备的 device_tracker。
     const res = await syncCurrentLocation()
+    // 上报后立刻重拉实体：HA 已把坐标写进本设备的 device_tracker，
+    // selfMarker（usePersonMarkers）会经 watcher 自动更新为带头像的「本机」标记，
+    // 不再像过去那样另画一个脱离实体的临时蓝点（点一次就多一个点）。
+    await refreshEntities(store.activeID).catch(() => {})
     updateMyMarker(res.lat, res.lng, res.name || '当前设备')
     statusOk.value = true
     statusText.value = res.address ? `${res.name} 位置已同步：${res.address}` : `${res.name} 位置已同步`
@@ -363,11 +390,20 @@ async function refreshLocation() {
   }
 }
 
+// 上报/同步后把镜头聚焦到本机坐标（仅更新 myGCJ 供路线规划作起点，不再创建临时标记）。
+// 「本机」的真实标记由 renderMarkers 里的 selfMarker（HA device_tracker 实体）承载，
+// 带用户上传的头像，二者不再是两个互相脱节的点。
 function updateMyMarker(lat, lng, name) {
   myGCJ = gcjPt(lng, lat) // 同步记录 GCJ-02 坐标，供路线规划作起点
   if (!map) return
+  const [gLng, gLat] = myGCJ
+  // 只在「本机实体尚未关联/尚未在 markers 里」时，才临时补一个定位点，
+  // 一旦 selfMarker 出现就由它接管（避免永久的第二个点）。
+  if (selfMarker.value) {
+    map.setZoomAndCenter(15, [gLng, gLat])
+    return
+  }
   const AMap = window.AMap
-  const [gLng, gLat] = gcjPt(lng, lat)
   if (!myMarker) {
     myMarker = new AMap.Marker({
       position: [gLng, gLat],
