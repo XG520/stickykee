@@ -904,6 +904,15 @@ function openDevice(id) {
   renderDrawer()
 }
 
+function setPanel(name) {
+  S.panel = name
+  const dev = $('#panelDevice'), auto = $('#panelAuto')
+  if (dev) dev.hidden = name !== 'device'
+  if (auto) auto.hidden = name !== 'auto'
+  document.querySelectorAll('#lvSeg button').forEach((b) => b.classList.toggle('on', b.dataset.seg === name))
+  const sp = $('#stPanel'); if (sp) sp.textContent = name === 'auto' ? '自动化' : '设备'
+}
+
 $('#lvInput').addEventListener('input', (e) => { S.keyword = e.target.value; renderAll() })
 $('#lvChips').addEventListener('click', (e) => {
   const c = e.target.closest('.fchip')
@@ -949,10 +958,15 @@ $('#lvHaScenes').addEventListener('click', () => toast('在 HA 中管理（原�
 $('#lvNewRule').addEventListener('click', () => toast('打开新建自动化向导（原型演示）'))
 $('#drBack').addEventListener('click', () => { S.device = null; renderDrawer() })
 $('#drClose').addEventListener('click', () => { S.device = null; renderDrawer() })
+$('#lvSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-seg]')
+  if (b) setPanel(b.dataset.seg)
+})
 
-$('#btnRun').addEventListener('click', () => runScene('sc_home'))
-$('#btnOpen').addEventListener('click', () => openDevice('dev_lamp'))
-$('#btnFilter').addEventListener('click', () => { S.filter = 'light'; renderAll() })
+$('#btnRun').addEventListener('click', () => { setPanel('device'); runScene('sc_home') })
+$('#btnOpen').addEventListener('click', () => { setPanel('device'); openDevice('dev_lamp') })
+$('#btnAuto').addEventListener('click', () => setPanel('auto'))
+$('#btnFilter').addEventListener('click', () => { S.filter = 'light'; setPanel('device'); renderAll() })
 $('#btnReset').addEventListener('click', () => {
   S.keyword = ''; S.filter = 'all'; S.collapsed.clear()
   S.sceneOn.clear(); S.device = null
@@ -960,11 +974,13 @@ $('#btnReset').addEventListener('click', () => {
   ROOMS.forEach((r) => r.devices.forEach((d) => d.ents.forEach((e) => (S.ents[e.id] = e.on))))
   $('#lvInput').value = ''
   renderAll()
+  setPanel('device')
   toast('已重置演示状态')
 })
 
 /* ================= 初始化 ================= */
 renderAll()
+setPanel('device')
 // 就绪标记：便于自动化检查脚本是否正常执行
 document.body.dataset.prototypeReady = '1'
 </script>
