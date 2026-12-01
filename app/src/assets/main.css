@@ -431,13 +431,21 @@ html.theme-china body::after {
   }
 
   /* 手机横屏：视口很矮，底栏已改为右侧竖栏（或按 md 断点隐藏），
-     若继续沿用竖屏的 884px 最小高度与 96px 底部预留，所有页面都会多出一大截
+     若继续沿用竖屏的 96px 底部预留，所有页面都会多出一大截
      无意义滚动与底部空白。这里按“横屏 + 矮视口”收口，竖屏布局不受影响。 */
   @media (orientation: landscape) and (max-height: 700px) {
     body {
       min-height: 100dvh;
       /* 只保留系统手势条安全区，不再为底部 Tab 预留 96px */
       padding-bottom: var(--sai-bottom);
+    }
+  }
+
+  /* Web 端窄横屏（<768px）：底栏仍是底部横栏（md 断点未生效），
+     必须保留 96px 占位，否则最后一段内容被底栏遮住；APK 横屏底栏已变右侧竖栏，不适用。 */
+  @media (orientation: landscape) and (max-height: 700px) and (max-width: 767px) {
+    html:not(.native-app) body {
+      padding-bottom: calc(96px + var(--sai-bottom));
     }
   }
 

@@ -12,7 +12,13 @@
         <div class="im-card-in drawer-sheet-panel absolute flex flex-col overflow-hidden bg-surface border border-border rounded-t-2xl rounded-b-none shadow-2xl
                        left-0 right-0 bottom-0 top-auto h-[78dvh]
                        sm:left-auto sm:right-4 sm:bottom-auto sm:top-[4.5rem] sm:w-[24rem] sm:h-[min(36rem,calc(100vh-6rem))] sm:rounded-2xl"
-          :style="apkLandscape ? { right: 'calc(80px + var(--sai-right))' } : null"
+          :style="apkLandscape ? {
+            right: 'calc(80px + var(--sai-right))',
+            top: 'calc(12px + var(--sai-top))',
+            bottom: 'calc(12px + var(--sai-bottom))',
+            height: 'auto',
+            width: '25rem',
+          } : null"
           @click.stop>
           <!-- 会话列表面板 -->
           <div :class="['flex-1 min-h-0 flex-col bg-surface-alt/60', listVisible ? 'flex' : 'hidden']">
