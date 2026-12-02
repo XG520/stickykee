@@ -25,7 +25,7 @@
 - **即时消息**：文本、图片、语音消息
 - **语音通话**：一对一及多人通话（≤6 人）
 - **智家助手**：集成 HA Assist，自然语言控制设备
-- **应用层加密**：ECDH + AES-256-GCM，内网 http 同样安全
+- **应用层加密**：ECDH + AES-256-GCM，聊天内容端到端加密（公网部署仍必须前置 HTTPS）
 
 ### 移动端
 - **Android APP**：原生壳 + 远程加载，自动更新
@@ -121,7 +121,6 @@ go run ./cmd/server/main.go    # 监听 :18480，数据库 data/stickynuo.db
 | `SN_DB_PATH` | `data/stickynuo.db` | SQLite 数据库路径 |
 | `SN_STATIC_DIR` | 空（不托管） | 设为前端 `dist/` 目录后由后端托管网页 |
 | `SN_LOG_LEVEL` | `info` | 日志级别：debug / info / warn / error |
-| `SN_STANDALONE` | `0` | `1` 为无鉴权模式，仅限本地开发 |
 | `SN_TLS_SKIP_VERIFY` | `1` | 跳过 HA 自签证书校验 |
 | `SN_ICON_CACHE_DIR` | `<数据库目录>/icons` | HA 实体图标缓存目录 |
 | `SN_APK_FILE` | 空 | 安卓安装包路径 |
@@ -163,7 +162,7 @@ $env:JAVA_HOME = "C:\path\to\jdk-17"
 
 ## 安全与加密
 
-聊天数据采用**应用层加密**（在 TLS 之外再加一层，内网 http 部署同样生效）：
+聊天数据采用**应用层加密**（可在 TLS 之外再加一层，保护聊天内容本身）：
 
 - **密钥协商**：ECDH P-256，临时密钥每次握手轮换
 - **密钥派生**：HKDF-SHA256

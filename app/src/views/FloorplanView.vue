@@ -321,6 +321,19 @@
               <input v-model="floor.lighting.shadow" type="checkbox" class="accent-primary" />
               <span>阴影</span>
             </label>
+            <details class="mt-2 rounded-lg bg-surface-alt/60 px-2.5 py-2">
+              <summary class="cursor-pointer select-none text-xs font-body font-medium text-on-surface">高级光照 · 方向与高度</summary>
+              <label class="flex items-center gap-2 text-xs font-body text-muted mt-2">
+                <span class="w-12 shrink-0">光线方向</span>
+                <input v-model.number="floor.lighting.azimuth" type="range" min="0" max="359" step="1" class="flex-1 accent-primary cursor-pointer" :aria-label="'光线方向 ' + floor.lighting.azimuth + ' 度'" />
+                <span class="w-10 text-right tabular-nums">{{ floor.lighting.azimuth }}°</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs font-body text-muted mt-1.5">
+                <span class="w-12 shrink-0">太阳高度</span>
+                <input v-model.number="floor.lighting.elevation" type="range" min="12" max="80" step="1" class="flex-1 accent-primary cursor-pointer" :aria-label="'太阳高度 ' + floor.lighting.elevation + ' 度'" />
+                <span class="w-10 text-right tabular-nums">{{ floor.lighting.elevation }}°</span>
+              </label>
+            </details>
           </fieldset>
 
           <!-- 选中家具的材质设置 -->
@@ -343,9 +356,14 @@
               <span class="w-8 tabular-nums">{{ selectedFurniture.roughness.toFixed(2) }}</span>
             </label>
             <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">纹理</span>
+              <span class="w-11">材质</span>
               <UiSelect v-model="selectedFurniture.texture" :options="furnitureTextureOptions" class="flex-1" aria-label="纹理预设" />
             </label>
+            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-2">
+              <span class="w-11">模型动作</span>
+              <UiSelect v-model="selectedFurniture.animation" :options="animationOptions" class="flex-1" aria-label="模型动作预设" />
+            </label>
+            <p class="text-[11px] leading-relaxed text-muted mt-1.5">动作会随户型保存；点击 3D 预览右上角的播放按钮查看。</p>
             <div v-if="selectedFurniture.model" class="mt-2 space-y-1.5">
               <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
                 <span class="w-11">OBJ</span>
@@ -532,7 +550,7 @@ import api from '@/api'
 import { store, entityStates, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { isOn, iconFor, domainGlyph, attr, numVal } from '@/utils/entities'
-import { parseDoc, defaultFloor, placementFromDevice, snap, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS } from '@/utils/floorplanDoc'
+import { parseDoc, defaultFloor, placementFromDevice, snap, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS } from '@/utils/floorplanDoc'
 import { toast } from '@/utils/browserCommands'
 
 // ================= 文档 =================
@@ -543,6 +561,7 @@ const apkLandscape = computed(() => isApk && orientation.landscape)
 const floorTextureOptions = FLOOR_TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const wallTextureOptions = WALL_TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const furnitureTextureOptions = TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
+const animationOptions = ANIMATION_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const doc = reactive(parseDoc(null))
 const floorIdx = ref(0)
 const floor = computed(() => doc.floors[clamp(floorIdx.value, 0, doc.floors.length - 1)])
@@ -822,16 +841,17 @@ const selectedRoom = computed(() => floor.value.rooms.find((r) => r.id === selec
 
 // ---- 光照场景预设（白天 / 黄昏 / 夜晚）：一键写入 lighting，滑块随之联动 ----
 const LIGHT_PRESETS = [
-  { key: 'day', name: '白天', icon: 'wb_sunny', ambient: 1.1, dir: 2.6, color: '#fff6e8', shadow: true },
-  { key: 'dusk', name: '黄昏', icon: 'wb_twilight', ambient: 0.55, dir: 1.7, color: '#ffb066', shadow: true },
-  { key: 'night', name: '夜晚', icon: 'dark_mode', ambient: 0.3, dir: 0.5, color: '#9db8ff', shadow: false },
+  { key: 'day', name: '白天', icon: 'wb_sunny', ambient: 1.1, dir: 2.6, color: '#fff6e8', shadow: true, azimuth: 45, elevation: 58 },
+  { key: 'dusk', name: '黄昏', icon: 'wb_twilight', ambient: 0.55, dir: 1.7, color: '#ffb066', shadow: true, azimuth: 245, elevation: 24 },
+  { key: 'night', name: '夜晚', icon: 'dark_mode', ambient: 0.3, dir: 0.5, color: '#9db8ff', shadow: false, azimuth: 170, elevation: 18 },
 ]
 // 当前参数命中哪个预设（容差内），用于按钮高亮；手动调滑块后自动取消高亮
 const lightPresetKey = computed(() => {
   const L = floor.value.lighting
   for (const p of LIGHT_PRESETS) {
     if (Math.abs(L.ambient - p.ambient) < 0.06 && Math.abs(L.dir - p.dir) < 0.06
-      && L.color.toLowerCase() === p.color.toLowerCase() && L.shadow === p.shadow) return p.key
+      && L.color.toLowerCase() === p.color.toLowerCase() && L.shadow === p.shadow
+      && Math.abs((L.azimuth ?? 45) - p.azimuth) < 2 && Math.abs((L.elevation ?? 55) - p.elevation) < 2) return p.key
   }
   return ''
 })
@@ -839,6 +859,7 @@ function applyLightPreset(p) {
   pushHistory()
   const L = floor.value.lighting
   L.ambient = p.ambient; L.dir = p.dir; L.color = p.color; L.shadow = p.shadow
+  L.azimuth = p.azimuth; L.elevation = p.elevation
 }
 const selectedWall = computed(() => floor.value.walls.find((w) => w.id === selectedWallId.value) || null)
 const selectedFloor = computed(() => selectedFloorId.value ? floor.value : null)
@@ -868,7 +889,7 @@ function onRoomDone(poly) {
   floor.value.rooms.push({
     id: uid('r'), name, area: name, poly,
     color: colors[floor.value.rooms.length % colors.length],
-    floorColor: '', floorTexture: '',
+    floorColor: '', floorTexture: floor.value.floorTexture || 'wood',
   })
   tool.value = ''
 }

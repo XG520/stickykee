@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"stickykee/server/internal/auth"
 	"stickykee/server/internal/store"
 
 	"github.com/go-chi/chi/v5"
@@ -31,11 +32,13 @@ type Inventory struct {
 	sync      *InventorySync
 	ai        *AI
 	uploadDir string
+	// authenticate 校验 Bearer token 身份，供库存图片读取鉴权（S-05）。
+	authenticate func(token string) (auth.Identity, bool)
 }
 
 // NewInventory 构造 handler。uploadDir 为图片存储根目录（空串禁用图片上传/读取）。
-func NewInventory(repo *store.InventoryRepo, fin *store.FinanceRepo, inst *store.InstanceRepo, sync *InventorySync, ai *AI, uploadDir string) *Inventory {
-	return &Inventory{repo: repo, fin: fin, inst: inst, sync: sync, ai: ai, uploadDir: uploadDir}
+func NewInventory(repo *store.InventoryRepo, fin *store.FinanceRepo, inst *store.InstanceRepo, sync *InventorySync, ai *AI, uploadDir string, authenticate func(token string) (auth.Identity, bool)) *Inventory {
+	return &Inventory{repo: repo, fin: fin, inst: inst, sync: sync, ai: ai, uploadDir: uploadDir, authenticate: authenticate}
 }
 
 // active 解析当前激活实例；未配置时写错误并返回 false。
@@ -404,12 +407,23 @@ func (h *Inventory) UploadItemImage(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, item)
 }
 
-// ImageFiles GET /inventory-files/*  库存图片公开读取。
+// ImageFiles GET /inventory-files/*  库存图片读取（需登录）。
 // 仅允许 inventory/ 子目录，清洗路径并做目录前缀双重校验防穿越。
 func (h *Inventory) ImageFiles(w http.ResponseWriter, r *http.Request) {
 	if h.uploadDir == "" {
 		WriteErr(w, 501, "not_implemented", "服务端未启用图片存储目录")
 		return
+	}
+	// S-05：库存图片链接等同长期访问凭据，读取前要求登录态。
+	if h.authenticate != nil {
+		token := bearerToken(r)
+		if token == "" {
+			token = r.URL.Query().Get("token")
+		}
+		if _, ok := h.authenticate(token); !ok {
+			WriteErr(w, 401, "unauthorized", "missing or invalid token")
+			return
+		}
 	}
 	rel := chi.URLParam(r, "*")
 	cleaned := path.Clean("/" + rel)

@@ -144,7 +144,7 @@
           <span class="material-symbols-outlined text-lg">inventory_2</span>
           <img
             v-if="it.image_path"
-            :src="it.image_path"
+            :src="authMediaUrl(it.image_path)"
             :alt="it.name"
             class="absolute inset-0 w-full h-full object-cover"
             loading="lazy"
@@ -225,7 +225,7 @@
 
           <div v-if="detailItem.image_path" class="rounded-2xl overflow-hidden border border-border bg-surface-alt">
             <img
-              :src="detailItem.image_path"
+              :src="authMediaUrl(detailItem.image_path)"
               :alt="detailItem.name"
               class="w-full h-40 sm:h-52 object-contain"
               loading="lazy"
@@ -367,7 +367,7 @@
 <script setup>
 import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import api from '@/api'
+import api, { authMediaUrl } from '@/api'
 import { store } from '@/store'
 import { useChunkedRender } from '@/composables/useChunkedRender'
 import { pageKey, readPageCache, writePageCache } from '@/utils/pageCache'

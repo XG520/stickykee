@@ -211,8 +211,8 @@
 
                   <!-- 图片消息 -->
                   <div v-else-if="m.type === 'image'" class="max-w-[85%] sm:max-w-[300px]">
-                    <img :src="m.image?.url" :alt="m.image?.name || '图片'" loading="lazy"
-                      @click="lightbox = m.image?.url || ''"
+                    <img :src="authMediaUrl(m.image?.url)" :alt="m.image?.name || '图片'" loading="lazy"
+                      @click="lightbox = authMediaUrl(m.image?.url)"
                       class="block max-h-64 w-auto rounded-2xl cursor-zoom-in border border-border shadow-sm bg-surface-alt"
                       :class="m.from === auth.user ? 'rounded-br-sm' : 'rounded-bl-sm'">
                     <p class="mt-1 px-1 text-muted text-[10px] font-body flex items-center gap-1" :class="m.from === auth.user ? 'justify-end' : ''">
@@ -464,7 +464,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import api from '@/api'
+import api, { authMediaUrl } from '@/api'
 import { auth, imOpen, imRefresher, imConversations, closeIm, bumpIm, store, entityList, entityStates, requestEntityRefresh, refreshIm, dashboardRev, avatarForUser, refreshUserProfiles } from '@/store'
 import { dashboardCardCount, layoutKey, layoutKeyFor } from '@/utils/dashboard'
 import { getDeviceId } from '@/utils/device'
@@ -1144,7 +1144,7 @@ function playAudio(m) {
     audioEl.pause(); audioEl.currentTime = 0; playingId.value = ''
     return
   }
-  audioEl.src = m.audio?.url
+  audioEl.src = authMediaUrl(m.audio?.url)
   playingId.value = m.id
   audioEl.play().catch(() => { playingId.value = ''; toast('播放失败', true) })
 }

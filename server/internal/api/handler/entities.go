@@ -67,7 +67,7 @@ func (h *Entities) List(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		// 记账相关实体（账本同步的传感器）仅对有查看权限的用户可见。
-		if !FinanceEntityVisible(r.Context(), h.userPrefs, d.FriendlyName) {
+		if !FinanceEntityVisible(r.Context(), h.userPrefs, d.EntityID) {
 			continue
 		}
 		out = append(out, d)
@@ -105,7 +105,7 @@ func (h *Entities) Get(w http.ResponseWriter, r *http.Request) {
 	for _, s := range states {
 		if s.EntityID == entityID {
 			disp := model.ParseDisplay(s)
-			if !FinanceEntityVisible(r.Context(), h.userPrefs, disp.FriendlyName) {
+			if !FinanceEntityVisible(r.Context(), h.userPrefs, disp.EntityID) {
 				WriteErr(w, 403, "forbidden", "未获得记账模块授权，请联系管理员")
 				return
 			}
@@ -149,16 +149,10 @@ func (h *Entities) Toggle(w http.ResponseWriter, r *http.Request) {
 // financeBlocked 判断实体是否属于记账相关且当前用户无权访问。
 // 快照不可用（含实例未同步）时按放行处理：记账传感器本身不可切换，不会泄露数据。
 func (h *Entities) financeBlocked(r *http.Request, id int64, entityID string) bool {
-	states, err := h.manager.Snapshot(r.Context(), id)
-	if err != nil {
+	if !IsFinanceEntityID(entityID) {
 		return false
 	}
-	for _, s := range states {
-		if s.EntityID == entityID {
-			return !FinanceEntityVisible(r.Context(), h.userPrefs, model.ParseDisplay(s).FriendlyName)
-		}
-	}
-	return false
+	return !FinanceEntityVisible(r.Context(), h.userPrefs, entityID)
 }
 
 // snapshotStates 优先返回实例的实时快照缓存；缓存为空（尚未同步）时回退 REST 直连。

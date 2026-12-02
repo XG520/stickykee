@@ -187,7 +187,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import api from '@/api'
+import api, { authMediaUrl } from '@/api'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import CategoryPickerDialog from './CategoryPickerDialog.vue'
 import { useDismissable } from '@/composables/useDismissable'
@@ -282,7 +282,7 @@ function reset() {
   Object.assign(batch, { location_id: 0, quantity: 1, production_date: '', expiry_date: '' })
   error.value = ''
   if (props.item) {
-    previewUrl.value = props.item.image_path || ''
+    previewUrl.value = authMediaUrl(props.item.image_path || '')
     Object.assign(form, {
       name: props.item.name || '',
       category: props.item.category || '',

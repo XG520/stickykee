@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>户型图 · 3D 原型</title>
+<!--
+  糯米 · 3D 户型图 设计原型（oil-ui）
+  方向：第一眼是一个能转、窗/灯里有暖光透出的「剖开的娃娃屋」，点哪间哪间高亮。
+  视觉：沿用产品默认主题（深底 #0E0F12 / 金主色 #F5A623 / 青绿 #5EC4B0 / 蓝 #6BA3D9），深色底 + 主色描边。
+  引擎：Three.js（与现有 FloorplanCanvas3D 一致）。本文件为自包含设计稿，房间/设备为示例数据。
+  下一步：确认方向后，把这套视觉与交互并入真实 FloorplanCanvas3D（3D 设为默认视图，2D 保留为编辑模式）。
+-->
+<style>
+  :root{
+    --bg:#0E0F12; --surface:#1E1F22; --primary:#F5A623; --accent:#5EC4B0;
+    --info:#6BA3D9; --text:#F2F0EB; --muted:#8A8986; --border:#34353A; --error:#E85D4C;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --glass: rgba(22,24,28,.72);
+    --glass-border: rgba(255,255,255,.07);
+    --shadow-card: 0 1px 0 rgba(255,255,255,.05) inset, 0 12px 32px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.3);
+    --glow-gold: 0 0 0 1px rgba(245,166,35,.5), 0 0 18px rgba(245,166,35,.26);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden;}
+  #app{position:relative;height:100dvh;display:flex;flex-direction:column;}
+  #scene-holder{flex:1;min-height:0;position:relative;}
+  #scene-holder canvas{display:block;}
+  /* —— 顶部工具栏：玻璃仪表台 —— */
+  #topbar{
+    position:absolute;top:0;left:0;right:0;z-index:10;
+    display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;row-gap:10px;
+    padding:14px 16px;pointer-events:none;
+  }
+  .tb-item{pointer-events:auto;}
+  /* 品牌区 */
+  .brand{
+    display:flex;align-items:center;gap:10px;
+    padding:8px 15px 8px 10px;border-radius:14px;
+    background:var(--glass);backdrop-filter:blur(16px) saturate(1.1);
+    box-shadow:var(--shadow-card);border:1px solid var(--glass-border);
+  }
+  .brand .mark{
+    width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--primary);
+    background:linear-gradient(150deg, rgba(245,166,35,.3), rgba(245,166,35,.08));
+    border:1px solid rgba(245,166,35,.4);box-shadow:0 0 16px rgba(245,166,35,.2);
+  }
+  .brand .mark svg{width:18px;height:18px;}
+  .brand .bname{font-size:15px;font-weight:700;letter-spacing:.02em;}
+  .brand .bflr{
+    font-size:11px;font-weight:600;color:var(--primary);letter-spacing:.05em;
+    padding:2px 8px;border-radius:999px;background:rgba(245,166,35,.14);border:1px solid rgba(245,166,35,.35);
+  }
+  .tb-spacer{flex:1;}
+  /* 控制组（统一玻璃语法） */
+  .grp{
+    display:flex;align-items:center;gap:3px;padding:5px;border-radius:13px;
+    background:var(--glass);backdrop-filter:blur(16px) saturate(1.1);
+    box-shadow:var(--shadow-card);border:1px solid var(--glass-border);
+  }
+  .grp .glab{font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--muted);padding:0 7px 0 5px;}
+  .grp button{
+    appearance:none;border:0;background:transparent;color:var(--muted);cursor:pointer;
+    font-family:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;
+    display:flex;align-items:center;gap:6px;padding:7px 11px;border-radius:9px;
+    transition:color .16s, background .16s, box-shadow .16s, transform .06s;
+  }
+  .grp button svg{width:16px;height:16px;flex:none;}
+  .grp button:hover{color:var(--text);background:rgba(255,255,255,.05);}
+  .grp button:active{transform:translateY(1px) scale(.98);}
+  .grp button.on{
+    color:#fff;background:linear-gradient(160deg, rgba(245,166,35,.3), rgba(245,166,35,.12));
+    box-shadow:var(--glow-gold);
+  }
+  .grp button.on svg{color:var(--primary);}
+  /* 次级图标组（视角） */
+  .grp.icon button{padding:7px 8px;}
+  .grp.icon button svg{width:17px;height:17px;}
+  /* —— 房间信息卡 —— */
+  #roombar{
+    position:absolute;left:16px;bottom:16px;z-index:10;
+    background:var(--glass);backdrop-filter:blur(16px) saturate(1.1);
+    box-shadow:var(--shadow-card);
+    border:1px solid var(--glass-border);border-left:3px solid var(--primary);
+    border-radius:16px;padding:14px 18px 14px 16px;
+    max-width:min(520px, calc(100% - 32px));
+    opacity:0;transform:translateY(14px) scale(.98);transition:opacity .3s, transform .3s;pointer-events:none;
+  }
+  #roombar.show{opacity:1;transform:translateY(0) scale(1);pointer-events:auto;}
+  .rb-head{display:flex;align-items:center;gap:10px;}
+  .rb-name{font-size:18px;font-weight:700;letter-spacing:.01em;}
+  .rb-area{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;}
+  .rb-devn{
+    margin-left:auto;font-size:11.5px;font-weight:600;color:var(--primary);
+    padding:2px 10px;border-radius:999px;background:rgba(245,166,35,.14);
+    border:1px solid rgba(245,166,35,.35);font-variant-numeric:tabular-nums;
+  }
+  .rb-devs{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px;}
+  .dev-chip{
+    display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text);
+    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+    border-radius:999px;padding:5px 12px;
+  }
+  .dev-chip .d{width:7px;height:7px;border-radius:50%;background:var(--d,#888);box-shadow:0 0 6px var(--d,#888);}
+  .rb-close{
+    position:absolute;top:10px;right:10px;appearance:none;border:0;background:transparent;
+    color:var(--muted);cursor:pointer;padding:5px;border-radius:8px;line-height:0;
+    display:grid;place-items:center;transition:color .15s, background .15s;
+  }
+  .rb-close:hover{color:var(--text);background:rgba(255,255,255,.06);}
+  .rb-close svg{width:15px;height:15px;}
+  /* —— 底部提示 & 图例 —— */
+  #hint{
+    position:absolute;left:16px;bottom:16px;z-index:9;pointer-events:none;
+    display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--muted);
+    background:var(--glass);backdrop-filter:blur(12px);
+    box-shadow:var(--shadow-card);border:1px solid var(--glass-border);
+    border-radius:999px;padding:9px 15px;transition:opacity .3s;
+  }
+  #hint svg{width:15px;height:15px;color:var(--primary);flex:none;}
+  #legend{
+    position:absolute;right:16px;bottom:16px;z-index:9;pointer-events:none;
+    display:flex;align-items:center;gap:14px;font-size:12px;color:var(--muted);
+    background:var(--glass);backdrop-filter:blur(12px);
+    box-shadow:var(--shadow-card);border:1px solid var(--glass-border);
+    border-radius:999px;padding:9px 16px;
+  }
+  #legend .lk{display:flex;align-items:center;gap:7px;}
+  #legend .d{width:8px;height:8px;border-radius:50%;}
+  /* —— 载入 & 错误 —— */
+  #boot{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+    background:var(--bg);transition:opacity .5s;font-size:13px;color:var(--muted);letter-spacing:.05em;}
+  #boot.hide{opacity:0;pointer-events:none;}
+  #err{position:absolute;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
+    background:var(--bg);color:var(--text);font-size:14px;padding:40px;text-align:center;line-height:1.7;}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="scene-holder"></div>
+
+  <div id="topbar">
+    <!-- 品牌区 -->
+    <div class="tb-item brand">
+      <span class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v9h14v-9"/><path d="M9 19v-5h6v5"/></svg>
+      </span>
+      <span class="bname">户型图</span>
+      <span class="bflr">1F</span>
+    </div>
+    <div class="tb-spacer"></div>
+    <!-- 光照（主控件）：白天 / 黄昏 / 夜晚 -->
+    <div class="tb-item grp" data-group="light">
+      <span class="glab">光照</span>
+      <button data-v="day" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/></svg>白天</button>
+      <button data-v="dusk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18a6 6 0 0 1 12 0"/><path d="M3 18h18"/><path d="M12 5v3M6 10l1.4 1.4M18 10l-1.4 1.4"/></svg>黄昏</button>
+      <button data-v="night"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14A8 8 0 1 1 10 4a6.4 6.4 0 0 0 10 10Z"/></svg>夜晚</button>
+    </div>
+    <!-- 视角：顶视 / 透视 / 正视 -->
+    <div class="tb-item grp icon" data-group="view">
+      <button data-v="top" title="顶视"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M4.5 11.5h15M11.5 4.5v15"/></svg></button>
+      <button data-v="iso" class="on" title="透视"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 19 7.5v9l-7 4-7-4v-9z"/><path d="M12 12.5 19 8.5M12 12.5 5 8.5M12 12.5V3.5"/></svg></button>
+      <button data-v="front" title="正视"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M9 19v-5.5h6V19"/></svg></button>
+    </div>
+    <!-- 剖切 / 自动旋转 -->
+    <div class="tb-item grp" data-group="toggle">
+      <button data-v="wall" class="on" title="半墙（剖切）/高墙"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="7" width="15" height="10" rx="1.5"/><path d="M4.5 12h15" stroke-dasharray="2.5 2.5"/></svg><span class="lb">半墙</span></button>
+      <button data-v="rotate" title="自动旋转"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg><span class="lb">旋转</span></button>
+    </div>
+  </div>
+
+  <!-- 房间信息条（点选房间后浮出） -->
+  <div id="roombar">
+    <button class="rb-close" id="rb-close" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="rb-head">
+      <span class="rb-name" id="rb-name"></span>
+      <span class="rb-area" id="rb-area"></span>
+      <span class="rb-devn" id="rb-devn"></span>
+    </div>
+    <div class="rb-devs" id="rb-devs"></div>
+  </div>
+
+  <div id="hint">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg>
+    拖拽旋转 · 滚轮缩放 · 点选房间 / 设备
+  </div>
+  <div id="legend">
+    <span class="lk"><i class="d" style="background:var(--primary);box-shadow:0 0 6px var(--primary)"></i>灯光</span>
+    <span class="lk"><i class="d" style="background:var(--info);box-shadow:0 0 6px var(--info)"></i>空调 / 排风</span>
+    <span class="lk"><i class="d" style="background:var(--accent);box-shadow:0 0 6px var(--accent)"></i>电视</span>
+    <span class="lk"><i class="d" style="background:#b0a08a;box-shadow:0 0 6px #b0a08a"></i>窗帘</span>
+  </div>
+
+  <div id="boot">正在构建 3D 户型…</div>
+  <div id="err"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// —— 主题色（默认主题）——
+const C = {
+  bg:0x0E0F12, surface:0x1E1F22, primary:0xF5A623, accent:0x5EC4B0,
+  info:0x6BA3D9, text:0xF2F0EB, muted:0x8A8986, border:0x34353A, curtain:0xb0a08a
+};
+
+// —— 示例户型数据（真实接入时来自 doc.floors[0]）——
+// 平面坐标 (px, py) → 3D (x, 0, z)，px→x、py→z；单位=米
+const ROOMS = [
+  { id:'living',  name:'客厅', x:0, y:0, w:7, h:5, color:0x8f8a80,
+    devices:[['吸顶灯',3.5,2.5,C.primary],['空调',6.5,0.7,C.info],['电视',3.5,0.5,C.accent],['窗帘',0.4,2.5,C.curtain]] },
+  { id:'master',  name:'主卧', x:7, y:0, w:5, h:5, color:0x82808a,
+    devices:[['吸顶灯',9.5,2.5,C.primary],['窗帘',11.6,2.5,C.curtain]] },
+  { id:'kitchen', name:'厨房', x:0, y:5, w:3, h:5, color:0x8c8c90,
+    devices:[['灯带',1.5,5.7,C.primary],['排风扇',1.5,9.3,C.info]] },
+  { id:'dining',  name:'餐厅', x:3, y:5, w:4, h:5, color:0x8a857c,
+    devices:[['吊灯',5,7.5,C.primary]] },
+  { id:'bedroom', name:'次卧', x:7, y:5, w:5, h:5, color:0x7f8087,
+    devices:[['吸顶灯',9.5,7.5,C.primary],['空调',11.6,7.5,C.info]] },
+];
+const FLOOR_W = 12, FLOOR_H = 10, WALL_H = 2.8, WALL_T = 0.18;
+// 墙体（均为轴对齐）：外框 + 内隔（含门口缺口）
+const WALLS = [
+  // 外框
+  {x1:0,y1:0,x2:12,y2:0},{x1:12,y1:0,x2:12,y2:10},{x1:12,y1:10,x2:0,y2:10},{x1:0,y1:10,x2:0,y2:0},
+  // x=7 竖墙（缺口：客厅↔主卧、餐厅↔次卧）
+  {x1:7,y1:0,x2:7,y2:1.2},{x1:7,y1:2.4,x2:7,y2:7.4},{x1:7,y1:8.6,x2:7,y2:10},
+  // y=5 横墙（缺口：客厅↔餐厅）
+  {x1:0,y1:5,x2:4,y2:5},{x1:5,y1:5,x2:12,y2:5},
+  // x=3 竖墙（缺口：厨房↔餐厅）
+  {x1:3,y1:5,x2:3,y2:7.2},{x1:3,y1:8.4,x2:3,y2:10},
+];
+// 家具（简单方块示意：cx,cz 中心，w,h,d 尺寸）
+const FURNITURE = [
+  [2.2,4.0,2.6,0.7,1.0,0x41444a],            // 客厅沙发
+  [3.6,2.4,1.2,0.4,0.8,0x4a443c],            // 茶几
+  [3.5,0.6,2.0,0.5,0.5,0x3b3e43],            // 电视柜
+  [9.4,3.4,2.2,0.6,1.8,0x4a4a55],            // 主卧床
+  [9.4,2.55,1.8,0.18,0.5,0x5a5a66],          // 枕头
+  [11.4,2.6,0.5,1.9,1.8,0x3b3e43],           // 衣柜
+  [1.5,9.6,2.8,0.95,0.6,0x43464b],           // 厨台
+  [1.5,6.4,1.2,0.95,0.8,0x3b3e43],           // 中岛
+  [5,7.5,1.7,0.75,1.1,0x4a443c],             // 餐桌
+  [4.3,6.7,0.5,0.5,0.5,0x3b3e43],[5.7,6.7,0.5,0.5,0.5,0x3b3e43],  // 餐椅
+  [4.3,8.3,0.5,0.5,0.5,0x3b3e43],[5.7,8.3,0.5,0.5,0.5,0x3b3e43],
+  [9.4,7.4,2.0,0.6,1.5,0x4a4a55],            // 次卧床
+  [11.2,9.5,1.2,0.7,0.6,0x3b3e43],           // 书桌
+];
+
+const CENTER = new THREE.Vector3(FLOOR_W/2, 0, FLOOR_H/2);
+const holder = document.getElementById('scene-holder');
+let scene, camera, renderer, controls, raycaster, clock;
+let wallMeshes = [];
+let roomMeshes = new Map();
+let deviceMeshes = [];
+let selectedRoom = null;
+let lightPreset = 'day';
+let wallFactor = 0.42;      // 半墙
+let autoRotate = false;
+
+// —— 光照预设 ——
+const LIGHTS = {
+  day:   { dir:0xffffff, dirI:1.5,  dirPos:[12,18,8],  amb:0.8,  fill:0xcfe0ff, fillI:0.5,  top:'#9fc4e8', bot:'#e6eef6', glow:0.3 },
+  dusk:  { dir:0xffb066, dirI:1.15, dirPos:[16,5,-6],  amb:0.4,  fill:0xffcf9a, fillI:0.35, top:'#7a5232', bot:'#241812', glow:0.85 },
+  night: { dir:0x5a6ca0, dirI:0.9,  dirPos:[6,12,10],  amb:0.5,  fill:0x3a5a9c, fillI:0.5,  top:'#263153', bot:'#111a2c', glow:1.6 },
+};
+
+function makeGradientBg(topHex, botHex){
+  const c = document.createElement('canvas'); c.width=4; c.height=256;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0,0,0,256);
+  gr.addColorStop(0, topHex); gr.addColorStop(1, botHex);
+  g.fillStyle=gr; g.fillRect(0,0,4,256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
+  return t;
+}
+let bgTex = null;
+function setBackground(cfg){
+  const t = makeGradientBg(cfg.top, cfg.bot);
+  if(bgTex) bgTex.dispose();
+  bgTex = t; scene.background = t;
+  if(scene.fog) scene.fog.color.set(cfg.bot);
+}
+
+function setLightPreset(p){
+  lightPreset = p;
+  const L = LIGHTS[p];
+  dirLight.color.set(L.dir); dirLight.intensity = L.dirI;
+  dirLight.position.set(...L.dirPos);
+  ambient.intensity = L.amb;
+  fillLight.color.set(L.fill); fillLight.intensity = L.fillI;
+  setBackground(L);
+  deviceMeshes.forEach(d => {
+    d.material.emissiveIntensity = 0.55 + L.glow * 0.6;
+    // 夜晚给每个灯光类设备加一点真实点光感（仅视觉）
+  });
+}
+
+let dirLight, ambient, fillLight;
+function initLights(){
+  ambient = new THREE.AmbientLight(0xffffff, 0.5); scene.add(ambient);
+  dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+  dirLight.position.set(10,15,6);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.set(2048,2048);
+  dirLight.shadow.camera.left=-16; dirLight.shadow.camera.right=16;
+  dirLight.shadow.camera.top=16; dirLight.shadow.camera.bottom=-16;
+  dirLight.shadow.camera.near=1; dirLight.shadow.camera.far=60;
+  dirLight.shadow.bias = -0.0006;
+  scene.add(dirLight);
+  fillLight = new THREE.DirectionalLight(0x8fb0ff, 0.25);
+  fillLight.position.set(-8,6,-6); scene.add(fillLight);
+}
+
+// —— 房间地板（各自独立网格，可单独高亮）——
+function buildRooms(){
+  ROOMS.forEach(r=>{
+    const geo = new THREE.PlaneGeometry(r.w, r.h);
+    const mat = new THREE.MeshStandardMaterial({
+      color:r.color, roughness:0.92, metalness:0.02,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI/2;
+    mesh.position.set(r.x + r.w/2, 0.02, r.y + r.h/2);
+    mesh.receiveShadow = true;
+    mesh.userData = { roomId:r.id };
+    scene.add(mesh);
+    roomMeshes.set(r.id, mesh);
+    r._base = new THREE.Color(r.color);
+    r._dim = r._base.clone().lerp(new THREE.Color(C.bg), 0.5);
+  });
+}
+
+// —— 地面底板 + 细网格 ——
+function buildBase(){
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(FLOOR_W+6, FLOOR_H+6),
+    new THREE.MeshStandardMaterial({ color:0x9a9c92, roughness:1, metalness:0 })
+  );
+  ground.rotation.x = -Math.PI/2; ground.position.set(CENTER.x, -0.03, CENTER.z);
+  ground.receiveShadow = true; scene.add(ground);
+
+  const pts = [];
+  const grid = new THREE.Color(C.border);
+  for(let x=0;x<=FLOOR_W;x++){ pts.push(x,0.03,CENTER.z - FLOOR_H/2, x,0.03,CENTER.z + FLOOR_H/2); }
+  for(let y=0;y<=FLOOR_H;y++){ pts.push(CENTER.x - FLOOR_W/2,0.03,y, CENTER.x + FLOOR_W/2,0.03,y); }
+  const ggeo = new THREE.BufferGeometry();
+  ggeo.setAttribute('position', new THREE.Float32BufferAttribute(pts,3));
+  const lines = new THREE.LineSegments(ggeo, new THREE.LineBasicMaterial({ color:grid, transparent:true, opacity:0.25 }));
+  scene.add(lines);
+}
+
+// —— 墙体 ——
+function buildWalls(){
+  const wallMat = new THREE.MeshStandardMaterial({ color:0xd8d4ca, roughness:0.9, metalness:0.02 });
+  WALLS.forEach(w=>{
+    const len = Math.hypot(w.x2-w.x1, w.y2-w.y1);
+    let geo, pos;
+    if(Math.abs(w.x2-w.x1) < 0.001){ geo = new THREE.BoxGeometry(WALL_T, WALL_H, len); pos = new THREE.Vector3(w.x1, WALL_H/2, (w.y1+w.y2)/2); }
+    else { geo = new THREE.BoxGeometry(len, WALL_H, WALL_T); pos = new THREE.Vector3((w.x1+w.x2)/2, WALL_H/2, w.y1); }
+    const m = new THREE.Mesh(geo, wallMat);
+    m.position.copy(pos); m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+    wallMeshes.push({ mesh:m, pos0:pos.y });
+  });
+  applyWallFactor();
+}
+function applyWallFactor(){
+  wallMeshes.forEach(o=>{ o.mesh.scale.y = wallFactor; o.mesh.position.y = o.pos0 * wallFactor; });
+}
+
+// —— 家具 ——
+function buildFurniture(){
+  FURNITURE.forEach(([cx,cz,w,h,d,color])=>{
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(w,h,d),
+      new THREE.MeshStandardMaterial({ color, roughness:0.85, metalness:0.05 })
+    );
+    m.position.set(cx, h/2, cz); m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+  });
+}
+
+// —— 设备（发光标记）——
+function buildDevices(){
+  ROOMS.forEach(r=>{
+    r.devices.forEach(([name, x, z, color])=>{
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 16, 16),
+        new THREE.MeshStandardMaterial({ color, emissive:color, emissiveIntensity:0.9, roughness:0.4, metalness:0.1 })
+      );
+      m.position.set(x, 2.55, z);
+      m.userData = { room:r.id, name, baseScale:1, phase:Math.random()*6.28, color };
+      scene.add(m); deviceMeshes.push(m);
+    });
+  });
+}
+
+// —— 房间选中高亮 ——
+function selectRoom(id){
+  selectedRoom = id;
+  roomMeshes.forEach((mesh, rid)=>{
+    const r = ROOMS.find(x=>x.id===rid);
+    const sel = rid===id;
+    mesh.material.emissive.setHex(sel ? C.primary : 0x000000);
+    mesh.material.emissiveIntensity = sel ? 0.32 : 0;
+    mesh.material.color.copy(sel ? r._base : (id ? r._dim : r._base));
+    mesh.position.y = sel ? 0.05 : 0.02;
+  });
+  updateRoomBar(id);
+}
+function updateRoomBar(id){
+  const bar = document.getElementById('roombar');
+  const hint = document.getElementById('hint');
+  if(!id){ bar.classList.remove('show'); hint.style.opacity = 1; return; }
+  const r = ROOMS.find(x=>x.id===id);
+  document.getElementById('rb-name').textContent = r.name;
+  document.getElementById('rb-area').textContent = (r.w*r.h).toFixed(1) + ' ㎡';
+  const devn = document.getElementById('rb-devn'); devn.textContent = '设备 ' + r.devices.length;
+  const box = document.getElementById('rb-devs'); box.innerHTML='';
+  r.devices.forEach(([name,, ,color])=>{
+    const el = document.createElement('span'); el.className='dev-chip'; el.style.setProperty('--d', '#'+color.toString(16).padStart(6,'0'));
+    el.innerHTML = `<span class="d"></span>${name}`; box.appendChild(el);
+  });
+  bar.classList.add('show'); hint.style.opacity = 0;
+}
+
+// —— 视角预设 ——
+const VIEWS = {
+  top:  { pos:[CENTER.x, 24, CENTER.z+0.01], tgt:[CENTER.x, 0, CENTER.z] },
+  iso:  { pos:[CENTER.x+9.5, 12.5, CENTER.z+12.5], tgt:[CENTER.x, 0.4, CENTER.z] },
+  front:{ pos:[CENTER.x, 4.2, CENTER.z+13.5], tgt:[CENTER.x, 1.2, CENTER.z] },
+};
+let tween = null;
+function flyTo(v, dur=1200){
+  const from = { pos: camera.position.clone(), tgt: controls.target.clone() };
+  const to = { pos: new THREE.Vector3(...v.pos), tgt: new THREE.Vector3(...v.tgt) };
+  const t0 = performance.now();
+  tween = (now)=>{
+    const k = Math.min(1, (now - t0)/dur);
+    const e = k<0.5 ? 4*k*k*k : 1 - Math.pow(-2*k+2,3)/2; // easeInOutCubic
+    camera.position.lerpVectors(from.pos, to.pos, e);
+    controls.target.lerpVectors(from.tgt, to.tgt, e);
+    if(k>=1) tween = null;
+  };
+}
+function markViewActive(v){ setSegActive('view', v); }
+
+// —— 顶栏交互 ——
+function setSegActive(group, val){
+  document.querySelectorAll(`[data-group="${group}"] button`).forEach(b=>b.classList.toggle('on', b.dataset.v===val));
+}
+function bindTopbar(){
+  document.querySelectorAll('#topbar button').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      const g = b.parentElement.dataset.group, v = b.dataset.v;
+      if(g==='light'){ setLightPreset(v); setSegActive(g, v); }
+      else if(g==='view'){ flyTo(VIEWS[v]); markViewActive(v); }
+      else if(g==='toggle'){
+        if(v==='wall'){
+          const on = b.classList.toggle('on'); wallFactor = on ? 0.42 : 1;
+          b.querySelector('.lb').textContent = on ? '半墙' : '高墙'; applyWallFactor();
+        } else if(v==='rotate'){
+          autoRotate = b.classList.toggle('on'); controls.autoRotate = autoRotate; controls.autoRotateSpeed = 0.7;
+        }
+      }
+    });
+  });
+  document.getElementById('rb-close').addEventListener('click', ()=>selectRoom(null));
+}
+
+// —— 点击拾取（房间/设备），区分点按与拖拽 ——
+let downX=0, downY=0;
+function pick(clientX, clientY){
+  const rect = holder.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((clientX-rect.left)/rect.width)*2-1, -((clientY-rect.top)/rect.height)*2+1);
+  raycaster.setFromCamera(ndc, camera);
+  const dm = raycaster.intersectObjects(deviceMeshes);
+  if(dm.length){ const d=dm[0].object; pulseDevice(d); selectRoom(d.userData.room); return; }
+  const rm = raycaster.intersectObjects([...roomMeshes.values()]);
+  if(rm.length){ selectRoom(rm[0].object.userData.roomId); return; }
+  selectRoom(null);
+}
+let pulse = null;
+function pulseDevice(m){ pulse = { mesh:m, t:performance.now() }; }
+
+// —— 入场 ——
+function flyIn(){
+  camera.position.set(CENTER.x, 30, CENTER.z);
+  controls.target.copy(CENTER);
+  flyTo(VIEWS.iso, 1400);
+}
+
+// —— 主循环 ——
+function animate(now){
+  requestAnimationFrame(animate);
+  if(tween) tween(now);
+  if(pulse){
+    const k = (now - pulse.t)/600;
+    if(k>=1) pulse=null; else { const s=1+Math.sin(k*Math.PI)*0.8; pulse.mesh.scale.setScalar(s); }
+  }
+  const dt = clock.getDelta();
+  // 设备轻微呼吸（夜晚更明显）
+  const g = LIGHTS[lightPreset].glow;
+  deviceMeshes.forEach(d=>{ d.userData.phase += dt*1.5; });
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+function resize(){
+  const w = holder.clientWidth, h = holder.clientHeight;
+  if(!w||!h) return;
+  camera.aspect = w/h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+
+function init(){
+  scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(C.bg, 30, 90);
+  camera = new THREE.PerspectiveCamera(45, holder.clientWidth/holder.clientHeight, 0.1, 200);
+  renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(holder.clientWidth, holder.clientHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  holder.appendChild(renderer.domElement);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = 0.08;
+  controls.target.copy(CENTER);
+  controls.minDistance = 6; controls.maxDistance = 45;
+  controls.maxPolarAngle = Math.PI*0.49;
+  controls.enablePan = true;
+
+  raycaster = new THREE.Raycaster();
+  clock = new THREE.Clock();
+
+  initLights();
+  buildBase();
+  buildRooms();
+  buildWalls();
+  buildFurniture();
+  buildDevices();
+  setLightPreset('day');
+
+  holder.addEventListener('pointerdown', e=>{ downX=e.clientX; downY=e.clientY; });
+  holder.addEventListener('pointerup', e=>{
+    if(Math.hypot(e.clientX-downX, e.clientY-downY) < 5) pick(e.clientX, e.clientY);
+  });
+  window.addEventListener('resize', resize);
+  bindTopbar();
+
+  flyIn();
+  requestAnimationFrame(animate);
+  setTimeout(()=>document.getElementById('boot').classList.add('hide'), 500);
+}
+
+try {
+  init();
+} catch(e){
+  const el = document.getElementById('err'); el.style.display='flex';
+  el.textContent = '3D 原型加载失败：' + e.message + '（需联网加载 Three.js 且浏览器支持 WebGL）';
+  document.getElementById('boot').classList.add('hide');
+  console.error(e);
+}
+</script>
+</body>
+</html>

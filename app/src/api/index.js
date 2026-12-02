@@ -9,6 +9,17 @@ export function getToken() {
   return sessionStorage.getItem('hc_token') || localStorage.getItem('hc_token') || ''
 }
 
+// 给 <img>/<audio> 等无法携带 Header 的媒体 URL 附带会话令牌（S-05）。
+// 服务端对 /im-files、/inventory-files 已要求登录态；相对路径（聊天图片/语音、
+// 库存图片）在 query 上拼接 token，绝对 URL 或无 token 时原样返回。
+export function authMediaUrl(url) {
+  if (!url || typeof url !== 'string' || !url.startsWith('/')) return url || ''
+  const token = getToken()
+  if (!token) return url
+  const sep = url.includes('?') ? '&' : '?'
+  return `${url}${sep}token=${encodeURIComponent(token)}`
+}
+
 // 后端返回统一结构 { data, meta }；错误结构 { error: { code, message } }。
 async function request(method, path, body) {
   const opts = { method, headers: {} }

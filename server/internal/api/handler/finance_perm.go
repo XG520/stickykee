@@ -78,29 +78,22 @@ func RequireFinance(prefs *store.UserPrefs, needOperate bool) func(http.Handler)
 	}
 }
 
-// financeEntityNames 记账同步（finance_sync.go）注册到 HA 的传感器实体显示名。
-// 这些实体的数据来自账本，无记账权限的用户不应在实体列表/详情/历史中看到。
-var financeEntityNames = map[string]struct{}{
-	"本月支出":   {},
-	"本月收入":   {},
-	"本月结余":   {},
-	"本月预算剩余": {},
-	"预算使用率":  {},
-	"总资产":    {},
-	"周期账单数":  {},
-	"周期账单总额": {},
-	"下次周期账单": {},
-}
+// financeEntityIDPrefix 记账同步（finance_sync.go）注册到 HA 的传感器唯一
+// 实体 ID 前缀（sensor.hc_fin_*）。这些实体的数据来自账本，无记账权限的用户
+// 不应在实体列表/详情/历史/实时推送中看到。
+// 注意：不能按 friendly name 判定——显示名可被用户在 HA 中改名或本地化，
+// 改名后硬编码名单即失效（审计 S-04）。entity_id 由 mobile_app 注册时的
+// unique_id 决定（hc_fin_*），用户不可编辑。
+const financeEntityIDPrefix = "sensor.hc_fin_"
 
-// IsFinanceEntityName 判断实体显示名是否属于记账相关实体。
-func IsFinanceEntityName(name string) bool {
-	_, ok := financeEntityNames[strings.TrimSpace(name)]
-	return ok
+// IsFinanceEntityID 判断实体 ID 是否属于记账相关实体。
+func IsFinanceEntityID(entityID string) bool {
+	return strings.HasPrefix(strings.TrimSpace(entityID), financeEntityIDPrefix)
 }
 
 // FinanceEntityVisible 判断某个实体对当前用户是否可见；非记账实体恒可见。
-func FinanceEntityVisible(ctx context.Context, prefs *store.UserPrefs, friendlyName string) bool {
-	if !IsFinanceEntityName(friendlyName) {
+func FinanceEntityVisible(ctx context.Context, prefs *store.UserPrefs, entityID string) bool {
+	if !IsFinanceEntityID(entityID) {
 		return true
 	}
 	username, _ := auth.User(ctx)

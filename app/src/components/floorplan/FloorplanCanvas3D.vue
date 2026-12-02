@@ -1,9 +1,9 @@
 <!-- 户型图 3D 视图：three.js 动态 import（独立 chunk，不进首屏）。
      - 墙体：walls[].pts 逐段 BoxGeometry（高 h 厚 t）
-     - 地面：有背景图用 CanvasTexture，否则用房间多边形 ShapeGeometry 色块
+     - 地面：默认铺满画布，可按自定义 floorPoly 裁切；房间与家具使用 PBR 材质
      - 设备图标：CSS2DRenderer 叠 DOM（DeviceIconRenderer 的 HTML/CSS/code 模式原样可用），
        按 y 排序 zIndex 缓解重叠
-     - OrbitControls 限制极角防穿地；组件卸载即销毁场景释放资源 -->
+     - OrbitControls 限制极角防穿地；家具动作按预设播放；组件卸载时释放场景资源 -->
 <template>
   <div ref="holder" class="fp-3d w-full h-full relative">
     <!-- 视角 / 出图悬浮工具条（右上） -->
@@ -14,12 +14,22 @@
         @click="b.kind === 'shot' ? onCapture() : setViewPreset(b.kind)">
         <span class="material-symbols-outlined text-lg" aria-hidden="true">{{ b.icon }}</span>
       </button>
+      <span class="w-px h-5 bg-border/70 mx-0.5" aria-hidden="true"></span>
+      <button type="button"
+        class="flex items-center justify-center w-7 h-7 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40 disabled:cursor-not-allowed"
+        :class="motionPreview ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-primary/10 hover:text-primary'"
+        :title="motionPreview ? '暂停模型动作' : '播放模型动作'"
+        :aria-label="motionPreview ? '暂停模型动作' : '播放模型动作'"
+        :aria-pressed="motionPreview" :disabled="!hasAnimatedFurniture"
+        @click="motionPreview = !motionPreview">
+        <span class="material-symbols-outlined text-lg" aria-hidden="true">{{ motionPreview ? 'pause' : 'play_arrow' }}</span>
+      </button>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onBeforeUnmount, nextTick, createApp } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, createApp } from 'vue'
 import DeviceIconRenderer from './DeviceIconRenderer.vue'
 import { wallVisibleSegments, pointAlong } from '@/utils/floorplanDoc'
 
@@ -33,11 +43,16 @@ const props = defineProps({
 const emit = defineEmits(['device-click', 'furniture-click'])
 
 const holder = ref(null)
+const motionPreview = ref(false)
+const hasAnimatedFurniture = computed(() => (props.floor.furniture || []).some((fu) => fu.animation && fu.animation !== 'none'))
+watch(hasAnimatedFurniture, (hasMotion) => { if (!hasMotion) motionPreview.value = false })
 
 // three 相关句柄（动态 import 后填充）
 let THREE = null, renderer = null, labelRenderer = null, scene = null, camera = null, controls = null
 let OBJLoaderCtor = null, MTLLoaderCtor = null
 let raf = 0
+let motionClock = 0
+let previousFrameAt = 0
 let buildToken = 0   // 每次 buildScene 递增，丢弃过期异步加载结果
 let ambientLight = null, dirLight = null
 const iconApps = []   // 每个设备图标一个迷你 Vue app（挂到 CSS2DObject 的 DOM 上）
@@ -50,6 +65,22 @@ let furnitureGroup = null   // 家具层（OBJ 模型，架构重建不受影响
 let archTimer = null        // 墙/门/窗/房间变化 → 防抖重建架构层
 let archToken = 0           // 架构重建代际，丢弃过期的底图异步加载
 const bgCache = { key: '', tex: null }  // 背景底图纹理缓存（dataUrl 不变则复用，避免反复 decode）
+const furnitureTextureCache = new Map()
+const furnitureBumpCache = new Map()
+
+function cachedFurnitureTexture(preset) {
+  if (!preset || preset === 'original') return null
+  if (!furnitureTextureCache.has(preset)) furnitureTextureCache.set(preset, proceduralFurnitureTexture(preset))
+  return furnitureTextureCache.get(preset)
+}
+function cachedFurnitureBump(preset) {
+  if (!preset || preset === 'original') return null
+  if (!furnitureBumpCache.has(preset)) furnitureBumpCache.set(preset, proceduralBumpTexture(preset, 256))
+  return furnitureBumpCache.get(preset)
+}
+function isCachedFurnitureTexture(texture) {
+  return [...furnitureTextureCache.values(), ...furnitureBumpCache.values()].includes(texture)
+}
 
 // 文档坐标 → 场景坐标：以画布中心为原点，y 向上
 function toScene(x, y) {
@@ -973,13 +1004,17 @@ async function init() {
   themeObs = new MutationObserver(applyThemeBackground)
   themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
 
-  const loop = () => {
-    raf = requestAnimationFrame(loop)
+  const loop = (frameAt) => {
+    const delta = previousFrameAt ? Math.min(0.05, (frameAt - previousFrameAt) / 1000) : 0
+    previousFrameAt = frameAt
+    motionClock += delta
+    updateFurnitureMotion(motionClock)
     controls.update()
     renderer.render(scene, camera)
     labelRenderer.render(scene, camera)
+    raf = requestAnimationFrame(loop)
   }
-  loop()
+  raf = requestAnimationFrame(loop)
 }
 
 let resizeObs = null
@@ -1018,7 +1053,7 @@ function applyLighting() {
 
   if (!dirLight) {
     dirLight = new THREE.DirectionalLight(0xffffff, 1)
-    dirLight.position.set(props.canvas.w / 2, props.canvas.h * 0.9, props.canvas.h / 2)
+    scene.add(dirLight.target)
     dirLight.shadow.mapSize.set(2048, 2048)   // 高清阴影
     const sc = dirLight.shadow.camera
     sc.left = -props.canvas.w; sc.right = props.canvas.w
@@ -1029,9 +1064,33 @@ function applyLighting() {
     dirLight.shadow.radius = 4                // PCFSoft 边缘柔化
     scene.add(dirLight)
   }
+  const azimuth = ((L.azimuth != null ? L.azimuth : 45) * Math.PI) / 180
+  const elevation = (Math.max(12, Math.min(80, L.elevation != null ? L.elevation : 55)) * Math.PI) / 180
+  const lightDistance = Math.max(props.canvas.w, props.canvas.h) * 1.25
+  const horizontal = Math.cos(elevation) * lightDistance
+  dirLight.position.set(Math.sin(azimuth) * horizontal, Math.sin(elevation) * lightDistance, Math.cos(azimuth) * horizontal)
+  dirLight.target.position.set(0, 0, 0)
   dirLight.intensity = L.dir != null ? L.dir : 3.4
   dirLight.color.set(L.color || '#ffffff')
   dirLight.castShadow = L.shadow !== false
+}
+
+// 动作只在用户主动预览时播放；保存的是家具动作预设，预览开关本身不写入户型。
+function updateFurnitureMotion(time) {
+  if (!furnitureNodes.length) return
+  for (const node of furnitureNodes) {
+    const fu = node.fu
+    const mode = motionPreview.value ? (fu.animation || 'none') : 'none'
+    const phase = node.motionPhase || 0
+    let y = node.basePosition.y
+    let rotation = node.baseRotationY
+    if (mode === 'turntable') rotation += time * 0.22
+    else if (mode === 'float') y += Math.sin(time * 1.2 + phase) * 2.2
+    else if (mode === 'sway') rotation += Math.sin(time * 0.9 + phase) * 0.06
+    node.root.position.set(node.basePosition.x, y, node.basePosition.z)
+    node.root.rotation.y = rotation
+    node.root.scale.copy(node.baseScale)
+  }
 }
 
 // ---- 编辑态家具射线拾取（左键点击选中，旋转视角拖拽不算） ----
@@ -1116,14 +1175,20 @@ function updateSelectionHighlight() {
 // 释放单个 mesh 的几何与材质（共享缓存纹理 bgTex 不释放）
 function disposeMesh(o, bgTex) {
   if (o.geometry) o.geometry.dispose()
-  if (o.material) {
-    const mats = Array.isArray(o.material) ? o.material : [o.material]
-    for (const m of mats) {
-      if (m.map && m.map !== bgTex) m.map.dispose()
-      if (m.bumpMap && m.bumpMap !== m.map) m.bumpMap.dispose()
-      m.dispose()
+  const mats = new Set([
+    ...(Array.isArray(o.material) ? o.material : [o.material]),
+    ...(o.userData.floorplanOriginalMaterials || []),
+  ].filter(Boolean))
+  const textures = new Set()
+  for (const m of mats) {
+    for (const key of ['map', 'alphaMap', 'aoMap', 'bumpMap', 'normalMap', 'displacementMap', 'emissiveMap', 'lightMap', 'metalnessMap', 'roughnessMap']) {
+      const texture = m[key]
+      if (texture && texture !== bgTex && !isCachedFurnitureTexture(texture)) textures.add(texture)
     }
+    m.dispose()
   }
+  for (const texture of textures) texture.dispose()
+  delete o.userData.floorplanOriginalMaterials
 }
 
 // 只清空建筑结构层（地面/房间色块/墙/门窗），家具与设备图标不动
@@ -1307,16 +1372,60 @@ function buildProceduralModel(catalogId, w, hh, d) {
 // 模型自带贴图（MTL map_Kd）作为默认贴图，用户选纹理预设时覆盖；
 // 按预设给出 PBR 分级：漆面木质 clearcoat / 金属高金属度 / 织物高粗糙 / 皮革 sheen。
 function applyFurnitureMaterial(root, fu) {
-  const presetMap = proceduralFurnitureTexture(fu.texture)
-  let mtlMap = null
   const meshes = []
+  const oldManagedMaterials = new Set()
   root.traverse((o) => {
     if (!o.isMesh) return
     meshes.push(o)
-    const mats = Array.isArray(o.material) ? o.material : [o.material]
-    for (const m of mats) { if (m && m.map && !mtlMap) mtlMap = m.map }
+    const current = Array.isArray(o.material) ? o.material : [o.material]
+    if (!o.userData.floorplanOriginalMaterials) {
+      o.userData.floorplanOriginalMaterials = current.map((m) => m ? m.clone() : null)
+    }
+    for (const m of current) {
+      if (m && m.userData && m.userData.floorplanManaged) oldManagedMaterials.add(m)
+    }
   })
-  const map = presetMap || mtlMap || null
+  for (const m of oldManagedMaterials) m.dispose()
+
+  const texture = fu.texture || 'original'
+  if (texture === 'original') {
+    const tint = new THREE.Color(fu.color || '#ffffff')
+    for (const o of meshes) {
+      const originals = o.userData.floorplanOriginalMaterials || [null]
+      const materials = originals.map((source) => {
+        const color = source && source.color ? source.color.clone().multiply(tint) : tint.clone()
+        const material = new THREE.MeshStandardMaterial({
+          name: source && source.name ? source.name : '',
+          color,
+          map: source && source.map ? source.map : null,
+          alphaMap: source && source.alphaMap ? source.alphaMap : null,
+          aoMap: source && source.aoMap ? source.aoMap : null,
+          bumpMap: source && source.bumpMap ? source.bumpMap : null,
+          bumpScale: source && source.bumpScale != null ? source.bumpScale : 1,
+          normalMap: source && source.normalMap ? source.normalMap : null,
+          displacementMap: source && source.displacementMap ? source.displacementMap : null,
+          emissive: source && source.emissive ? source.emissive.clone() : new THREE.Color('#000000'),
+          emissiveMap: source && source.emissiveMap ? source.emissiveMap : null,
+          lightMap: source && source.lightMap ? source.lightMap : null,
+          metalnessMap: source && source.metalnessMap ? source.metalnessMap : null,
+          roughnessMap: source && source.roughnessMap ? source.roughnessMap : null,
+          transparent: source ? source.transparent : false,
+          opacity: source && source.opacity != null ? source.opacity : 1,
+          alphaTest: source && source.alphaTest ? source.alphaTest : 0,
+          side: source ? source.side : THREE.FrontSide,
+          metalness: fu.metalness != null ? fu.metalness : 0.05,
+          roughness: fu.roughness != null ? fu.roughness : 0.7,
+          envMapIntensity: 0.7,
+        })
+        material.userData.floorplanManaged = true
+        return material
+      })
+      o.material = materials.length > 1 ? materials : materials[0]
+    }
+    return
+  }
+
+  const map = cachedFurnitureTexture(texture)
   let metalness = fu.metalness != null ? fu.metalness : 0.05
   let roughness = fu.roughness != null ? fu.roughness : 0.7
   let envInt = 0.7
@@ -1347,19 +1456,21 @@ function applyFurnitureMaterial(root, fu) {
   }
   const Ctor = pbr.clearcoat != null || pbr.sheen != null ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
   // 微凹凸：木纹/织物/拉丝/皮革等表面细节（bumpScale 按材质分级）
-  const bump = proceduralBumpTexture(fu.texture, 256)
-  const bumpScale = { wood: 0.7, fabric: 0.5, metal: 0.3, marble: 0.35, leather: 0.8, tile: 1.2, concrete: 0.8 }[fu.texture]
+  const bump = cachedFurnitureBump(texture)
+  const bumpScale = { wood: 0.7, fabric: 0.5, metal: 0.3, marble: 0.35, leather: 0.8, tile: 1.2, concrete: 0.8 }[texture]
+  const material = new Ctor({
+    map,
+    color: new THREE.Color(fu.color || '#8A8986'),
+    metalness,
+    roughness,
+    envMapIntensity: envInt,
+    bumpMap: bump,
+    bumpScale: bumpScale != null ? bumpScale : 0.4,
+    ...pbr,
+  })
+  material.userData.floorplanManaged = true
   for (const o of meshes) {
-    o.material = new Ctor({
-      map,
-      color: new THREE.Color(fu.color || '#8A8986'),
-      metalness,
-      roughness,
-      envMapIntensity: envInt,
-      bumpMap: bump,
-      bumpScale: bumpScale != null ? bumpScale : 0.4,
-      ...pbr,
-    })
+    o.material = material
   }
 }
 
@@ -1382,11 +1493,13 @@ async function buildArchitecture() {
     }
   }
   if (gen !== archToken) return
-  // ---- 地面：仅在 floorPoly 存在时渲染（地板 ≠ 画布，地板是独立绘制的多边形） ----
-  const fp = f.floorPoly
-  if (fp && fp.length >= 3) {
+  // 默认地板铺满画布；用户绘制 floorPoly 后才裁切为自定义形状。
+  const fp = f.floorPoly && f.floorPoly.length >= 3
+    ? f.floorPoly
+    : [[0, 0], [props.canvas.w, 0], [props.canvas.w, props.canvas.h], [0, props.canvas.h]]
+  if (fp.length >= 3) {
     const groundMat = makeFloorMaterial(f.floorTexture || 'wood', f.floorColor)
-    const shape = new THREE.Shape(fp.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, p[1] - props.canvas.h / 2)))
+    const shape = new THREE.Shape(fp.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2))))
     const groundGeo = new THREE.ShapeGeometry(shape)
     scaleShapeUV(groundGeo, FLOOR_TEX_UNIT)   // 纹理按米数平铺
     const ground = new THREE.Mesh(groundGeo, groundMat)
@@ -1399,11 +1512,11 @@ async function buildArchitecture() {
   for (const r of f.rooms) {
     const poly = r.poly
     if (!poly || poly.length < 3) continue
-    const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, p[1] - props.canvas.h / 2)))
+    const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2))))
     const geo = new THREE.ShapeGeometry(shape)
     scaleShapeUV(geo, FLOOR_TEX_UNIT)
-    const mat = r.floorTexture
-      ? makeFloorMaterial(r.floorTexture, r.floorColor || r.color)
+    const mat = r.floorTexture && r.floorTexture !== 'solid'
+      ? makeFloorMaterial(r.floorTexture, r.floorColor || '#ffffff')
       : new THREE.MeshStandardMaterial({ color: new THREE.Color(r.floorColor || r.color), roughness: 0.8, metalness: 0, envMapIntensity: 0.5 })
     const mesh = new THREE.Mesh(geo, mat)
     mesh.rotation.x = -Math.PI / 2
@@ -1527,6 +1640,7 @@ async function buildArchitecture() {
 async function buildScene() {
   if (!scene) return
   const gen = ++buildToken
+  motionPreview.value = false
   clearScene()
   applyLighting()
   const f = props.floor
@@ -1595,7 +1709,13 @@ async function buildScene() {
     // 统一应用材质参数（颜色/金属度/粗糙度/贴图），并标记供编辑态射线拾取
     applyFurnitureMaterial(root, fu)
     root.userData.furnitureId = fu.id
-    furnitureNodes.push({ fu, root, w: fu.w, d: fu.d, h: fu.h, matKey: [fu.color, fu.metalness, fu.roughness, fu.texture].join('|'), modelKey: fu.model && fu.model.obj ? (fu.model.obj + '|' + (fu.model.mtl || '')) : '' })
+    furnitureNodes.push({
+      fu, root, w: fu.w, d: fu.d, h: fu.h,
+      basePosition: root.position.clone(), baseRotationY: root.rotation.y, baseScale: root.scale.clone(),
+      motionPhase: furnitureNodes.length * 1.618,
+      matKey: [fu.color, fu.metalness, fu.roughness, fu.texture].join('|'),
+      modelKey: fu.model && fu.model.obj ? (fu.model.obj + '|' + (fu.model.mtl || '')) : '',
+    })
   }
 
   updateSelectionHighlight()
@@ -1652,8 +1772,10 @@ function syncFurniture() {
     if (!node) continue
     node.fu = fu
     const p = toScene(fu.x, fu.y)
-    node.root.position.set(p.x, 0, p.z)
-    node.root.rotation.y = (fu.rotation || 0) * Math.PI / 180
+    node.basePosition.set(p.x, node.basePosition.y, p.z)
+    node.baseRotationY = (fu.rotation || 0) * Math.PI / 180
+    node.root.position.copy(node.basePosition)
+    node.root.rotation.y = node.baseRotationY
     const mKey = fu.model && fu.model.obj ? (fu.model.obj + '|' + (fu.model.mtl || '')) : ''
     if (node.w !== fu.w || node.d !== fu.d || node.h !== fu.h || node.modelKey !== mKey) { scheduleRebuild(); return }
     const key = [fu.color, fu.metalness, fu.roughness, fu.texture].join('|')
@@ -1708,6 +1830,9 @@ onBeforeUnmount(() => {
   if (resizeObs) { resizeObs.disconnect(); resizeObs = null }
   if (themeObs) { themeObs.disconnect(); themeObs = null }
   clearScene()
+  for (const texture of new Set([...furnitureTextureCache.values(), ...furnitureBumpCache.values()])) texture?.dispose()
+  furnitureTextureCache.clear()
+  furnitureBumpCache.clear()
   if (scene) {
     if (scene.environment) scene.environment.dispose()
     if (bgGradient) { bgGradient.dispose(); bgGradient = null }

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"stickykee/server/internal/auth"
@@ -22,12 +24,40 @@ const (
 	wsPongWait   = 90 * time.Second // 等待客户端任何帧（含 pong）的超时
 )
 
+// wsOriginAllowed 校验 WebSocket Upgrade 的 Origin（审计 S-06）。
+// 放行三类来源：APK WebView（null / localhost 壳页）、同源页面（Origin 与
+// Host 一致）、以及同源约定写法 http://localhost。其余来源一律拒绝。
+// 浏览器发起 WS 时会自动携带 Origin；非浏览器客户端（如测试）不带 Origin
+// 头，视为可信。
+func wsOriginAllowed(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	if origin == "null" {
+		return true
+	}
+	if strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:") {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	// 同源：Origin 的 scheme://host:port 与请求 Host 完全一致。
+	if r.Host != "" {
+		if host := r.Header.Get("Host"); u.Host == host {
+			return true
+		}
+	}
+	return false
+}
+
 // upgrader 前端 WS 升级器。
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	// 允许所有来源（前端可能是 Capacitor / 任意域名）。
-	CheckOrigin: func(*http.Request) bool { return true },
+	CheckOrigin:     wsOriginAllowed,
 }
 
 // WS 处理前端 WebSocket：注册到 Hub，并把实例实时状态广播扇出给当前连接。
@@ -215,7 +245,7 @@ func filterFinanceEntities(raw []byte) []byte {
 	kept := make([]model.DisplayEntity, 0, len(probe.Data))
 	dropped := false
 	for _, d := range probe.Data {
-		if IsFinanceEntityName(d.FriendlyName) {
+		if IsFinanceEntityID(d.EntityID) {
 			dropped = true
 			continue
 		}

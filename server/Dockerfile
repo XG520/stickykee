@@ -25,7 +25,6 @@ USER app
 
 ENV SN_HTTP_ADDR=:18480 \
     SN_DB_PATH=/app/data/stickynuo.db \
-    SN_STANDALONE=0 \
     TZ=Asia/Shanghai
 
 EXPOSE 18480

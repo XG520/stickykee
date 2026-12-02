@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"stickykee/server/internal/auth"
 	"stickykee/server/internal/ha"
 	"stickykee/server/internal/ha/client"
 	"stickykee/server/internal/hub"
@@ -65,11 +66,14 @@ type Im struct {
 	keys      *secure.Store // 会话密钥（信封加解密）
 	ha        *ha.Manager   // 助手线程：调用 active 实例的 conversation/process
 	uploadDir string        // 聊天图片落盘根目录（空串禁用图片发送）
+	// authenticate 校验 Bearer token 身份，供聊天图片读取鉴权（S-05）；
+	// 为 nil 时 ImageFiles 直接放行（仅在未配置会话鉴权的极端场景下使用）。
+	authenticate func(token string) (auth.Identity, bool)
 }
 
 // NewIm 构造 handler。uploadDir 为空时图片上传/读取不可用。
-func NewIm(msgs *store.MessageRepo, userPrefs *store.UserPrefs, users *store.UserRepo, hb *hub.Hub, keys *secure.Store, haMgr *ha.Manager, uploadDir string) *Im {
-	return &Im{msgs: msgs, userPrefs: userPrefs, users: users, hub: hb, keys: keys, ha: haMgr, uploadDir: uploadDir}
+func NewIm(msgs *store.MessageRepo, userPrefs *store.UserPrefs, users *store.UserRepo, hb *hub.Hub, keys *secure.Store, haMgr *ha.Manager, uploadDir string, authenticate func(token string) (auth.Identity, bool)) *Im {
+	return &Im{msgs: msgs, userPrefs: userPrefs, users: users, hub: hb, keys: keys, ha: haMgr, uploadDir: uploadDir, authenticate: authenticate}
 }
 
 // requireTarget 校验目标用户存在；不存在返回 404 并写错误响应。
@@ -807,10 +811,23 @@ func (h *Im) SendAudio(w http.ResponseWriter, r *http.Request) {
 
 // ImageFiles GET /im-files/*  已登录用户读取聊天图片。
 // 限定 uploadDir 目录内（清洗路径 + 双重前缀校验防穿越）。
+// 读取前校验 Bearer token（S-05）：聊天媒体链接本身等同长期凭据，
+// 必须要求登录态，否则链接泄漏后任何人都能读取聊天图片/语音。
 func (h *Im) ImageFiles(w http.ResponseWriter, r *http.Request) {
 	if h.uploadDir == "" {
 		WriteErr(w, 501, "not_implemented", "服务端未启用图片存储目录")
 		return
+	}
+	if h.authenticate != nil {
+		token := bearerToken(r)
+		if token == "" {
+			// <img> 标签无法携带 Header；兼容 query 传 token 的旧客户端。
+			token = r.URL.Query().Get("token")
+		}
+		if _, ok := h.authenticate(token); !ok {
+			WriteErr(w, 401, "unauthorized", "missing or invalid token")
+			return
+		}
 	}
 	rel := chi.URLParam(r, "*")
 	// Clean 强制以 / 开头解析，任何 .. 逃逸都会被规整出来，再整体拒绝

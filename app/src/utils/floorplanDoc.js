@@ -6,7 +6,7 @@
 //     id, name, bg: {dataUrl, opacity},
 //     walls: [{id, pts, h, t}],                       // h 墙高(米) t 墙厚(米)
 //     openings: [{id, wallId, offset, width, height, kind: door|window, name}],  // 门窗洞口
-//     furniture: [{id, catalogId, category, name, x, y, w, d, h, rotation, icon, color, model}], // 普通家具；model={obj,mtl} 挂 3D 模型
+//     furniture: [{id, catalogId, category, name, x, y, w, d, h, rotation, icon, color, texture, animation, model}], // 普通家具；animation 为 3D 预览动作
 //     rooms: [{id, name, area, poly, color}],
 //     devices: [{id, deviceId, entityId, x, y, size, roomId,
 //                icon: {kind: material|image|code, name, dataUrl, code: {html, css, js}},
@@ -45,7 +45,7 @@ export function clamp(v, min, max) {
 
 export function defaultFloor(name = '一层') {
   // IBL 环境光照提供环境填充，直射光只需塑造阴影立体感
-  return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lighting: { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true }, floorPoly: null, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint' }
+  return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lighting: { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true, azimuth: 45, elevation: 55 }, floorPoly: null, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint' }
 }
 
 export function defaultDoc() {
@@ -60,7 +60,7 @@ export function parseDoc(raw) {
     if (!doc.canvas || !doc.canvas.w) doc.canvas = { w: 1000, h: 800, grid: 20 }
     for (const f of doc.floors) {
       f.bg = f.bg || { dataUrl: '', opacity: 0.6 }
-      f.lighting = { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true, ...(f.lighting || {}) }
+      f.lighting = { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true, azimuth: 45, elevation: 55, ...(f.lighting || {}) }
       // 迁移无 IBL 时代的高环境光旧默认（会洗平阴影、无对比度）
       if ((f.lighting.ambient === 2.2 && f.lighting.dir === 3.0)
         || (f.lighting.ambient === 1.0 && f.lighting.dir === 3.4)) {
@@ -74,6 +74,7 @@ export function parseDoc(raw) {
       if (f.floorPoly === undefined) f.floorPoly = null
       if (f.floorColor == null) f.floorColor = ''
       if (f.floorTexture == null) f.floorTexture = 'wood'
+      else if (f.floorTexture === '') f.floorTexture = 'solid'
       // 墙面材质（3D 渲染）：wallColor 空 = 白墙原色；wallTexture 默认乳胶漆
       if (f.wallColor == null) f.wallColor = ''
       if (f.wallTexture == null) f.wallTexture = 'paint'
@@ -83,7 +84,7 @@ export function parseDoc(raw) {
         r.name = r.name || '房间'
         r.color = r.color || '#F5A623'
         if (r.floorColor == null) r.floorColor = ''   // 空 = 用 r.color 渲染
-        if (r.floorTexture == null) r.floorTexture = '' // 空 = 纯色
+        if (r.floorTexture == null || r.floorTexture === '') r.floorTexture = f.floorTexture === 'solid' ? 'solid' : (f.floorTexture || 'wood')
       }
       f.devices = Array.isArray(f.devices) ? f.devices : []
       // 墙体字段归一化：id 供洞口引用，h/t 默认 2.8m/0.12m
@@ -109,12 +110,14 @@ export function parseDoc(raw) {
         if (fu.d == null) fu.d = 60
         if (fu.h == null) fu.h = 80
         // 材质/渲染字段（未持久化的旧文档补齐默认值）
+        // 旧文档家具未持久化 model 字段时，按 catalogId 从目录反查真实 3D 模型路径
+        fu.model = (fu.model && fu.model.obj) ? fu.model : catalogModel(fu.catalogId)
         if (fu.color == null) fu.color = catalogColor(fu.catalogId) || '#8A8986'
         if (fu.metalness == null) fu.metalness = 0.05
         if (fu.roughness == null) fu.roughness = 0.7
-        if (fu.texture == null) fu.texture = ''
-        // 旧文档家具未持久化 model 字段时，按 catalogId 从目录反查真实 3D 模型路径
-        fu.model = (fu.model && fu.model.obj) ? fu.model : catalogModel(fu.catalogId)
+        // 旧文档的空纹理预设迁移为适合该家具的默认材质；用户仍可选“模型原材质”。
+        if (fu.texture == null || fu.texture === '') fu.texture = defaultFurnitureTexture(fu.catalogId, fu.model)
+        if (!['none', 'turntable', 'float', 'sway'].includes(fu.animation)) fu.animation = 'none'
       }
       // 设备字段归一化：补齐 icon/stateMap 缺失字段，避免旧文档触发 undefined 访问
       for (const d of f.devices) {
@@ -252,18 +255,35 @@ export function catalogColor(catalogId) {
 
 // 家具 3D 贴图/纹理预设（程序化生成，无需外部图片）
 export const TEXTURE_PRESETS = [
-  { key: '', name: '原始贴图' },
+  { key: 'original', name: '模型原材质' },
   { key: 'wood', name: '木纹' },
   { key: 'fabric', name: '布纹' },
   { key: 'metal', name: '金属拉丝' },
   { key: 'marble', name: '大理石' },
   { key: 'leather', name: '皮革' },
   { key: 'rattan', name: '藤编' },
+  { key: 'tile', name: '细纹瓷面' },
+  { key: 'concrete', name: '水泥肌理' },
 ]
+
+export const ANIMATION_PRESETS = [
+  { key: 'none', name: '静止' },
+  { key: 'turntable', name: '缓慢旋转' },
+  { key: 'float', name: '轻微浮动' },
+  { key: 'sway', name: '轻轻摆动' },
+]
+
+const CATALOG_TEXTURE_DEFAULTS = {
+  coffee_table: 'wood', dining_table: 'wood', chair: 'wood', bookshelf: 'wood',
+  fridge: 'metal', washer: 'metal',
+}
+function defaultFurnitureTexture(catalogId, model) {
+  return CATALOG_TEXTURE_DEFAULTS[catalogId] || (model && model.mtl ? 'original' : 'wood')
+}
 
 // 房间地板纹理预设（3D 渲染用，与家具纹理共享 key 空间）
 export const FLOOR_TEXTURE_PRESETS = [
-  { key: '', name: '纯色' },
+  { key: 'solid', name: '纯色' },
   { key: 'wood', name: '木地板' },
   { key: 'herringbone', name: '人字拼木' },
   { key: 'marble', name: '大理石' },
@@ -293,7 +313,7 @@ export function furnitureFromCatalog(item, x, y) {
     catalogId: item.id, category: item.category, name: item.name,
     x, y, w: item.w, d: item.d, h: item.h, rotation: 0,
     icon: item.icon, color: item.color || '#8A8986',
-    metalness: 0.05, roughness: 0.7, texture: '',
+    metalness: 0.05, roughness: 0.7, texture: defaultFurnitureTexture(item.id, item.model), animation: 'none',
     model: item.model || null,
   }
 }

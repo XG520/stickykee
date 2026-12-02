@@ -819,9 +819,10 @@ html.ic-minimal .hc-iconsvg { transform: scale(0.82); opacity: 0.85; }
   }
 }
 
-/* 激活设备卡片的外发光（模拟灯光） */
+/* 激活设备卡片的外发光（模拟灯光）：颜色派生自主题主色 --c-primary，
+   透明度沿用原装饰级强度。 */
 .glow-active {
-  box-shadow: 0 0 20px rgba(245, 166, 35, 0.08), inset 0 0 20px rgba(245, 166, 35, 0.02);
+  box-shadow: 0 0 20px rgb(var(--c-primary) / 0.08), inset 0 0 20px rgb(var(--c-primary) / 0.02);
 }
 
 /* 区块滑入动画 */

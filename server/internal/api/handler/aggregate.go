@@ -260,7 +260,7 @@ func parseTime(s string) time.Time {
 }
 
 // financeBlockedIDs 返回当前用户无权访问的记账相关实体 ID 集合；
-// 有查看权限（含管理员）时返回空集合。基于实例实时快照的显示名判定。
+// 有查看权限（含管理员）时返回空集合。按实例实时快照中的实体 ID 前缀判定。
 func (h *Aggregate) financeBlockedIDs(ctx context.Context, instanceID int64) map[string]struct{} {
 	out := map[string]struct{}{}
 	username, ok := auth.User(ctx)
@@ -272,7 +272,7 @@ func (h *Aggregate) financeBlockedIDs(ctx context.Context, instanceID int64) map
 		return out
 	}
 	for _, s := range states {
-		if IsFinanceEntityName(model.ParseDisplay(s).FriendlyName) {
+		if IsFinanceEntityID(s.EntityID) {
 			out[s.EntityID] = struct{}{}
 		}
 	}

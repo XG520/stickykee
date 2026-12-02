@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -32,6 +33,74 @@ const sessionTTL = 30 * 24 * time.Hour
 
 // minPasswordLen 密码最短长度。
 const minPasswordLen = 6
+
+// 登录失败退避（审计 S-07）：无服务端限流时登录端点可被持续撞库，
+// bcrypt 每次尝试还消耗 CPU。按「用户名 + 来源 IP」计数：连续失败到阈值后
+// 按次数线性退避（每次失败等待 = 退避基数 × 已失败次数，封顶 15 分钟），
+// 任意一次成功即清零。纯内存实现，重启即恢复。
+const (
+	loginMaxFailBeforeBackoff = 5
+	loginBackoffBase          = 10 * time.Second
+	loginBackoffMax           = 15 * time.Minute
+)
+
+type loginFailEntry struct {
+	count     int
+	firstFail time.Time
+}
+
+var (
+	loginFailMu   sync.Mutex
+	loginFailures = map[string]*loginFailEntry{}
+)
+
+// loginClientKey 组合「用户名 + 来源 IP」：既挡对单账号撞库，也挡单来源
+// 遍历多账号。RealIP 中间件已解析可信代理地址，r.RemoteAddr 即来源 IP。
+func loginClientKey(username, remoteAddr string) string {
+	if i := strings.LastIndex(remoteAddr, ":"); i > 0 {
+		remoteAddr = remoteAddr[:i]
+	}
+	return strings.ToLower(strings.TrimSpace(username)) + "|" + strings.Trim(remoteAddr, "[]")
+}
+
+// backoffRemaining 返回该 key 当前需等待的退避时长；未超过阈值返回 0。
+func backoffRemaining(key string) time.Duration {
+	loginFailMu.Lock()
+	defer loginFailMu.Unlock()
+	e, ok := loginFailures[key]
+	if !ok || e.count < loginMaxFailBeforeBackoff {
+		return 0
+	}
+	wait := loginBackoffBase * time.Duration(e.count)
+	if wait > loginBackoffMax {
+		wait = loginBackoffMax
+	}
+	elapsed := time.Since(e.firstFail)
+	if elapsed >= wait {
+		return 0
+	}
+	return wait - elapsed
+}
+
+// recordLoginFail 记录一次失败，重置退避起点。
+func recordLoginFail(key string) {
+	loginFailMu.Lock()
+	defer loginFailMu.Unlock()
+	e, ok := loginFailures[key]
+	if !ok {
+		e = &loginFailEntry{}
+		loginFailures[key] = e
+	}
+	e.count++
+	e.firstFail = time.Now()
+}
+
+// clearLoginFail 登录成功后清零该 key 的失败计数。
+func clearLoginFail(key string) {
+	loginFailMu.Lock()
+	defer loginFailMu.Unlock()
+	delete(loginFailures, key)
+}
 
 // Status GET /api/v1/auth/status —— 是否已有用户，供前端决定是否展示注册。
 func (h *Auth) Status(w http.ResponseWriter, r *http.Request) {
@@ -83,8 +152,16 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 400, "bad_request", "username and password required")
 		return
 	}
+	key := loginClientKey(p.Username, r.RemoteAddr)
+	// 退避期内直接拒绝：不再消耗 bcrypt CPU，也向前端暴露剩余等待时间。
+	if wait := backoffRemaining(key); wait > 0 {
+		WriteErr(w, 429, "too_many_requests",
+			"登录失败次数过多，请 "+strconv.Itoa(int(wait.Seconds()))+" 秒后再试")
+		return
+	}
 	u, err := h.repo.GetByUsername(r.Context(), p.Username)
 	if errors.Is(err, store.ErrNoUser) {
+		recordLoginFail(key)
 		WriteErr(w, 401, "unauthorized", "invalid username or password")
 		return
 	}
@@ -93,9 +170,11 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(p.Password)) != nil {
+		recordLoginFail(key)
 		WriteErr(w, 401, "unauthorized", "invalid username or password")
 		return
 	}
+	clearLoginFail(key)
 	h.issueSession(w, r.Context(), u.Username, u.IsAdmin)
 }
 
@@ -176,7 +255,12 @@ func (h *Auth) Me(w http.ResponseWriter, r *http.Request) {
 // 登录响应与 /auth/me 保持一致：一并返回记账权限，否则前端 setAuth 会把权限置为 false，
 // 登录后记账入口要等下一次 /me（刷新或 WS reload）才出现，表现为「页面出来了但记账区很久才显示」。
 func (h *Auth) issueSession(w http.ResponseWriter, ctx context.Context, username string, isAdmin bool) {
-	token := newToken()
+	token, err := newToken()
+	if err != nil {
+		// 熵源故障时绝不签发可预测会话（S-13）。
+		WriteErr(w, 500, "internal", "random source unavailable, session not issued")
+		return
+	}
 	if err := h.repo.CreateSession(ctx, token, username, time.Now().Add(sessionTTL)); err != nil {
 		WriteErr(w, 500, "internal", "session create failed")
 		return
@@ -208,13 +292,14 @@ func (c credentials) valid() bool {
 }
 
 // newToken 生成 32 字节随机 HEX token。
-func newToken() string {
+// 熵源故障属于极端情况（审计 S-13）：回退为时间戳会显著降低可预测性，
+// 改为返回错误，由调用方拒绝签发会话、避免静默降级。
+func newToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
-		// 极低概率；回退到时间戳加随机，仅兜底。
-		return hex.EncodeToString([]byte(time.Now().Format("20060102150405.000000000")))
+		return "", err
 	}
-	return hex.EncodeToString(b)
+	return hex.EncodeToString(b), nil
 }
 
 // bearerToken 从请求头取原样 token（登出用）。

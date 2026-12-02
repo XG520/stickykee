@@ -13,7 +13,6 @@ type Config struct {
 	LogLevel    string // 日志级别
 	SeedURL     string // 可选：种子 HA 实例地址
 	SeedToken   string // 可选：种子 HA 实例 Long-Lived Token
-	Standalone  bool   // 无鉴权模式（开发用）
 	TLSInsecure bool   // 信任自签名证书（本地 HA 常用，跳过 TLS 校验）
 	IconCache   string // 远程图标磁盘缓存目录
 }
@@ -27,7 +26,6 @@ func Load() *Config {
 		LogLevel:    getenv("SN_LOG_LEVEL", "info"),
 		SeedURL:     os.Getenv("HA_DEFAULT_URL"),
 		SeedToken:   os.Getenv("HA_DEFAULT_TOKEN"),
-		Standalone:  os.Getenv("SN_STANDALONE") == "1",
 		TLSInsecure: getenv("SN_TLS_SKIP_VERIFY", "1") == "1",
 		IconCache:   getenv("SN_ICON_CACHE_DIR", filepath.Join(filepath.Dir(dbPath), "icons")),
 	}
