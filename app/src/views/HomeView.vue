@@ -718,10 +718,12 @@ const {
   holderStyle: baseHolderStyle,
   spanSize,
 } = useDashGrid({ el: gridEl, cols })
-const gridStyle = computed(() => ({
-  ...baseGridStyle.value,
-  minHeight: gridH.value + 'px',
-}))
+const gridStyle = computed(() => {
+  const s = { ...baseGridStyle.value }
+  // 横屏独立布局不强制 min-height：随内容自然展开，超出一屏由 body 滚动
+  if (!(isApk && landscapeLayout.value)) s.minHeight = gridH.value + 'px'
+  return s
+})
 function holderStyle(card) {
   // display/flex/minHeight 为电脑端 holder 的 DOM 结构所需（手机端不需要，故未放进 composable）
   return { ...baseHolderStyle(card), display: 'flex', flexDirection: 'column', minHeight: 0 }
@@ -981,7 +983,11 @@ function updateCols() {
 function measure() {
   if (!gridEl.value) return
   const top = gridEl.value.getBoundingClientRect().top
-  gridH.value = Math.max(200, Math.floor(window.innerHeight - top - 20))
+  // 横屏（APK 独立布局）允许内容超出一屏并整页滚动：网格不强制 min-height 铺满，
+  // 内容有多高网格就多高，body 负责滚动。竖屏保持原「贴合视口不滚动」行为。
+  if (!(isApk && landscapeLayout.value)) {
+    gridH.value = Math.max(200, Math.floor(window.innerHeight - top - 20))
+  }
   updateCols()
 }
 
