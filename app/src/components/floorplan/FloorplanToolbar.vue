@@ -1,31 +1,6 @@
 <!-- 户型图工具栏：2D/3D 切换、编辑开关（仅桌面）、楼层增删、背景图上传、画墙/画房间工具、保存状态。 -->
 <template>
   <div class="flex items-center gap-1.5 flex-wrap px-3 py-2 border-b border-border bg-background/60 backdrop-blur-sm">
-    <!-- 2D / 3D 切换 -->
-    <div class="flex rounded-lg border border-border overflow-hidden" role="tablist" aria-label="视图模式">
-      <button
-        class="px-3 py-1.5 text-xs font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        :class="view === '2d' ? 'bg-primary text-on-primary' : 'bg-surface-alt text-muted hover:text-on-surface'"
-        role="tab" :aria-selected="view === '2d'" @click="$emit('update:view', '2d')"
-      >2D</button>
-      <button
-        class="px-3 py-1.5 text-xs font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        :class="view === '3d' ? 'bg-primary text-on-primary' : 'bg-surface-alt text-muted hover:text-on-surface'"
-        role="tab" :aria-selected="view === '3d'" @click="$emit('update:view', '3d')"
-      >3D</button>
-    </div>
-
-    <!-- 测量工具（2D 下随时可用，无需进入编辑） -->
-    <button
-      v-if="view === '2d'"
-      class="flex items-center justify-center w-8 h-8 rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-      :class="tool === 'measure' ? 'bg-info/15 border-info/50 text-info' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
-      :aria-pressed="tool === 'measure'" title="测量：点击两点测距离，Esc 清除" aria-label="测量工具"
-      @click="$emit('update:tool', tool === 'measure' ? '' : 'measure')"
-    >
-      <span class="material-symbols-outlined text-sm" aria-hidden="true">straighten</span>
-    </button>
-
     <!-- 编辑开关（仅桌面可用；移动端隐藏） -->
     <template v-if="canEdit">
       <button
@@ -111,7 +86,6 @@ import { ref } from 'vue'
 import { compressImage } from '@/utils/floorplanDoc'
 
 const props = defineProps({
-  view: { type: String, default: '2d' },
   editMode: { type: Boolean, default: false },
   canEdit: { type: Boolean, default: false },
   tool: { type: String, default: '' },
@@ -120,7 +94,7 @@ const props = defineProps({
   canUndo: { type: Boolean, default: false },
   canRedo: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:view', 'update:tool', 'toggle-edit', 'add-floor', 'del-floor', 'bg-upload', 'save', 'undo', 'redo'])
+const emit = defineEmits(['update:tool', 'toggle-edit', 'add-floor', 'del-floor', 'bg-upload', 'save', 'undo', 'redo'])
 
 const tools = [
   { key: 'wall', label: '画墙', icon: 'draw', hint: '单击落点，回车或「完成」结束' },

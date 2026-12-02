@@ -12,7 +12,6 @@
     :style="apkLandscape ? { height: 'calc(100dvh - 4.5rem)', minHeight: '14rem' } : null">
     <!-- 工具栏 -->
     <FloorplanToolbar
-      :view="view" @update:view="setView"
       :edit-mode="editMode" :can-edit="canEdit" @toggle-edit="toggleEdit"
       :tool="tool" @update:tool="setTool"
       :save-state="saveState" :floor-count="doc.floors.length"
@@ -259,15 +258,13 @@
       <section class="flex-1 min-w-0 flex flex-col min-h-0">
         <div class="flex-1 min-h-0 relative p-3 sm:p-4">
           <div class="relative w-full h-full min-h-[16rem]" @mouseenter="hintVisible = true" @mouseleave="hintVisible = false">
-            <!-- 2D / 3D 懒挂载：切走即销毁 -->
-            <FloorplanCanvas2D
-              v-if="view === '2d'"
-              ref="canvas2d"
+            <!-- 3D 画布：既用于展示也用于编辑（墙/房间/门窗/家具/设备均在 3D 中操作） -->
+            <FloorplanCanvas3D
+              ref="canvas3d"
               :canvas="doc.canvas" :floor="floor" :items="items"
+              :light-states="lightStates"
               :edit-mode="editMode" :tool="tool"
-              :selected-id="selectedId" :selected-room-id="selectedRoomId" :selected-furniture-id="selectedFurnitureId" :selected-wall-id="selectedWallId"
-              :selected-light-id="selectedLightId"
-              :multi-keys="multiKeys"
+              :selected-furniture-id="selectedFurnitureId"
               @device-click="onDeviceClick" @device-moved="onDeviceMoved"
               @room-click="onRoomClick" @blank-click="onBlankClick"
               @wall-done="onWallDone" @room-done="onRoomDone" @floor-done="onFloorDone" @opening-place="onOpeningPlace"
@@ -277,13 +274,7 @@
               @floor-click="onFloorClick" @floor-moved="onFloorMoved"
               @light-place="onLightPlace" @light-click="onLightClick" @light-moved="onLightMoved"
               @marquee-select="onMarqueeSelect" @context-menu="openContextMenu"
-              :selected-floor-id="selectedFloorId"
-            />
-            <FloorplanCanvas3D
-              v-else-if="!editMode"
-              :canvas="doc.canvas" :floor="floor" :items="items"
-              :light-states="lightStates"
-              @device-click="onDeviceClick"
+              @furniture-parts="onFurnitureParts"
             />
 
             <!-- 房间高亮浮层 -->
@@ -340,19 +331,10 @@
         </div>
       </section>
 
-      <!-- 编辑态：3D 实时预览（2D 右侧并排）+ 渲染/材质面板 -->
-      <section v-if="editMode" class="hidden lg:flex flex-1 min-w-0 flex-col min-h-0 border-l border-border">
-        <div class="flex-1 min-h-0 relative p-3">
-          <FloorplanCanvas3D
-            :canvas="doc.canvas" :floor="floor" :items="items"
-            :light-states="lightStates"
-            :edit-mode="true" :selected-furniture-id="selectedFurnitureId"
-            @device-click="onDeviceClick" @furniture-click="onFurnitureClick"
-          />
-        </div>
-
+      <!-- 编辑态：渲染/材质面板（画布本身即 3D，不再并排第二块预览） -->
+      <section v-if="editMode" class="hidden lg:flex w-[22rem] shrink-0 flex-col min-h-0 border-l border-border">
         <!-- 渲染/材质面板 -->
-        <div class="border-t border-border bg-background/50 p-3 space-y-4 overflow-y-auto overscroll-contain max-h-72" @focusin.capture="pushHistory">
+        <div class="flex-1 min-h-0 border-border bg-background/50 p-3 space-y-4 overflow-y-auto overscroll-contain" @focusin.capture="pushHistory">
           <!-- 光照 / 阴影 -->
           <fieldset>
             <legend class="flex items-center gap-1.5 text-xs font-body font-semibold text-on-surface mb-2">
@@ -421,6 +403,22 @@
               <input v-model="selectedFurniture.color" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="家具颜色" />
             </label>
             <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
+              <span class="w-11">离地</span>
+              <input v-model.number="selectedFurniture.elev" type="range" min="0" max="300" step="1" class="flex-1 accent-primary cursor-pointer" :aria-label="'离地高度 ' + (selectedFurniture.elev || 0) + ' 厘米'" />
+              <span class="w-11 text-right tabular-nums">{{ selectedFurniture.elev || 0 }}cm</span>
+            </label>
+            <div class="flex items-center gap-1 mt-1">
+              <button v-for="p in ELEV_PRESETS" :key="p.value" type="button"
+                class="px-1.5 py-0.5 rounded-md border border-border bg-surface-alt text-[10px] font-body text-muted hover:text-on-surface hover:border-primary/40 transition-colors"
+                :class="(selectedFurniture.elev || 0) === p.value ? 'border-primary/50 text-primary' : ''"
+                @click="selectedFurniture.elev = p.value">{{ p.label }}</button>
+            </div>
+            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
+              <span class="w-11">旋转</span>
+              <input v-model.number="selectedFurniture.rotation" type="range" min="0" max="359" step="1" class="flex-1 accent-primary cursor-pointer" :aria-label="'旋转角度 ' + Math.round(selectedFurniture.rotation || 0) + ' 度'" />
+              <span class="w-9 text-right tabular-nums">{{ Math.round(selectedFurniture.rotation || 0) }}°</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
               <span class="w-11">金属度</span>
               <input v-model.number="selectedFurniture.metalness" type="range" min="0" max="1" step="0.01" class="flex-1 accent-primary cursor-pointer" :aria-label="'金属度 ' + selectedFurniture.metalness" />
               <span class="w-8 tabular-nums">{{ selectedFurniture.metalness.toFixed(2) }}</span>
@@ -438,7 +436,25 @@
               <span class="w-11">模型动作</span>
               <UiSelect v-model="selectedFurniture.animation" :options="animationOptions" class="flex-1" aria-label="模型动作预设" />
             </label>
-            <p class="text-[11px] leading-relaxed text-muted mt-1.5">动作会随户型保存；点击 3D 预览右上角的播放按钮查看。</p>
+            <p class="text-[11px] leading-relaxed text-muted mt-1.5">动作会随户型保存；点击画布右上角的播放按钮查看。选中家具后可拖动上方圆环旋转，或在此精调角度。</p>
+            <!-- 分部位材质：3D 预览回传可用部位（手作模型按部件、外部模型按网格），逐部位覆盖纹理与颜色 -->
+            <div v-if="selectedFurnitureParts.length" class="mt-2 rounded-lg bg-surface-alt/60 px-2.5 py-2">
+              <div class="flex items-center justify-between">
+                <p class="text-[11px] font-body font-medium text-on-surface">分部位材质</p>
+                <button v-if="hasFurniturePartOverrides" type="button" class="text-[10px] font-body text-muted hover:text-on-surface transition-colors" @click="resetFurnitureParts">全部复位</button>
+              </div>
+              <div v-for="p in selectedFurnitureParts" :key="p.key" class="flex items-center gap-1.5 mt-1.5">
+                <span class="w-16 shrink-0 truncate text-[11px] font-body text-muted" :title="p.label">{{ p.label }}</span>
+                <UiSelect :model-value="furniturePartTexture(p.key)" :options="furnitureTextureOptions" class="flex-1 min-w-0" :aria-label="p.label + ' 材质'" @update:model-value="setFurniturePartTexture(p.key, $event)" />
+                <input :value="furniturePartColor(p.key)" type="color" class="w-7 h-6 shrink-0 rounded cursor-pointer"
+                  :aria-label="p.label + ' 颜色'" @input="setFurniturePartColor(p.key, $event.target.value)" />
+                <button type="button" class="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-faint hover:text-on-surface transition-colors"
+                  :title="'复位 ' + p.label" :aria-label="'复位 ' + p.label" @click="resetFurniturePart(p.key)">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">restart_alt</span>
+                </button>
+              </div>
+              <p class="text-[10px] leading-relaxed text-muted mt-1.5">「默认设计材质」表示该部位沿用整体材质。</p>
+            </div>
             <p class="text-[10px] leading-relaxed text-muted mt-2">目录家具优先使用随包材质模型；其他类型使用手作模型。可替换 glTF 或 OBJ 路径。</p>
             <div v-if="selectedFurniture.model" class="mt-1 space-y-1.5">
               <label v-if="selectedFurniture.model.gltf !== undefined" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
@@ -613,7 +629,6 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import FloorplanCanvas2D from '@/components/floorplan/FloorplanCanvas2D.vue'
 import FloorplanCanvas3D from '@/components/floorplan/FloorplanCanvas3D.vue'
 import FloorplanToolbar from '@/components/floorplan/FloorplanToolbar.vue'
 import DevicePalette from '@/components/floorplan/DevicePalette.vue'
@@ -641,6 +656,12 @@ const apkLandscape = computed(() => isApk && orientation.landscape)
 const floorTextureOptions = FLOOR_TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const wallTextureOptions = WALL_TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const furnitureTextureOptions = TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
+// 家具离地高度快捷档位（厘米）：落地 / 台面高度 / 吊装高度
+const ELEV_PRESETS = [
+  { label: '落地', value: 0 },
+  { label: '台面 75', value: 75 },
+  { label: '吊装 180', value: 180 },
+]
 const animationOptions = ANIMATION_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const lightTypeOptions = LIGHT_TYPE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const doc = reactive(parseDoc(null))
@@ -648,12 +669,11 @@ const floorIdx = ref(0)
 const floor = computed(() => doc.floors[clamp(floorIdx.value, 0, doc.floors.length - 1)])
 
 // ================= 模式状态机 =================
-const view = ref('2d')                       // '2d' | '3d'
 const editMode = ref(false)
 const tool = ref('')                         // wall | room | floor | light | door | window
 const selectedId = ref('')                   // 编辑态选中设备
 const selectedRoomId = ref('')               // 查看态高亮房间
-const canvas2d = ref(null)
+const canvas3d = ref(null)
 const wallH = ref(2.8)                        // 画墙默认墙高（米）
 const wallT = ref(0.12)                       // 画墙默认墙厚（米）
 const paletteTab = ref('device')              // 编辑侧栏：device | furniture
@@ -674,13 +694,13 @@ watch(floorIdx, () => { multiKeys.value = []; contextMenu.value = null })
 
 const toolHint = computed(() => {
   switch (tool.value) {
-    case 'wall': return '单击落点画墙，回车或「完成」结束'
-    case 'room': return '单击落点围合房间，回车闭合'
-    case 'door': return '单击墙段放置门'
-    case 'window': return '单击墙段放置窗'
-    case 'floor': return '单击落点画地板轮廓，回车闭合'
-    case 'light': return '单击画布放置灯光，选中后可调整亮度、范围与高度'
-    default: return '拖动家具、灯光、设备或墙体调整位置，点击可编辑或删除'
+    case 'wall': return '在地面单击落点画墙，回车 / 双击 / 点回起点结束'
+    case 'room': return '在地面单击落点围合房间，双击或点回起点闭合'
+    case 'door': return '单击墙面放置门'
+    case 'window': return '单击墙面放置窗'
+    case 'floor': return '在地面单击落点画地板轮廓，双击或点回起点闭合'
+    case 'light': return '单击地面放置灯光，选中后可调整亮度、范围与高度'
+    default: return '拖动家具/设备/墙体/房间移动，拖动家具上方圆环旋转；Shift 多选，右键更多操作'
   }
 })
 
@@ -697,17 +717,12 @@ function onResize() {
   if (!canEdit.value && editMode.value) toggleEdit()
 }
 
-function setView(v) {
-  view.value = v
-  if (v === '3d' && editMode.value) toggleEdit() // 3D 下不支持编辑
-}
 function setTool(value) {
   tool.value = value
   if (editMode.value) clearSelection()
 }
 function toggleEdit() {
   editMode.value = !editMode.value
-  if (editMode.value) view.value = '2d'   // 编辑固定以 2D 为主，3D 作为右侧实时预览
   tool.value = ''
   clearSelection()
   hintVisible.value = false               // 重置悬浮提示：下次进入编辑待光标悬停画布再显示
@@ -1091,8 +1106,9 @@ function onPaletteUp(e) {
   if (!drag) return
   const el = document.elementFromPoint(e.clientX, e.clientY)
   const hitCanvas = el && (el.closest ? el.closest('[data-fp-canvas]') : null)
-  if (!hitCanvas || !canvas2d.value) return
-  const p = canvas2d.value.toSvgPoint(e)
+  if (!hitCanvas || !canvas3d.value) return
+  const p = canvas3d.value.clientToPlan(e.clientX, e.clientY)
+  if (!p) return
   const grid = doc.canvas.grid || 20
   const x = clamp(snap(p.x, grid), 20, doc.canvas.w - 20)
   const y = clamp(snap(p.y, grid), 20, doc.canvas.h - 20)
@@ -1146,6 +1162,56 @@ function onPaletteAdd(reg) {
 const furnitureDrag = ref(null)
 const selectedFurniture = computed(() => floor.value.furniture.find((f) => f.id === selectedFurnitureId.value) || null)
 
+// 3D 预览回传的可用部位：{ 家具id: [{ key, label }] }，用于分部位材质编辑
+const furniturePartsMap = ref({})
+function onFurnitureParts(map) { furniturePartsMap.value = map || {} }
+const selectedFurnitureParts = computed(() => {
+  const fu = selectedFurniture.value
+  return fu ? (furniturePartsMap.value[fu.id] || []) : []
+})
+const hasFurniturePartOverrides = computed(() => {
+  const parts = selectedFurniture.value?.parts
+  return Boolean(parts && Object.keys(parts).length)
+})
+function furniturePartTexture(key) {
+  const part = selectedFurniture.value?.parts?.[key]
+  return (part && part.texture) || 'original'
+}
+function furniturePartColor(key) {
+  const fu = selectedFurniture.value
+  const part = fu?.parts?.[key]
+  return (part && part.color) || (fu && fu.color) || '#ffffff'
+}
+// 写入/清理单个部位覆盖：纹理选回「默认设计材质」且无自定义色时删除该部位
+function setFurniturePartTexture(key, texture) {
+  const fu = selectedFurniture.value
+  if (!fu) return
+  if (!fu.parts) fu.parts = {}
+  const next = { ...(fu.parts[key] || {}) }
+  if (!texture || texture === 'original') delete next.texture
+  else next.texture = texture
+  if (next.texture || next.color) fu.parts[key] = next
+  else delete fu.parts[key]
+}
+function setFurniturePartColor(key, color) {
+  const fu = selectedFurniture.value
+  if (!fu) return
+  if (!fu.parts) fu.parts = {}
+  const next = { ...(fu.parts[key] || {}) }
+  if (color) next.color = color
+  else delete next.color
+  if (next.texture || next.color) fu.parts[key] = next
+  else delete fu.parts[key]
+}
+function resetFurniturePart(key) {
+  const fu = selectedFurniture.value
+  if (fu && fu.parts) delete fu.parts[key]
+}
+function resetFurnitureParts() {
+  const fu = selectedFurniture.value
+  if (fu) fu.parts = {}
+}
+
 function onFurnitureDragStart({ item, x, y }) {
   furnitureDrag.value = { item, x, y }
   window.addEventListener('pointermove', onFurniturePaletteMove)
@@ -1161,8 +1227,9 @@ function onFurniturePaletteUp(e) {
   if (!drag) return
   const el = document.elementFromPoint(e.clientX, e.clientY)
   const hitCanvas = el && (el.closest ? el.closest('[data-fp-canvas]') : null)
-  if (!hitCanvas || !canvas2d.value) return
-  const p = canvas2d.value.toSvgPoint(e)
+  if (!hitCanvas || !canvas3d.value) return
+  const p = canvas3d.value.clientToPlan(e.clientX, e.clientY)
+  if (!p) return
   const grid = doc.canvas.grid || 20
   const x = clamp(snap(p.x, grid), 20, doc.canvas.w - 20)
   const y = clamp(snap(p.y, grid), 20, doc.canvas.h - 20)
@@ -1193,7 +1260,7 @@ function onFurnitureMoved() { /* 位置已写入文档，深监听自动保存 *
 function rotateFurniture(d) {
   const fu = selectedFurniture.value
   if (!fu) return
-  fu.rotation = ((fu.rotation || 0) + d) % 360
+  fu.rotation = (((fu.rotation || 0) + d) % 360 + 360) % 360
 }
 function deleteSelectedFurniture() {
   const i = floor.value.furniture.findIndex((f) => f.id === selectedFurnitureId.value)
@@ -1456,7 +1523,7 @@ function ctxSelectAll() {
   multiKeys.value = objs
   if (objs.length === 1) syncSingleFromKey(objs[0])
 }
-function ctxFitView() { closeContextMenu(); canvas2d.value?.zoomToFit?.() }
+function ctxFitView() { closeContextMenu(); canvas3d.value?.zoomToFit?.() }
 function ctxUndo() { closeContextMenu(); undo() }
 function ctxRedo() { closeContextMenu(); redo() }
 

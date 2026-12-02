@@ -1,11 +1,11 @@
-<!-- 户型图 3D 视图：three.js 动态 import（独立 chunk，不进首屏）。
-     - 墙体：walls[].pts 逐段 BoxGeometry（高 h 厚 t）
-     - 地面：默认铺满画布，可按自定义 floorPoly 裁切；房间与家具使用 PBR 材质
-     - 设备图标：CSS2DRenderer 叠 DOM（DeviceIconRenderer 的 HTML/CSS/code 模式原样可用），
-       按 y 排序 zIndex 缓解重叠
-     - OrbitControls 限制极角防穿地；家具动作按预设播放；组件卸载时释放场景资源 -->
+<!-- 户型图 3D 编辑/展示画布：three.js 动态 import（独立 chunk，不进首屏）。
+     - 展示：墙体/地面/房间/家具/设备图标/可布置灯光
+     - 编辑：点击选中、拖拽移动家具/设备/墙/房间/灯光、拖拽环形手柄旋转家具、
+       画墙/房间/地板、在墙上放门窗、点地放灯、右键菜单、Shift 多选
+     - OrbitControls 左键旋转视角；按到可编辑对象时暂停 controls 进入拖拽
+     - 设备图标：CSS2DRenderer 叠 DOM（DeviceIconRenderer 原样可用） -->
 <template>
-  <div ref="holder" class="fp-3d w-full h-full relative">
+  <div ref="holder" data-fp-canvas class="fp-3d w-full h-full relative">
     <!-- 视角 / 出图悬浮工具条（右上） -->
     <div class="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-lg border border-border bg-surface/90 backdrop-blur px-1 py-1 shadow-md">
       <button v-for="b in viewBtns" :key="b.kind"
@@ -31,7 +31,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, createApp } from 'vue'
 import DeviceIconRenderer from './DeviceIconRenderer.vue'
-import { wallVisibleSegments, pointAlong, FURNITURE_CATALOG, LEGACY_FURNITURE_MODEL_CATALOG_IDS, catalogColor } from '@/utils/floorplanDoc'
+import { wallVisibleSegments, pointAlong, FURNITURE_CATALOG, LEGACY_FURNITURE_MODEL_CATALOG_IDS, catalogColor, PART_LABELS } from '@/utils/floorplanDoc'
 import { buildFloorplanFurniture } from '@/utils/floorplanFurniture3D'
 
 const props = defineProps({
@@ -40,9 +40,16 @@ const props = defineProps({
   items: { type: Array, default: () => [] },   // [{ dev, entity, name }]
   lightStates: { type: Array, default: () => [] }, // [{ lightId, entityId, on, brightness, color }]
   editMode: { type: Boolean, default: false },
+  tool: { type: String, default: '' },             // '' | wall | room | floor | door | window | light
   selectedFurnitureId: { type: String, default: '' },
 })
-const emit = defineEmits(['device-click', 'furniture-click'])
+const emit = defineEmits([
+  'device-click', 'device-moved', 'furniture-click', 'furniture-moved', 'furniture-parts',
+  'blank-click', 'wall-click', 'wall-moved', 'room-click', 'room-moved', 'floor-click',
+  'wall-done', 'room-done', 'floor-done', 'opening-place',
+  'light-click', 'light-place', 'light-moved',
+  'marquee-select', 'context-menu', 'edit-begin',
+])
 
 const holder = ref(null)
 const motionPreview = ref(false)
@@ -461,6 +468,42 @@ function proceduralBumpTexture(preset, size = 256) {
       noise(4000, 14)
       ctx.fillStyle = '#666'; ctx.fillRect(size / 2 - 0.5, 0, 1, size); ctx.fillRect(0, size / 2 - 0.5, size, 1)
       break
+    case 'glass':
+      noise(160, 2)
+      break
+    case 'ceramic':
+      noise(700, 4)
+      break
+    case 'velvet':
+      for (let x = 0; x < size; x += 3) {
+        const g = Math.round(128 + 14 * Math.sin(x / 5))
+        ctx.fillStyle = `rgb(${g},${g},${g})`; ctx.fillRect(x, 0, 1.5, size)
+      }
+      break
+    case 'linen':
+      for (let i = 0; i < size; i += 5) {
+        ctx.fillStyle = '#8c8c8c'; ctx.fillRect(0, i, size, 2)
+        ctx.fillStyle = '#747474'; ctx.fillRect(i, 0, 2, size)
+      }
+      break
+    case 'stone':
+      noise(5000, 18)
+      for (let i = 0; i < 16; i++) {
+        ctx.strokeStyle = '#5a5a5a'; ctx.lineWidth = 1 + Math.random() * 2
+        ctx.beginPath()
+        let x = rnd(0, size), y = rnd(0, size)
+        ctx.moveTo(x, y)
+        for (let k = 0; k < 5; k++) { x += rnd(-26, 26); y += rnd(-26, 26); ctx.lineTo(x, y) }
+        ctx.stroke()
+      }
+      break
+    case 'bamboo':
+      for (let x = 0; x < size; x += 26) {
+        ctx.fillStyle = '#5f5f5f'; ctx.fillRect(x, 0, 3, size)
+        ctx.fillStyle = '#9a9a9a'; ctx.fillRect(x + 3, 0, 17, size)
+      }
+      for (let y = 0; y < size; y += 74) { ctx.fillStyle = '#505050'; ctx.fillRect(0, y, size, 3) }
+      break
     // ===== 墙面（512，与 proceduralWallTexture 同几何） =====
     case 'paint':
       noise(1500, 3)
@@ -733,6 +776,88 @@ function proceduralFurnitureTexture(preset) {
       ctx.beginPath(); ctx.moveTo(0, 128); ctx.lineTo(256, 128); ctx.stroke()
       break
     }
+    case 'glass': {
+      // 玻璃：冷调浅青 + 斜向高光条
+      ctx.fillStyle = '#cfe0e4'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = -256; i < 512; i += 44) {
+        ctx.strokeStyle = `rgba(255,255,255,${rnd(0.18, 0.34)})`
+        ctx.lineWidth = rnd(3, 9)
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 190, 256); ctx.stroke()
+      }
+      break
+    }
+    case 'ceramic': {
+      // 釉面陶瓷：温白底 + 细腻颗粒 + 釉色斑
+      ctx.fillStyle = '#f2efe7'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 1200; i++) {
+        ctx.fillStyle = `rgba(120,118,110,${rnd(0.02, 0.06)})`
+        ctx.fillRect(rnd(0, 256), rnd(0, 256), 1.5, 1.5)
+      }
+      for (let i = 0; i < 12; i++) {
+        ctx.fillStyle = `rgba(190,185,172,${rnd(0.05, 0.12)})`
+        ctx.beginPath(); ctx.arc(rnd(0, 256), rnd(0, 256), rnd(6, 22), 0, Math.PI * 2); ctx.fill()
+      }
+      break
+    }
+    case 'velvet': {
+      // 丝绒：深底色 + 纵向绒条光泽
+      ctx.fillStyle = '#7c5f78'; ctx.fillRect(0, 0, 256, 256)
+      for (let x = 0; x < 256; x += 3) {
+        const a = 0.05 + 0.1 * Math.abs(Math.sin(x / 22))
+        ctx.fillStyle = `rgba(255,255,255,${a})`
+        ctx.fillRect(x, 0, 1.6, 256)
+      }
+      for (let i = 0; i < 1600; i++) {
+        ctx.fillStyle = `rgba(0,0,0,${rnd(0.02, 0.05)})`
+        ctx.fillRect(rnd(0, 256), rnd(0, 256), 2, 2)
+      }
+      break
+    }
+    case 'linen': {
+      // 亚麻：经纬交织的粗细线
+      ctx.fillStyle = '#cbbfa8'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 256; i += 5) {
+        ctx.fillStyle = `rgba(255,255,255,${rnd(0.06, 0.14)})`
+        ctx.fillRect(0, i, 256, 2)
+        ctx.fillStyle = `rgba(90,76,58,${rnd(0.05, 0.1)})`
+        ctx.fillRect(i, 0, 2, 256)
+      }
+      break
+    }
+    case 'stone': {
+      // 天然石材：灰底 + 颗粒 + 天然裂纹
+      ctx.fillStyle = '#a29d95'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 5000; i++) {
+        const g = Math.random() < 0.5 ? 60 : 235
+        ctx.fillStyle = `rgba(${g},${g},${g},${rnd(0.02, 0.07)})`
+        ctx.fillRect(rnd(0, 256), rnd(0, 256), 2, 2)
+      }
+      for (let i = 0; i < 18; i++) {
+        ctx.strokeStyle = `rgba(70,66,60,${rnd(0.1, 0.24)})`
+        ctx.lineWidth = rnd(0.8, 2.2)
+        ctx.beginPath()
+        let x = rnd(0, 256), y = rnd(0, 256)
+        ctx.moveTo(x, y)
+        for (let k = 0; k < 5; k++) { x += rnd(-26, 26); y += rnd(-26, 26); ctx.lineTo(x, y) }
+        ctx.stroke()
+      }
+      break
+    }
+    case 'bamboo': {
+      // 竹材：竖向竹节条纹
+      ctx.fillStyle = '#c7a86a'; ctx.fillRect(0, 0, 256, 256)
+      for (let x = 0; x < 256; x += 26) {
+        ctx.fillStyle = `rgba(255,255,255,${rnd(0.05, 0.12)})`
+        ctx.fillRect(x + 3, 0, 17, 256)
+        ctx.fillStyle = 'rgba(96,74,40,0.34)'
+        ctx.fillRect(x, 0, 2.4, 256)
+      }
+      for (let y = 0; y < 256; y += 74) {
+        ctx.fillStyle = 'rgba(90,68,36,0.4)'
+        ctx.fillRect(0, y, 256, 2)
+      }
+      break
+    }
     default:
       return null
   }
@@ -911,7 +1036,11 @@ function onCapture() {
   setTimeout(() => capturing.value = false, 500)
 }
 
-defineExpose({ setViewPreset })
+// 供父组件使用：屏幕坐标 → 文档坐标（家具/设备拖入定位）；zoomToFit 复位视角
+defineExpose({
+  clientToPlan: (clientX, clientY) => planPoint(clientX, clientY),
+  zoomToFit: () => setViewPreset('reset'),
+})
 
 const viewBtns = [
   { kind: 'top', icon: 'map', title: '鸟瞰视图' },
@@ -979,9 +1108,16 @@ async function init() {
   controls.maxDistance = Math.max(props.canvas.w, props.canvas.h) * 3
   controls.enableDamping = true
 
-  // 编辑态家具拾取（复用 renderer 画布点击）
-  renderer.domElement.addEventListener('pointerdown', onPointerDown)
-  renderer.domElement.addEventListener('pointerup', onPointerUp)
+  // 编辑交互：监听挂在 holder 的 capture 阶段（先于画布上的 OrbitControls），
+  // 命中可编辑对象时 stopPropagation 并临时关闭 controls，避免拖拽同时旋转视角。
+  // 悬浮按钮等非画布目标直接放行。
+  floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  const holderEl = holder.value
+  holderEl.addEventListener('pointerdown', onEditorPointerDown, true)
+  holderEl.addEventListener('pointerup', onEditorPointerUp, true)
+  holderEl.addEventListener('dblclick', onEditorDblClick, true)
+  holderEl.addEventListener('contextmenu', onCanvasContextMenu, true)
+  window.addEventListener('keydown', onEditorKeydown)
   // 平移：capture 阶段先于 OrbitControls 拦截中键 / Alt+左键 / 查看态空白左键，
   // 平移期间临时禁用 controls，避免 dolly/旋转冲突
   renderer.domElement.addEventListener('pointerdown', onViewPointerDown, true)
@@ -1143,6 +1279,7 @@ function createPlacedLightNode(light) {
   glow.rotation.x = -Math.PI / 2
   glow.position.y = 0.9
   root.add(bulb, strip, glow)
+  root.userData.lightId = light.id   // 3D 编辑拾取用
   placedLightsGroup.add(root)
   const node = { id: light.id, type, root, sources, bulb, strip, glow }
   updatePlacedLightNode(node, light)
@@ -1220,37 +1357,479 @@ function updateFurnitureMotion(time) {
   }
 }
 
-// ---- 编辑态家具射线拾取（左键点击选中，旋转视角拖拽不算） ----
-function onPointerDown(e) {
-  if (!props.editMode) return
-  if (e.button !== 0) return
-  raycaster.enabled = true
-  raycaster.downX = e.clientX
-  raycaster.downY = e.clientY
-}
-function onPointerUp(e) {
-  if (!raycaster.enabled) return
-  raycaster.enabled = false
-  if (e.button !== 0) return
-  if (Math.hypot(e.clientX - raycaster.downX, e.clientY - raycaster.downY) > 6) return
-  pickFurniture(e)
-}
-function pickFurniture(e) {
-  if (!renderer || !camera || !THREE || !furnitureNodes.length) return
+// ================= 3D 编辑引擎 =================
+// 坐标：以画布中心为原点（toScene）；反解射线与 y=0 平面交点 → 文档坐标。
+let floorPlane = null        // THREE.Plane(y=0)，init 后创建
+let rotateHandle = null      // 选中家具的环形旋转手柄（半径 1，按家具尺寸缩放）
+let draftGroup = null        // 绘制中的折线/节点
+let editDrag = null          // 当前拖拽会话
+let suppressIconClick = false // 拖拽设备后吞掉一次图标 click
+const draft = { tool: '', points: [] }
+const EDIT_COLOR = 0x12c2b5
+const HANDLE_COLOR = 0xf5a623
+
+function planPoint(clientX, clientY) {
+  if (!renderer || !camera || !THREE || !floorPlane) return null
   const rect = renderer.domElement.getBoundingClientRect()
+  if (!rect.width || !rect.height) return null
   const ndc = new THREE.Vector2(
-    ((e.clientX - rect.left) / rect.width) * 2 - 1,
-    -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1,
   )
   const ray = new THREE.Raycaster()
   ray.setFromCamera(ndc, camera)
-  const hits = ray.intersectObjects(furnitureNodes.map((n) => n.root), true)
-  if (!hits.length) return
-  let cur = hits[0].object
-  while (cur && !cur.userData.furnitureId) cur = cur.parent
-  const id = cur && cur.userData.furnitureId
-  const hit = furnitureNodes.find((n) => n.fu.id === id)
-  if (hit) emit('furniture-click', hit.fu)
+  const hit = new THREE.Vector3()
+  if (!ray.ray.intersectPlane(floorPlane, hit)) return null
+  return { x: hit.x + props.canvas.w / 2, y: hit.z + props.canvas.h / 2 }
+}
+
+function clampValue(v, min, max) { return Math.max(min, Math.min(max, v)) }
+function snapValue(v, grid) {
+  const g = Number(grid) || 0
+  return g > 0 ? Math.round(v / g) * g : v
+}
+
+// ---------- 拾取：旋转手柄 → 家具 → 灯具 → 墙 / 房间 ----------
+function raycastEditable(clientX, clientY) {
+  if (!renderer || !camera || !THREE) return null
+  const rect = renderer.domElement.getBoundingClientRect()
+  if (!rect.width || !rect.height) return null
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1,
+  )
+  const ray = new THREE.Raycaster()
+  ray.setFromCamera(ndc, camera)
+  if (rotateHandle && rotateHandle.visible && ray.intersectObject(rotateHandle, true).length) {
+    return { type: 'rotate' }
+  }
+  const fHits = ray.intersectObjects(furnitureNodes.map((n) => n.root), true)
+  if (fHits.length) {
+    let cur = fHits[0].object
+    while (cur && !cur.userData.furnitureId) cur = cur.parent
+    const node = furnitureNodes.find((n) => n.fu.id === cur?.userData.furnitureId)
+    if (node) return { type: 'furniture', node }
+  }
+  const lHits = ray.intersectObjects(placedLightNodes.map((n) => n.root), true)
+  if (lHits.length) {
+    let cur = lHits[0].object
+    while (cur && !cur.userData.lightId) cur = cur.parent
+    const light = (props.floor.lights || []).find((l) => l.id === cur?.userData.lightId)
+    if (light) return { type: 'light', light }
+  }
+  if (archGroup) {
+    const aHits = ray.intersectObjects(archGroup.children, true)
+    for (const h of aHits) {
+      let cur = h.object
+      while (cur) {
+        if (cur.userData.roomId) {
+          const room = (props.floor.rooms || []).find((r) => r.id === cur.userData.roomId)
+          if (room) return { type: 'room', room }
+        }
+        if (cur.userData.wallId) {
+          const wall = (props.floor.walls || []).find((w) => w.id === cur.userData.wallId)
+          if (wall) return { type: 'wall', wall }
+        }
+        cur = cur.parent
+      }
+    }
+  }
+  // 自定义地板轮廓：命中多边形内部即选中地板（房间/墙体优先）
+  const fp = props.floor.floorPoly
+  if (fp && fp.length >= 3) {
+    const p = planPoint(clientX, clientY)
+    if (p && pointInPoly(p.x, p.y, fp)) return { type: 'floor', floor: props.floor }
+  }
+  return null
+}
+
+// 射线与平面交点是否落在多边形内（地板选中判定）
+function pointInPoly(x, y, poly) {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1]
+    if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)) inside = !inside
+  }
+  return inside
+}
+
+// 查看态只关心房间：忽略墙体遮挡，扫描命中里第一个房间
+function raycastRoom(clientX, clientY) {
+  if (!renderer || !camera || !THREE || !archGroup) return null
+  const rect = renderer.domElement.getBoundingClientRect()
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1,
+  )
+  const ray = new THREE.Raycaster()
+  ray.setFromCamera(ndc, camera)
+  for (const h of ray.intersectObjects(archGroup.children, true)) {
+    let cur = h.object
+    while (cur) {
+      if (cur.userData.roomId) return (props.floor.rooms || []).find((r) => r.id === cur.userData.roomId) || null
+      cur = cur.parent
+    }
+  }
+  return null
+}
+
+function pickKey(hit) {  if (!hit) return ''
+  if (hit.type === 'furniture') return 'furniture:' + hit.node.fu.id
+  if (hit.type === 'light') return 'light:' + hit.light.id
+  if (hit.type === 'room') return 'room:' + hit.room.id
+  if (hit.type === 'wall') return 'wall:' + hit.wall.id
+  if (hit.type === 'floor') return 'floor:' + hit.floor.id
+  return ''
+}
+
+// 点附近最近的墙（门/窗放置用），返回墙 id 与沿折线偏移（厘米）
+function nearestWallAt(x, y, maxDist = 60) {
+  let best = null
+  for (const w of props.floor.walls || []) {
+    const pts = w.pts || []
+    let acc = 0
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1]
+      const dx = b[0] - a[0], dy = b[1] - a[1]
+      const len = Math.hypot(dx, dy)
+      if (len < 1e-6) continue
+      let t = ((x - a[0]) * dx + (y - a[1]) * dy) / (len * len)
+      t = Math.max(0, Math.min(1, t))
+      const px = a[0] + dx * t, py = a[1] + dy * t
+      const d = Math.hypot(x - px, y - py)
+      if (d <= maxDist && (!best || d < best.d)) best = { wallId: w.id, offset: acc + t * len, d }
+      acc += len
+    }
+  }
+  return best
+}
+
+// ---------- 拖拽 ----------
+function startEditDrag(hit, p) {
+  if (!hit || !p) return false
+  if (hit.type === 'furniture') {
+    const fu = hit.node.fu
+    editDrag = { kind: 'furniture', node: hit.node, fu, offX: p.x - fu.x, offY: p.y - fu.y, moved: false }
+  } else if (hit.type === 'rotate') {
+    const node = furnitureNodes.find((n) => n.fu.id === props.selectedFurnitureId)
+    if (!node) return false
+    editDrag = {
+      kind: 'rotate', node, fu: node.fu,
+      rotation0: node.fu.rotation || 0,
+      angle0: Math.atan2(p.y - node.fu.y, p.x - node.fu.x),
+      moved: false,
+    }
+  } else if (hit.type === 'light') {
+    editDrag = { kind: 'light', light: hit.light, offX: p.x - hit.light.x, offY: p.y - hit.light.y, moved: false }
+  } else if (hit.type === 'wall' || hit.type === 'room' || hit.type === 'floor') {
+    const obj = hit.type === 'wall' ? hit.wall : hit.type === 'room' ? hit.room : hit.floor
+    const key = hit.type === 'wall' ? 'pts' : hit.type === 'room' ? 'poly' : 'floorPoly'
+    editDrag = { kind: hit.type, obj, key, origin: (obj[key] || []).map((q) => [q[0], q[1]]), startX: p.x, startY: p.y, moved: false }
+  } else {
+    return false
+  }
+  if (controls) controls.enabled = false
+  window.addEventListener('pointermove', onEditPointerMove, { passive: false })
+  window.addEventListener('pointerup', onEditPointerUp, { once: true })
+  return true
+}
+
+function markMoved(d) {
+  if (d.moved) return
+  d.moved = true
+  emit('edit-begin')   // 首次实际位移前记录历史快照，支持撤销
+}
+
+function onEditPointerMove(e) {
+  if (!editDrag) return
+  const p = planPoint(e.clientX, e.clientY)
+  if (!p) return
+  e.preventDefault()
+  const grid = props.canvas.grid || 0
+  const cw = props.canvas.w, ch = props.canvas.h
+  const d = editDrag
+  if (d.kind === 'furniture') {
+    const fu = d.fu
+    const hw = (fu.w || 60) / 2, hd = (fu.d || 60) / 2
+    const nx = clampValue(snapValue(p.x - d.offX, grid), hw, Math.max(hw, cw - hw))
+    const ny = clampValue(snapValue(p.y - d.offY, grid), hd, Math.max(hd, ch - hd))
+    if (nx !== fu.x || ny !== fu.y) markMoved(d)
+    fu.x = nx
+    fu.y = ny
+    const sp = toScene(nx, ny)
+    d.node.basePosition.x = sp.x
+    d.node.basePosition.z = sp.z
+    if (!raf) d.node.root.position.set(sp.x, d.node.basePosition.y, sp.z)
+    updateRotateHandle()
+  } else if (d.kind === 'rotate') {
+    const angle = Math.atan2(p.y - d.fu.y, p.x - d.fu.x)
+    let deg = d.rotation0 + ((angle - d.angle0) * 180) / Math.PI
+    deg = ((deg % 360) + 360) % 360
+    const nextRot = Math.round(deg)
+    if (nextRot !== d.fu.rotation) markMoved(d)
+    d.fu.rotation = nextRot
+    d.node.baseRotationY = (d.fu.rotation * Math.PI) / 180
+    if (!raf) d.node.root.rotation.y = d.node.baseRotationY
+    updateRotateHandle()
+  } else if (d.kind === 'light') {
+    const nx = clampValue(snapValue(p.x - d.offX, grid), 0, cw)
+    const ny = clampValue(snapValue(p.y - d.offY, grid), 0, ch)
+    if (nx !== d.light.x || ny !== d.light.y) markMoved(d)
+    d.light.x = nx
+    d.light.y = ny
+    const node = placedLightNodes.find((n) => n.id === d.light.id)
+    if (node) {
+      const sp = toScene(nx, ny)
+      node.root.position.x = sp.x
+      node.root.position.z = sp.z
+    }
+  } else if (d.kind === 'device') {
+    const nx = clampValue(snapValue(p.x - d.offX, grid), 0, cw)
+    const ny = clampValue(snapValue(p.y - d.offY, grid), 0, ch)
+    if (nx !== d.dev.x || ny !== d.dev.y) markMoved(d)
+    d.dev.x = nx
+    d.dev.y = ny
+    if (d.node) {
+      const sp = toScene(nx, ny)
+      d.node.obj.position.x = sp.x
+      d.node.obj.position.z = sp.z
+    }
+  } else if (d.kind === 'wall' || d.kind === 'room' || d.kind === 'floor') {
+    const rawDx = p.x - d.startX, rawDy = p.y - d.startY
+    const dx = snapValue(rawDx, grid), dy = snapValue(rawDy, grid)
+    if (dx || dy) markMoved(d)
+    d.obj[d.key] = d.origin.map((q) => [clampValue(q[0] + dx, 0, cw), clampValue(q[1] + dy, 0, ch)])
+  }
+}
+
+function onEditPointerUp() {
+  window.removeEventListener('pointermove', onEditPointerMove)
+  const d = editDrag
+  editDrag = null
+  if (controls) controls.enabled = true
+  if (!d) return
+  if (d.kind === 'furniture') {
+    if (d.moved) emit('furniture-moved', d.fu)
+    else emit('furniture-click', d.fu)
+  } else if (d.kind === 'rotate') {
+    if (d.moved) emit('furniture-moved', d.fu)
+  } else if (d.kind === 'light') {
+    if (d.moved) emit('light-moved', d.light)
+    else emit('light-click', d.light)
+  } else if (d.kind === 'device') {
+    if (d.moved) {
+      suppressIconClick = true
+      setTimeout(() => { suppressIconClick = false }, 350)
+      emit('device-moved', d.dev)
+    }
+  } else if (d.kind === 'wall') {
+    if (d.moved) emit('wall-moved', d.obj)
+    else emit('wall-click', d.obj)
+  } else if (d.kind === 'room') {
+    if (d.moved) emit('room-moved', d.obj)
+    else emit('room-click', d.obj)
+  } else if (d.kind === 'floor') {
+    if (d.moved) emit('floor-moved', d.obj)
+    else emit('floor-click', d.obj)
+  }
+}
+
+// 设备图标按下即进入拖拽（图标是 DOM 叠加层，不经过画布射线）
+function startDeviceDrag(dev, e) {
+  if (!props.editMode || !e || e.button !== 0) return
+  const p = planPoint(e.clientX, e.clientY)
+  if (!p) return
+  e.stopPropagation()
+  editDrag = {
+    kind: 'device', dev, node: deviceNodes.find((n) => n.id === dev.id),
+    offX: p.x - dev.x, offY: p.y - dev.y, moved: false,
+  }
+  if (controls) controls.enabled = false
+  window.addEventListener('pointermove', onEditPointerMove, { passive: false })
+  window.addEventListener('pointerup', onEditPointerUp, { once: true })
+}
+
+// ---------- 绘制：墙 / 房间 / 地板 ----------
+function isDrawTool(t) { return t === 'wall' || t === 'room' || t === 'floor' }
+
+function updateDraftVisual() {
+  if (!THREE || !scene) return
+  if (!draftGroup) {
+    draftGroup = new THREE.Group()
+    scene.add(draftGroup)
+  }
+  for (const c of [...draftGroup.children]) {
+    draftGroup.remove(c)
+    c.geometry?.dispose()
+    c.material?.dispose()
+  }
+  const pts = draft.points
+  if (!pts.length) return
+  const vs = pts.map((q) => {
+    const s = toScene(q[0], q[1])
+    return new THREE.Vector3(s.x, 2, s.z)
+  })
+  if (vs.length >= 2) {
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(vs),
+      new THREE.LineBasicMaterial({ color: EDIT_COLOR, depthTest: false, transparent: true }),
+    )
+    line.renderOrder = 900
+    draftGroup.add(line)
+  }
+  for (const v of vs) {
+    const dot = new THREE.Mesh(
+      new THREE.SphereGeometry(3, 10, 8),
+      new THREE.MeshBasicMaterial({ color: EDIT_COLOR, depthTest: false }),
+    )
+    dot.position.copy(v)
+    dot.renderOrder = 901
+    draftGroup.add(dot)
+  }
+}
+
+function clearDraft() {
+  draft.tool = ''
+  draft.points = []
+  updateDraftVisual()
+}
+
+function finishDraft() {
+  const pts = draft.points.map((q) => [q[0], q[1]])
+  while (pts.length > 1 && Math.hypot(pts[pts.length - 1][0] - pts[pts.length - 2][0], pts[pts.length - 1][1] - pts[pts.length - 2][1]) < 1) pts.pop()
+  const t = draft.tool
+  clearDraft()
+  if (t === 'wall' && pts.length >= 2) emit('wall-done', pts)
+  else if (t === 'room' && pts.length >= 3) emit('room-done', pts)
+  else if (t === 'floor' && pts.length >= 3) emit('floor-done', pts)
+}
+
+// ---------- 旋转手柄 ----------
+function ensureRotateHandle() {
+  if (rotateHandle || !THREE || !scene) return
+  rotateHandle = new THREE.Group()
+  const mat = new THREE.MeshBasicMaterial({ color: HANDLE_COLOR, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false })
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.022, 8, 64), mat)
+  ring.rotation.x = -Math.PI / 2
+  ring.renderOrder = 990
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), mat)
+  knob.renderOrder = 991
+  rotateHandle.add(ring, knob)
+  rotateHandle.visible = false
+  scene.add(rotateHandle)
+}
+
+function updateRotateHandle() {
+  if (!rotateHandle) return
+  const node = furnitureNodes.find((n) => n.fu.id === props.selectedFurnitureId)
+  const show = Boolean(node && props.editMode)
+  rotateHandle.visible = show
+  if (!show) return
+  const fu = node.fu
+  const sp = toScene(fu.x, fu.y)
+  const radius = Math.max(26, Math.max(fu.w || 60, fu.d || 60) * 0.5 + 12)
+  rotateHandle.scale.setScalar(radius)
+  rotateHandle.position.set(sp.x, (Number(fu.elev) || 0) + (fu.h || 80) + 14, sp.z)
+  const knob = rotateHandle.children[1]
+  if (knob) {
+    const a = ((fu.rotation || 0) * Math.PI) / 180
+    knob.position.set(Math.cos(a), 0, -Math.sin(a))
+  }
+}
+
+// ---------- 画布指针（capture 阶段先于 OrbitControls） ----------
+function onEditorPointerDown(e) {
+  if (!renderer || e.target !== renderer.domElement) return
+  raycaster.downX = e.clientX
+  raycaster.downY = e.clientY
+  if (!props.editMode || e.button !== 0 || e.altKey) return   // Alt+左键留给平移
+  if (isDrawTool(props.tool)) {
+    const p = planPoint(e.clientX, e.clientY)
+    if (!p) return
+    e.stopPropagation()
+    if (draft.tool !== props.tool) { draft.tool = props.tool; draft.points = []; }
+    const x = snapValue(clampValue(p.x, 0, props.canvas.w), props.canvas.grid)
+    const y = snapValue(clampValue(p.y, 0, props.canvas.h), props.canvas.grid)
+    const first = draft.points[0]
+    // 点回起点：闭合（房间/地板）或结束（墙）
+    if (first && draft.points.length >= (props.tool === 'wall' ? 2 : 3)
+      && Math.hypot(first[0] - x, first[1] - y) * 1 < 20) {
+      finishDraft()
+      return
+    }
+    if (!draft.points.length) { emit('edit-begin') }
+    draft.points.push([x, y])
+    updateDraftVisual()
+    return
+  }
+  const p = planPoint(e.clientX, e.clientY)
+  if (!p) return
+  if (props.tool) return    // 门/窗/灯在 pointerup 放置，避免旋转视角时误放
+  const hit = raycastEditable(e.clientX, e.clientY)
+  if (!hit) return          // 空白交给 OrbitControls 旋转视角
+  e.stopPropagation()
+  if (e.shiftKey) {
+    emit('marquee-select', { keys: [pickKey(hit)], additive: true })
+    return
+  }
+  startEditDrag(hit, p)
+}
+
+// 空白点击：未按到对象且未拖动（视角旋转的轻点）→ 取消选中；查看态点房间高亮
+function onEditorPointerUp(e) {
+  if (!renderer || e.target !== renderer.domElement) return
+  if (e.button !== 0) return
+  const moved = Math.hypot(e.clientX - raycaster.downX, e.clientY - raycaster.downY) > (e.pointerType === 'touch' ? 12 : 5)
+  if (!props.editMode) {
+    if (moved) return
+    const room = raycastRoom(e.clientX, e.clientY)
+    if (room) emit('room-click', room)
+    else emit('blank-click')
+    return
+  }
+  if (editDrag) return
+  if (isDrawTool(props.tool)) return
+  if (props.tool === 'door' || props.tool === 'window') {
+    if (moved) return
+    const p = planPoint(e.clientX, e.clientY)
+    if (!p) return
+    const hit = nearestWallAt(p.x, p.y, 60)
+    if (hit) emit('opening-place', { wallId: hit.wallId, offset: hit.offset, kind: props.tool })
+    return
+  }
+  if (props.tool === 'light') {
+    if (moved) return
+    const p = planPoint(e.clientX, e.clientY)
+    if (p) emit('light-place', { x: p.x, y: p.y })
+    return
+  }
+  if (moved) return
+  const hit = raycastEditable(e.clientX, e.clientY)
+  if (!hit) emit('blank-click')
+}
+
+function onEditorDblClick(e) {
+  if (!renderer || e.target !== renderer.domElement) return
+  if (!props.editMode) return
+  if (!draft.points.length) return
+  e.preventDefault()
+  finishDraft()
+}
+
+function onEditorKeydown(e) {
+  if (!props.editMode || !draft.points.length) return
+  const tag = e.target?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
+  if (e.key === 'Enter') { e.preventDefault(); finishDraft() }
+  else if (e.key === 'Escape') { e.preventDefault(); clearDraft() }
+}
+
+function onCanvasContextMenu(e) {
+  if (!renderer || e.target !== renderer.domElement) return
+  if (!props.editMode) return
+  e.preventDefault()
+  const hit = raycastEditable(e.clientX, e.clientY)
+  emit('context-menu', { x: e.clientX, y: e.clientY, key: pickKey(hit) })
 }
 
 // ---- 视图平移（capture 拦截，避免与 OrbitControls 冲突） ----
@@ -1333,6 +1912,18 @@ function clearArch() {
 function clearScene() {
   if (!scene) return
   clearPlacedLights()
+  editDrag = null
+  if (controls) controls.enabled = true
+  // 编辑辅助对象（旋转手柄 / 绘制草稿）不在各图层内，需单独回收
+  for (const aux of [rotateHandle, draftGroup]) {
+    if (!aux) continue
+    if (aux.parent) aux.parent.remove(aux)
+    aux.traverse((o) => { if (o.isMesh) disposeMesh(o) })
+  }
+  rotateHandle = null
+  draftGroup = null
+  draft.tool = ''
+  draft.points = []
   for (const app of iconApps) { try { app.unmount() } catch {} }
   iconApps.length = 0
   furnitureNodes.length = 0
@@ -1469,6 +2060,18 @@ const HANDMADE_MODEL_PALETTES = {
   floor_lamp: { shade: '#e8dcc4', metal: '#817b70', accent: '#d6bd8a', emitter: '#ffe3a8' },
   table_lamp: { shade: '#e8dcc4', metal: '#817b70', accent: '#d6bd8a', emitter: '#ffe3a8' },
   rug: { rug: '#a68b76', accent: '#786452', trim: '#d0b99e' },
+  shoe_cabinet: { primary: '#967757', front: '#b08d65', top: '#c1a27c', wood: '#604831', metal: '#8b8b86' },
+  recliner: { upholstery: '#8d7767', cushion: '#bfae9a', accent: '#a8865f', wood: '#594735', metal: '#7c7b76' },
+  display_cabinet: { primary: '#8a6b4b', front: '#a1805a', top: '#bd9b72', wood: '#684c34', accent: '#c9b394', glass: '#a9c2c6', trim: '#5d4630' },
+  daybed: { primary: '#c9b18c', wood: '#a5845d', mattress: '#f0ece5', linen: '#e5dccb', cushion: '#d8c8b2', accent: '#b69367', front: '#b99a72' },
+  bench_end: { wood: '#8a6a48', cushion: '#c9b7a1', trim: '#d0b99e' },
+  sideboard: { primary: '#967757', front: '#b08d65', top: '#c1a27c', wood: '#604831', dark: '#3a3630', metal: '#8b8b86', ceramic: '#efeee9' },
+  round_dining_table: { top: '#bc9567', wood: '#7d5c3d', metal: '#7f7a72' },
+  kitchen_island: { primary: '#8a7259', front: '#a48b6e', top: '#dedad1', wood: '#6f5843', metal: '#8b8b86', ceramic: '#efeee9' },
+  l_desk: { primary: '#8a6b4b', front: '#a1805a', top: '#bd9b72', wood: '#684c34', metal: '#7a7f80' },
+  wall_art: { wood: '#8d6b45', accent: '#c7a97f', trim: '#e0cdae' },
+  plant_small: { leaf: '#64815f', ceramic: '#b89a7b', soil: '#514637' },
+  folding_screen: { wood: '#8a6a48', linen: '#ded2bb', trim: '#cbb492' },
 }
 const HANDMADE_DEFAULT_TEXTURES = {
   sofa: 'fabric', coffee_table: 'wood', tv_stand: 'wood', bed: 'fabric',
@@ -1484,6 +2087,10 @@ const HANDMADE_DEFAULT_TEXTURES = {
   shower: 'tile', mirror: 'metal', towel_rack: 'metal', office_chair: 'leather',
   file_cabinet: 'metal', monitor: 'metal', plant: 'rattan', floor_lamp: 'fabric',
   table_lamp: 'fabric', rug: 'fabric',
+  shoe_cabinet: 'wood', recliner: 'leather', display_cabinet: 'wood',
+  daybed: 'fabric', bench_end: 'fabric', sideboard: 'wood',
+  round_dining_table: 'wood', kitchen_island: 'marble', l_desk: 'wood',
+  wall_art: 'wood', plant_small: 'rattan', folding_screen: 'linen',
 }
 const HANDMADE_COLORABLE_PARTS = new Set([
   'primary', 'front', 'top', 'wood', 'upholstery', 'cushion', 'linen',
@@ -1493,36 +2100,43 @@ const HANDMADE_TEXTURELESS_PARTS = new Set([
   'trim', 'metal', 'glass', 'dark', 'screen', 'rubber', 'water', 'bookMark', 'leaf', 'soil', 'emitter',
 ])
 
-function applyHandmadeFurnitureMaterial(root, fu, meshes) {
+function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
   const palette = { ...HANDMADE_PART_COLORS, ...(HANDMADE_MODEL_PALETTES[fu.catalogId] || {}) }
   const pickedColor = new THREE.Color(fu.color || '#ffffff')
   const savedDefault = new THREE.Color(catalogColor(fu.catalogId) || '#ffffff')
   const customColor = pickedColor.getHexString() !== savedDefault.getHexString()
-  const chosenTexture = fu.texture && fu.texture !== 'original'
+  const baseTexture = fu.texture && fu.texture !== 'original'
     ? fu.texture
     : HANDMADE_DEFAULT_TEXTURES[fu.catalogId] || 'wood'
-  const map = cachedFurnitureTexture(chosenTexture)
-  const bump = cachedFurnitureBump(chosenTexture)
   const materials = new Map()
+  const roles = []
 
   for (const mesh of meshes) {
     const role = mesh.userData.floorplanPart || 'primary'
-    const colorHex = mesh.userData.floorplanPartColor || palette[role] || palette.primary
-    const key = [role, colorHex, chosenTexture, customColor ? pickedColor.getHexString() : '', fu.metalness, fu.roughness].join('|')
+    if (!roles.includes(role)) roles.push(role)
+    const ov = partOverrides[role] || null
+    // 分部位材质：显式指定的纹理优先于整体纹理，颜色优先于整体配色。
+    const explicitTexture = Boolean(ov && ov.texture && ov.texture !== 'original')
+    const texture = explicitTexture ? ov.texture : baseTexture
+    const map = cachedFurnitureTexture(texture)
+    const bump = cachedFurnitureBump(texture)
+    const colorHex = (ov && ov.color) || mesh.userData.floorplanPartColor || palette[role] || palette.primary
+    const key = [role, colorHex, texture, customColor ? pickedColor.getHexString() : '', fu.metalness, fu.roughness].join('|')
     let material = materials.get(key)
     if (!material) {
       const color = new THREE.Color(colorHex)
-      if (customColor && HANDMADE_COLORABLE_PARTS.has(role)) {
+      if (!(ov && ov.color) && customColor && HANDMADE_COLORABLE_PARTS.has(role)) {
         color.lerp(pickedColor, role === 'wood' || role === 'back' ? 0.42 : 0.78)
       }
-      const textured = !HANDMADE_TEXTURELESS_PARTS.has(role) && role.indexOf('book') !== 0
+      const textured = explicitTexture || (!HANDMADE_TEXTURELESS_PARTS.has(role) && role.indexOf('book') !== 0)
       const defaultMetalness = role === 'metal' ? 0.78 : role === 'glass' ? 0.18 : 0.025
       const defaultRoughness = role === 'metal' ? 0.34 : role === 'glass' ? 0.16
         : role === 'ceramic' ? 0.24 : role === 'upholstery' || role === 'cushion' || role === 'linen' ? 0.9
-          : chosenTexture === 'marble' ? 0.25 : chosenTexture === 'wood' ? 0.52 : 0.72
+          : texture === 'marble' ? 0.25 : texture === 'wood' ? 0.52 : 0.72
       const metalness = role === 'metal' ? Math.max(defaultMetalness, fu.metalness || 0) : (fu.metalness !== 0.05 ? fu.metalness : defaultMetalness)
       const roughness = fu.roughness !== 0.7 ? fu.roughness : defaultRoughness
-      const physical = role === 'upholstery' || role === 'cushion' || role === 'linen' || chosenTexture === 'leather' || chosenTexture === 'marble'
+      const physical = role === 'upholstery' || role === 'cushion' || role === 'linen'
+        || texture === 'leather' || texture === 'marble' || texture === 'velvet' || texture === 'glass'
       const Ctor = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
       const options = {
         color,
@@ -1531,6 +2145,19 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes) {
         bumpScale: textured ? 0.18 : 0,
         metalness, roughness, envMapIntensity: role === 'metal' ? 1 : 0.65,
       }
+      if (texture === 'glass') {
+        options.transparent = true
+        options.opacity = 0.44
+        options.roughness = 0.06
+        options.envMapIntensity = 1.5
+        options.clearcoat = 1
+        options.clearcoatRoughness = 0.05
+      }
+      if (texture === 'velvet') {
+        options.sheen = 0.9
+        options.sheenRoughness = 0.38
+        options.sheenColor = color.clone().multiplyScalar(1.15)
+      }
       if (role === 'screen' || role === 'emitter') {
         options.color = new THREE.Color(colorHex)
         options.emissive = new THREE.Color(colorHex)
@@ -1538,12 +2165,12 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes) {
         options.roughness = 0.28
       }
       if (role === 'upholstery' || role === 'cushion' || role === 'linen') {
-        options.sheen = 0.32
-        options.sheenRoughness = 0.86
+        options.sheen = texture === 'velvet' ? 0.9 : 0.32
+        options.sheenRoughness = texture === 'velvet' ? 0.38 : 0.86
         options.sheenColor = color.clone().multiplyScalar(1.12)
       }
       if (role === 'wood' || role === 'top' || role === 'front') {
-        options.clearcoat = chosenTexture === 'wood' ? 0.18 : 0.04
+        options.clearcoat = texture === 'wood' ? 0.18 : 0.04
         options.clearcoatRoughness = 0.42
       }
       material = new Ctor(options)
@@ -1553,6 +2180,81 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes) {
     mesh.material = material
   }
   root.userData.floorplanManagedMaterials = [...materials.values()]
+  root.userData.floorplanParts = roles.map((role) => ({ key: role, label: PART_LABELS[role] || role }))
+}
+
+// 按纹理预设生成家具材质（PBR 分级：漆面木质 clearcoat / 金属高金属度 / 玻璃透光 / 丝绒 sheen）
+function makeFurnitureTextureMaterial(texture, colorHex, metalness, roughness) {
+  const map = cachedFurnitureTexture(texture)
+  let m = metalness != null ? metalness : 0.05
+  let r = roughness != null ? roughness : 0.7
+  let envInt = 0.7
+  let pbr = {}                      // MeshPhysicalMaterial 附加参数
+  switch (texture) {
+    case 'wood':
+      r = roughness != null ? roughness : 0.5
+      pbr = { clearcoat: 0.25, clearcoatRoughness: 0.4 }
+      break
+    case 'fabric':
+      m = 0; r = 0.95; envInt = 0.45
+      break
+    case 'metal':
+      m = 0.85; r = 0.35; envInt = 1.1
+      break
+    case 'marble':
+      r = roughness != null ? roughness : 0.25
+      envInt = 0.95
+      pbr = { clearcoat: 0.6, clearcoatRoughness: 0.2 }
+      break
+    case 'leather':
+      r = 0.7; envInt = 0.6
+      pbr = { sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff') }
+      break
+    case 'rattan':
+      m = 0; r = 0.82; envInt = 0.5
+      break
+    case 'glass':
+      m = 0.08; r = 0.06; envInt = 1.5
+      pbr = { transparent: true, opacity: 0.42, clearcoat: 1, clearcoatRoughness: 0.05 }
+      break
+    case 'ceramic':
+      m = 0.02; r = 0.18; envInt = 1.05
+      pbr = { clearcoat: 0.9, clearcoatRoughness: 0.12 }
+      break
+    case 'velvet':
+      m = 0; r = 0.86; envInt = 0.5
+      pbr = { sheen: 0.9, sheenRoughness: 0.38, sheenColor: new THREE.Color('#ffffff') }
+      break
+    case 'linen':
+      m = 0; r = 0.92; envInt = 0.45
+      break
+    case 'stone':
+      m = 0; r = 0.82; envInt = 0.55
+      break
+    case 'bamboo':
+      m = 0; r = 0.45; envInt = 0.6
+      pbr = { clearcoat: 0.3, clearcoatRoughness: 0.35 }
+      break
+  }
+  const Ctor = pbr.clearcoat != null || pbr.sheen != null ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
+  // 微凹凸：木纹/织物/拉丝/皮革等表面细节（bumpScale 按材质分级）
+  const bump = cachedFurnitureBump(texture)
+  const bumpScale = {
+    wood: 0.7, fabric: 0.5, metal: 0.3, marble: 0.35, leather: 0.8, tile: 1.2, concrete: 0.8,
+    glass: 0.05, ceramic: 0.14, velvet: 0.45, linen: 0.5, stone: 0.9, bamboo: 0.5,
+  }[texture]
+  const material = new Ctor({
+    map,
+    color: new THREE.Color(colorHex || '#8A8986'),
+    metalness: m,
+    roughness: r,
+    envMapIntensity: envInt,
+    bumpMap: bump,
+    bumpScale: bumpScale != null ? bumpScale : 0.4,
+    ...pbr,
+  })
+  material.userData.floorplanManaged = true
+  return material
 }
 
 // 统一应用家具材质参数（颜色/金属度/粗糙度/贴图纹理）到 glTF、OBJ 或手作部件。
@@ -1574,15 +2276,41 @@ function applyFurnitureMaterial(root, fu) {
   })
   for (const m of oldManagedMaterials) m.dispose()
 
+  const partOverrides = fu.parts && typeof fu.parts === 'object' ? fu.parts : {}
+
   if (root.userData.floorplanProcedural) {
-    applyHandmadeFurnitureMaterial(root, fu, meshes)
+    applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides)
     return
   }
 
-  const texture = fu.texture || 'original'
-  if (texture === 'original') {
-    const tint = new THREE.Color(fu.color || '#ffffff')
-    for (const o of meshes) {
+  // 外部模型：部位标识取网格名称（无名时用序号），供分部位材质覆盖使用。
+  const partKeys = meshes.map((o, i) => (o.name || '').trim() || `part${i + 1}`)
+  const listed = []
+  const seen = new Set()
+  meshes.forEach((o, i) => {
+    const key = partKeys[i]
+    if (seen.has(key)) return
+    seen.add(key)
+    listed.push({ key, label: (o.name || '').trim() || `部件 ${i + 1}` })
+  })
+  // 单网格且无命名的模型（含占位方块）没有可区分的部位，不暴露分部位编辑。
+  const singleUnnamed = meshes.length === 1 && !(meshes[0].name || '').trim()
+  root.userData.floorplanParts = singleUnnamed ? [] : listed
+
+  const baseTexture = fu.texture || 'original'
+  const texCache = new Map()
+  const texturedMaterial = (texture, colorHex) => {
+    const k = `${texture}|${colorHex}`
+    if (!texCache.has(k)) texCache.set(k, makeFurnitureTextureMaterial(texture, colorHex, fu.metalness, fu.roughness))
+    return texCache.get(k)
+  }
+
+  meshes.forEach((o, i) => {
+    const ov = partOverrides[partKeys[i]] || null
+    const texture = ov && ov.texture ? ov.texture : baseTexture
+    const colorHex = (ov && ov.color) || fu.color || '#ffffff'
+    if (texture === 'original') {
+      const tint = new THREE.Color(colorHex)
       const originals = o.userData.floorplanOriginalMaterials || [null]
       const materials = originals.map((source) => {
         const color = source && source.color ? source.color.clone().multiply(tint) : tint.clone()
@@ -1613,57 +2341,10 @@ function applyFurnitureMaterial(root, fu) {
         return material
       })
       o.material = materials.length > 1 ? materials : materials[0]
+    } else {
+      o.material = texturedMaterial(texture, colorHex)
     }
-    return
-  }
-
-  const map = cachedFurnitureTexture(texture)
-  let metalness = fu.metalness != null ? fu.metalness : 0.05
-  let roughness = fu.roughness != null ? fu.roughness : 0.7
-  let envInt = 0.7
-  let pbr = {}                      // MeshPhysicalMaterial 附加参数
-  switch (fu.texture) {
-    case 'wood':
-      roughness = fu.roughness != null ? fu.roughness : 0.5
-      pbr = { clearcoat: 0.25, clearcoatRoughness: 0.4 }
-      break
-    case 'fabric':
-      metalness = 0; roughness = 0.95; envInt = 0.45
-      break
-    case 'metal':
-      metalness = 0.85; roughness = 0.35; envInt = 1.1
-      break
-    case 'marble':
-      roughness = fu.roughness != null ? fu.roughness : 0.25
-      envInt = 0.95
-      pbr = { clearcoat: 0.6, clearcoatRoughness: 0.2 }
-      break
-    case 'leather':
-      roughness = 0.7; envInt = 0.6
-      pbr = { sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff') }
-      break
-    case 'rattan':
-      metalness = 0; roughness = 0.82; envInt = 0.5
-      break
-  }
-  const Ctor = pbr.clearcoat != null || pbr.sheen != null ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
-  // 微凹凸：木纹/织物/拉丝/皮革等表面细节（bumpScale 按材质分级）
-  const bump = cachedFurnitureBump(texture)
-  const bumpScale = { wood: 0.7, fabric: 0.5, metal: 0.3, marble: 0.35, leather: 0.8, tile: 1.2, concrete: 0.8 }[texture]
-  const material = new Ctor({
-    map,
-    color: new THREE.Color(fu.color || '#8A8986'),
-    metalness,
-    roughness,
-    envMapIntensity: envInt,
-    bumpMap: bump,
-    bumpScale: bumpScale != null ? bumpScale : 0.4,
-    ...pbr,
   })
-  material.userData.floorplanManaged = true
-  for (const o of meshes) {
-    o.material = material
-  }
 }
 
 // ---- 建筑结构层：地面 / 房间色块 / 墙体（按洞口断开）/ 门窗立体 ----
@@ -1714,6 +2395,7 @@ async function buildArchitecture() {
     mesh.rotation.x = -Math.PI / 2
     mesh.position.y = 0.4   // 略高于整体地面，避免 z-fighting
     mesh.receiveShadow = true
+    mesh.userData.roomId = r.id   // 3D 编辑拾取用
     archGroup.add(mesh)
   }
 
@@ -1742,6 +2424,8 @@ async function buildArchitecture() {
   const SKIRT_H = 8.7   // 踢脚线高（≈8.7cm，1 单位 = 1cm）
 
   // 在两个画布点之间（a/b）放置一段墙体/门窗盒体
+  // pickWallId：当前正在构建的墙，用于 3D 拾取时反查所属墙
+  let pickWallId = ''
   const addBox = (a, b, y0, y1, mat, thickness) => {
     const A = toScene(a[0], a[1]), B = toScene(b[0], b[1])
     const len = Math.hypot(B.x - A.x, B.z - A.z)
@@ -1753,6 +2437,7 @@ async function buildArchitecture() {
     box.rotation.y = -Math.atan2(B.z - A.z, B.x - A.x)
     box.castShadow = true
     box.receiveShadow = true
+    if (pickWallId) box.userData.wallId = pickWallId
     archGroup.add(box)
   }
 
@@ -1765,10 +2450,12 @@ async function buildArchitecture() {
     post.rotation.y = dirAng
     post.castShadow = true
     post.receiveShadow = true
+    if (pickWallId) post.userData.wallId = pickWallId
     archGroup.add(post)
   }
 
   for (const wall of f.walls) {
+    pickWallId = wall.id
     const pts = wall.pts || []
     if (pts.length < 2) continue
     const H = (wall.h || 2.8) * 100   // 米 → 场景单位（1 单位 = 1cm，与画布水平尺度一致）
@@ -1831,6 +2518,7 @@ async function buildArchitecture() {
       }
     }
   }
+  pickWallId = ''
 }
 
 async function buildScene() {
@@ -1853,6 +2541,7 @@ async function buildScene() {
     const w = Math.max(4, fu.w || 60)
     const d = Math.max(4, fu.d || 60)
     const hh = Math.max(fu.catalogId === 'rug' ? 0.8 : 4, fu.h || 80)   // 厘米 → 场景单位（1 单位 = 1cm，与宽/深同尺度）
+    const elevY = Math.max(0, Number(fu.elev) || 0)                     // 离地高度（厘米）
     const p = toScene(fu.x, fu.y)
     let root = null
 
@@ -1899,7 +2588,7 @@ async function buildScene() {
         raw.position.set(-center.x, -bb2.min.y, -center.z)
         raw.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
         wrap.rotation.y = (fu.rotation || 0) * Math.PI / 180
-        wrap.position.set(p.x, 0, p.z)
+        wrap.position.set(p.x, elevY, p.z)
         furnitureGroup.add(wrap)
         root = wrap
       }
@@ -1913,12 +2602,12 @@ async function buildScene() {
         wrap.userData.floorplanProcedural = true
         wrap.add(pm)
         wrap.rotation.y = (fu.rotation || 0) * Math.PI / 180
-        wrap.position.set(p.x, 0, p.z)
+        wrap.position.set(p.x, elevY, p.z)
         furnitureGroup.add(wrap)
         root = wrap
       } else {
         const box = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), null)
-        box.position.set(p.x, hh / 2, p.z)
+        box.position.set(p.x, elevY + hh / 2, p.z)
         box.rotation.y = (fu.rotation || 0) * Math.PI / 180
         box.castShadow = true
         box.receiveShadow = true
@@ -1934,11 +2623,14 @@ async function buildScene() {
       fu, root, w: fu.w, d: fu.d, h: fu.h,
       basePosition: root.position.clone(), baseRotationY: root.rotation.y, baseScale: root.scale.clone(),
       motionPhase: furnitureNodes.length * 1.618,
-      matKey: [fu.color, fu.metalness, fu.roughness, fu.texture].join('|'),
+      matKey: [fu.color, fu.metalness, fu.roughness, fu.texture, JSON.stringify(fu.parts || {})].join('|'),
       modelKey: furnitureModelKey(fu.model),
     })
   }
 
+  emitFurnitureParts()
+  ensureRotateHandle()
+  updateRotateHandle()
   updateSelectionHighlight()
 
   // ---- 设备图标：CSS2DObject + 迷你 Vue app ----
@@ -1952,7 +2644,16 @@ async function buildScene() {
       device: it.dev,
       entity: it.entity,
       size: Math.max(28, it.dev.size * 0.8),
-      onClick: () => emit('device-click', it.dev),
+      onClick: () => {
+        if (suppressIconClick) { suppressIconClick = false; return }
+        emit('device-click', it.dev)
+      },
+      onPointerdown: (ev) => startDeviceDrag(it.dev, ev),
+      onContextmenu: (ev) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        emit('context-menu', { x: ev.clientX, y: ev.clientY, key: 'device:' + it.dev.id })
+      },
     })
     app.mount(div)
     iconApps.push(app)
@@ -1980,6 +2681,16 @@ function scheduleArchRebuild() {
   archTimer = setTimeout(() => { archTimer = null; buildArchitecture() }, 120)
 }
 
+// 把每件家具的可用部位回传编辑面板（手作模型按部件角色，外部模型按网格名）
+function emitFurnitureParts() {
+  const map = {}
+  for (const node of furnitureNodes) {
+    const parts = node.root.userData.floorplanParts
+    if (parts && parts.length) map[node.fu.id] = parts
+  }
+  emit('furniture-parts', map)
+}
+
 // 家具变化 → 轻量同步（位置/旋转/材质实时跟随；增删/尺寸变化则防抖重建）
 function syncFurniture() {
   if (!scene || !THREE) return
@@ -1993,19 +2704,20 @@ function syncFurniture() {
     if (!node) continue
     node.fu = fu
     const p = toScene(fu.x, fu.y)
-    node.basePosition.set(p.x, node.basePosition.y, p.z)
+    node.basePosition.set(p.x, Math.max(0, Number(fu.elev) || 0), p.z)
     node.baseRotationY = (fu.rotation || 0) * Math.PI / 180
     node.root.position.copy(node.basePosition)
     node.root.rotation.y = node.baseRotationY
     const mKey = furnitureModelKey(fu.model)
     if (node.w !== fu.w || node.d !== fu.d || node.h !== fu.h || node.modelKey !== mKey) { scheduleRebuild(); return }
-    const key = [fu.color, fu.metalness, fu.roughness, fu.texture].join('|')
+    const key = [fu.color, fu.metalness, fu.roughness, fu.texture, JSON.stringify(fu.parts || {})].join('|')
     if (node.matKey !== key) {
       node.matKey = key
       applyFurnitureMaterial(node.root, fu)
     }
   }
   updateSelectionHighlight()
+  updateRotateHandle()
 }
 
 // 设备位置变化 → 实时同步 CSS2D 图标位置（y 固定 26，避免重建标签）
@@ -2040,8 +2752,24 @@ watch(() => props.items, syncDevices, { deep: true })
 // 家具（位置/材质/增删）变化 → 轻量同步或防抖重建
 watch(() => props.floor.furniture, syncFurniture, { deep: true })
 
-// 选中家具变化 → 更新 3D 高亮
-watch(() => props.selectedFurnitureId, () => { if (scene) updateSelectionHighlight() })
+// 选中家具变化 → 更新 3D 高亮与旋转手柄
+watch(() => props.selectedFurnitureId, () => {
+  if (!scene) return
+  updateSelectionHighlight()
+  updateRotateHandle()
+})
+
+// 工具切换 → 清空草稿；相机始终可缩放/平移（绘制时左键被拦截，不会误旋转）
+watch(() => props.tool, (t) => {
+  if (draft.tool && draft.tool !== t) clearDraft()
+  if (controls) controls.enabled = true
+})
+
+// 查看/编辑切换 → 手柄与草稿可见性
+watch(() => props.editMode, (v) => {
+  if (!v) clearDraft()
+  updateRotateHandle()
+})
 
 // 光照参数变化 → 实时更新灯光（不重建场景）
 watch(() => props.floor.lighting, () => { if (scene) applyLighting() }, { deep: true })
@@ -2064,9 +2792,16 @@ onBeforeUnmount(() => {
     if (bgGradient) { bgGradient.dispose(); bgGradient = null }
   }
   if (controls) controls.dispose()
+  const holderEl = holder.value
+  if (holderEl) {
+    holderEl.removeEventListener('pointerdown', onEditorPointerDown, true)
+    holderEl.removeEventListener('pointerup', onEditorPointerUp, true)
+    holderEl.removeEventListener('dblclick', onEditorDblClick, true)
+    holderEl.removeEventListener('contextmenu', onCanvasContextMenu, true)
+  }
+  window.removeEventListener('keydown', onEditorKeydown)
+  window.removeEventListener('pointermove', onEditPointerMove)
   if (renderer) {
-    renderer.domElement.removeEventListener('pointerdown', onPointerDown)
-    renderer.domElement.removeEventListener('pointerup', onPointerUp)
     renderer.domElement.removeEventListener('pointerdown', onViewPointerDown, true)
     renderer.domElement.removeEventListener('pointerup', onViewPointerUp, true)
     window.removeEventListener('pointermove', onViewPointerMove)
