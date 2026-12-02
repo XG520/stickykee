@@ -51,7 +51,7 @@ watch(hasAnimatedFurniture, (hasMotion) => { if (!hasMotion) motionPreview.value
 
 // three 相关句柄（动态 import 后填充）
 let THREE = null, renderer = null, labelRenderer = null, scene = null, camera = null, controls = null
-let OBJLoaderCtor = null, MTLLoaderCtor = null
+let OBJLoaderCtor = null, MTLLoaderCtor = null, GLTFLoaderCtor = null
 let raf = 0
 let motionClock = 0
 let previousFrameAt = 0
@@ -922,18 +922,20 @@ const viewBtns = [
 ]
 
 async function init() {
-  const [three, orbit, css2d, objloader, mtlloader, roomEnvMod] = await Promise.all([
+  const [three, orbit, css2d, objloader, mtlloader, gltfloader, roomEnvMod] = await Promise.all([
     import('three'),
     import('three/examples/jsm/controls/OrbitControls.js'),
     import('three/examples/jsm/renderers/CSS2DRenderer.js'),
     import('three/examples/jsm/loaders/OBJLoader.js'),
     import('three/examples/jsm/loaders/MTLLoader.js'),
+    import('three/examples/jsm/loaders/GLTFLoader.js'),
     import('three/examples/jsm/environments/RoomEnvironment.js'),
   ])
   THREE = three
   CSS2DObjectCtor = css2d.CSS2DObject
   OBJLoaderCtor = objloader.OBJLoader
   MTLLoaderCtor = mtlloader.MTLLoader
+  GLTFLoaderCtor = gltfloader.GLTFLoader
   const el = holder.value
   if (!el) return
 
@@ -1357,10 +1359,35 @@ function disposeObject(root) {
   })
 }
 
-// 加载家具 OBJ/MTL 模型（three 内置 loader，无额外依赖）。
-// MTL 可选：提供则预加载材质；自定义模型加载失败时会回退到对应手作家具。
+function furnitureModelPath(model) {
+  return typeof model?.gltf === 'string' && model.gltf.trim()
+    ? model.gltf.trim()
+    : typeof model?.obj === 'string' && model.obj.trim()
+      ? model.obj.trim()
+      : ''
+}
+
+function furnitureModelKey(model) {
+  const path = furnitureModelPath(model)
+  return path ? `${path}|${model?.mtl || ''}` : ''
+}
+
+// 加载家具 glTF 或 OBJ/MTL。模型与依赖贴图均随应用静态打包。
+// 自定义模型加载失败时会回退到对应手作家具。
 async function loadFurnitureModel(model) {
-  if (!OBJLoaderCtor) return null
+  if (model?.gltf) {
+    if (!GLTFLoaderCtor) return null
+    try {
+      const gltf = await new GLTFLoaderCtor().loadAsync(model.gltf)
+      const raw = gltf.scene || gltf.scenes?.[0] || null
+      if (raw) raw.userData.floorplanAnimations = gltf.animations || []
+      return raw
+    } catch (e) {
+      console.error('[floorplan-3d] glTF 加载失败：', model.gltf, e)
+      return null
+    }
+  }
+  if (!model?.obj || !OBJLoaderCtor) return null
   const objLoader = new OBJLoaderCtor()
   if (model.mtl && MTLLoaderCtor) {
     try {
@@ -1829,29 +1856,44 @@ async function buildScene() {
     const p = toScene(fu.x, fu.y)
     let root = null
 
+    const currentModelPath = furnitureModelPath(fu.model)
     const catalogItem = FURNITURE_CATALOG.find((item) => item.id === fu.catalogId)
-      || FURNITURE_CATALOG.find((item) => fu.model?.obj && item.model?.obj && item.model.obj === fu.model.obj)
+      || FURNITURE_CATALOG.find((item) => currentModelPath && furnitureModelPath(item.model) === currentModelPath)
       || FURNITURE_CATALOG.find((item) => item.name === fu.name)
     const furnitureType = catalogItem?.id || fu.catalogId
     const catalogAsset = catalogItem?.model || null
     if (catalogItem && fu.catalogId !== catalogItem.id) fu.catalogId = catalogItem.id
-    const hasCustomModel = fu.model && fu.model.obj && (!catalogAsset || fu.model.obj !== catalogAsset.obj)
-    if (hasCustomModel) {
-      const raw = await loadFurnitureModel(fu.model).catch(() => null)
+    // 旧户型把内置 OBJ 路径保存在实例中。目录替换为 glTF 后，自动切到新内置模型；
+    // models/furniture/custom 下的用户路径仍作为自定义覆盖保留。
+    const isLegacyBundledObj = currentModelPath.startsWith('models/furniture/')
+      && !currentModelPath.startsWith('models/furniture/custom/')
+    const catalogModelPath = furnitureModelPath(catalogAsset)
+    const hasCustomModel = currentModelPath && currentModelPath !== catalogModelPath && !isLegacyBundledObj
+    const modelToLoad = hasCustomModel ? fu.model : catalogAsset
+    if (furnitureModelPath(modelToLoad)) {
+      const raw = await loadFurnitureModel(modelToLoad).catch(() => null)
       if (gen !== buildToken) { disposeObject(raw); return }
       if (raw) {
-        // 归一化：按目标尺寸（w/d 画布单位、hh 场景单位）等比缩放并落地居中，
-        // 用包装 Group 承载旋转，避免模型原点偏移导致旋转偏心。
+        // 按编辑器尺寸归一化三个轴并落地居中，确保不同来源的模型不会以原始单位
+        // 或轴向差异撑满画布；包装 Group 单独承载旋转，避免偏心旋转。
         const wrap = new THREE.Group()
         wrap.add(raw)
         const bb = new THREE.Box3().setFromObject(raw)
         const size = new THREE.Vector3(); bb.getSize(size)
-        const scale = Math.min(
-          size.x > 0 ? w / size.x : 1,
-          size.y > 0 ? hh / size.y : 1,
-          size.z > 0 ? d / size.z : 1,
-        )
-        raw.scale.setScalar(scale)
+        if (modelToLoad?.gltf) {
+          raw.scale.set(
+            size.x > 1e-6 ? w / size.x : 1,
+            size.y > 1e-6 ? hh / size.y : 1,
+            size.z > 1e-6 ? d / size.z : 1,
+          )
+        } else {
+          const scale = Math.min(
+            size.x > 0 ? w / size.x : 1,
+            size.y > 0 ? hh / size.y : 1,
+            size.z > 0 ? d / size.z : 1,
+          )
+          raw.scale.setScalar(scale)
+        }
         const bb2 = new THREE.Box3().setFromObject(raw)
         const center = new THREE.Vector3(); bb2.getCenter(center)
         raw.position.set(-center.x, -bb2.min.y, -center.z)
@@ -1893,7 +1935,7 @@ async function buildScene() {
       basePosition: root.position.clone(), baseRotationY: root.rotation.y, baseScale: root.scale.clone(),
       motionPhase: furnitureNodes.length * 1.618,
       matKey: [fu.color, fu.metalness, fu.roughness, fu.texture].join('|'),
-      modelKey: fu.model && fu.model.obj ? (fu.model.obj + '|' + (fu.model.mtl || '')) : '',
+      modelKey: furnitureModelKey(fu.model),
     })
   }
 
@@ -1955,7 +1997,7 @@ function syncFurniture() {
     node.baseRotationY = (fu.rotation || 0) * Math.PI / 180
     node.root.position.copy(node.basePosition)
     node.root.rotation.y = node.baseRotationY
-    const mKey = fu.model && fu.model.obj ? (fu.model.obj + '|' + (fu.model.mtl || '')) : ''
+    const mKey = furnitureModelKey(fu.model)
     if (node.w !== fu.w || node.d !== fu.d || node.h !== fu.h || node.modelKey !== mKey) { scheduleRebuild(); return }
     const key = [fu.color, fu.metalness, fu.roughness, fu.texture].join('|')
     if (node.matKey !== key) {
