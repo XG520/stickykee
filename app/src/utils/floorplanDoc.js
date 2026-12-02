@@ -118,13 +118,21 @@ export function parseDoc(raw) {
         if (fu.d == null) fu.d = 60
         if (fu.h == null) fu.h = 80
         // 材质/渲染字段（未持久化的旧文档补齐默认值）
-        // 兼容旧户型中保存的模型路径；内置目录路径由手作模型替代，自定义路径仍会加载
-        fu.model = (fu.model && fu.model.obj) ? fu.model : catalogModel(fu.catalogId)
+        // 兼容旧 OBJ 文档与新 glTF 文档；未保存模型路径时从目录回填。
+        fu.model = (fu.model && (fu.model.obj || fu.model.gltf)) ? fu.model : catalogModel(fu.catalogId)
         if (fu.color == null) fu.color = catalogColor(fu.catalogId) || '#8A8986'
         if (fu.metalness == null) fu.metalness = 0.05
         if (fu.roughness == null) fu.roughness = 0.7
+        const catalogAsset = catalogModel(fu.catalogId)
+        const legacyBuiltInObj = typeof fu.model?.obj === 'string'
+          && fu.model.obj.startsWith('models/furniture/')
+          && !fu.model.obj.startsWith('models/furniture/custom/')
+        // 内置模型切换到 glTF 后，旧目录默认的程序纹理不应覆盖模型自身贴图。
+        if (catalogAsset?.gltf
+          && (legacyBuiltInObj || !fu.model?.obj)
+          && fu.texture === CATALOG_TEXTURE_DEFAULTS[fu.catalogId]) fu.texture = 'original'
         // 旧文档的空纹理预设迁移为适合该家具的默认设计材质。
-        if (fu.texture == null || fu.texture === '') fu.texture = defaultFurnitureTexture(fu.catalogId, fu.model)
+        if (fu.texture == null || fu.texture === '') fu.texture = defaultFurnitureTexture(fu.catalogId, catalogAsset)
         if (!['none', 'turntable', 'float', 'sway'].includes(fu.animation)) fu.animation = 'none'
       }
       // 可布置灯光：坐标以画布为单位，range 使用米，height 为离地高度（米）。
@@ -354,7 +362,8 @@ const CATALOG_TEXTURE_DEFAULTS = {
   file_cabinet: 'metal', monitor: 'metal', plant: 'rattan', floor_lamp: 'fabric',
   table_lamp: 'fabric', rug: 'fabric',
 }
-function defaultFurnitureTexture(catalogId) {
+function defaultFurnitureTexture(catalogId, model = null) {
+  if (model?.gltf) return 'original'
   return CATALOG_TEXTURE_DEFAULTS[catalogId] || 'wood'
 }
 

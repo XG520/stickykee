@@ -65,7 +65,7 @@ const deviceNodes = []      // [{ id, obj }] 设备 CSS2D 对象，供位置实�
 const raycaster = { enabled: false, downX: 0, downY: 0 }
 let rebuildTimer = null     // 家具增删/尺寸变化 → 防抖全量重建
 let archGroup = null        // 建筑结构层：地面/房间色块/墙体/门窗（编辑时只重建此组）
-let furnitureGroup = null   // 家具层（手作内置模型与自定义 OBJ，架构重建不受影响）
+let furnitureGroup = null   // 家具层（开源 glTF、旧 OBJ 与手作模型，架构重建不受影响）
 let archTimer = null        // 墙/门/窗/房间变化 → 防抖重建架构层
 let archToken = 0           // 架构重建代际，丢弃过期的底图异步加载
 const bgCache = { key: '', tex: null }  // 背景底图纹理缓存（dataUrl 不变则复用，避免反复 decode）
@@ -1347,7 +1347,7 @@ function clearScene() {
   bgCache.tex = null
 }
 
-// 递归释放 OBJ 子树资源（几何体 / 材质 / 贴图），用于过期异步结果回退。
+// 递归释放家具模型子树资源（几何体 / 材质 / 贴图），用于过期异步结果回退。
 function disposeObject(root) {
   if (!root) return
   root.traverse((o) => {
@@ -1373,7 +1373,7 @@ function furnitureModelKey(model) {
 }
 
 // 加载家具 glTF 或 OBJ/MTL。模型与依赖贴图均随应用静态打包。
-// 自定义模型加载失败时会回退到对应手作家具。
+// 模型加载失败时会回退到对应手作家具。
 async function loadFurnitureModel(model) {
   if (model?.gltf) {
     if (!GLTFLoaderCtor) return null
@@ -1555,7 +1555,7 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes) {
   root.userData.floorplanManagedMaterials = [...materials.values()]
 }
 
-// 统一应用家具材质参数（颜色/金属度/粗糙度/贴图纹理）到 OBJ 子树或手作部件。
+// 统一应用家具材质参数（颜色/金属度/粗糙度/贴图纹理）到 glTF、OBJ 或手作部件。
 // 模型自带贴图（MTL map_Kd）作为默认贴图，用户选纹理预设时覆盖；
 // 按预设给出 PBR 分级：漆面木质 clearcoat / 金属高金属度 / 织物高粗糙 / 皮革 sheen。
 function applyFurnitureMaterial(root, fu) {
@@ -1847,7 +1847,7 @@ async function buildScene() {
   if (gen !== buildToken) return
   syncPlacedLights()
 
-  // ---- 家具：内置目录模型使用手作几何，自定义 OBJ 路径仍可覆盖 ----
+  // ---- 家具：目录开源 glTF 优先，保留自定义 OBJ/glTF 与手作几何回退 ----
   for (const fu of (f.furniture || [])) {
     if (gen !== buildToken) return
     const w = Math.max(4, fu.w || 60)
@@ -1906,7 +1906,7 @@ async function buildScene() {
     }
 
     if (!root) {
-      // 目录家具统一使用精修手作模型；只有未知类型才回退基础占位。
+      // 未配置外部模型的目录家具使用精修手作模型；只有未知类型才回退基础占位。
       const pm = buildFloorplanFurniture(THREE, furnitureType, w, hh, d)
       if (pm) {
         const wrap = new THREE.Group()
@@ -1968,7 +1968,7 @@ async function buildScene() {
 let CSS2DObjectCtor = null
 function css2dRef() { return CSS2DObjectCtor }
 
-// 家具增删/尺寸变化 → 防抖全量重建（避免拖拽/滑动期间频繁重载 OBJ）
+// 家具增删/尺寸变化 → 防抖全量重建（避免拖拽/滑动期间频繁重载模型）
 function scheduleRebuild() {
   if (rebuildTimer) return
   rebuildTimer = setTimeout(() => { rebuildTimer = null; if (scene) buildScene() }, 160)
