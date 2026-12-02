@@ -10,8 +10,9 @@
        画布 holder 塌陷为 0 高 → 缩放控件锚到顶部压住工具条、画布不可见） -->
   <div class="flex flex-col border border-border rounded-2xl overflow-hidden h-[calc(100dvh-12rem)] min-h-[24rem] lg:h-[calc(100vh-13rem)] lg:min-h-[26rem] bg-background/30"
     :style="apkLandscape ? { height: 'calc(100dvh - 4.5rem)', minHeight: '14rem' } : null">
-    <!-- 工具栏 -->
+    <!-- 工具栏：仅 Web 桌面显示（APK 与窄屏既不能编辑，展示态也不需要保存按钮） -->
     <FloorplanToolbar
+      v-if="canEdit"
       :edit-mode="editMode" :can-edit="canEdit" @toggle-edit="toggleEdit"
       :tool="tool" @update:tool="setTool"
       :save-state="saveState" :floor-count="doc.floors.length"
@@ -20,287 +21,155 @@
       @undo="undo" @redo="redo"
     />
 
-    <!-- 楼层切换 -->
-    <div class="flex items-center gap-2 px-4 pt-3 pb-1 flex-wrap" @focusin.capture="pushHistory">
-      <span class="text-muted text-xs font-body mr-1">楼层：</span>
-      <button
-        v-for="(f, i) in doc.floors" :key="f.id"
-        class="px-3.5 py-1 rounded-full border text-xs font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        :class="floorIdx === i ? 'border-primary/60 text-primary bg-primary/10' : 'border-border text-muted hover:text-on-surface'"
-        :aria-pressed="floorIdx === i" @click="floorIdx = i"
-      >{{ f.name }}</button>
-
-      <!-- 画墙参数：墙高 / 墙厚 -->
-      <div v-if="editMode && tool === 'wall'" class="flex items-center gap-3 ml-1">
-        <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">height</span>
-          <span>墙高</span>
-          <input v-model.number="wallH" type="range" min="1.5" max="5" step="0.05" class="w-20 accent-primary cursor-pointer" :aria-label="'墙高 ' + wallH.toFixed(2) + ' 米'" />
-          <span class="w-11 tabular-nums">{{ wallH.toFixed(2) }}m</span>
-        </label>
-        <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">width_normal</span>
-          <span>墙厚</span>
-          <input v-model.number="wallT" type="range" min="0.04" max="0.4" step="0.01" class="w-20 accent-primary cursor-pointer" :aria-label="'墙厚 ' + (wallT * 100).toFixed(0) + ' 厘米'" />
-          <span class="w-11 tabular-nums">{{ (wallT * 100).toFixed(0) }}cm</span>
-        </label>
-      </div>
-
-      <!-- 家具编辑工具（选中家具时）：旋转 / 宽深 / 删除 -->
-      <div v-if="editMode && !tool && selectedLight" class="flex items-center gap-2 ml-1 flex-wrap">
-        <span class="text-[11px] font-body text-amber-600 font-medium">灯光</span>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>类型</span>
-          <UiSelect v-model="selectedLight.type" :options="lightTypeOptions" aria-label="灯光类型" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>颜色</span>
-          <input v-model="selectedLight.color" type="color" class="w-6 h-6 rounded cursor-pointer" aria-label="灯光颜色" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>关联实体</span>
-          <UiSelect v-model="selectedLight.entityId" :options="lightEntityOptions" class="w-48" aria-label="关联 Home Assistant 灯实体" />
-        </label>
-        <span v-if="selectedLight.entityId" class="text-[10px] font-body" :class="selectedLightEntity && isOn(selectedLightEntity) ? 'text-primary' : 'text-muted'">
-          HA {{ selectedLightEntity ? (isOn(selectedLightEntity) ? '开启' : '关闭') : '等待状态' }}
-        </span>
-        <button v-if="selectedLight.entityId" type="button" class="flex items-center justify-center w-7 h-7 rounded-lg border border-border bg-surface-alt text-muted hover:text-primary transition-colors" title="切换关联的 HA 灯" aria-label="切换关联的 HA 灯" @click="toggleLightEntity(selectedLight)">
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">power_settings_new</span>
-        </button>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>亮度</span>
-          <input v-model.number="selectedLight.intensity" type="range" min="0.2" max="2.5" step="0.05" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光亮度 ' + selectedLight.intensity.toFixed(2)" />
-          <span class="w-8 tabular-nums">{{ selectedLight.intensity.toFixed(1) }}</span>
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>范围</span>
-          <input v-model.number="selectedLight.range" type="range" min="2" max="12" step="0.5" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光范围 ' + selectedLight.range.toFixed(1) + ' 米'" />
-          <span class="w-9 tabular-nums">{{ selectedLight.range.toFixed(1) }}m</span>
-        </label>
-        <template v-if="selectedLight.type === 'strip'">
-          <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-            <span>长度</span>
-            <input v-model.number="selectedLight.length" type="range" min="1" max="12" step="0.25" class="w-16 accent-primary cursor-pointer" :aria-label="'灯带长度 ' + selectedLight.length.toFixed(1) + ' 米'" />
-            <span class="w-8 tabular-nums">{{ selectedLight.length.toFixed(1) }}m</span>
-          </label>
-          <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-            <span>方向</span>
-            <input v-model.number="selectedLight.rotation" type="range" min="0" max="180" step="5" class="w-16 accent-primary cursor-pointer" :aria-label="'灯带方向 ' + selectedLight.rotation + ' 度'" />
-            <span class="w-8 tabular-nums">{{ selectedLight.rotation }}°</span>
-          </label>
-        </template>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>高度</span>
-          <input v-model.number="selectedLight.height" type="range" min="1.8" max="3.8" step="0.1" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光高度 ' + selectedLight.height.toFixed(1) + ' 米'" />
-          <span class="w-8 tabular-nums">{{ selectedLight.height.toFixed(1) }}m</span>
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <input v-model="selectedLight.enabled" type="checkbox" class="accent-primary" aria-label="启用灯光" />
-          <span>参与渲染</span>
-        </label>
-        <button class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-error hover:border-error/50 transition-colors" title="删除灯光" @click="deleteSelectedLight">
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
-        </button>
-      </div>
-
-      <div v-if="editMode && !tool && selectedFurniture" class="flex items-center gap-2 ml-1">
-        <button
-          class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          title="逆时针旋转 45°" @click="rotateFurniture(-45)"
-        >
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_left</span>
-        </button>
-        <button
-          class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          title="顺时针旋转 45°" @click="rotateFurniture(45)"
-        >
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_right</span>
-        </button>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>宽</span>
-          <input v-model.number="selectedFurniture.w" type="range" min="20" max="300" step="5" class="w-16 accent-primary cursor-pointer" :aria-label="'家具宽度 ' + selectedFurniture.w" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>深</span>
-          <input v-model.number="selectedFurniture.d" type="range" min="20" max="300" step="5" class="w-16 accent-primary cursor-pointer" :aria-label="'家具深度 ' + selectedFurniture.d" />
-        </label>
-        <button
-          class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-error hover:border-error/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/40"
-          title="删除家具" @click="deleteSelectedFurniture"
-        >
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
-        </button>
-      </div>
-
-      <!-- 选中墙体的编辑工具：墙高 / 墙厚 / 删除 -->
-      <div v-if="editMode && !tool && selectedWall" class="flex items-center gap-3 ml-1">
-        <span class="text-[11px] font-body text-info font-medium">墙体</span>
-        <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">height</span>
-          <span>墙高</span>
-          <input v-model.number="selectedWall.h" type="range" min="1.5" max="5" step="0.05" class="w-20 accent-primary cursor-pointer" :aria-label="'墙高 ' + (selectedWall.h || 2.8).toFixed(2) + ' 米'" />
-          <span class="w-11 tabular-nums">{{ (selectedWall.h || 2.8).toFixed(2) }}m</span>
-        </label>
-        <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">width_normal</span>
-          <span>墙厚</span>
-          <input v-model.number="selectedWall.t" type="range" min="0.04" max="0.4" step="0.01" class="w-20 accent-primary cursor-pointer" :aria-label="'墙厚 ' + ((selectedWall.t || 0.12) * 100).toFixed(0) + ' 厘米'" />
-          <span class="w-11 tabular-nums">{{ ((selectedWall.t || 0.12) * 100).toFixed(0) }}cm</span>
-        </label>
-        <button
-          class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-error hover:border-error/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/40"
-          title="删除墙体" @click="deleteSelectedWall"
-        >
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
-        </button>
-      </div>
-
-      <!-- 选中房间的编辑工具：改名 / 颜色 / 地板 / 删除 -->
-      <div v-if="editMode && !tool && selectedRoom" class="flex items-center gap-3 ml-1 flex-wrap">
-        <span class="text-[11px] font-body text-info font-medium">房间</span>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>名称</span>
-          <input v-model="selectedRoom.name" type="text" class="w-24 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="房间名称" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>标记色</span>
-          <input v-model="selectedRoom.color" type="color" class="w-6 h-6 rounded cursor-pointer" aria-label="房间标记颜色" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>地板色</span>
-          <input v-model="selectedRoom.floorColor" type="color" class="w-6 h-6 rounded cursor-pointer" aria-label="地板颜色" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>地板纹理</span>
-          <UiSelect v-model="selectedRoom.floorTexture" :options="floorTextureOptions" aria-label="地板纹理" />
-        </label>
-        <button
-          class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          title="从墙自动生成房间轮廓" @click="fillRoomFromWalls"
-        >
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">auto_fix_high</span>
-          <span>墙填充</span>
-        </button>
-        <button
-          class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-error hover:border-error/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/40"
-          title="删除房间" @click="deleteSelectedRoom"
-        >
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
-        </button>
-      </div>
-
-      <!-- 画布设置（编辑态始终可见） -->
-      <div v-if="editMode && !tool" class="flex items-center gap-3 ml-1 flex-wrap">
-        <span class="text-[11px] font-body font-medium text-muted">画布</span>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>宽</span>
-          <input v-model.number="doc.canvas.w" type="number" min="400" max="4000" step="10" class="w-14 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="画布宽度" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>高</span>
-          <input v-model.number="doc.canvas.h" type="number" min="300" max="3000" step="10" class="w-14 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="画布高度" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>网格</span>
-          <input v-model.number="doc.canvas.grid" type="number" min="5" max="100" step="5" class="w-12 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="网格大小" />
-        </label>
-      </div>
-
-      <!-- 地板编辑（有地板或选中时显示） -->
-      <div v-if="editMode && !tool && (floor.floorPoly || selectedFloorId)" class="flex items-center gap-3 ml-1 flex-wrap">
-        <span class="text-[11px] font-body font-medium" style="color:#B08AD9">地板</span>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>颜色</span>
-          <input v-model="floor.floorColor" type="color" class="w-6 h-6 rounded cursor-pointer" aria-label="地板颜色" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>纹理</span>
-          <UiSelect v-model="floor.floorTexture" :options="floorTextureOptions" aria-label="地板纹理" />
-        </label>
-        <button
-          class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          title="重新绘制地板轮廓" @click="tool = 'floor'"
-        >
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">draw</span>
-          <span>重画</span>
-        </button>
-        <button
-          class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-error hover:border-error/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/40"
-          title="删除地板" @click="floor.floorPoly = null; selectedFloorId = ''"
-        >
-          <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
-          <span>删除</span>
-        </button>
-      </div>
-
-      <!-- 墙面编辑（编辑态显示，3D 材质实时生效） -->
-      <div v-if="editMode && !tool" class="flex items-center gap-3 ml-1 flex-wrap">
-        <span class="text-[11px] font-body font-medium" style="color:#6BA3D9">墙面</span>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>颜色</span>
-          <input v-model="floor.wallColor" type="color" class="w-6 h-6 rounded cursor-pointer" aria-label="墙面颜色" />
-        </label>
-        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
-          <span>材质</span>
-          <UiSelect v-model="floor.wallTexture" :options="wallTextureOptions" aria-label="墙面材质" />
-        </label>
-        <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-          <span>透明度</span>
-          <input v-model.number="floor.wallOpacity" type="range" min="0.08" max="1" step="0.02" class="w-20 accent-primary cursor-pointer" :aria-label="'墙体不透明度 ' + Math.round(floor.wallOpacity * 100) + '%'" />
-          <span class="w-8 tabular-nums">{{ Math.round(floor.wallOpacity * 100) }}%</span>
-        </label>
-      </div>
-
-    </div>
-
+    <!-- 楼层切换、绘制参数与选中项属性：楼层条叠在画布左上，其余收进右侧检查器 -->
     <div class="flex flex-1 min-h-0 flex-col lg:flex-row">
-      <!-- 画布区 -->
-      <section class="flex-1 min-w-0 flex flex-col min-h-0">
-        <div class="flex-1 min-h-0 relative p-3 sm:p-4">
-          <div class="relative w-full h-full min-h-[16rem]" @mouseenter="hintVisible = true" @mouseleave="hintVisible = false">
-            <!-- 3D 画布：既用于展示也用于编辑（墙/房间/门窗/家具/设备均在 3D 中操作） -->
-            <FloorplanCanvas3D
-              ref="canvas3d"
-              :canvas="doc.canvas" :floor="floor" :items="items"
-              :light-states="lightStates"
-              :edit-mode="editMode" :tool="tool"
-              :selected-furniture-id="selectedFurnitureId"
-              @device-click="onDeviceClick" @device-moved="onDeviceMoved"
-              @room-click="onRoomClick" @blank-click="onBlankClick"
-              @wall-done="onWallDone" @room-done="onRoomDone" @floor-done="onFloorDone" @opening-place="onOpeningPlace"
-              @furniture-click="onFurnitureClick" @furniture-moved="onFurnitureMoved"
-              @wall-click="onWallClick" @wall-moved="onWallMoved" @room-moved="onRoomMoved"
-              @edit-begin="pushHistory"
-              @floor-click="onFloorClick" @floor-moved="onFloorMoved"
-              @light-place="onLightPlace" @light-click="onLightClick" @light-moved="onLightMoved"
-              @marquee-select="onMarqueeSelect" @context-menu="openContextMenu"
-              @furniture-parts="onFurnitureParts"
-            />
+      <!-- 画布区：3D 场景铺满剩余空间，楼层/选中项/图例以浮层叠在场景上 -->
+      <section class="relative flex-1 min-w-0 flex flex-col min-h-0">
+        <div class="relative flex-1 min-h-0" @mouseenter="hintVisible = true" @mouseleave="hintVisible = false">
+          <!-- 3D 画布：既用于展示也用于编辑（墙/房间/门窗/家具/设备均在 3D 中操作） -->
+          <FloorplanCanvas3D
+            ref="canvas3d"
+            :canvas="doc.canvas" :floor="floor" :items="items"
+            :light-states="lightStates"
+            :edit-mode="editMode" :tool="tool"
+            :selected-furniture-id="selectedFurnitureId"
+            :selected-wall-id="selectedWallId" :selected-floor-id="selectedFloorId"
+            :selected-light-id="selectedLightId" :selected-device-id="selectedId"
+            :snaps="snaps"
+            @device-click="onDeviceClick" @device-moved="onDeviceMoved"
+            @room-click="onRoomClick" @blank-click="onBlankClick"
+            @wall-done="onWallDone" @room-done="onRoomDone" @floor-done="onFloorDone" @opening-place="onOpeningPlace"
+            @furniture-click="onFurnitureClick" @furniture-moved="onFurnitureMoved"
+            @wall-click="onWallClick" @wall-moved="onWallMoved" @room-moved="onRoomMoved"
+            @edit-begin="pushHistory"
+            @floor-click="onFloorClick" @floor-moved="onFloorMoved"
+            @light-place="onLightPlace" @light-click="onLightClick" @light-moved="onLightMoved"
+            @marquee-select="onMarqueeSelect" @context-menu="openContextMenu"
+            @furniture-parts="onFurnitureParts"
+            @draft-change="onDraftChange"
+          />
 
-            <!-- 房间高亮浮层 -->
-            <button
-              v-if="selectedRoom && !editMode"
-              class="absolute bottom-3 left-3 bg-background/90 backdrop-blur-sm border border-border rounded-xl px-4 py-2.5 flex items-center gap-3 shadow-xl hover:border-primary/50 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              @click="openRoomDevices"
-            >
-              <span class="material-symbols-outlined text-primary" aria-hidden="true">meeting_room</span>
-              <span>
-                <span class="block text-on-surface text-sm font-headline font-semibold leading-tight">{{ selectedRoom.name }}</span>
-                <span class="block text-muted text-[11px] font-body">{{ roomDetail }}</span>
-              </span>
-            </button>
-
-            <!-- 编辑工具提示（悬浮式）：绝对定位浮在画布上，不占排版空间；pointer-events-none
-                 不拦截任何画布交互；光标悬停/停留在画布时淡入，移出画布淡出 -->
-            <div
-              v-if="editMode"
-              class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex items-center gap-1 rounded-full border border-border bg-background/90 backdrop-blur-sm px-3 py-1.5 shadow-lg transition-opacity duration-300"
-              :class="hintVisible ? 'opacity-100' : 'opacity-0'"
-              aria-live="polite"
-            >
-              <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">info</span>
-              <span class="text-[11px] font-body text-info whitespace-nowrap">{{ toolHint }}</span>
+          <!-- 左上浮层：楼层切换 + 当前选中对象（点一下跳到右侧属性页） -->
+          <div class="absolute top-2 left-2 z-10 flex items-center gap-1.5 max-w-[calc(100%-9.5rem)]">
+            <div class="flex items-center gap-0.5 rounded-full border border-border bg-surface/85 backdrop-blur px-1 py-1 shadow-md">
+              <span class="material-symbols-outlined text-sm text-muted ml-1.5" aria-hidden="true">layers</span>
+              <button
+                v-for="(f, i) in doc.floors" :key="f.id"
+                class="px-2.5 py-1 rounded-full text-[11px] font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                :class="floorIdx === i ? 'bg-primary/15 text-primary' : 'text-muted hover:text-on-surface'"
+                :aria-pressed="floorIdx === i" :title="'切换到 ' + f.name" @click="floorIdx = i"
+              >{{ f.name }}</button>
             </div>
+            <button
+              v-if="editMode && selectionLabel"
+              type="button"
+              class="flex items-center gap-1.5 min-w-0 rounded-full border border-primary/40 bg-primary/10 backdrop-blur px-3 py-1.5 text-[11px] font-body font-medium text-primary shadow-md hover:border-primary/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              title="在右侧属性面板中编辑" @click="dockTab = 'props'; dockCollapsed = false"
+            >
+              <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ selectionIcon }}</span>
+              <span class="truncate max-w-28">{{ selectionLabel }}</span>
+            </button>
+          </div>
+
+          <!-- 绘制参数与实时尺寸：墙/房间/地板工具激活时叠在楼层条下方 -->
+          <div
+            v-if="editMode && (tool === 'wall' || tool === 'room' || tool === 'floor')"
+            class="absolute top-14 left-2 z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-border bg-surface/90 backdrop-blur px-3 py-1.5 shadow-md max-w-[calc(100%-1rem)]"
+          >
+            <template v-if="tool === 'wall'">
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">height</span>
+                <span>墙高</span>
+                <input v-model.number="wallH" type="range" min="1.5" max="5" step="0.05" class="w-16 accent-primary cursor-pointer" :aria-label="'墙高 ' + wallH.toFixed(2) + ' 米'" />
+                <span class="w-10 tabular-nums">{{ wallH.toFixed(2) }}m</span>
+              </label>
+              <span class="w-px h-4 bg-border/70" aria-hidden="true"></span>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">width_normal</span>
+                <span>墙厚</span>
+                <input v-model.number="wallT" type="range" min="0.04" max="0.4" step="0.01" class="w-16 accent-primary cursor-pointer" :aria-label="'墙厚 ' + (wallT * 100).toFixed(0) + ' 厘米'" />
+                <span class="w-10 tabular-nums">{{ (wallT * 100).toFixed(0) }}cm</span>
+              </label>
+              <span class="w-px h-4 bg-border/70" aria-hidden="true"></span>
+            </template>
+            <!-- 实时尺寸：本段落点长度/角度 + 吸附类型；也可直接输入长度回车落点 -->
+            <template v-if="draftInfo.active">
+              <span class="flex items-center gap-1 text-[11px] font-body text-info tabular-nums">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">straighten</span>
+                本段 {{ (draftInfo.segLen / 100).toFixed(2) }} m · {{ draftInfo.angle }}°
+                <span v-if="draftInfo.snap" class="ml-1 rounded-md border border-primary/50 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">{{ draftInfo.snap }}吸附</span>
+                <span class="ml-1 text-muted">合计 {{ (draftInfo.total / 100).toFixed(2) }} m</span>
+              </span>
+              <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+                <span>长度</span>
+                <input
+                  v-model.number="draftLen" type="number" min="0.1" max="50" step="0.1"
+                  class="w-16 px-2 py-0.5 rounded-md border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="输入本段长度（米），回车落点" @keydown.enter.prevent="commitDraftLen"
+                />
+                <span>m</span>
+                <button type="button" class="flex items-center gap-0.5 rounded-md border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-body text-primary hover:bg-primary/20 transition-colors" title="按输入长度落点（沿当前方向）" @click="commitDraftLen">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">keyboard_return</span>落点
+                </button>
+              </label>
+            </template>
+            <span v-else class="text-[11px] font-body text-muted">单击落点 · 端点 / 角度 / 网格自动吸附 · 回车结束</span>
+          </div>
+
+          <!-- 房间高亮浮层 -->
+          <button
+            v-if="selectedRoom && !editMode"
+            class="absolute bottom-3 left-3 bg-background/90 backdrop-blur-sm border border-border rounded-xl px-4 py-2.5 flex items-center gap-3 shadow-xl hover:border-primary/50 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            @click="openRoomDevices"
+          >
+            <span class="material-symbols-outlined text-primary" aria-hidden="true">meeting_room</span>
+            <span>
+              <span class="block text-on-surface text-sm font-headline font-semibold leading-tight">{{ selectedRoom.name }}</span>
+              <span class="block text-muted text-[11px] font-body">{{ roomDetail }}</span>
+            </span>
+          </button>
+
+          <!-- 编辑工具提示（悬浮式）：pointer-events-none 不拦截画布交互；
+               光标悬停/停留在画布时淡入，移出画布淡出 -->
+          <div
+            v-if="editMode"
+            class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex items-center gap-1 rounded-full border border-border bg-background/90 backdrop-blur-sm px-3 py-1.5 shadow-lg transition-opacity duration-300"
+            :class="hintVisible ? 'opacity-100' : 'opacity-0'"
+            aria-live="polite"
+          >
+            <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">info</span>
+            <span class="text-[11px] font-body text-info whitespace-nowrap">{{ toolHint }}</span>
+          </div>
+
+          <!-- 吸附开关（编辑态右下浮层）：网格 / 端点 / 角度，快捷键 G 切换网格 -->
+          <div
+            v-if="editMode"
+            class="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-full border border-border bg-surface/85 backdrop-blur px-1 py-1 shadow-md"
+            role="group" aria-label="吸附开关"
+          >
+            <button
+              v-for="s in SNAP_TOGGLES" :key="s.key" type="button"
+              class="flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              :class="snaps[s.key] ? 'bg-primary/15 text-primary' : 'text-muted hover:text-on-surface'"
+              :aria-pressed="snaps[s.key]" :title="s.title" @click="snaps[s.key] = !snaps[s.key]"
+            >
+              <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ s.icon }}</span>{{ s.name }}
+            </button>
+          </div>
+
+          <!-- 图例（查看态右下浮层，不再单独占一行高度） -->
+          <div
+            v-if="!editMode"
+            class="hidden lg:flex absolute bottom-3 right-3 z-10 items-center gap-3 rounded-full border border-border bg-surface/85 backdrop-blur px-3 py-1.5 shadow-md"
+          >
+            <span class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+              <span class="w-2.5 h-2.5 rounded-full border border-primary/70 bg-primary/25 shadow-[0_0_6px] shadow-primary/40"></span>开启
+            </span>
+            <span class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+              <span class="w-2.5 h-2.5 rounded-full border border-border bg-surface-alt"></span>关闭
+            </span>
+            <span class="w-px h-3.5 bg-border/70" aria-hidden="true"></span>
+            <span class="text-[11px] font-body text-muted">本层 {{ floor.devices.length }} 台设备</span>
           </div>
         </div>
 
@@ -321,21 +190,438 @@
             </div>
           </div>
         </div>
-
-        <!-- 图例（桌面） -->
-        <div class="hidden lg:flex flex-wrap items-center gap-4 px-4 py-2.5 border-t border-border bg-background/50">
-          <span class="text-muted text-xs font-body">设备状态：</span>
-          <span class="flex items-center gap-2 text-muted text-xs font-body"><span class="w-3.5 h-3.5 rounded-full border border-primary/70 bg-primary/25 shadow-[0_0_6px] shadow-primary/40"></span>开启</span>
-          <span class="flex items-center gap-2 text-muted text-xs font-body"><span class="w-3.5 h-3.5 rounded-full border border-border bg-surface-alt"></span>关闭</span>
-          <span class="ml-auto text-muted text-xs font-body">本层 {{ floor.devices.length }} 台设备</span>
-        </div>
       </section>
 
-      <!-- 编辑态：渲染/材质面板（画布本身即 3D，不再并排第二块预览） -->
-      <section v-if="editMode" class="hidden lg:flex w-[22rem] shrink-0 flex-col min-h-0 border-l border-border">
-        <!-- 渲染/材质面板 -->
-        <div class="flex-1 min-h-0 border-border bg-background/50 p-3 space-y-4 overflow-y-auto overscroll-contain" @focusin.capture="pushHistory">
-          <!-- 光照 / 阴影 -->
+      <!-- 编辑检查器：添加 / 属性 / 渲染（右侧 dock，可收起把画布放到最大） -->
+      <aside v-if="editMode && !dockCollapsed" class="hidden lg:flex w-[21rem] xl:w-[22.5rem] shrink-0 flex-col min-h-0 border-l border-border bg-surface/30">
+        <div class="flex items-center gap-1 border-b border-border px-2 py-2">
+          <div class="flex flex-1 gap-0.5 rounded-lg bg-surface-alt p-0.5" role="tablist" aria-label="编辑面板">
+            <button
+              v-for="t in DOCK_TABS" :key="t.key" type="button"
+              class="flex-1 flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              :class="dockTab === t.key ? 'bg-background text-primary shadow-sm' : 'text-muted hover:text-on-surface'"
+              role="tab" :aria-selected="dockTab === t.key" @click="dockTab = t.key"
+            >
+              <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ t.icon }}</span>{{ t.name }}
+            </button>
+          </div>
+          <button
+            type="button"
+            class="flex items-center justify-center w-7 h-7 rounded-md text-muted hover:text-on-surface hover:bg-surface-alt transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            title="收起面板（放大画布）" aria-label="收起面板" @click="dockCollapsed = true"
+          >
+            <span class="material-symbols-outlined text-base" aria-hidden="true">right_panel_close</span>
+          </button>
+        </div>
+
+        <!-- 添加：设备 / 家具 -->
+        <div v-if="dockTab === 'add'" class="flex flex-1 min-h-0 flex-col p-3">
+          <div class="flex rounded-lg border border-border overflow-hidden mb-3" role="tablist" aria-label="添加类型">
+            <button
+              class="flex-1 py-1.5 text-xs font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              :class="paletteTab === 'device' ? 'bg-primary text-on-primary' : 'bg-surface-alt text-muted hover:text-on-surface'"
+              role="tab" :aria-selected="paletteTab === 'device'" @click="paletteTab = 'device'"
+            >设备</button>
+            <button
+              class="flex-1 py-1.5 text-xs font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              :class="paletteTab === 'furniture' ? 'bg-primary text-on-primary' : 'bg-surface-alt text-muted hover:text-on-surface'"
+              role="tab" :aria-selected="paletteTab === 'furniture'" @click="paletteTab = 'furniture'"
+            >家具</button>
+          </div>
+          <DevicePalette v-if="paletteTab === 'device'" class="flex-1 min-h-0" @drag-start="onPaletteDragStart" @add="onPaletteAdd" />
+          <FurniturePalette v-else class="flex-1 min-h-0" @drag-start="onFurnitureDragStart" @add="onFurnitureAdd" />
+        </div>
+
+        <!-- 对象管理器：按类型列出当前楼层全部对象（单击选中 / 双击聚焦 / 行尾删除） -->
+        <div v-else-if="dockTab === 'tree'" class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
+          <p v-if="!treeGroups.length" class="rounded-xl border border-dashed border-border bg-surface-alt/30 px-3 py-5 text-center text-[11px] leading-relaxed font-body text-muted">
+            当前楼层还没有对象，先从「添加」页放入家具或设备
+          </p>
+          <section v-for="g in treeGroups" :key="g.key" class="mb-1.5">
+            <header class="flex items-center gap-1.5 px-1.5 py-1">
+              <span class="material-symbols-outlined text-sm text-muted" aria-hidden="true">{{ g.icon }}</span>
+              <h2 class="min-w-0 flex-1 truncate text-[11px] font-body font-semibold text-on-surface">{{ g.label }}</h2>
+              <span class="shrink-0 rounded-full bg-surface-alt px-1.5 py-0.5 text-[10px] font-body tabular-nums text-muted">{{ g.rows.length }}</span>
+            </header>
+            <div
+              v-for="row in g.rows" :key="row.key"
+              class="group flex items-center gap-0.5 rounded-lg pr-1 transition-colors"
+              :class="selectedKey === row.key ? 'bg-primary/12' : 'hover:bg-surface-alt'"
+            >
+              <button
+                type="button"
+                class="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-2 text-left rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                :class="selectedKey === row.key ? 'text-primary' : 'text-muted hover:text-on-surface'"
+                :aria-pressed="selectedKey === row.key"
+                title="单击选中 · 双击聚焦" @click="selectTreeRow(row.key)" @dblclick="focusTreeRow(row.key)"
+              >
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ row.icon }}</span>
+                <span class="min-w-0 flex-1 truncate text-[11px] font-body">{{ row.name }}</span>
+                <span class="shrink-0 text-[10px] tabular-nums text-faint">{{ row.meta }}</span>
+              </button>
+              <button
+                type="button"
+                class="flex shrink-0 items-center justify-center w-6 h-6 rounded-md text-faint opacity-0 transition-opacity hover:text-error group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                :aria-label="'删除 ' + row.name" title="删除" @click="deleteTreeRow(row.key)"
+              >
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- 属性：选中项 + 场景 / 画布 -->
+        <div v-else-if="dockTab === 'props'" class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-3" @focusin.capture="pushHistory">
+          <p v-if="!selectionLabel" class="rounded-xl border border-dashed border-border bg-surface-alt/30 px-3 py-5 text-center text-[11px] leading-relaxed font-body text-muted">
+            单击画布中的家具 / 墙体 / 房间 / 灯光，即可在此精调尺寸、材质与动作
+          </p>
+
+          <!-- 选中家具 -->
+          <section v-if="selectedFurniture" class="rounded-xl border border-border/80 bg-surface-alt/40 p-3">
+            <header class="flex items-center gap-1.5 mb-2.5">
+              <span class="material-symbols-outlined text-sm text-primary" aria-hidden="true">{{ selectedFurniture.icon || 'chair' }}</span>
+              <h2 class="min-w-0 flex-1 truncate text-xs font-body font-semibold text-on-surface">家具 · {{ selectedFurniture.name }}</h2>
+              <button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-error transition-colors" title="删除家具" aria-label="删除家具" @click="deleteSelectedFurniture">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
+              </button>
+            </header>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">位置</span>
+                <label class="flex items-center gap-1">
+                  <span class="text-[10px] text-faint">X</span>
+                  <input v-model.number="selectedFurniture.x" type="number" min="0" :max="doc.canvas.w" step="1"
+                    class="w-14 px-1.5 py-0.5 rounded-md border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                    aria-label="家具 X 坐标（厘米）" />
+                </label>
+                <label class="flex items-center gap-1">
+                  <span class="text-[10px] text-faint">Y</span>
+                  <input v-model.number="selectedFurniture.y" type="number" min="0" :max="doc.canvas.h" step="1"
+                    class="w-14 px-1.5 py-0.5 rounded-md border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                    aria-label="家具 Y 坐标（厘米）" />
+                </label>
+                <span class="ml-auto text-[10px] text-faint">cm</span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">旋转</span>
+                <button type="button" class="flex items-center justify-center w-6 h-6 shrink-0 rounded-md border border-border bg-surface-alt text-muted hover:text-primary transition-colors" title="逆时针旋转 45°" aria-label="逆时针旋转 45°" @click="rotateFurniture(-45)">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_left</span>
+                </button>
+                <button type="button" class="flex items-center justify-center w-6 h-6 shrink-0 rounded-md border border-border bg-surface-alt text-muted hover:text-primary transition-colors" title="顺时针旋转 45°" aria-label="顺时针旋转 45°" @click="rotateFurniture(45)">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_right</span>
+                </button>
+                <input v-model.number="selectedFurniture.rotation" type="range" min="0" max="359" step="1" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'旋转角度 ' + Math.round(selectedFurniture.rotation || 0) + ' 度'" />
+                <span class="w-9 shrink-0 text-right tabular-nums">{{ Math.round(selectedFurniture.rotation || 0) }}°</span>
+              </div>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">宽</span>
+                <input v-model.number="selectedFurniture.w" type="range" min="20" max="300" step="5" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'家具宽度 ' + selectedFurniture.w" />
+                <span class="w-9 shrink-0 text-right tabular-nums">{{ selectedFurniture.w }}</span>
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">深</span>
+                <input v-model.number="selectedFurniture.d" type="range" min="20" max="300" step="5" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'家具深度 ' + selectedFurniture.d" />
+                <span class="w-9 shrink-0 text-right tabular-nums">{{ selectedFurniture.d }}</span>
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">离地</span>
+                <input v-model.number="selectedFurniture.elev" type="range" min="0" max="300" step="1" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'离地高度 ' + (selectedFurniture.elev || 0) + ' 厘米'" />
+                <span class="w-11 shrink-0 text-right tabular-nums">{{ selectedFurniture.elev || 0 }}cm</span>
+              </label>
+              <div class="flex items-center gap-1 pl-[3.25rem]">
+                <button v-for="p in ELEV_PRESETS" :key="p.value" type="button"
+                  class="px-1.5 py-0.5 rounded-md border text-[10px] font-body transition-colors"
+                  :class="(selectedFurniture.elev || 0) === p.value ? 'border-primary/50 bg-primary/10 text-primary' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
+                  @click="selectedFurniture.elev = p.value">{{ p.label }}</button>
+              </div>
+            </div>
+
+            <div class="mt-3 pt-3 border-t border-border/60 space-y-1.5">
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">颜色</span>
+                <input v-model="selectedFurniture.color" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="家具颜色" />
+                <span class="ml-auto text-[10px] tabular-nums text-faint">{{ selectedFurniture.w }}×{{ selectedFurniture.d }} cm</span>
+              </div>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">材质</span>
+                <UiSelect v-model="selectedFurniture.texture" :options="furnitureTextureOptions" class="flex-1 min-w-0" aria-label="纹理预设" />
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">金属度</span>
+                <input v-model.number="selectedFurniture.metalness" type="range" min="0" max="1" step="0.01" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'金属度 ' + selectedFurniture.metalness" />
+                <span class="w-8 shrink-0 text-right tabular-nums">{{ selectedFurniture.metalness.toFixed(2) }}</span>
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">粗糙度</span>
+                <input v-model.number="selectedFurniture.roughness" type="range" min="0" max="1" step="0.01" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'粗糙度 ' + selectedFurniture.roughness" />
+                <span class="w-8 shrink-0 text-right tabular-nums">{{ selectedFurniture.roughness.toFixed(2) }}</span>
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">动作</span>
+                <UiSelect v-model="selectedFurniture.animation" :options="animationOptions" class="flex-1 min-w-0" aria-label="模型动作预设" />
+              </label>
+              <p class="text-[10px] leading-relaxed text-muted">动作随户型保存；点画布右上角播放按钮预览。</p>
+            </div>
+
+            <!-- 分部位材质：3D 预览回传可用部位，逐部位覆盖纹理与颜色 -->
+            <div v-if="selectedFurnitureParts.length" class="mt-3 pt-3 border-t border-border/60">
+              <div class="flex items-center justify-between">
+                <p class="text-[11px] font-body font-medium text-on-surface">分部位材质</p>
+                <button v-if="hasFurniturePartOverrides" type="button" class="text-[10px] font-body text-muted hover:text-on-surface transition-colors" @click="resetFurnitureParts">全部复位</button>
+              </div>
+              <div v-for="p in selectedFurnitureParts" :key="p.key" class="flex items-center gap-1.5 mt-1.5">
+                <span class="w-14 shrink-0 truncate text-[11px] font-body text-muted" :title="p.label">{{ p.label }}</span>
+                <UiSelect :model-value="furniturePartTexture(p.key)" :options="furnitureTextureOptions" class="flex-1 min-w-0" :aria-label="p.label + ' 材质'" @update:model-value="setFurniturePartTexture(p.key, $event)" />
+                <input :value="furniturePartColor(p.key)" type="color" class="w-7 h-6 shrink-0 rounded cursor-pointer"
+                  :aria-label="p.label + ' 颜色'" @input="setFurniturePartColor(p.key, $event.target.value)" />
+                <button type="button" class="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-faint hover:text-on-surface transition-colors"
+                  :title="'复位 ' + p.label" :aria-label="'复位 ' + p.label" @click="resetFurniturePart(p.key)">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">restart_alt</span>
+                </button>
+              </div>
+              <p class="text-[10px] leading-relaxed text-muted mt-1.5">「默认设计材质」表示该部位沿用整体材质。</p>
+            </div>
+
+            <!-- 外部模型路径（高级） -->
+            <details v-if="selectedFurniture.model" class="mt-3 border-t border-border/60 pt-2">
+              <summary class="cursor-pointer select-none text-[11px] font-body text-muted">外部模型路径</summary>
+              <div class="mt-2 space-y-1.5">
+                <label v-if="selectedFurniture.model.gltf !== undefined" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">glTF</span>
+                  <input v-model="selectedFurniture.model.gltf" type="text" class="flex-1 min-w-0 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/custom/model.gltf" aria-label="glTF 模型路径" />
+                </label>
+                <label v-else class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">OBJ</span>
+                  <input v-model="selectedFurniture.model.obj" type="text" class="flex-1 min-w-0 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/custom/model.obj" aria-label="OBJ 模型路径" />
+                </label>
+                <label v-if="selectedFurniture.model.mtl" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">MTL</span>
+                  <input v-model="selectedFurniture.model.mtl" type="text" class="flex-1 min-w-0 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/…/x.mtl" aria-label="MTL 材质路径" />
+                </label>
+              </div>
+            </details>
+          </section>
+
+          <!-- 选中墙体 -->
+          <section v-if="selectedWall" class="rounded-xl border border-border/80 bg-surface-alt/40 p-3">
+            <header class="flex items-center gap-1.5 mb-2.5">
+              <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">square_foot</span>
+              <h2 class="min-w-0 flex-1 truncate text-xs font-body font-semibold text-on-surface">墙体</h2>
+              <button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-error transition-colors" title="删除墙体" aria-label="删除墙体" @click="deleteSelectedWall">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
+              </button>
+            </header>
+            <div class="space-y-1.5">
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">墙高</span>
+                <input v-model.number="selectedWall.h" type="range" min="1.5" max="5" step="0.05" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'墙高 ' + (selectedWall.h || 2.8).toFixed(2) + ' 米'" />
+                <span class="w-11 shrink-0 text-right tabular-nums">{{ (selectedWall.h || 2.8).toFixed(2) }}m</span>
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">墙厚</span>
+                <input v-model.number="selectedWall.t" type="range" min="0.04" max="0.4" step="0.01" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'墙厚 ' + ((selectedWall.t || 0.12) * 100).toFixed(0) + ' 厘米'" />
+                <span class="w-11 shrink-0 text-right tabular-nums">{{ ((selectedWall.t || 0.12) * 100).toFixed(0) }}cm</span>
+              </label>
+              <!-- 尺寸输入：末段长度/角度（两点墙即整面墙），改动只移动末端点 -->
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted pt-1">
+                <span class="w-11 shrink-0">段长</span>
+                <input :value="(wallSeg.lenCm / 100).toFixed(2)" type="number" min="0.1" max="50" step="0.01"
+                  class="w-20 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="末段长度（米）" @change="setWallSegLen(Number($event.target.value) * 100)" />
+                <span class="text-[10px] text-faint">m</span>
+                <span class="ml-auto text-[10px] text-faint tabular-nums">总长 {{ (wallTotal / 100).toFixed(2) }} m</span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">末段角</span>
+                <input :value="wallSeg.angle" type="number" min="0" max="359" step="1"
+                  class="w-20 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="末段角度（度，0 度向右，顺时针）" @change="setWallSegAngle($event.target.value)" />
+                <span class="text-[10px] text-faint">°</span>
+                <span class="ml-auto text-[10px] text-faint">{{ (selectedWall.pts || []).length - 1 }} 段</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 选中房间 -->
+          <section v-if="selectedRoom" class="rounded-xl border border-border/80 bg-surface-alt/40 p-3">
+            <header class="flex items-center gap-1.5 mb-2.5">
+              <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">door_front</span>
+              <h2 class="min-w-0 flex-1 truncate text-xs font-body font-semibold text-on-surface">房间 · {{ selectedRoom.name }}</h2>
+              <button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-error transition-colors" title="删除房间" aria-label="删除房间" @click="deleteSelectedRoom">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
+              </button>
+            </header>
+            <div class="space-y-1.5">
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">名称</span>
+                <input v-model="selectedRoom.name" type="text" class="flex-1 min-w-0 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="房间名称" />
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">标记色</span>
+                <input v-model="selectedRoom.color" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="房间标记颜色" />
+                <span class="ml-auto text-[10px] text-faint">用于房间底板着色</span>
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">地板色</span>
+                <input v-model="selectedRoom.floorColor" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="房间地板颜色" />
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">地板</span>
+                <UiSelect v-model="selectedRoom.floorTexture" :options="floorTextureOptions" class="flex-1 min-w-0" aria-label="房间地板材质" />
+              </label>
+              <div class="flex items-center gap-1.5 pl-[3.25rem]">
+                <button type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-[11px] font-body text-muted hover:text-primary hover:border-primary/40 transition-colors" title="从墙自动生成房间轮廓" @click="fillRoomFromWalls">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">auto_fix_high</span>墙填充
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 选中灯光 -->
+          <section v-if="selectedLight" class="rounded-xl border border-border/80 bg-surface-alt/40 p-3">
+            <header class="flex items-center gap-1.5 mb-2.5">
+              <span class="material-symbols-outlined text-sm text-amber-500" aria-hidden="true">lightbulb</span>
+              <h2 class="min-w-0 flex-1 truncate text-xs font-body font-semibold text-on-surface">灯光</h2>
+              <button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-error transition-colors" title="删除灯光" aria-label="删除灯光" @click="deleteSelectedLight">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
+              </button>
+            </header>
+            <div class="space-y-1.5">
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">位置</span>
+                <label class="flex items-center gap-1">
+                  <span class="text-[10px] text-faint">X</span>
+                  <input v-model.number="selectedLight.x" type="number" min="0" :max="doc.canvas.w" step="1"
+                    class="w-14 px-1.5 py-0.5 rounded-md border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                    aria-label="灯光 X 坐标（厘米）" />
+                </label>
+                <label class="flex items-center gap-1">
+                  <span class="text-[10px] text-faint">Y</span>
+                  <input v-model.number="selectedLight.y" type="number" min="0" :max="doc.canvas.h" step="1"
+                    class="w-14 px-1.5 py-0.5 rounded-md border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                    aria-label="灯光 Y 坐标（厘米）" />
+                </label>
+                <span class="ml-auto text-[10px] text-faint">cm</span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">类型</span>
+                <UiSelect v-model="selectedLight.type" :options="lightTypeOptions" class="flex-1 min-w-0" aria-label="灯光类型" />
+                <input v-model="selectedLight.color" type="color" class="w-7 h-6 shrink-0 rounded cursor-pointer" aria-label="灯光颜色" />
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">关联实体</span>
+                <UiSelect v-model="selectedLight.entityId" :options="lightEntityOptions" class="flex-1 min-w-0" aria-label="关联 Home Assistant 灯实体" />
+                <button v-if="selectedLight.entityId" type="button" class="shrink-0 flex items-center justify-center w-6 h-6 rounded-md border border-border bg-surface-alt text-muted hover:text-primary transition-colors" title="切换关联的 HA 灯" aria-label="切换关联的 HA 灯" @click="toggleLightEntity(selectedLight)">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">power_settings_new</span>
+                </button>
+              </div>
+              <p v-if="selectedLight.entityId" class="pl-[3.25rem] text-[10px] font-body" :class="selectedLightEntity && isOn(selectedLightEntity) ? 'text-primary' : 'text-muted'">
+                HA {{ selectedLightEntity ? (isOn(selectedLightEntity) ? '开启' : '关闭') : '等待状态' }}
+              </p>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">亮度</span>
+                <input v-model.number="selectedLight.intensity" type="range" min="0.2" max="2.5" step="0.05" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'灯光亮度 ' + selectedLight.intensity.toFixed(2)" />
+                <span class="w-8 shrink-0 text-right tabular-nums">{{ selectedLight.intensity.toFixed(1) }}</span>
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">范围</span>
+                <input v-model.number="selectedLight.range" type="range" min="2" max="12" step="0.5" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'灯光范围 ' + selectedLight.range.toFixed(1) + ' 米'" />
+                <span class="w-9 shrink-0 text-right tabular-nums">{{ selectedLight.range.toFixed(1) }}m</span>
+              </label>
+              <template v-if="selectedLight.type === 'strip'">
+                <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">长度</span>
+                  <input v-model.number="selectedLight.length" type="range" min="1" max="12" step="0.25" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'灯带长度 ' + selectedLight.length.toFixed(1) + ' 米'" />
+                  <span class="w-8 shrink-0 text-right tabular-nums">{{ selectedLight.length.toFixed(1) }}m</span>
+                </label>
+                <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">方向</span>
+                  <input v-model.number="selectedLight.rotation" type="range" min="0" max="180" step="5" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'灯带方向 ' + selectedLight.rotation + ' 度'" />
+                  <span class="w-8 shrink-0 text-right tabular-nums">{{ selectedLight.rotation }}°</span>
+                </label>
+              </template>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">高度</span>
+                <input v-model.number="selectedLight.height" type="range" min="1.8" max="3.8" step="0.1" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'灯光高度 ' + selectedLight.height.toFixed(1) + ' 米'" />
+                <span class="w-9 shrink-0 text-right tabular-nums">{{ selectedLight.height.toFixed(1) }}m</span>
+              </label>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted cursor-pointer">
+                <input v-model="selectedLight.enabled" type="checkbox" class="accent-primary" aria-label="启用灯光" />
+                <span>参与渲染</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- 场景：地面与墙面（实时生效） -->
+          <details class="rounded-xl border border-border/80 bg-surface-alt/40 px-3 py-2" open>
+            <summary class="cursor-pointer select-none flex items-center gap-1.5 text-[11px] font-body font-semibold text-on-surface">
+              <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">texture</span>地面与墙面
+            </summary>
+            <div class="mt-2.5 space-y-1.5">
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">地面</span>
+                <input v-model="floor.floorColor" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="地板颜色" />
+                <UiSelect v-model="floor.floorTexture" :options="floorTextureOptions" class="flex-1 min-w-0" aria-label="地板纹理" />
+              </div>
+              <div class="flex items-center gap-1 pl-[3.25rem]">
+                <button type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-[11px] font-body text-muted hover:text-primary hover:border-primary/40 transition-colors" title="重新绘制地板轮廓" @click="tool = 'floor'">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">draw</span>重画地面
+                </button>
+                <button v-if="floor.floorPoly" type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-[11px] font-body text-muted hover:text-error hover:border-error/40 transition-colors" title="删除地板" @click="floor.floorPoly = null; selectedFloorId = ''">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>删除
+                </button>
+              </div>
+              <div v-if="floor.floorPoly && floor.floorPoly.length >= 3" class="flex items-center gap-1.5 text-[11px] font-body text-muted pt-1">
+                <span class="w-11 shrink-0">面积</span>
+                <input :value="floorDims.area" type="number" min="0.2" max="2000" step="0.1"
+                  class="w-20 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="地板面积（平方米），按比例缩放轮廓" @change="setFloorArea($event.target.value)" />
+                <span class="text-[10px] text-faint">㎡</span>
+                <span class="ml-auto text-[10px] text-faint tabular-nums">周长 {{ floorDims.perimeter.toFixed(2) }} m</span>
+              </div>
+              <div v-if="floor.floorPoly && floor.floorPoly.length >= 3" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">外框</span>
+                <span class="tabular-nums">{{ floorDims.w.toFixed(2) }} × {{ floorDims.d.toFixed(2) }} m</span>
+                <span class="ml-auto text-[10px] text-faint">{{ floor.floorPoly.length }} 个顶点</span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted pt-1">
+                <span class="w-11 shrink-0">墙面</span>
+                <input v-model="floor.wallColor" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="墙面颜色" />
+                <UiSelect v-model="floor.wallTexture" :options="wallTextureOptions" class="flex-1 min-w-0" aria-label="墙面材质" />
+              </div>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">透明</span>
+                <input v-model.number="floor.wallOpacity" type="range" min="0.08" max="1" step="0.02" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'墙体不透明度 ' + Math.round(floor.wallOpacity * 100) + '%'" />
+                <span class="w-8 shrink-0 text-right tabular-nums">{{ Math.round(floor.wallOpacity * 100) }}%</span>
+              </label>
+            </div>
+          </details>
+
+          <!-- 画布尺寸 -->
+          <details class="rounded-xl border border-border/80 bg-surface-alt/40 px-3 py-2">
+            <summary class="cursor-pointer select-none flex items-center gap-1.5 text-[11px] font-body font-semibold text-on-surface">
+              <span class="material-symbols-outlined text-sm text-muted" aria-hidden="true">aspect_ratio</span>画布尺寸
+            </summary>
+            <div class="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-body text-muted">
+              <label class="flex items-center gap-1">
+                <span>宽</span>
+                <input v-model.number="doc.canvas.w" type="number" min="400" max="4000" step="10" class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="画布宽度" />
+              </label>
+              <label class="flex items-center gap-1">
+                <span>高</span>
+                <input v-model.number="doc.canvas.h" type="number" min="300" max="3000" step="10" class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="画布高度" />
+              </label>
+              <label class="flex items-center gap-1">
+                <span>网格</span>
+                <input v-model.number="doc.canvas.grid" type="number" min="5" max="100" step="5" class="w-14 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="网格大小" />
+              </label>
+            </div>
+          </details>
+        </div>
+
+        <!-- 渲染：光照 / 阴影 -->
+        <div v-else class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3" @focusin.capture="pushHistory">
           <fieldset>
             <legend class="flex items-center gap-1.5 text-xs font-body font-semibold text-on-surface mb-2">
               <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">light_mode</span>渲染设置
@@ -392,151 +678,46 @@
               </label>
             </details>
           </fieldset>
-
-          <!-- 选中家具的材质设置 -->
-          <fieldset v-if="selectedFurniture">
-            <legend class="flex items-center gap-1.5 text-xs font-body font-semibold text-on-surface mb-2">
-              <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">palette</span>家具材质 · {{ selectedFurniture.name }}
-            </legend>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-              <span class="w-11">颜色</span>
-              <input v-model="selectedFurniture.color" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="家具颜色" />
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">离地</span>
-              <input v-model.number="selectedFurniture.elev" type="range" min="0" max="300" step="1" class="flex-1 accent-primary cursor-pointer" :aria-label="'离地高度 ' + (selectedFurniture.elev || 0) + ' 厘米'" />
-              <span class="w-11 text-right tabular-nums">{{ selectedFurniture.elev || 0 }}cm</span>
-            </label>
-            <div class="flex items-center gap-1 mt-1">
-              <button v-for="p in ELEV_PRESETS" :key="p.value" type="button"
-                class="px-1.5 py-0.5 rounded-md border border-border bg-surface-alt text-[10px] font-body text-muted hover:text-on-surface hover:border-primary/40 transition-colors"
-                :class="(selectedFurniture.elev || 0) === p.value ? 'border-primary/50 text-primary' : ''"
-                @click="selectedFurniture.elev = p.value">{{ p.label }}</button>
-            </div>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">旋转</span>
-              <input v-model.number="selectedFurniture.rotation" type="range" min="0" max="359" step="1" class="flex-1 accent-primary cursor-pointer" :aria-label="'旋转角度 ' + Math.round(selectedFurniture.rotation || 0) + ' 度'" />
-              <span class="w-9 text-right tabular-nums">{{ Math.round(selectedFurniture.rotation || 0) }}°</span>
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">金属度</span>
-              <input v-model.number="selectedFurniture.metalness" type="range" min="0" max="1" step="0.01" class="flex-1 accent-primary cursor-pointer" :aria-label="'金属度 ' + selectedFurniture.metalness" />
-              <span class="w-8 tabular-nums">{{ selectedFurniture.metalness.toFixed(2) }}</span>
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">粗糙度</span>
-              <input v-model.number="selectedFurniture.roughness" type="range" min="0" max="1" step="0.01" class="flex-1 accent-primary cursor-pointer" :aria-label="'粗糙度 ' + selectedFurniture.roughness" />
-              <span class="w-8 tabular-nums">{{ selectedFurniture.roughness.toFixed(2) }}</span>
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">材质</span>
-              <UiSelect v-model="selectedFurniture.texture" :options="furnitureTextureOptions" class="flex-1" aria-label="纹理预设" />
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-2">
-              <span class="w-11">模型动作</span>
-              <UiSelect v-model="selectedFurniture.animation" :options="animationOptions" class="flex-1" aria-label="模型动作预设" />
-            </label>
-            <p class="text-[11px] leading-relaxed text-muted mt-1.5">动作会随户型保存；点击画布右上角的播放按钮查看。选中家具后可拖动上方圆环旋转，或在此精调角度。</p>
-            <!-- 分部位材质：3D 预览回传可用部位（手作模型按部件、外部模型按网格），逐部位覆盖纹理与颜色 -->
-            <div v-if="selectedFurnitureParts.length" class="mt-2 rounded-lg bg-surface-alt/60 px-2.5 py-2">
-              <div class="flex items-center justify-between">
-                <p class="text-[11px] font-body font-medium text-on-surface">分部位材质</p>
-                <button v-if="hasFurniturePartOverrides" type="button" class="text-[10px] font-body text-muted hover:text-on-surface transition-colors" @click="resetFurnitureParts">全部复位</button>
-              </div>
-              <div v-for="p in selectedFurnitureParts" :key="p.key" class="flex items-center gap-1.5 mt-1.5">
-                <span class="w-16 shrink-0 truncate text-[11px] font-body text-muted" :title="p.label">{{ p.label }}</span>
-                <UiSelect :model-value="furniturePartTexture(p.key)" :options="furnitureTextureOptions" class="flex-1 min-w-0" :aria-label="p.label + ' 材质'" @update:model-value="setFurniturePartTexture(p.key, $event)" />
-                <input :value="furniturePartColor(p.key)" type="color" class="w-7 h-6 shrink-0 rounded cursor-pointer"
-                  :aria-label="p.label + ' 颜色'" @input="setFurniturePartColor(p.key, $event.target.value)" />
-                <button type="button" class="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-faint hover:text-on-surface transition-colors"
-                  :title="'复位 ' + p.label" :aria-label="'复位 ' + p.label" @click="resetFurniturePart(p.key)">
-                  <span class="material-symbols-outlined text-sm" aria-hidden="true">restart_alt</span>
-                </button>
-              </div>
-              <p class="text-[10px] leading-relaxed text-muted mt-1.5">「默认设计材质」表示该部位沿用整体材质。</p>
-            </div>
-            <p class="text-[10px] leading-relaxed text-muted mt-2">目录家具优先使用随包材质模型；其他类型使用手作模型。可替换 glTF 或 OBJ 路径。</p>
-            <div v-if="selectedFurniture.model" class="mt-1 space-y-1.5">
-              <label v-if="selectedFurniture.model.gltf !== undefined" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-                <span class="w-11">glTF 模型</span>
-                <input v-model="selectedFurniture.model.gltf" type="text" class="flex-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/custom/model.gltf" aria-label="glTF 模型路径" />
-              </label>
-              <label v-else class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-                <span class="w-11">OBJ 覆盖</span>
-                <input v-model="selectedFurniture.model.obj" type="text" class="flex-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/custom/model.obj" aria-label="OBJ 模型路径" />
-              </label>
-              <label v-if="selectedFurniture.model.mtl" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-                <span class="w-11">MTL</span>
-                <input v-model="selectedFurniture.model.mtl" type="text" class="flex-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/…/x.mtl" aria-label="MTL 材质路径" />
-              </label>
-            </div>
-          </fieldset>
-          <!-- 选中房间的材质设置（房间地板独立铺装） -->
-          <fieldset v-if="selectedRoom">
-            <legend class="flex items-center gap-1.5 text-xs font-body font-semibold text-on-surface mb-2">
-              <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">door_front</span>房间材质 · {{ selectedRoom.name }}
-            </legend>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-              <span class="w-11">名称</span>
-              <input v-model="selectedRoom.name" type="text" class="flex-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="房间名称" />
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">地板色</span>
-              <input v-model="selectedRoom.floorColor" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="房间地板颜色" />
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">地板</span>
-              <UiSelect v-model="selectedRoom.floorTexture" :options="floorTextureOptions" class="flex-1" aria-label="房间地板材质" />
-            </label>
-          </fieldset>
         </div>
-      </section>
-      <section class="hidden lg:flex lg:w-2/5 xl:w-[36%] flex-col border-l border-border min-h-0 bg-background/20">
-        <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4">
-          <template v-if="!editMode">
-            <div class="flex items-center justify-between mb-3">
-              <div class="min-w-0">
-                <h2 class="font-headline text-lg font-bold text-on-background truncate">{{ floor.name }} · 设备</h2>
-                <p class="text-muted text-xs font-body mt-0.5">{{ rows.length ? `${rows.length} 台设备` : '编辑模式下拖入设备' }}</p>
-              </div>
-            </div>
-            <template v-if="rows.length">
-              <div v-for="g in panelGroups" :key="g.label" class="mb-4">
-                <div class="flex items-center gap-2 mb-2">
-                  <div class="w-1 h-4 rounded-full bg-primary/70"></div>
-                  <h2 class="font-body text-sm font-semibold text-on-surface truncate">{{ g.label }}</h2>
-                  <span class="ml-auto text-[10px] font-body text-muted bg-surface-alt px-2 py-0.5 rounded-full border border-border">{{ g.rows.length }}</span>
-                </div>
-                <ControlRow
-                  v-for="row in g.rows" :key="row.id"
-                  :device="row" :model-value="row.on"
-                  @update:model-value="onRowToggle(row, $event)"
-                />
-              </div>
-            </template>
-            <p v-else class="text-muted text-xs font-body py-6 text-center">
-              本楼层还没有放置设备<template v-if="canEdit">，点上方「编辑」开始布置</template>
-            </p>
-          </template>
+      </aside>
 
-          <!-- 编辑态：设备 / 家具拖放面板 -->
-          <template v-else>
-            <h2 class="font-headline text-lg font-bold text-on-background mb-2">添加</h2>
-            <div class="flex rounded-lg border border-border overflow-hidden mb-3" role="tablist" aria-label="添加类型">
-              <button
-                class="flex-1 py-1.5 text-xs font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                :class="paletteTab === 'device' ? 'bg-primary text-on-primary' : 'bg-surface-alt text-muted hover:text-on-surface'"
-                role="tab" :aria-selected="paletteTab === 'device'" @click="paletteTab = 'device'"
-              >设备</button>
-              <button
-                class="flex-1 py-1.5 text-xs font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                :class="paletteTab === 'furniture' ? 'bg-primary text-on-primary' : 'bg-surface-alt text-muted hover:text-on-surface'"
-                role="tab" :aria-selected="paletteTab === 'furniture'" @click="paletteTab = 'furniture'"
-              >家具</button>
+      <!-- 面板收起后的展开把手 -->
+      <button
+        v-if="editMode && dockCollapsed"
+        type="button"
+        class="hidden lg:flex w-9 shrink-0 flex-col items-center justify-center gap-1 border-l border-border bg-surface/40 text-muted hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        title="展开编辑面板" aria-label="展开编辑面板" @click="dockCollapsed = false"
+      >
+        <span class="material-symbols-outlined text-base" aria-hidden="true">left_panel_open</span>
+        <span class="text-[10px] font-body [writing-mode:vertical-rl]">面板</span>
+      </button>
+
+      <!-- 查看态：设备控制面板 -->
+      <section v-if="!editMode" class="hidden lg:flex w-[21rem] xl:w-[23rem] shrink-0 flex-col border-l border-border min-h-0 bg-background/20">
+        <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4">
+          <div class="flex items-center justify-between mb-3">
+            <div class="min-w-0">
+              <h2 class="font-headline text-lg font-bold text-on-background truncate">{{ floor.name }} · 设备</h2>
+              <p class="text-muted text-xs font-body mt-0.5">{{ rows.length ? `${rows.length} 台设备` : '编辑模式下拖入设备' }}</p>
             </div>
-            <DevicePalette v-if="paletteTab === 'device'" @drag-start="onPaletteDragStart" @add="onPaletteAdd" />
-            <FurniturePalette v-else @drag-start="onFurnitureDragStart" @add="onFurnitureAdd" />
+          </div>
+          <template v-if="rows.length">
+            <div v-for="g in panelGroups" :key="g.label" class="mb-4">
+              <div class="flex items-center gap-2 mb-2">
+                <div class="w-1 h-4 rounded-full bg-primary/70"></div>
+                <h2 class="font-body text-sm font-semibold text-on-surface truncate">{{ g.label }}</h2>
+                <span class="ml-auto text-[10px] font-body text-muted bg-surface-alt px-2 py-0.5 rounded-full border border-border">{{ g.rows.length }}</span>
+              </div>
+              <ControlRow
+                v-for="row in g.rows" :key="row.id"
+                :device="row" :model-value="row.on"
+                @update:model-value="onRowToggle(row, $event)"
+              />
+            </div>
           </template>
+          <p v-else class="text-muted text-xs font-body py-6 text-center">
+            本楼层还没有放置设备<template v-if="canEdit">，点上方「编辑」开始布置</template>
+          </p>
         </div>
       </section>
     </div>
@@ -677,6 +858,22 @@ const canvas3d = ref(null)
 const wallH = ref(2.8)                        // 画墙默认墙高（米）
 const wallT = ref(0.12)                       // 画墙默认墙厚（米）
 const paletteTab = ref('device')              // 编辑侧栏：device | furniture
+// 编辑检查器：add 添加 / tree 对象 / props 属性 / render 渲染；收起后画布铺满
+const DOCK_TABS = [
+  { key: 'add', name: '添加', icon: 'add_box' },
+  { key: 'tree', name: '对象', icon: 'account_tree' },
+  { key: 'props', name: '属性', icon: 'tune' },
+  { key: 'render', name: '渲染', icon: 'light_mode' },
+]
+const dockTab = ref('add')
+const dockCollapsed = ref(false)
+// 吸附开关（传给 3D 画布；快捷键 G 切换网格）
+const SNAP_TOGGLES = [
+  { key: 'grid', name: '网格', icon: 'grid_4x4', title: '网格吸附（G）' },
+  { key: 'endpoint', name: '端点', icon: 'center_focus_weak', title: '端点吸附' },
+  { key: 'angle', name: '角度', icon: 'architecture', title: '角度吸附（15° 步进）' },
+]
+const snaps = ref({ grid: true, endpoint: true, angle: true })
 const selectedFurnitureId = ref('')           // 编辑态选中家具
 const selectedLightId = ref('')                // 编辑态选中灯光
 const selectedWallId = ref('')                // 编辑态选中墙体
@@ -694,21 +891,22 @@ watch(floorIdx, () => { multiKeys.value = []; contextMenu.value = null })
 
 const toolHint = computed(() => {
   switch (tool.value) {
-    case 'wall': return '在地面单击落点画墙，回车 / 双击 / 点回起点结束'
-    case 'room': return '在地面单击落点围合房间，双击或点回起点闭合'
+    case 'wall': return '单击落点画墙（端点/角度/网格吸附），可输入长度回车落点，回车或双击结束'
+    case 'room': return '单击落点围合房间（自动吸附），双击或点回起点闭合'
     case 'door': return '单击墙面放置门'
     case 'window': return '单击墙面放置窗'
-    case 'floor': return '在地面单击落点画地板轮廓，双击或点回起点闭合'
+    case 'floor': return '单击落点画地板轮廓（自动吸附），双击或点回起点闭合'
     case 'light': return '单击地面放置灯光，选中后可调整亮度、范围与高度'
-    default: return '拖动家具/设备/墙体/房间移动，拖动家具上方圆环旋转；Shift 多选，右键更多操作'
+    default: return '拖动移动 · 拖 X/Z 箭头沿轴移动 · 方向键微调 · F 聚焦 · G 网格 · Q 取消'
   }
 })
 
 // 编辑提示可见性：光标悬停/停留在画布上才显示（悬浮式，见模板画布容器内的浮层）
 const hintVisible = ref(false)
 
-// 编辑能力门槛：粗指针（触屏）或窄屏禁用编辑
+// 编辑能力门槛：仅 Web 端桌面可编辑（APK 触屏 / 窄屏不出现编辑入口）
 function computeCanEdit() {
+  if (isApk) return false
   return !(window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768)
 }
 const canEdit = ref(computeCanEdit())
@@ -726,6 +924,10 @@ function toggleEdit() {
   tool.value = ''
   clearSelection()
   hintVisible.value = false               // 重置悬浮提示：下次进入编辑待光标悬停画布再显示
+  if (editMode.value) {                   // 进入编辑：展开检查器并回到「添加」页
+    dockTab.value = 'add'
+    dockCollapsed.value = false
+  }
 }
 
 // ================= 历史：撤销 / 重做（统一文档快照栈） =================
@@ -1033,6 +1235,87 @@ const selectedWall = computed(() => floor.value.walls.find((w) => w.id === selec
 const selectedLight = computed(() => floor.value.lights.find((light) => light.id === selectedLightId.value) || null)
 const selectedLightEntity = computed(() => selectedLight.value?.entityId ? entityStates[selectedLight.value.entityId] || null : null)
 const selectedFloor = computed(() => selectedFloorId.value ? floor.value : null)
+
+// 选中墙体的尺寸（最后一段；两点墙即整面墙），支持直接输入段长/角度
+const wallSeg = computed(() => {
+  const pts = selectedWall.value?.pts || []
+  if (pts.length < 2) return { lenCm: 0, angle: 0 }
+  const a = pts[pts.length - 2], b = pts[pts.length - 1]
+  let angle = Math.round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI)
+  if (angle < 0) angle += 360
+  return { lenCm: Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])), angle }
+})
+const wallTotal = computed(() => {
+  const pts = selectedWall.value?.pts || []
+  let total = 0
+  for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+  return Math.round(total)
+})
+// 只移动末端点：长度按当前方向延伸，角度绕前一点旋转
+function setWallSegLen(cm) {
+  const pts = selectedWall.value?.pts || []
+  if (pts.length < 2) return
+  pushHistory()
+  const a = pts[pts.length - 2], b = pts[pts.length - 1]
+  const angle = Math.atan2(b[1] - a[1], b[0] - a[0])
+  const len = clamp(Number(cm) || 0, 10, 5000)
+  pts[pts.length - 1] = [a[0] + Math.cos(angle) * len, a[1] + Math.sin(angle) * len]
+}
+function setWallSegAngle(deg) {
+  const pts = selectedWall.value?.pts || []
+  if (pts.length < 2) return
+  pushHistory()
+  const a = pts[pts.length - 2], b = pts[pts.length - 1]
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+  const angle = ((Number(deg) || 0) * Math.PI) / 180
+  pts[pts.length - 1] = [a[0] + Math.cos(angle) * len, a[1] + Math.sin(angle) * len]
+}
+
+// 地板轮廓尺寸：面积（㎡）/ 周长（m）/ 外框宽深（m），面积可输入按比例缩放
+const floorDims = computed(() => {
+  const poly = floor.value.floorPoly || []
+  if (poly.length < 3) return { area: 0, perimeter: 0, w: 0, d: 0 }
+  let twice = 0
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    twice += poly[j][0] * poly[i][1] - poly[i][0] * poly[j][1]
+  }
+  let perimeter = 0
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length]
+    perimeter += Math.hypot(b[0] - a[0], b[1] - a[1])
+  }
+  const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1])
+  return {
+    area: Math.round((Math.abs(twice) / 20000) * 100) / 100,
+    perimeter: perimeter / 100,
+    w: (Math.max(...xs) - Math.min(...xs)) / 100,
+    d: (Math.max(...ys) - Math.min(...ys)) / 100,
+  }
+})
+function setFloorArea(m2) {
+  const poly = floor.value.floorPoly || []
+  if (poly.length < 3) return
+  const current = floorDims.value.area
+  const target = Math.max(0.2, Number(m2) || 0)
+  if (!current || !target) return
+  const scale = Math.sqrt(target / current)
+  if (!isFinite(scale) || scale <= 0) return
+  pushHistory()
+  const cx = poly.reduce((s, q) => s + q[0], 0) / poly.length
+  const cy = poly.reduce((s, q) => s + q[1], 0) / poly.length
+  floor.value.floorPoly = poly.map((q) => [cx + (q[0] - cx) * scale, cy + (q[1] - cy) * scale])
+}
+
+// 绘制时的实时尺寸/吸附状态（由 3D 画布回传）
+const draftInfo = ref({ active: false, count: 0, segLen: 0, angle: 0, total: 0, snap: '', tool: '' })
+const draftLen = ref(1)
+function onDraftChange(info) { draftInfo.value = info || { active: false } }
+// 输入长度落点：沿当前指针方向（无指针时默认向右）延伸指定米数
+function commitDraftLen() {
+  const len = Number(draftLen.value)
+  if (!(len > 0)) return
+  canvas3d.value?.appendDraftSegment?.(len * 100)
+}
 const roomDetail = computed(() => {
   if (!selectedRoom.value) return ''
   const n = floor.value.devices.filter((d) => d.roomId === selectedRoom.value.id).length
@@ -1161,6 +1444,146 @@ function onPaletteAdd(reg) {
 // ================= 编辑：家具面板拖放 / 选中编辑 =================
 const furnitureDrag = ref(null)
 const selectedFurniture = computed(() => floor.value.furniture.find((f) => f.id === selectedFurnitureId.value) || null)
+
+// 画布左上浮层：当前选中对象名称/图标（点击跳到属性页）
+const selectionLabel = computed(() => {
+  if (!editMode.value || tool.value) return ''
+  if (selectedFurniture.value) return selectedFurniture.value.name
+  if (selectedRoom.value) return selectedRoom.value.name
+  if (selectedWall.value) return '墙体'
+  if (selectedLight.value) {
+    const label = lightTypeOptions.find((o) => o.value === selectedLight.value.type)?.label
+    return label ? '灯光 · ' + label : '灯光'
+  }
+  return ''
+})
+const selectionIcon = computed(() => {
+  if (selectedFurniture.value) return selectedFurniture.value.icon || 'chair'
+  if (selectedRoom.value) return 'door_front'
+  if (selectedWall.value) return 'square_foot'
+  if (selectedLight.value) return 'lightbulb'
+  return 'tune'
+})
+// 选中家具/墙体/房间/灯光时自动切到「属性」页；对象管理器打开时保持列表不跳转
+watch([selectedFurnitureId, selectedWallId, selectedRoomId, selectedLightId], ([f, w, r, l]) => {
+  if (!editMode.value || tool.value) return
+  if ((f || w || r || l) && dockTab.value !== 'tree') dockTab.value = 'props'
+})
+
+// ================= 对象管理器：当前楼层对象树 =================
+const ptPolyArea = (pts) => {
+  let a = 0
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]
+  return Math.abs(a / 2)
+}
+const ptPolyLen = (pts) => {
+  let p = 0
+  for (let i = 0; i + 1 < pts.length; i++) p += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+  return p
+}
+const selectedKey = computed(() => {
+  if (selectedFurnitureId.value) return `furniture:${selectedFurnitureId.value}`
+  if (selectedLightId.value) return `light:${selectedLightId.value}`
+  if (selectedId.value) return `device:${selectedId.value}`
+  if (selectedWallId.value) return `wall:${selectedWallId.value}`
+  if (selectedRoomId.value) return `room:${selectedRoomId.value}`
+  if (selectedFloorId.value) return `floor:${selectedFloorId.value}`
+  return ''
+})
+const treeGroups = computed(() => {
+  const f = floor.value
+  const nameOfDevice = (d) => items.value.find((it) => it.dev.id === d.id)?.name || '设备'
+  const groups = [
+    {
+      key: 'furniture', label: '家具', icon: 'chair',
+      rows: (f.furniture || []).map((fu) => ({
+        key: `furniture:${fu.id}`,
+        name: fu.name || '家具',
+        icon: fu.icon || 'chair',
+        meta: `${Math.round(fu.w || 0)}×${Math.round(fu.d || 0)}`,
+      })),
+    },
+    {
+      key: 'light', label: '灯光', icon: 'lightbulb',
+      rows: (f.lights || []).map((light, i) => ({
+        key: `light:${light.id}`,
+        name: light.name || `灯光 ${i + 1}`,
+        icon: 'lightbulb',
+        meta: `${Number(light.height || 2.6).toFixed(1)}m`,
+      })),
+    },
+    {
+      key: 'device', label: '设备', icon: 'sensors',
+      rows: (f.devices || []).map((d) => ({
+        key: `device:${d.id}`,
+        name: nameOfDevice(d),
+        icon: d.icon || 'sensors',
+        meta: '',
+      })),
+    },
+    {
+      key: 'wall', label: '墙体', icon: 'straighten',
+      rows: (f.walls || []).map((w, i) => ({
+        key: `wall:${w.id}`,
+        name: `墙体 ${i + 1}`,
+        icon: 'straighten',
+        meta: `${(ptPolyLen(w.pts || []) / 100).toFixed(2)}m`,
+      })),
+    },
+    {
+      key: 'room', label: '房间', icon: 'door_front',
+      rows: (f.rooms || []).map((r) => ({
+        key: `room:${r.id}`,
+        name: r.name || '房间',
+        icon: 'door_front',
+        meta: `${(ptPolyArea(r.poly || []) / 10000).toFixed(1)}㎡`,
+      })),
+    },
+    {
+      key: 'floor', label: '地板', icon: 'crop_free',
+      rows: f.floorPoly && f.floorPoly.length >= 3
+        ? [{ key: `floor:${f.id}`, name: '地板轮廓', icon: 'crop_free', meta: `${(ptPolyArea(f.floorPoly) / 10000).toFixed(1)}㎡` }]
+        : [],
+    },
+  ]
+  return groups.filter((g) => g.rows.length)
+})
+function selectTreeRow(key) {
+  multiKeys.value = []
+  clearSelection()
+  syncSingleFromKey(key)
+}
+function deleteTreeRow(key) {
+  clearSelection()
+  syncSingleFromKey(key)
+  deleteCurrentSelection()
+}
+// 对象在文档中的中心坐标（聚焦视角用）
+function objectCenter(key) {
+  const [t, id] = key.split(':')
+  const f = floor.value
+  if (t === 'furniture') { const o = f.furniture.find((x) => x.id === id); return o ? [o.x, o.y] : null }
+  if (t === 'light') { const o = f.lights.find((x) => x.id === id); return o ? [o.x, o.y] : null }
+  if (t === 'device') { const o = f.devices.find((x) => x.id === id); return o ? [o.x, o.y] : null }
+  if (t === 'wall') { const o = f.walls.find((x) => x.id === id); return centroidOf(o?.pts) }
+  if (t === 'room') { const o = f.rooms.find((x) => x.id === id); return centroidOf(o?.poly) }
+  if (t === 'floor') return centroidOf(f.floorPoly)
+  return null
+}
+function centroidOf(pts) {
+  if (!pts || !pts.length) return null
+  return [pts.reduce((s, q) => s + q[0], 0) / pts.length, pts.reduce((s, q) => s + q[1], 0) / pts.length]
+}
+function focusSelection() {
+  const c = (selectedKey.value && objectCenter(selectedKey.value)) || null
+  if (!c) { canvas3d.value?.zoomToFit?.(); return }
+  canvas3d.value?.focusOn?.(c[0], c[1])
+}
+function focusTreeRow(key) {
+  selectTreeRow(key)
+  const c = objectCenter(key)
+  if (c) { canvas3d.value?.focusOn?.(c[0], c[1]); dockTab.value = 'tree' }
+}
 
 // 3D 预览回传的可用部位：{ 家具id: [{ key, label }] }，用于分部位材质编辑
 const furniturePartsMap = ref({})
@@ -1527,6 +1950,30 @@ function ctxFitView() { closeContextMenu(); canvas3d.value?.zoomToFit?.() }
 function ctxUndo() { closeContextMenu(); undo() }
 function ctxRedo() { closeContextMenu(); redo() }
 
+// 方向键微调选中对象（默认 1cm，Shift 10cm）；墙/房间/地板整体平移顶点
+function nudgeSelection(dx, dy) {
+  const f = floor.value
+  const cw = doc.canvas.w, ch = doc.canvas.h
+  let target = null
+  if (selectedFurniture.value) target = { obj: selectedFurniture.value }
+  else if (selectedLight.value) target = { obj: selectedLight.value }
+  else if (selectedId.value) {
+    const d = f.devices.find((x) => x.id === selectedId.value)
+    if (d) target = { obj: d }
+  } else if (selectedWall.value?.pts) target = { obj: selectedWall.value, ptsKey: 'pts' }
+  else if (selectedRoom.value?.poly) target = { obj: selectedRoom.value, ptsKey: 'poly' }
+  else if (selectedFloorId.value && f.floorPoly) target = { obj: f, ptsKey: 'floorPoly' }
+  if (!target) return
+  pushHistory()
+  if (!target.ptsKey) {
+    target.obj.x = clamp(target.obj.x + dx, 0, cw)
+    target.obj.y = clamp(target.obj.y + dy, 0, ch)
+    return
+  }
+  const pts = target.obj[target.ptsKey] || []
+  target.obj[target.ptsKey] = pts.map((q) => [clamp(q[0] + dx, 0, cw), clamp(q[1] + dy, 0, ch)])
+}
+
 // ================= 全局键盘快捷键 =================
 function isEditableTarget(t) {
   if (!t || !t.tagName) return false
@@ -1550,13 +1997,35 @@ function onGlobalKey(e) {
     ctxSelectAll()
     return
   }
-  if (isEditableTarget(e.target)) return    // 输入框内不触发删除/Escape
+  if (isEditableTarget(e.target)) return    // 输入框内不触发单键快捷方式
   if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteCurrentSelection() }
   else if (k === 'Escape') {
     if (contextMenu.value) { closeContextMenu(); return }
-    if (tool.value) return                     // 绘制中由 2D 子组件处理
+    if (tool.value) { setTool(''); return }    // 退出绘制/放置工具（草稿由 3D 画布自行清理）
     if (multiKeys.value.length) { multiKeys.value = []; return }
     clearSelection()
+  }
+  else if (k === 'q' || k === 'Q') {
+    // C4D 式「选择工具」：退出当前工具并取消选择
+    e.preventDefault()
+    if (tool.value) setTool('')
+    else clearSelection()
+  }
+  else if (k === 'g' || k === 'G') {
+    e.preventDefault()
+    snaps.value.grid = !snaps.value.grid
+    toast(snaps.value.grid ? '网格吸附已开启' : '网格吸附已关闭')
+  }
+  else if (k === 'f' || k === 'F') {
+    e.preventDefault()
+    focusSelection()
+  }
+  else if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
+    e.preventDefault()
+    const step = e.shiftKey ? 10 : 1
+    const dx = k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0
+    const dy = k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0
+    nudgeSelection(dx, dy)
   }
 }
 

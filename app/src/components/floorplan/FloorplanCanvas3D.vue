@@ -42,13 +42,19 @@ const props = defineProps({
   editMode: { type: Boolean, default: false },
   tool: { type: String, default: '' },             // '' | wall | room | floor | door | window | light
   selectedFurnitureId: { type: String, default: '' },
+  selectedWallId: { type: String, default: '' },
+  selectedFloorId: { type: String, default: '' },
+  selectedLightId: { type: String, default: '' },
+  selectedDeviceId: { type: String, default: '' },
+  // 吸附开关：网格 / 端点 / 角度（父组件浮层与快捷键 G 控制）
+  snaps: { type: Object, default: () => ({ grid: true, endpoint: true, angle: true }) },
 })
 const emit = defineEmits([
   'device-click', 'device-moved', 'furniture-click', 'furniture-moved', 'furniture-parts',
   'blank-click', 'wall-click', 'wall-moved', 'room-click', 'room-moved', 'floor-click',
   'wall-done', 'room-done', 'floor-done', 'opening-place',
   'light-click', 'light-place', 'light-moved',
-  'marquee-select', 'context-menu', 'edit-begin',
+  'marquee-select', 'context-menu', 'edit-begin', 'draft-change',
 ])
 
 const holder = ref(null)
@@ -1240,11 +1246,26 @@ function onCapture() {
   setTimeout(() => capturing.value = false, 500)
 }
 
-// 供父组件使用：屏幕坐标 → 文档坐标（家具/设备拖入定位）；zoomToFit 复位视角
+// 供父组件使用：屏幕坐标 → 文档坐标（家具/设备拖入定位）；zoomToFit 复位视角；
+// focusOn 把视角平移到指定文档坐标；appendDraftSegment 供「输入长度落点」使用（厘米）
 defineExpose({
   clientToPlan: (clientX, clientY) => planPoint(clientX, clientY),
   zoomToFit: () => setViewPreset('reset'),
+  focusOn: (x, y) => focusOn(x, y),
+  appendDraftSegment: (lenCm) => appendDraftSegment(lenCm),
+  finishDraft: () => finishDraft(),
 })
+
+// 视角聚焦到文档坐标：相机与轨道中心同步平移，保持当前俯角与距离
+function focusOn(x, y) {
+  if (!camera || !controls || !THREE) return
+  const sp = toScene(x, y)
+  const target = new THREE.Vector3(sp.x, 0, sp.z)
+  const delta = target.clone().sub(controls.target)
+  controls.target.add(delta)
+  camera.position.add(delta)
+  controls.update()
+}
 
 const viewBtns = [
   { kind: 'top', icon: 'map', title: '鸟瞰视图' },
@@ -1319,6 +1340,7 @@ async function init() {
   const holderEl = holder.value
   holderEl.addEventListener('pointerdown', onEditorPointerDown, true)
   holderEl.addEventListener('pointerup', onEditorPointerUp, true)
+  holderEl.addEventListener('pointermove', onEditorHover, true)
   holderEl.addEventListener('dblclick', onEditorDblClick, true)
   holderEl.addEventListener('contextmenu', onCanvasContextMenu, true)
   window.addEventListener('keydown', onEditorKeydown)
@@ -1541,6 +1563,7 @@ function syncPlacedLights() {
     return
   }
   for (let i = 0; i < list.length; i++) updatePlacedLightNode(placedLightNodes[i], list[i])
+  updateMoveHandle()
 }
 
 // 动作只在用户主动预览时播放；保存的是家具动作预设，预览开关本身不写入户型。
@@ -1566,11 +1589,96 @@ function updateFurnitureMotion(time) {
 let floorPlane = null        // THREE.Plane(y=0)，init 后创建
 let rotateHandle = null      // 选中家具的环形旋转手柄（半径 1，按家具尺寸缩放）
 let draftGroup = null        // 绘制中的折线/节点
+let draftPreview = null      // 鼠标位置（吸附后）的下一落点，用于橡皮筋与尺寸
+let draftSnap = ''           // 当前吸附类型：端点 / 角度 / 网格
+let dimGroup = null          // 尺寸标注层（绘制尺寸 + 选中墙/地板尺寸）
+let draftLabel = null        // 绘制时的尺寸标签（CSS2DObject）
+let moveHandle = null        // 选中对象的轴向移动手柄（C4D 式 X/Z 箭头）
+let hudLabel = null          // 拖动时的数值 HUD（坐标 / 尺寸 / 角度）
 let editDrag = null          // 当前拖拽会话
 let suppressIconClick = false // 拖拽设备后吞掉一次图标 click
 const draft = { tool: '', points: [] }
 const EDIT_COLOR = 0x12c2b5
 const HANDLE_COLOR = 0xf5a623
+const SNAP_RADIUS = 14       // 端点吸附半径（厘米）
+const ANGLE_STEP = Math.PI / 12  // 角度吸附步长 15°
+const DIM_CLASS = 'rounded-md border border-info/60 bg-background/90 px-1.5 py-0.5 text-[11px] font-body font-medium text-info shadow-md backdrop-blur-sm whitespace-nowrap'
+const SNAP_CLASS = 'rounded-md border border-primary/60 bg-primary/15 px-1.5 py-0.5 text-[10px] font-body text-primary shadow-md backdrop-blur-sm whitespace-nowrap'
+const HUD_CLASS = 'rounded-md border border-primary/70 bg-background/95 px-2 py-1 text-[11px] font-body font-medium text-primary shadow-lg backdrop-blur-sm whitespace-nowrap tabular-nums'
+
+// 吸附开关（父级浮层 / 快捷键 G 控制）；关掉时对应策略不生效
+function snapOn(kind) { return (props.snaps || {})[kind] !== false }
+function activeGrid() { return snapOn('grid') ? (Number(props.canvas.grid) || 0) : 0 }
+
+// 可吸附点：既有墙端点 / 房间顶点 / 地板顶点（可跳过自身，供拖拽吸附）
+function snapCandidates(skipKind = '', skipObj = null) {
+  const out = []
+  for (const w of props.floor.walls || []) {
+    if (skipKind === 'wall' && w === skipObj) continue
+    for (const q of w.pts || []) out.push(q)
+  }
+  for (const r of props.floor.rooms || []) {
+    if (skipKind === 'room' && r === skipObj) continue
+    for (const q of r.poly || []) out.push(q)
+  }
+  if (skipKind !== 'floor') for (const q of props.floor.floorPoly || []) out.push(q)
+  return out
+}
+
+// 绘制落点吸附：端点 > 角度（15° 步进）> 网格
+function snapDraftPoint(p, last) {
+  const cw = props.canvas.w, ch = props.canvas.h
+  const x = clampValue(p.x, 0, cw), y = clampValue(p.y, 0, ch)
+  const grid = activeGrid()
+  // 1) 端点吸附（含首点闭合与已有几何顶点）
+  if (snapOn('endpoint')) {
+    const cands = snapCandidates()
+    const firstPt = draft.points[0]
+    if (firstPt && draft.points.length >= (draft.tool === 'wall' ? 2 : 3)) cands.push(firstPt)
+    let best = null, bestD = SNAP_RADIUS
+    for (const q of cands) {
+      const d = Math.hypot(q[0] - x, q[1] - y)
+      if (d < bestD) { bestD = d; best = q }
+    }
+    if (best) return { x: best[0], y: best[1], snap: '端点' }
+  }
+  // 2) 角度吸附：相对上一落点吸附到 15° 的整数倍，长度按网格取整
+  if (last && snapOn('angle')) {
+    const dx = x - last[0], dy = y - last[1]
+    const len = Math.hypot(dx, dy)
+    if (len > 2) {
+      const angle = Math.atan2(dy, dx)
+      const snapped = Math.round(angle / ANGLE_STEP) * ANGLE_STEP
+      const diff = Math.abs(((angle - snapped + Math.PI * 3) % (Math.PI * 2)) - Math.PI)
+      if (diff <= (7 * Math.PI) / 180) {
+        const snapLen = grid > 0 ? Math.max(grid, Math.round(len / grid) * grid) : len
+        return {
+          x: clampValue(last[0] + Math.cos(snapped) * snapLen, 0, cw),
+          y: clampValue(last[1] + Math.sin(snapped) * snapLen, 0, ch),
+          snap: '角度',
+        }
+      }
+    }
+  }
+  // 3) 网格吸附
+  if (grid > 0) return { x: clampValue(snapValue(x, grid), 0, cw), y: clampValue(snapValue(y, grid), 0, ch), snap: '网格' }
+  return { x, y, snap: '' }
+}
+
+// 拖拽吸附：把被拖对象的顶点吸到其他几何的端点上（吸附量叠加到网格位移）
+function snapDragDelta(origin, kind, obj, dx, dy) {
+  if (!snapOn('endpoint')) return [dx, dy]
+  const cands = snapCandidates(kind === 'wall' ? 'wall' : kind === 'room' ? 'room' : 'floor', obj)
+  let best = null
+  for (const q of origin) {
+    const px = q[0] + dx, py = q[1] + dy
+    for (const c of cands) {
+      const d = Math.hypot(c[0] - px, c[1] - py)
+      if (d <= SNAP_RADIUS && (!best || d < best.d)) best = { d, ex: c[0] - px, ey: c[1] - py }
+    }
+  }
+  return best ? [dx + best.ex, dy + best.ey] : [dx, dy]
+}
 
 function planPoint(clientX, clientY) {
   if (!renderer || !camera || !THREE || !floorPlane) return null
@@ -1604,6 +1712,11 @@ function raycastEditable(clientX, clientY) {
   )
   const ray = new THREE.Raycaster()
   ray.setFromCamera(ndc, camera)
+  // 轴向手柄优先：命中箭头则进入单轴拖动
+  if (moveHandle && moveHandle.visible) {
+    const mHit = ray.intersectObject(moveHandle, true)[0]
+    if (mHit && mHit.object.userData.axis) return { type: 'move', axis: mHit.object.userData.axis }
+  }
   if (rotateHandle && rotateHandle.visible && ray.intersectObject(rotateHandle, true).length) {
     return { type: 'rotate' }
   }
@@ -1723,6 +1836,13 @@ function startEditDrag(hit, p) {
       angle0: Math.atan2(p.y - node.fu.y, p.x - node.fu.x),
       moved: false,
     }
+  } else if (hit.type === 'move') {
+    const sel = selectedEditable()
+    if (!sel) return false
+    editDrag = {
+      kind: 'move', axis: hit.axis, target: sel,
+      startX: p.x, startY: p.y, x0: sel.obj.x, y0: sel.obj.y, moved: false,
+    }
   } else if (hit.type === 'light') {
     editDrag = { kind: 'light', light: hit.light, offX: p.x - hit.light.x, offY: p.y - hit.light.y, moved: false }
   } else if (hit.type === 'wall' || hit.type === 'room' || hit.type === 'floor') {
@@ -1749,7 +1869,7 @@ function onEditPointerMove(e) {
   const p = planPoint(e.clientX, e.clientY)
   if (!p) return
   e.preventDefault()
-  const grid = props.canvas.grid || 0
+  const grid = activeGrid()
   const cw = props.canvas.w, ch = props.canvas.h
   const d = editDrag
   if (d.kind === 'furniture') {
@@ -1765,6 +1885,21 @@ function onEditPointerMove(e) {
     d.node.basePosition.z = sp.z
     if (!raf) d.node.root.position.set(sp.x, d.node.basePosition.y, sp.z)
     updateRotateHandle()
+    updateMoveHandle()
+    showHud(`X ${Math.round(nx)} · Y ${Math.round(ny)} cm`, sp.x, 0, sp.z)
+  } else if (d.kind === 'move') {
+    const rawX = d.axis === 'x' ? p.x - d.startX : 0
+    const rawY = d.axis === 'z' ? p.y - d.startY : 0
+    const obj = d.target.obj
+    const nx = clampValue(snapValue(d.x0 + rawX, grid), 0, cw)
+    const ny = clampValue(snapValue(d.y0 + rawY, grid), 0, ch)
+    if (nx !== obj.x || ny !== obj.y) markMoved(d)
+    obj.x = nx
+    obj.y = ny
+    syncEditablePosition(d.target.kind, obj)
+    updateMoveHandle()
+    const sp = toScene(nx, ny)
+    showHud(`${d.axis.toUpperCase()} ${Math.round(d.axis === 'x' ? nx : ny)} cm · X ${Math.round(nx)} · Y ${Math.round(ny)}`, sp.x, 0, sp.z)
   } else if (d.kind === 'rotate') {
     const angle = Math.atan2(p.y - d.fu.y, p.x - d.fu.x)
     let deg = d.rotation0 + ((angle - d.angle0) * 180) / Math.PI
@@ -1775,6 +1910,8 @@ function onEditPointerMove(e) {
     d.node.baseRotationY = (d.fu.rotation * Math.PI) / 180
     if (!raf) d.node.root.rotation.y = d.node.baseRotationY
     updateRotateHandle()
+    const sp = toScene(d.fu.x, d.fu.y)
+    showHud(`旋转 ${Math.round(d.fu.rotation)}°`, sp.x, 0, sp.z)
   } else if (d.kind === 'light') {
     const nx = clampValue(snapValue(p.x - d.offX, grid), 0, cw)
     const ny = clampValue(snapValue(p.y - d.offY, grid), 0, ch)
@@ -1787,6 +1924,9 @@ function onEditPointerMove(e) {
       node.root.position.x = sp.x
       node.root.position.z = sp.z
     }
+    updateMoveHandle()
+    const sp = toScene(nx, ny)
+    showHud(`X ${Math.round(nx)} · Y ${Math.round(ny)} cm`, sp.x, 0, sp.z)
   } else if (d.kind === 'device') {
     const nx = clampValue(snapValue(p.x - d.offX, grid), 0, cw)
     const ny = clampValue(snapValue(p.y - d.offY, grid), 0, ch)
@@ -1798,16 +1938,27 @@ function onEditPointerMove(e) {
       d.node.obj.position.x = sp.x
       d.node.obj.position.z = sp.z
     }
+    updateMoveHandle()
+    const sp = toScene(nx, ny)
+    showHud(`X ${Math.round(nx)} · Y ${Math.round(ny)} cm`, sp.x, 0, sp.z)
   } else if (d.kind === 'wall' || d.kind === 'room' || d.kind === 'floor') {
     const rawDx = p.x - d.startX, rawDy = p.y - d.startY
-    const dx = snapValue(rawDx, grid), dy = snapValue(rawDy, grid)
+    // 先按网格取整，再尝试把顶点吸附到其他墙/房间/地板的端点上
+    const [dx, dy] = snapDragDelta(d.origin, d.kind, d.obj, snapValue(rawDx, grid), snapValue(rawDy, grid))
     if (dx || dy) markMoved(d)
     d.obj[d.key] = d.origin.map((q) => [clampValue(q[0] + dx, 0, cw), clampValue(q[1] + dy, 0, ch)])
+    updateSelectionDims()
+    const c = d.origin.length
+      ? [d.origin.reduce((s, q) => s + q[0], 0) / d.origin.length, d.origin.reduce((s, q) => s + q[1], 0) / d.origin.length]
+      : [0, 0]
+    const sp = toScene(c[0] + dx, c[1] + dy)
+    showHud(`ΔX ${(dx / 100).toFixed(2)} · ΔY ${(dy / 100).toFixed(2)} m`, sp.x, 0, sp.z, 24)
   }
 }
 
 function onEditPointerUp() {
   window.removeEventListener('pointermove', onEditPointerMove)
+  hideHud()
   const d = editDrag
   editDrag = null
   if (controls) controls.enabled = true
@@ -1817,6 +1968,13 @@ function onEditPointerUp() {
     else emit('furniture-click', d.fu)
   } else if (d.kind === 'rotate') {
     if (d.moved) emit('furniture-moved', d.fu)
+  } else if (d.kind === 'move') {
+    if (d.moved) {
+      const k = d.target.kind
+      if (k === 'furniture') emit('furniture-moved', d.target.obj)
+      else if (k === 'light') emit('light-moved', d.target.obj)
+      else emit('device-moved', d.target.obj)
+    }
   } else if (d.kind === 'light') {
     if (d.moved) emit('light-moved', d.light)
     else emit('light-click', d.light)
@@ -1836,6 +1994,7 @@ function onEditPointerUp() {
     if (d.moved) emit('floor-moved', d.obj)
     else emit('floor-click', d.obj)
   }
+  updateMoveHandle()
 }
 
 // 设备图标按下即进入拖拽（图标是 DOM 叠加层，不经过画布射线）
@@ -1856,8 +2015,52 @@ function startDeviceDrag(dev, e) {
 // ---------- 绘制：墙 / 房间 / 地板 ----------
 function isDrawTool(t) { return t === 'wall' || t === 'room' || t === 'floor' }
 
+function ensureDimGroup() {
+  if (dimGroup || !THREE || !scene) return
+  dimGroup = new THREE.Group()
+  scene.add(dimGroup)
+}
+
+// 尺寸标签（CSS2D 文本），className 决定外观
+function makeLabel(className) {
+  const el = document.createElement('div')
+  el.className = className
+  const obj = new CSS2DObjectCtor(el)
+  return { obj, el }
+}
+
+function ensureDraftLabel() {
+  if (draftLabel || !dimGroup || !CSS2DObjectCtor) return
+  draftLabel = makeLabel(DIM_CLASS)
+  draftLabel.obj.visible = false
+  dimGroup.add(draftLabel.obj)
+}
+
+// 草稿尺寸信息回传父组件（按键去重，避免指针每帧都触发父级重渲染）
+let lastDraftEmit = ''
+function emitDraftInfo(segLen, angle) {
+  const pts = draft.points
+  let total = 0
+  for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+  const payload = {
+    active: pts.length > 0,
+    count: pts.length,
+    segLen: Math.round(segLen || 0),
+    angle: Math.round(angle || 0),
+    total: Math.round(total),
+    snap: draftSnap,
+    tool: draft.tool,
+  }
+  const key = [payload.active, payload.count, payload.segLen, payload.angle, payload.total, payload.snap].join('|')
+  if (key === lastDraftEmit) return
+  lastDraftEmit = key
+  emit('draft-change', payload)
+}
+
 function updateDraftVisual() {
   if (!THREE || !scene) return
+  ensureDimGroup()
+  ensureDraftLabel()
   if (!draftGroup) {
     draftGroup = new THREE.Group()
     scene.add(draftGroup)
@@ -1868,7 +2071,11 @@ function updateDraftVisual() {
     c.material?.dispose()
   }
   const pts = draft.points
-  if (!pts.length) return
+  if (!pts.length) {
+    if (draftLabel) draftLabel.obj.visible = false
+    emitDraftInfo(0, 0)
+    return
+  }
   const vs = pts.map((q) => {
     const s = toScene(q[0], q[1])
     return new THREE.Vector3(s.x, 2, s.z)
@@ -1890,12 +2097,122 @@ function updateDraftVisual() {
     dot.renderOrder = 901
     draftGroup.add(dot)
   }
+  // 橡皮筋 + 实时尺寸：最后一个落点 → 当前吸附点
+  const last = pts[pts.length - 1]
+  let segLen = 0, segAngle = 0
+  if (draftPreview) {
+    const a = toScene(last[0], last[1])
+    const b = toScene(draftPreview.x, draftPreview.y)
+    const dash = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(a.x, 2, a.z), new THREE.Vector3(b.x, 2, b.z),
+      ]),
+      new THREE.LineDashedMaterial({ color: EDIT_COLOR, dashSize: 8, gapSize: 6, depthTest: false, transparent: true }),
+    )
+    dash.computeLineDistances()
+    dash.renderOrder = 902
+    draftGroup.add(dash)
+    const ghost = new THREE.Mesh(
+      new THREE.SphereGeometry(3.5, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }),
+    )
+    ghost.position.set(b.x, 2, b.z)
+    ghost.renderOrder = 903
+    draftGroup.add(ghost)
+    segLen = Math.hypot(draftPreview.x - last[0], draftPreview.y - last[1])
+    segAngle = (Math.atan2(draftPreview.y - last[1], draftPreview.x - last[0]) * 180) / Math.PI
+    if (segAngle < 0) segAngle += 360
+    if (draftLabel) {
+      draftLabel.el.textContent = `${(segLen / 100).toFixed(2)} m · ${Math.round(segAngle)}°${draftSnap ? ' · ' + draftSnap : ''}`
+      draftLabel.obj.position.set((a.x + b.x) / 2, 26, (a.z + b.z) / 2)
+      draftLabel.obj.visible = true
+    }
+  } else if (draftLabel) {
+    draftLabel.obj.visible = false
+  }
+  emitDraftInfo(segLen, segAngle)
 }
 
 function clearDraft() {
   draft.tool = ''
   draft.points = []
+  draftPreview = null
+  draftSnap = ''
+  lastDraftEmit = ''
   updateDraftVisual()
+}
+
+// 键盘输入长度落点：沿当前预览方向（没有预览时沿用上一段方向，再退回 +X）延伸指定长度（厘米）
+function appendDraftSegment(lenCm) {
+  if (!props.editMode || !isDrawTool(draft.tool) || !draft.points.length) return false
+  const len = Math.max(1, Number(lenCm) || 0)
+  const pts = draft.points
+  const last = pts[pts.length - 1]
+  let angle = 0
+  if (draftPreview) {
+    angle = Math.atan2(draftPreview.y - last[1], draftPreview.x - last[0])
+  } else if (pts.length >= 2) {
+    angle = Math.atan2(last[1] - pts[pts.length - 2][1], last[0] - pts[pts.length - 2][0])
+  }
+  pts.push([
+    clampValue(last[0] + Math.cos(angle) * len, 0, props.canvas.w),
+    clampValue(last[1] + Math.sin(angle) * len, 0, props.canvas.h),
+  ])
+  draftPreview = null
+  draftSnap = ''
+  updateDraftVisual()
+  return true
+}
+
+// 选中墙体逐段标注长度；选中地板标注面积/周长
+function polyArea(pts) {
+  let a = 0
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]
+  }
+  return a / 2
+}
+function polyPerimeter(pts) {
+  let p = 0
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length]
+    p += Math.hypot(b[0] - a[0], b[1] - a[1])
+  }
+  return p
+}
+function updateSelectionDims() {
+  ensureDimGroup()
+  if (!dimGroup) return
+  for (const c of [...dimGroup.children]) {
+    if (draftLabel && c === draftLabel.obj) continue
+    dimGroup.remove(c)
+    if (c.isCSS2DObject && c.element?.parentNode) c.element.parentNode.removeChild(c.element)
+  }
+  if (!props.editMode) return
+  const wall = (props.floor.walls || []).find((w) => w.id === props.selectedWallId)
+  if (wall && (wall.pts || []).length >= 2) {
+    for (let i = 0; i + 1 < wall.pts.length; i++) {
+      const a = wall.pts[i], b = wall.pts[i + 1]
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (len < 1) continue
+      const { obj, el } = makeLabel(DIM_CLASS)
+      el.textContent = (len / 100).toFixed(2) + ' m'
+      const m = toScene((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+      obj.position.set(m.x, Math.max(20, (Number(wall.h) || 2.8) * 55), m.z)
+      dimGroup.add(obj)
+    }
+  }
+  const poly = props.floor.floorPoly
+  if (props.selectedFloorId && poly && poly.length >= 3) {
+    const area = Math.abs(polyArea(poly)) / 10000
+    const perimeter = polyPerimeter(poly) / 100
+    const c = [poly.reduce((s, q) => s + q[0], 0) / poly.length, poly.reduce((s, q) => s + q[1], 0) / poly.length]
+    const { obj, el } = makeLabel(DIM_CLASS)
+    el.textContent = `${area.toFixed(2)} ㎡ · 周长 ${perimeter.toFixed(2)} m`
+    const s = toScene(c[0], c[1])
+    obj.position.set(s.x, 14, s.z)
+    dimGroup.add(obj)
+  }
 }
 
 function finishDraft() {
@@ -1941,6 +2258,94 @@ function updateRotateHandle() {
   }
 }
 
+// ---------- 轴向移动手柄（C4D 风格 X 红 / Z 蓝）：沿单轴拖动选中对象 ----------
+function selectedEditable() {
+  const node = furnitureNodes.find((n) => n.fu.id === props.selectedFurnitureId)
+  if (node) return { kind: 'furniture', obj: node.fu }
+  const light = (props.floor.lights || []).find((l) => l.id === props.selectedLightId)
+  if (light) return { kind: 'light', obj: light }
+  const device = (props.floor.devices || []).find((d) => d.id === props.selectedDeviceId)
+  if (device) return { kind: 'device', obj: device }
+  return null
+}
+
+// 把美术对象的最新坐标同步到 3D 节点（家具/灯光/设备图标）
+function syncEditablePosition(kind, obj) {
+  const sp = toScene(obj.x, obj.y)
+  if (kind === 'furniture') {
+    const node = furnitureNodes.find((n) => n.fu.id === obj.id)
+    if (node) {
+      node.basePosition.x = sp.x
+      node.basePosition.z = sp.z
+      if (!raf) node.root.position.set(sp.x, node.basePosition.y, sp.z)
+    }
+    updateRotateHandle()
+  } else if (kind === 'light') {
+    const node = placedLightNodes.find((n) => n.id === obj.id)
+    if (node) { node.root.position.x = sp.x; node.root.position.z = sp.z }
+  } else if (kind === 'device') {
+    const node = deviceNodes.find((n) => n.id === obj.id)
+    if (node) node.obj.position.set(sp.x, 160, sp.z)
+  }
+}
+
+function ensureMoveHandle() {
+  if (moveHandle || !THREE || !scene) return
+  moveHandle = new THREE.Group()
+  const arrow = (color, axis) => {
+    const mat = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false })
+    const g = new THREE.Group()
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 8), mat)
+    shaft.position.y = 0.36
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 12), mat)
+    tip.position.y = 0.84
+    g.add(shaft, tip)
+    if (axis === 'x') g.rotation.z = -Math.PI / 2
+    else g.rotation.x = Math.PI / 2
+    g.traverse((o) => { o.renderOrder = 995; o.userData.axis = axis })
+    return g
+  }
+  moveHandle.add(arrow(0xe5484d, 'x'), arrow(0x3b82f6, 'z'))
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.055, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, toneMapped: false }),
+  )
+  dot.renderOrder = 996
+  dot.userData.axis = ''
+  moveHandle.add(dot)
+  moveHandle.visible = false
+  scene.add(moveHandle)
+}
+
+function updateMoveHandle() {
+  if (!moveHandle) return
+  const sel = selectedEditable()
+  const show = Boolean(sel && props.editMode && !props.tool)
+  moveHandle.visible = show
+  if (!show) return
+  const sp = toScene(sel.obj.x, sel.obj.y)
+  moveHandle.position.set(sp.x, 6, sp.z)
+  moveHandle.scale.setScalar(56)
+}
+
+// ---------- 拖动 HUD：坐标 / 尺寸 / 角度 ----------
+function ensureHud() {
+  if (hudLabel || !scene || !CSS2DObjectCtor) return
+  hudLabel = makeLabel(HUD_CLASS)
+  hudLabel.obj.visible = false
+  scene.add(hudLabel.obj)
+}
+function showHud(text, x, y, z, height = 34) {
+  ensureHud()
+  if (!hudLabel) return
+  hudLabel.el.textContent = text
+  hudLabel.obj.position.set(x, height, z)
+  hudLabel.obj.visible = true
+}
+function hideHud() {
+  if (hudLabel) hudLabel.obj.visible = false
+}
+
 // ---------- 画布指针（capture 阶段先于 OrbitControls） ----------
 function onEditorPointerDown(e) {
   if (!renderer || e.target !== renderer.domElement) return
@@ -1952,8 +2357,10 @@ function onEditorPointerDown(e) {
     if (!p) return
     e.stopPropagation()
     if (draft.tool !== props.tool) { draft.tool = props.tool; draft.points = []; }
-    const x = snapValue(clampValue(p.x, 0, props.canvas.w), props.canvas.grid)
-    const y = snapValue(clampValue(p.y, 0, props.canvas.h), props.canvas.grid)
+    // 落点吸附：端点 > 角度 > 网格（与悬浮预览一致）
+    const s = snapDraftPoint(p, draft.points[draft.points.length - 1])
+    const x = s.x, y = s.y
+    draftSnap = s.snap
     const first = draft.points[0]
     // 点回起点：闭合（房间/地板）或结束（墙）
     if (first && draft.points.length >= (props.tool === 'wall' ? 2 : 3)
@@ -1963,6 +2370,7 @@ function onEditorPointerDown(e) {
     }
     if (!draft.points.length) { emit('edit-begin') }
     draft.points.push([x, y])
+    draftPreview = null
     updateDraftVisual()
     return
   }
@@ -1973,7 +2381,8 @@ function onEditorPointerDown(e) {
   if (!hit) return          // 空白交给 OrbitControls 旋转视角
   e.stopPropagation()
   if (e.shiftKey) {
-    emit('marquee-select', { keys: [pickKey(hit)], additive: true })
+    const key = pickKey(hit)
+    if (key) emit('marquee-select', { keys: [key], additive: true })
     return
   }
   startEditDrag(hit, p)
@@ -2026,6 +2435,20 @@ function onEditorKeydown(e) {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
   if (e.key === 'Enter') { e.preventDefault(); finishDraft() }
   else if (e.key === 'Escape') { e.preventDefault(); clearDraft() }
+}
+
+// 绘制中移动指针：吸附预览点 → 橡皮筋与实时尺寸标签
+function onEditorHover(e) {
+  if (!props.editMode || !isDrawTool(props.tool) || !draft.points.length) return
+  if (!renderer || e.target !== renderer.domElement) return
+  const p = planPoint(e.clientX, e.clientY)
+  if (!p) return
+  const s = snapDraftPoint(p, draft.points[draft.points.length - 1])
+  const same = draftPreview && Math.abs(s.x - draftPreview.x) < 0.01
+    && Math.abs(s.y - draftPreview.y) < 0.01 && s.snap === draftSnap
+  draftPreview = { x: s.x, y: s.y }
+  draftSnap = s.snap
+  if (!same) updateDraftVisual()
 }
 
 function onCanvasContextMenu(e) {
@@ -2118,16 +2541,27 @@ function clearScene() {
   clearPlacedLights()
   editDrag = null
   if (controls) controls.enabled = true
-  // 编辑辅助对象（旋转手柄 / 绘制草稿）不在各图层内，需单独回收
-  for (const aux of [rotateHandle, draftGroup]) {
+  // 编辑辅助对象（旋转手柄 / 轴向手柄 / 绘制草稿 / 尺寸标注 / HUD）不在各图层内，需单独回收
+  for (const aux of [rotateHandle, moveHandle, draftGroup, dimGroup]) {
     if (!aux) continue
     if (aux.parent) aux.parent.remove(aux)
     aux.traverse((o) => { if (o.isMesh) disposeMesh(o) })
   }
   rotateHandle = null
+  moveHandle = null
+  if (hudLabel) {
+    if (hudLabel.obj.parent) hudLabel.obj.parent.remove(hudLabel.obj)
+    if (hudLabel.el?.parentNode) hudLabel.el.parentNode.removeChild(hudLabel.el)
+    hudLabel = null
+  }
   draftGroup = null
+  dimGroup = null
+  draftLabel = null
+  draftPreview = null
+  draftSnap = ''
   draft.tool = ''
   draft.points = []
+  lastDraftEmit = ''
   for (const app of iconApps) { try { app.unmount() } catch {} }
   iconApps.length = 0
   furnitureNodes.length = 0
@@ -2902,7 +3336,9 @@ async function buildScene() {
 
   emitFurnitureParts()
   ensureRotateHandle()
+  ensureMoveHandle()
   updateRotateHandle()
+  updateMoveHandle()
   updateSelectionHighlight()
 
   // ---- 设备图标：CSS2DObject + 迷你 Vue app ----
@@ -2990,6 +3426,7 @@ function syncFurniture() {
   }
   updateSelectionHighlight()
   updateRotateHandle()
+  updateMoveHandle()
 }
 
 // 设备位置变化 → 实时同步 CSS2D 图标位置（y 固定 26，避免重建标签）
@@ -3024,23 +3461,35 @@ watch(() => props.items, syncDevices, { deep: true })
 // 家具（位置/材质/增删）变化 → 轻量同步或防抖重建
 watch(() => props.floor.furniture, syncFurniture, { deep: true })
 
-// 选中家具变化 → 更新 3D 高亮与旋转手柄
-watch(() => props.selectedFurnitureId, () => {
+// 选中家具/灯光/设备变化 → 更新 3D 高亮、旋转手柄与轴向手柄
+watch(() => [props.selectedFurnitureId, props.selectedLightId, props.selectedDeviceId], () => {
   if (!scene) return
   updateSelectionHighlight()
   updateRotateHandle()
+  updateMoveHandle()
 })
+
+// 选中墙体 / 地板或编辑态切换 → 刷新尺寸标注
+watch(() => [props.selectedWallId, props.selectedFloorId, props.editMode], () => {
+  if (scene) updateSelectionDims()
+})
+
+// 墙体形状 / 地板轮廓变化（含拖拽） → 尺寸标注跟随
+watch(() => props.floor.walls, () => { if (scene) updateSelectionDims() }, { deep: true })
+watch(() => props.floor.floorPoly, () => { if (scene) updateSelectionDims() }, { deep: true })
 
 // 工具切换 → 清空草稿；相机始终可缩放/平移（绘制时左键被拦截，不会误旋转）
 watch(() => props.tool, (t) => {
   if (draft.tool && draft.tool !== t) clearDraft()
   if (controls) controls.enabled = true
+  updateMoveHandle()
 })
 
 // 查看/编辑切换 → 手柄与草稿可见性
 watch(() => props.editMode, (v) => {
   if (!v) clearDraft()
   updateRotateHandle()
+  updateMoveHandle()
 })
 
 // 光照参数变化 → 实时更新灯光（不重建场景）
@@ -3068,6 +3517,7 @@ onBeforeUnmount(() => {
   if (holderEl) {
     holderEl.removeEventListener('pointerdown', onEditorPointerDown, true)
     holderEl.removeEventListener('pointerup', onEditorPointerUp, true)
+    holderEl.removeEventListener('pointermove', onEditorHover, true)
     holderEl.removeEventListener('dblclick', onEditorDblClick, true)
     holderEl.removeEventListener('contextmenu', onCanvasContextMenu, true)
   }

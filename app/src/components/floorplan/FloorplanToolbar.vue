@@ -59,8 +59,8 @@
       </template>
     </template>
 
-    <!-- 保存（显式按钮 + 状态反馈） -->
-    <div class="ml-auto flex items-center gap-2">
+    <!-- 保存（显式按钮 + 状态反馈）：只在编辑态出现，展示页面自动保存无需按钮 -->
+    <div v-if="editMode" class="ml-auto flex items-center gap-2">
       <span
         v-if="saveState === 'saved' || saveState === 'error'"
         class="text-[11px] font-body"
