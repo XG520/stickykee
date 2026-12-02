@@ -244,9 +244,9 @@ export const FURNITURE_CATEGORIES = [
   { key: 'decor', name: '灯饰与装饰', icon: 'light' },
 ]
 
-// 家具目录内置模型由 floorplanFurniture3D.js 手工搭建；model 字段保留为旧版路径兼容与自定义 OBJ 覆盖。
-// 自定义 OBJ/MTL 与贴图放置于 app/public/models/furniture/<id>/ 目录，路径相对 public 根。
-// 例：model: { obj: 'models/furniture/custom/sofa.obj', mtl: 'models/furniture/custom/sofa.mtl' }
+// 家具目录优先使用随应用打包的开源 glTF 模型；未覆盖的类型继续使用手作几何。
+// 自定义 glTF/OBJ/MTL 与贴图放置于 app/public/models/furniture/custom/，路径相对 public 根。
+// 例：model: { gltf: 'models/furniture/custom/sofa.gltf' } 或 { obj: 'models/furniture/custom/sofa.obj' }
 //
 // 随包保留的旧版 OBJ 资源版权署名（资源来自 Sweet Home 3D 免费 3D 模型库；须保留作者署名）：
 //   - 绝大多数模型采用 Free Art License 或 CC-BY 3.0 双许可证（二选一），
@@ -257,29 +257,29 @@ export const FURNITURE_CATEGORIES = [
 //     armoireLotus（Gael Bettinelli），许可条件同上（FAL + CC-BY 3.0 双选）。
 // 来源：https://www.sweethome3d.com/free-3d-models/
 export const FURNITURE_CATALOG = [
-  { id: 'sofa', category: 'living', name: '沙发', icon: 'weekend', w: 180, d: 90, h: 80, color: '#ffffff', model: { obj: 'models/furniture/sofa/sofa1.obj', mtl: 'models/furniture/sofa/sofa1.mtl' } },
-  { id: 'sofa_loveseat', category: 'living', name: '双人沙发', icon: 'weekend', w: 150, d: 88, h: 82, color: '#ffffff', model: { obj: '' } },
+  { id: 'sofa', category: 'living', name: '沙发', icon: 'weekend', w: 180, d: 90, h: 80, color: '#ffffff', model: { gltf: 'models/opensource/polyhaven/sofa_02/1k/sofa_02_1k.gltf' } },
+  { id: 'sofa_loveseat', category: 'living', name: '双人沙发', icon: 'weekend', w: 150, d: 88, h: 82, color: '#ffffff', model: { gltf: 'models/opensource/polyhaven/Sofa_01/1k/Sofa_01_1k.gltf' } },
   { id: 'sectional_sofa', category: 'living', name: 'L形转角沙发', icon: 'weekend', w: 230, d: 155, h: 86, color: '#ffffff', model: { obj: '' } },
-  { id: 'armchair', category: 'living', name: '单人休闲椅', icon: 'chair', w: 88, d: 86, h: 82, color: '#ffffff', model: { obj: '' } },
-  { id: 'ottoman', category: 'living', name: '脚踏凳', icon: 'weekend', w: 70, d: 55, h: 42, color: '#ffffff', model: { obj: '' } },
-  { id: 'coffee_table', category: 'living', name: '茶几', icon: 'table_bar', w: 100, d: 60, h: 45, color: '#b0895c', model: { obj: 'models/furniture/coffee_table/tableBasse.obj' } },
-  { id: 'round_coffee_table', category: 'living', name: '圆形茶几', icon: 'table_bar', w: 78, d: 78, h: 42, color: '#b0895c', model: { obj: '' } },
-  { id: 'side_table', category: 'living', name: '边几', icon: 'table', w: 48, d: 48, h: 55, color: '#b0895c', model: { obj: '' } },
-  { id: 'console_table', category: 'living', name: '玄关桌', icon: 'table', w: 120, d: 35, h: 78, color: '#b0895c', model: { obj: '' } },
-  { id: 'tv_stand', category: 'living', name: '电视柜', icon: 'tv', w: 160, d: 40, h: 50, color: '#ffffff', model: { obj: 'models/furniture/tv_stand/TVCenter.obj', mtl: 'models/furniture/tv_stand/TVCenter.mtl' } },
+  { id: 'armchair', category: 'living', name: '单人休闲椅', icon: 'chair', w: 88, d: 86, h: 82, color: '#ffffff', model: { gltf: 'models/opensource/polyhaven/modern_arm_chair_01/1k/modern_arm_chair_01_1k.gltf' } },
+  { id: 'ottoman', category: 'living', name: '脚踏凳', icon: 'weekend', w: 70, d: 55, h: 42, color: '#ffffff', model: { gltf: 'models/opensource/polyhaven/Ottoman_01/1k/Ottoman_01_1k.gltf' } },
+  { id: 'coffee_table', category: 'living', name: '茶几', icon: 'table_bar', w: 100, d: 60, h: 45, color: '#b0895c', model: { gltf: 'models/opensource/polyhaven/modern_coffee_table_01/1k/modern_coffee_table_01_1k.gltf' } },
+  { id: 'round_coffee_table', category: 'living', name: '圆形茶几', icon: 'table_bar', w: 78, d: 78, h: 42, color: '#b0895c', model: { gltf: 'models/opensource/polyhaven/coffee_table_round_01/1k/coffee_table_round_01_1k.gltf' } },
+  { id: 'side_table', category: 'living', name: '边几', icon: 'table', w: 48, d: 48, h: 55, color: '#b0895c', model: { gltf: 'models/opensource/polyhaven/side_table_01/1k/side_table_01_1k.gltf' } },
+  { id: 'console_table', category: 'living', name: '玄关桌', icon: 'table', w: 120, d: 35, h: 78, color: '#b0895c', model: { gltf: 'models/opensource/polyhaven/ClassicConsole_01/1k/ClassicConsole_01_1k.gltf' } },
+  { id: 'tv_stand', category: 'living', name: '电视柜', icon: 'tv', w: 160, d: 40, h: 50, color: '#ffffff', model: { gltf: 'models/opensource/polyhaven/modern_wooden_cabinet/1k/modern_wooden_cabinet_1k.gltf' } },
   { id: 'television', category: 'living', name: '电视', icon: 'tv', w: 125, d: 12, h: 76, color: '#252a2d', model: { obj: '' } },
-  { id: 'bed', category: 'bedroom', name: '双人床', icon: 'bed', w: 180, d: 200, h: 60, color: '#e8e2d8', model: { obj: 'models/furniture/bed/lettoCiliegio.obj', mtl: 'models/furniture/bed/lettoCiliegio.mtl' } },
+  { id: 'bed', category: 'bedroom', name: '双人床', icon: 'bed', w: 180, d: 200, h: 60, color: '#e8e2d8', model: { gltf: 'models/opensource/polyhaven/GothicBed_01/1k/GothicBed_01_1k.gltf' } },
   { id: 'single_bed', category: 'bedroom', name: '单人床', icon: 'bed', w: 105, d: 200, h: 56, color: '#e8e2d8', model: { obj: '' } },
   { id: 'wardrobe', category: 'bedroom', name: '衣柜', icon: 'door_sliding', w: 180, d: 56, h: 220, color: '#a08060', model: { obj: 'models/furniture/wardrobe/armoireLotus.obj', mtl: 'models/furniture/wardrobe/armoireLotus.mtl' } },
-  { id: 'nightstand', category: 'bedroom', name: '床头柜', icon: 'table', w: 45, d: 40, h: 50, color: '#ffffff', model: { obj: 'models/furniture/nightstand/meubleChevet.obj', mtl: 'models/furniture/nightstand/meubleChevet.mtl' } },
-  { id: 'dresser', category: 'bedroom', name: '五斗柜', icon: 'dresser', w: 100, d: 48, h: 105, color: '#a08060', model: { obj: '' } },
+  { id: 'nightstand', category: 'bedroom', name: '床头柜', icon: 'table', w: 45, d: 40, h: 50, color: '#ffffff', model: { gltf: 'models/opensource/polyhaven/ClassicNightstand_01/1k/ClassicNightstand_01_1k.gltf' } },
+  { id: 'dresser', category: 'bedroom', name: '五斗柜', icon: 'dresser', w: 100, d: 48, h: 105, color: '#a08060', model: { gltf: 'models/opensource/polyhaven/drawer_cabinet/1k/drawer_cabinet_1k.gltf' } },
   { id: 'crib', category: 'bedroom', name: '婴儿床', icon: 'crib', w: 130, d: 72, h: 100, color: '#e8e2d8', model: { obj: '' } },
   { id: 'vanity', category: 'bedroom', name: '梳妆台', icon: 'dresser', w: 110, d: 45, h: 78, color: '#a08060', model: { obj: '' } },
   { id: 'dining_table', category: 'dining', name: '餐桌', icon: 'table_restaurant', w: 140, d: 80, h: 75, color: '#b0895c', model: { obj: 'models/furniture/dining_table/table2.obj' } },
-  { id: 'chair', category: 'dining', name: '餐椅', icon: 'chair', w: 45, d: 50, h: 90, color: '#c9a06a', model: { obj: 'models/furniture/chair/chair.obj' } },
-  { id: 'upholstered_chair', category: 'dining', name: '软包餐椅', icon: 'chair', w: 50, d: 55, h: 88, color: '#c9a06a', model: { obj: '' } },
-  { id: 'bar_stool', category: 'dining', name: '吧台椅', icon: 'chair_alt', w: 42, d: 42, h: 105, color: '#b0895c', model: { obj: '' } },
-  { id: 'bench', category: 'dining', name: '长凳', icon: 'weekend', w: 120, d: 38, h: 46, color: '#b0895c', model: { obj: '' } },
+  { id: 'chair', category: 'dining', name: '餐椅', icon: 'chair', w: 45, d: 50, h: 90, color: '#c9a06a', model: { gltf: 'models/opensource/polyhaven/dining_chair_02/1k/dining_chair_02_1k.gltf' } },
+  { id: 'upholstered_chair', category: 'dining', name: '软包餐椅', icon: 'chair', w: 50, d: 55, h: 88, color: '#c9a06a', model: { gltf: 'models/opensource/polyhaven/mid_century_lounge_chair/1k/mid_century_lounge_chair_1k.gltf' } },
+  { id: 'bar_stool', category: 'dining', name: '吧台椅', icon: 'chair_alt', w: 42, d: 42, h: 105, color: '#b0895c', model: { gltf: 'models/opensource/polyhaven/bar_chair_round_01/1k/bar_chair_round_01_1k.gltf' } },
+  { id: 'bench', category: 'dining', name: '长凳', icon: 'weekend', w: 120, d: 38, h: 46, color: '#b0895c', model: { gltf: 'models/opensource/polyhaven/painted_wooden_bench/1k/painted_wooden_bench_1k.gltf' } },
   { id: 'counter', category: 'kitchen', name: '橱柜', icon: 'countertops', w: 120, d: 60, h: 85, color: '#ffffff', model: { obj: 'models/furniture/counter/kitchenIsland.obj', mtl: 'models/furniture/counter/kitchenIsland.mtl' } },
   { id: 'upper_cabinet', category: 'kitchen', name: '吊柜', icon: 'kitchen', w: 120, d: 38, h: 75, color: '#ffffff', model: { obj: '' } },
   { id: 'fridge', category: 'kitchen', name: '冰箱', icon: 'kitchen', w: 70, d: 70, h: 180, color: '#ffffff', model: { obj: 'models/furniture/fridge/frigo.obj', mtl: 'models/furniture/fridge/frigo.mtl' } },
@@ -289,14 +289,14 @@ export const FURNITURE_CATALOG = [
   { id: 'kitchen_sink', category: 'kitchen', name: '厨房水槽', icon: 'water', w: 80, d: 55, h: 20, color: '#d8d9d7', model: { obj: '' } },
   { id: 'dishwasher', category: 'kitchen', name: '洗碗机', icon: 'kitchen', w: 60, d: 60, h: 85, color: '#d8d9d7', model: { obj: '' } },
   { id: 'range_hood', category: 'kitchen', name: '抽油烟机', icon: 'air', w: 90, d: 48, h: 55, color: '#d8d9d7', model: { obj: '' } },
-  { id: 'desk', category: 'office', name: '书桌', icon: 'desk', w: 120, d: 60, h: 75, color: '#ffffff', model: { obj: 'models/furniture/desk/scrivania160W.obj', mtl: 'models/furniture/desk/scrivania160W.mtl' } },
-  { id: 'bookshelf', category: 'office', name: '书架', icon: 'shelves', w: 90, d: 30, h: 200, color: '#ffffff', model: { obj: 'models/furniture/bookshelf/bookcase.obj', mtl: 'models/furniture/bookshelf/bookcase.mtl' } },
+  { id: 'desk', category: 'office', name: '书桌', icon: 'desk', w: 120, d: 60, h: 75, color: '#ffffff', model: { gltf: 'models/opensource/polyhaven/metal_office_desk/1k/metal_office_desk_1k.gltf' } },
+  { id: 'bookshelf', category: 'office', name: '书架', icon: 'shelves', w: 90, d: 30, h: 200, color: '#ffffff', model: { gltf: 'models/opensource/polyhaven/steel_frame_shelves_01/1k/steel_frame_shelves_01_1k.gltf' } },
   { id: 'office_chair', category: 'office', name: '办公椅', icon: 'chair', w: 62, d: 62, h: 112, color: '#30343a', model: { obj: '' } },
   { id: 'file_cabinet', category: 'office', name: '文件柜', icon: 'inventory_2', w: 76, d: 48, h: 115, color: '#89847c', model: { obj: '' } },
   { id: 'monitor', category: 'office', name: '电脑显示器', icon: 'desktop_windows', w: 62, d: 18, h: 48, color: '#252a2d', model: { obj: '' } },
   { id: 'plant', category: 'decor', name: '落地绿植', icon: 'potted_plant', w: 48, d: 48, h: 120, color: '#73866a', model: { obj: '' } },
   { id: 'floor_lamp', category: 'decor', name: '落地灯', icon: 'floor_lamp', w: 38, d: 38, h: 165, color: '#d6bd8a', model: { obj: '' } },
-  { id: 'table_lamp', category: 'decor', name: '台灯', icon: 'light', w: 30, d: 30, h: 48, color: '#d6bd8a', model: { obj: '' } },
+  { id: 'table_lamp', category: 'decor', name: '台灯', icon: 'light', w: 30, d: 30, h: 48, color: '#d6bd8a', model: { gltf: 'models/opensource/polyhaven/desk_lamp_arm_01/1k/desk_lamp_arm_01_1k.gltf' } },
   { id: 'rug', category: 'decor', name: '地毯', icon: 'texture', w: 180, d: 130, h: 3, color: '#aa8b70', model: { obj: '' } },
   { id: 'bathtub', category: 'bath', name: '浴缸', icon: 'bathtub', w: 80, d: 170, h: 60, color: '#ffffff', model: { obj: 'models/furniture/bathtub/bathtub_jet_system.obj', mtl: 'models/furniture/bathtub/bathtub_jet_system.mtl' } },
   { id: 'toilet', category: 'bath', name: '马桶', icon: 'wc', w: 40, d: 70, h: 70, color: '#ffffff', model: { obj: 'models/furniture/toilet/toilet_hang_round.obj', mtl: 'models/furniture/toilet/toilet_hang_round.mtl' } },
