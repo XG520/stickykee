@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <!-- APK 端：「设备」与「场景」已合并为一个页面（见 MergedDevicesScenes）。
        旧 /scenes 深链 / 入口直接重定向到 /devices，由合并页的「自动化」分段承接，不失效。
        Web / 桌面端：保持原独立场景页不变。 -->
@@ -1848,6 +1848,6 @@ onUnmounted(() => { if (syncTimer) clearInterval(syncTimer) })
 }
 .rotate-180 {
   transform: rotate(180deg);
-  transition: transform 0.15s ease;
+  transition: transform var(--dur-1) ease;
 }
 </style>

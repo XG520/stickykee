@@ -51,9 +51,23 @@
       <div v-if="editMode && !tool && selectedLight" class="flex items-center gap-2 ml-1 flex-wrap">
         <span class="text-[11px] font-body text-amber-600 font-medium">灯光</span>
         <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+          <span>类型</span>
+          <UiSelect v-model="selectedLight.type" :options="lightTypeOptions" aria-label="灯光类型" />
+        </label>
+        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
           <span>颜色</span>
           <input v-model="selectedLight.color" type="color" class="w-6 h-6 rounded cursor-pointer" aria-label="灯光颜色" />
         </label>
+        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+          <span>关联实体</span>
+          <UiSelect v-model="selectedLight.entityId" :options="lightEntityOptions" class="w-48" aria-label="关联 Home Assistant 灯实体" />
+        </label>
+        <span v-if="selectedLight.entityId" class="text-[10px] font-body" :class="selectedLightEntity && isOn(selectedLightEntity) ? 'text-primary' : 'text-muted'">
+          HA {{ selectedLightEntity ? (isOn(selectedLightEntity) ? '开启' : '关闭') : '等待状态' }}
+        </span>
+        <button v-if="selectedLight.entityId" type="button" class="flex items-center justify-center w-7 h-7 rounded-lg border border-border bg-surface-alt text-muted hover:text-primary transition-colors" title="切换关联的 HA 灯" aria-label="切换关联的 HA 灯" @click="toggleLightEntity(selectedLight)">
+          <span class="material-symbols-outlined text-sm" aria-hidden="true">power_settings_new</span>
+        </button>
         <label class="flex items-center gap-1 text-[11px] font-body text-muted">
           <span>亮度</span>
           <input v-model.number="selectedLight.intensity" type="range" min="0.2" max="2.5" step="0.05" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光亮度 ' + selectedLight.intensity.toFixed(2)" />
@@ -64,10 +78,26 @@
           <input v-model.number="selectedLight.range" type="range" min="2" max="12" step="0.5" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光范围 ' + selectedLight.range.toFixed(1) + ' 米'" />
           <span class="w-9 tabular-nums">{{ selectedLight.range.toFixed(1) }}m</span>
         </label>
+        <template v-if="selectedLight.type === 'strip'">
+          <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+            <span>长度</span>
+            <input v-model.number="selectedLight.length" type="range" min="1" max="12" step="0.25" class="w-16 accent-primary cursor-pointer" :aria-label="'灯带长度 ' + selectedLight.length.toFixed(1) + ' 米'" />
+            <span class="w-8 tabular-nums">{{ selectedLight.length.toFixed(1) }}m</span>
+          </label>
+          <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+            <span>方向</span>
+            <input v-model.number="selectedLight.rotation" type="range" min="0" max="180" step="5" class="w-16 accent-primary cursor-pointer" :aria-label="'灯带方向 ' + selectedLight.rotation + ' 度'" />
+            <span class="w-8 tabular-nums">{{ selectedLight.rotation }}°</span>
+          </label>
+        </template>
         <label class="flex items-center gap-1 text-[11px] font-body text-muted">
           <span>高度</span>
           <input v-model.number="selectedLight.height" type="range" min="1.8" max="3.8" step="0.1" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光高度 ' + selectedLight.height.toFixed(1) + ' 米'" />
           <span class="w-8 tabular-nums">{{ selectedLight.height.toFixed(1) }}m</span>
+        </label>
+        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+          <input v-model="selectedLight.enabled" type="checkbox" class="accent-primary" aria-label="启用灯光" />
+          <span>参与渲染</span>
         </label>
         <button class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-error hover:border-error/50 transition-colors" title="删除灯光" @click="deleteSelectedLight">
           <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
@@ -252,6 +282,7 @@
             <FloorplanCanvas3D
               v-else-if="!editMode"
               :canvas="doc.canvas" :floor="floor" :items="items"
+              :light-states="lightStates"
               @device-click="onDeviceClick"
             />
 
@@ -314,6 +345,7 @@
         <div class="flex-1 min-h-0 relative p-3">
           <FloorplanCanvas3D
             :canvas="doc.canvas" :floor="floor" :items="items"
+            :light-states="lightStates"
             :edit-mode="true" :selected-furniture-id="selectedFurnitureId"
             @device-click="onDeviceClick" @furniture-click="onFurnitureClick"
           />
@@ -347,15 +379,25 @@
               <span class="w-8 tabular-nums">{{ floor.lighting.dir.toFixed(1) }}</span>
             </label>
             <label class="flex items-center gap-1.5 text-[11px] font-body text-muted mt-1.5">
-              <span class="w-11">色温</span>
-              <input v-model="floor.lighting.color" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="光照色温" />
+              <span class="w-11">环境光色</span>
+              <input v-model="floor.lighting.color" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="环境光颜色" />
             </label>
             <label class="flex items-center gap-2 text-[11px] font-body text-muted mt-2 cursor-pointer">
               <input v-model="floor.lighting.shadow" type="checkbox" class="accent-primary" />
               <span>阴影</span>
             </label>
             <details class="mt-2 rounded-lg bg-surface-alt/60 px-2.5 py-2">
-              <summary class="cursor-pointer select-none text-xs font-body font-medium text-on-surface">高级光照 · 方向与高度</summary>
+              <summary class="cursor-pointer select-none text-xs font-body font-medium text-on-surface">高级光照 · 反射与方向</summary>
+              <label class="flex items-center gap-2 text-xs font-body text-muted mt-2">
+                <span class="w-12 shrink-0">环境反射</span>
+                <input v-model.number="floor.lighting.environment" type="range" min="0" max="1.5" step="0.05" class="flex-1 accent-primary cursor-pointer" :aria-label="'环境反射强度 ' + floor.lighting.environment.toFixed(2)" />
+                <span class="w-10 text-right tabular-nums">{{ floor.lighting.environment.toFixed(2) }}</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs font-body text-muted mt-2">
+                <span class="w-12 shrink-0">背景色</span>
+                <input v-model="floor.lighting.backgroundColor" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="3D 预览背景颜色" />
+                <span class="text-[10px]">只改变 3D 预览背景</span>
+              </label>
               <label class="flex items-center gap-2 text-xs font-body text-muted mt-2">
                 <span class="w-12 shrink-0">光线方向</span>
                 <input v-model.number="floor.lighting.azimuth" type="range" min="0" max="359" step="1" class="flex-1 accent-primary cursor-pointer" :aria-label="'光线方向 ' + floor.lighting.azimuth + ' 度'" />
@@ -580,10 +622,10 @@ import { isApk } from '@/utils/serverConfig'
 import { orientation } from '@/utils/orientation'
 import { DIVE_CONFIG, EASE_OUT_CUBIC_CSS } from '@/utils/diveTimeline'
 import api from '@/api'
-import { store, entityStates, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
+import { store, entityStates, entityList, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { isOn, iconFor, domainGlyph, attr, numVal } from '@/utils/entities'
-import { parseDoc, defaultFloor, placementFromDevice, snap, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS } from '@/utils/floorplanDoc'
+import { parseDoc, defaultFloor, placementFromDevice, snap, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, LIGHT_TYPE_PRESETS, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS } from '@/utils/floorplanDoc'
 import { toast } from '@/utils/browserCommands'
 
 // ================= 文档 =================
@@ -595,6 +637,7 @@ const floorTextureOptions = FLOOR_TEXTURE_PRESETS.map((t) => ({ label: t.name, v
 const wallTextureOptions = WALL_TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const furnitureTextureOptions = TEXTURE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const animationOptions = ANIMATION_PRESETS.map((t) => ({ label: t.name, value: t.key }))
+const lightTypeOptions = LIGHT_TYPE_PRESETS.map((t) => ({ label: t.name, value: t.key }))
 const doc = reactive(parseDoc(null))
 const floorIdx = ref(0)
 const floor = computed(() => doc.floors[clamp(floorIdx.value, 0, doc.floors.length - 1)])
@@ -655,7 +698,7 @@ function setView(v) {
 }
 function setTool(value) {
   tool.value = value
-  clearSelection()
+  if (editMode.value) clearSelection()
 }
 function toggleEdit() {
   editMode.value = !editMode.value
@@ -749,6 +792,46 @@ const items = computed(() => floor.value.devices.map((dev) => {
   const entity = dev.entityId ? entityStates[dev.entityId] : null
   const name = reg?.display_name || entity?.friendly_name || dev.entityId || ''
   return { dev, entity, name }
+}))
+
+// 供可布置灯光绑定：合并实体状态表与设备注册表，按 entity_id 去重。
+const lightEntityOptions = computed(() => {
+  const map = new Map()
+  const add = (entity, deviceName = '') => {
+    if (!entity?.entity_id || (entity.domain || entity.entity_id.split('.')[0]) !== 'light' || entity.disabled) return
+    map.set(entity.entity_id, entity.friendly_name || deviceName || entity.entity_id)
+  }
+  for (const entity of entityList.value || []) add(entity)
+  for (const device of registryDevices.value || []) {
+    for (const entity of device.entities || []) add(entity, device.display_name)
+  }
+  for (const light of floor.value.lights || []) {
+    if (light.entityId && !map.has(light.entityId)) {
+      const entity = entityStates[light.entityId]
+      map.set(light.entityId, entity?.friendly_name || light.entityId)
+    }
+  }
+  return [
+    { label: '仅作 3D 灯光', value: '' },
+    ...[...map.entries()].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN')).map(([value, name]) => ({ label: `${name} · ${value}`, value })),
+  ]
+})
+
+// 把 HA 实时状态传给 3D 灯具：开关、亮度和 RGB 颜色直接驱动光照预览。
+const lightStates = computed(() => (floor.value.lights || []).map((light) => {
+  const entity = light.entityId ? entityStates[light.entityId] : null
+  const rgb = entity?.attributes?.rgb_color
+  const color = Array.isArray(rgb) && rgb.length >= 3
+    ? '#' + rgb.slice(0, 3).map((v) => clamp(Math.round(Number(v) || 0), 0, 255).toString(16).padStart(2, '0')).join('')
+    : ''
+  const value = Number(entity?.attributes?.brightness)
+  return {
+    lightId: light.id,
+    entityId: light.entityId || '',
+    on: entity ? isOn(entity) : true,
+    brightness: Number.isFinite(value) ? clamp(value / 255, 0.03, 1) : 1,
+    color,
+  }
 }))
 
 // ================= 查看态：设备列表（按房间分组） =================
@@ -879,7 +962,7 @@ function onFloorClick(f) {
 function onFloorMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function onLightPlace({ x, y }) {
   pushHistory()
-  const light = { id: uid('light'), name: '吊灯', x, y, color: '#ffd59a', intensity: 1, range: 6, height: 2.6, enabled: true }
+  const light = { id: uid('light'), name: '吊灯', type: 'ceiling', x, y, color: '#ffd59a', intensity: 1, range: 6, height: 2.6, length: 4, rotation: 0, entityId: '', enabled: true }
   floor.value.lights.push(light)
   clearSelection()
   selectedLightId.value = light.id
@@ -890,22 +973,32 @@ function onLightClick(light) {
   selectedLightId.value = light.id
 }
 function onLightMoved() { /* 位置已写入文档，深监听自动保存 */ }
+async function toggleLightEntity(light) {
+  if (!light?.entityId) return
+  try {
+    await api.toggle(store.activeID, light.entityId)
+    requestEntityRefresh(350)
+  } catch {
+    toast('关联灯实体切换失败')
+  }
+}
 
 // 房间浮层：显示该房间放置的设备数，点击打开设备抽屉（按区域名过滤）
 const selectedRoom = computed(() => floor.value.rooms.find((r) => r.id === selectedRoomId.value) || null)
 
 // ---- 光照场景预设（白天 / 黄昏 / 夜晚）：一键写入 lighting，滑块随之联动 ----
 const LIGHT_PRESETS = [
-  { key: 'day', name: '白天', icon: 'wb_sunny', ambient: 1.1, dir: 2.6, color: '#fff6e8', shadow: true, azimuth: 45, elevation: 58 },
-  { key: 'dusk', name: '黄昏', icon: 'wb_twilight', ambient: 0.55, dir: 1.7, color: '#ffb066', shadow: true, azimuth: 245, elevation: 24 },
-  { key: 'night', name: '夜晚', icon: 'dark_mode', ambient: 0.3, dir: 0.5, color: '#9db8ff', shadow: false, azimuth: 170, elevation: 18 },
+  { key: 'day', name: '白天', icon: 'wb_sunny', ambient: 0.82, dir: 2.5, environment: 0.8, color: '#fff1dc', backgroundColor: '#cbc8be', shadow: true, azimuth: 45, elevation: 58 },
+  { key: 'dusk', name: '黄昏', icon: 'wb_twilight', ambient: 0.32, dir: 1.15, environment: 0.38, color: '#ff8954', backgroundColor: '#c3aa9b', shadow: true, azimuth: 245, elevation: 24 },
+  { key: 'night', name: '夜晚', icon: 'dark_mode', ambient: 0.12, dir: 0.24, environment: 0.14, color: '#91aee8', backgroundColor: '#8290a5', shadow: false, azimuth: 170, elevation: 18 },
 ]
 // 当前参数命中哪个预设（容差内），用于按钮高亮；手动调滑块后自动取消高亮
 const lightPresetKey = computed(() => {
   const L = floor.value.lighting
   for (const p of LIGHT_PRESETS) {
-    if (Math.abs(L.ambient - p.ambient) < 0.06 && Math.abs(L.dir - p.dir) < 0.06
-      && L.color.toLowerCase() === p.color.toLowerCase() && L.shadow === p.shadow
+    if (Math.abs(L.ambient - p.ambient) < 0.06 && Math.abs(L.dir - p.dir) < 0.06 && Math.abs((L.environment ?? 0.55) - p.environment) < 0.04
+      && L.color.toLowerCase() === p.color.toLowerCase()
+      && L.backgroundColor.toLowerCase() === p.backgroundColor.toLowerCase() && L.shadow === p.shadow
       && Math.abs((L.azimuth ?? 45) - p.azimuth) < 2 && Math.abs((L.elevation ?? 55) - p.elevation) < 2) return p.key
   }
   return ''
@@ -913,11 +1006,12 @@ const lightPresetKey = computed(() => {
 function applyLightPreset(p) {
   pushHistory()
   const L = floor.value.lighting
-  L.ambient = p.ambient; L.dir = p.dir; L.color = p.color; L.shadow = p.shadow
+  L.ambient = p.ambient; L.dir = p.dir; L.environment = p.environment; L.color = p.color; L.backgroundColor = p.backgroundColor; L.shadow = p.shadow
   L.azimuth = p.azimuth; L.elevation = p.elevation
 }
 const selectedWall = computed(() => floor.value.walls.find((w) => w.id === selectedWallId.value) || null)
 const selectedLight = computed(() => floor.value.lights.find((light) => light.id === selectedLightId.value) || null)
+const selectedLightEntity = computed(() => selectedLight.value?.entityId ? entityStates[selectedLight.value.entityId] || null : null)
 const selectedFloor = computed(() => selectedFloorId.value ? floor.value : null)
 const roomDetail = computed(() => {
   if (!selectedRoom.value) return ''
@@ -1007,6 +1101,7 @@ function onPaletteUp(e) {
   // 落在房间内则自动归属
   const room = roomAt(x, y)
   if (room) placement.roomId = room.id
+  clearSelection()
   floor.value.devices.push(placement)
   selectedId.value = placement.id
 }
@@ -1037,6 +1132,7 @@ function onPaletteAdd(reg) {
   const placement = placementFromDevice(reg, x, y, domainGlyph)
   const room = roomAt(x, y)
   if (room) placement.roomId = room.id
+  clearSelection()
   floor.value.devices.push(placement)
   selectedId.value = placement.id
 }
@@ -1066,6 +1162,7 @@ function onFurniturePaletteUp(e) {
   const x = clamp(snap(p.x, grid), 20, doc.canvas.w - 20)
   const y = clamp(snap(p.y, grid), 20, doc.canvas.h - 20)
   const fu = furnitureFromCatalog(drag.item, x, y)
+  clearSelection()
   floor.value.furniture.push(fu)
   selectedFurnitureId.value = fu.id
 }
@@ -1074,6 +1171,7 @@ function onFurnitureAdd(item) {
   const x = snap(doc.canvas.w / 2, grid)
   const y = snap(doc.canvas.h / 2, grid)
   const fu = furnitureFromCatalog(item, x, y)
+  clearSelection()
   floor.value.furniture.push(fu)
   selectedFurnitureId.value = fu.id
 }

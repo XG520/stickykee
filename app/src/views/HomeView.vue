@@ -1681,7 +1681,7 @@ onBeforeUnmount(() => {
 .dashboard-grid {
   position: relative; /* 拖拽时作为卡片 offsetLeft/Top 的定位参照 */
   display: grid;
-  gap: 12px;
+  gap: var(--space-gap, 14px); /* 密度 token（P2） */
   overflow: hidden;
   align-content: start;
 }

@@ -9,7 +9,9 @@
       :title="it.desc || it.name"
       @click="$emit('update:modelValue', it.key)"
     >
-      <span class="hc-choice-bar" :style="barStyle(it)"></span>
+      <span class="hc-choice-bar" :style="barStyle(it)">
+        <span v-if="it.previewText" class="hc-choice-txt" :style="it.previewStyle">{{ it.previewText }}</span>
+      </span>
       <span class="hc-choice-name">{{ it.name }}</span>
     </button>
   </div>
@@ -72,6 +74,17 @@ function barStyle(it) {
   height: 7px;
   border-radius: 3px;
   background: rgb(255 255 255 / 0.18);
+}
+/* P4：主题卡片预览里的字体示例行（叠在色条上） */
+.hc-choice-txt {
+  position: absolute;
+  left: 7px;
+  top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(255 255 255 / 0.92);
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
 }
 .hc-choice-name {
   font-size: 10px;

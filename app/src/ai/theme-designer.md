@@ -11,7 +11,8 @@
   "primary": "#hex", "background": "#hex", "surface": "#hex",
   "onSurface": "#hex", "muted": "#hex", "border": "#hex", "accent": "#hex",
   "success": "#hex", "warning": "#hex", "error": "#hex", "info": "#hex",
-  "bgFx": "none", "bgFxStrength": 0.7
+  "bgFx": "none", "bgFxStrength": 0.7,
+  "fontStyle": "sans", "radiusStyle": "standard", "material": "none"
 }
 ```
 
@@ -20,6 +21,12 @@
 - `bgFx` ∈ `none`（无）/ `aurora`（极光流动）/ `twinkle`（星点闪烁）/ `scan`（网格扫描）/ `breathe`（呼吸渐变）。动画颜色自动取自你输出的调色板，你只选效果。
 - `bgFxStrength`：0.15~1.0 的强度（层透明度），默认 0.7；风格越克制值越低。
 - 风格映射参考：赛博朋克/科幻 → `scan`；星空/深海/极光 → `aurora` 或 `twinkle`；柔和/自然/拿铁 → `breathe`；极简/白纸/商务 → `none`。
+
+**可选外观字段**（控制字体、圆角、材质风格）：
+
+- `fontStyle` ∈ `sans`（现代无衬线，默认）/ `serif`（书卷衬线）/ `mono`（科技等宽）/ `display`（粗黑展示）。与主色风格匹配：中国风选 serif，赛博朋克选 mono，节日/喜庆选 display，其余选 sans。
+- `radiusStyle` ∈ `standard`（4-12px 标准圆角，默认）/ `sharp`（2-6px 锐利小圆角）/ `round`（8-20px 圆润大圆角）。赛博/几何选 sharp，纸感/复古/喜庆选 round，其余选 standard。
+- `material` ∈ `none`（实心表面，默认）/ `glass`（半透明玻璃感）/ `paper`（低对比纹理纸感）。极光/深海/星空选 glass，纸感/复古选 paper，其余选 none。
 
 每个颜色键的真实用途（决定它该多亮/多暗）：
 

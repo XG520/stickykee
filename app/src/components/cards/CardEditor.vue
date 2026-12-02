@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Teleport to="body">
     <Transition name="ce">
       <div v-if="open && draft.type" class="ce-overlay" @mousedown.self="requestClose">
@@ -2011,7 +2011,7 @@ watch(
   gap: 6px;
   cursor: pointer;
   border: 1px solid transparent;
-  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.08s;
+  transition: background var(--dur-1), border-color var(--dur-1), box-shadow var(--dur-1), transform 0.08s;
   white-space: nowrap;
 }
 .ce-btn:active { transform: translateY(1px); }
@@ -2093,13 +2093,13 @@ watch(
   color: rgb(var(--c-on-surface));
   font-family: inherit;
   font-size: 11.5px;
-  transition: border-color 0.15s ease;
+  transition: border-color var(--dur-1) ease;
 }
 .ce-input-sm { padding: 4px 8px; }
 .ce-input::placeholder { color: rgb(var(--c-faint)); }
 .ce-input:focus { outline: none; border-color: rgb(var(--c-primary) / 0.55); }
 .ce-spacer { flex: 1; }
-.ce-banner-enter-active, .ce-banner-leave-active { transition: all 0.22s ease; }
+.ce-banner-enter-active, .ce-banner-leave-active { transition: all var(--dur-2) ease; }
 .ce-banner-enter-from, .ce-banner-leave-to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; }
 
 /* ================= 主体布局 ================= */
@@ -2156,7 +2156,7 @@ watch(
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--dur-1), color var(--dur-1);
 }
 .ce-mode-btn .material-symbols-outlined { font-size: 14px; }
 .ce-mode-btn:hover { color: rgb(var(--c-on-surface)); }
@@ -2245,7 +2245,7 @@ watch(
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  transition: background var(--dur-1), color var(--dur-1), border-color var(--dur-1);
 }
 .ce-funcbar.folded .ce-func-btn { justify-content: center; padding: 0; }
 .ce-func-btn .material-symbols-outlined { font-size: 20px; flex: none; }
@@ -2344,7 +2344,7 @@ watch(
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--dur-1), color var(--dur-1);
 }
 .ce-vs-btn .material-symbols-outlined { font-size: 16px; }
 .ce-vs-btn:hover { color: rgb(var(--c-on-surface)); }
@@ -2412,7 +2412,7 @@ watch(
   font-size: 12px;
   cursor: grab;
   touch-action: manipulation;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition: background var(--dur-1), border-color var(--dur-1), color var(--dur-1);
 }
 .ce-pal-tile .material-symbols-outlined { font-size: 17px; color: rgb(var(--c-muted)); }
 .ce-pal-tile em { font-style: normal; font-weight: 600; }
@@ -2527,7 +2527,7 @@ watch(
   font-size: 12px;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background var(--dur-1), border-color var(--dur-1);
 }
 .ce-ly-row:hover { background: rgb(var(--c-surface-alt)); }
 .ce-ly-row.on {
@@ -2875,7 +2875,7 @@ watch(
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background var(--dur-1), border-color var(--dur-1);
 }
 .ce-add-entity .material-symbols-outlined { font-size: 17px; }
 .ce-add-entity:hover { background: rgb(var(--c-primary) / 0.08); border-color: rgb(var(--c-primary)); }
@@ -2903,7 +2903,7 @@ watch(
   background: rgb(var(--c-surface));
   border: 1px solid rgb(var(--c-border));
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color var(--dur-1), background var(--dur-1);
   text-align: left;
 }
 .ce-combo-btn:hover { border-color: rgb(var(--c-primary) / 0.45); background: rgb(var(--c-surface)); }
@@ -2958,7 +2958,7 @@ watch(
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
   overflow: hidden;
 }
-.ce-menu-enter-active, .ce-menu-leave-active { transition: all 0.16s ease; transform-origin: top; }
+.ce-menu-enter-active, .ce-menu-leave-active { transition: all var(--dur-1) ease; transform-origin: top; }
 .ce-menu-enter-from, .ce-menu-leave-to { opacity: 0; transform: scaleY(0.96) translateY(-4px); }
 .ce-search {
   display: flex;
@@ -3074,7 +3074,7 @@ watch(
   border: 1px solid rgb(var(--c-border));
   border-radius: 7px;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all var(--dur-1);
 }
 .ce-icon-sug .material-symbols-outlined { font-size: 15px; color: rgb(var(--c-muted)); }
 .ce-icon-sug:hover { border-color: rgb(var(--c-border)); background: rgb(var(--c-border)); }
@@ -3121,7 +3121,7 @@ watch(
   border: none;
   border-bottom: 2px solid transparent;
   cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  transition: color var(--dur-1), border-color var(--dur-1), background var(--dur-1);
   margin-bottom: -1px;
   border-radius: 8px 8px 0 0;
 }

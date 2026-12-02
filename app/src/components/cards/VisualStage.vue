@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div
     ref="wrapRef"
     class="ve-wrap"
@@ -1858,7 +1858,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: rgb(var(--c-muted));
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--dur-1), color var(--dur-1);
 }
 .ve-tbtn:hover:not(:disabled) { background: rgb(var(--c-primary) / 0.14); color: rgb(var(--c-primary)); }
 .ve-tbtn.on { background: rgb(var(--c-primary) / 0.18); color: rgb(var(--c-primary)); }
@@ -2157,7 +2157,7 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition: border-color var(--dur-1), background var(--dur-1), color var(--dur-1);
 }
 .ve-chip:hover { border-color: rgb(var(--c-primary) / 0.5); color: rgb(var(--c-primary)); }
 .ve-chip:disabled { opacity: 0.4; cursor: default; }
@@ -2222,7 +2222,7 @@ onBeforeUnmount(() => {
 .ve-seg button + button { border-left: 1px solid rgb(var(--c-border)); }
 .ve-seg button.on { background: rgb(var(--c-primary) / 0.18); color: rgb(var(--c-primary)); }
 .ve-seg .material-symbols-outlined { font-size: 14px; }
-.ve-bar-enter-active, .ve-bar-leave-active { transition: all 0.18s ease; }
+.ve-bar-enter-active, .ve-bar-leave-active { transition: all var(--dur-2) ease; }
 .ve-bar-enter-from, .ve-bar-leave-to { opacity: 0; transform: translateY(8px); }
 
 /* 属性面板：文字输入行 */
@@ -2354,7 +2354,7 @@ onBeforeUnmount(() => {
 .ve-btn-ghost:hover { border-color: rgb(var(--c-border)); color: rgb(var(--c-on-background)); }
 .ve-btn-primary { background: rgb(var(--c-primary)); border: 1px solid rgb(var(--c-primary)); color: rgb(var(--c-on-primary)); }
 .ve-btn-primary:disabled { opacity: 0.45; cursor: default; }
-.ve-pop-enter-active, .ve-pop-leave-active { transition: all 0.16s ease; }
+.ve-pop-enter-active, .ve-pop-leave-active { transition: all var(--dur-1) ease; }
 .ve-pop-enter-from, .ve-pop-leave-to { opacity: 0; transform: translateY(6px); }
 
 /* ============ 图标选择器 ============ */
@@ -2419,7 +2419,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 0.12s, background 0.12s, transform 0.08s;
+  transition: border-color var(--dur-1), background var(--dur-1), transform 0.08s;
 }
 .ve-icon-cell:hover { border-color: rgb(var(--c-primary) / 0.6); background: rgb(var(--c-primary) / 0.08); transform: translateY(-1px); }
 .ve-icon-cell.on { border-color: rgb(var(--c-primary)); background: rgb(var(--c-primary) / 0.16); }

@@ -3,7 +3,7 @@
 // {
 //   version, canvas: {w, h, grid},
 //   floors: [{
-//     id, name, bg: {dataUrl, opacity}, lights: [{id,name,x,y,color,intensity,range,height,enabled}], wallOpacity,
+//     id, name, bg: {dataUrl, opacity}, lights: [{id,name,type,x,y,color,intensity,range,height,length,rotation,entityId,enabled}], wallOpacity,
 //     walls: [{id, pts, h, t}],                       // h 墙高(米) t 墙厚(米)
 //     openings: [{id, wallId, offset, width, height, kind: door|window, name}],  // 门窗洞口
 //     furniture: [{id, catalogId, category, name, x, y, w, d, h, rotation, icon, color, texture, animation, model}], // 普通家具；animation 为 3D 预览动作
@@ -45,7 +45,7 @@ export function clamp(v, min, max) {
 
 export function defaultFloor(name = '一层') {
   // IBL 环境光照提供环境填充，直射光只需塑造阴影立体感
-  return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lights: [], lighting: { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true, azimuth: 45, elevation: 55 }, floorPoly: null, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint', wallOpacity: 0.34 }
+  return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lights: [], lighting: { ambient: 0.25, dir: 2.2, environment: 0.55, backgroundColor: '#cbc8be', color: '#ffffff', shadow: true, azimuth: 45, elevation: 55 }, floorPoly: null, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint', wallOpacity: 0.34 }
 }
 
 export function defaultDoc() {
@@ -60,9 +60,12 @@ export function parseDoc(raw) {
     if (!doc.canvas || !doc.canvas.w) doc.canvas = { w: 1000, h: 800, grid: 20 }
     for (const f of doc.floors) {
       f.bg = f.bg || { dataUrl: '', opacity: 0.6 }
-      f.lighting = { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true, azimuth: 45, elevation: 55, ...(f.lighting || {}) }
+      f.lighting = { ambient: 0.25, dir: 2.2, environment: 0.55, backgroundColor: '#cbc8be', color: '#ffffff', shadow: true, azimuth: 45, elevation: 55, ...(f.lighting || {}) }
       if (f.lighting.azimuth == null) f.lighting.azimuth = 45
       if (f.lighting.elevation == null) f.lighting.elevation = 55
+      if (f.lighting.environment == null || !Number.isFinite(Number(f.lighting.environment))) f.lighting.environment = 0.55
+      f.lighting.environment = clamp(Number(f.lighting.environment), 0, 1.5)
+      if (typeof f.lighting.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(f.lighting.backgroundColor)) f.lighting.backgroundColor = '#cbc8be'
       // 迁移无 IBL 时代的高环境光旧默认（会洗平阴影、无对比度）
       if ((f.lighting.ambient === 2.2 && f.lighting.dir === 3.0)
         || (f.lighting.ambient === 1.0 && f.lighting.dir === 3.4)) {
@@ -129,11 +132,16 @@ export function parseDoc(raw) {
         if (!light.id) light.id = uid('light')
         light.name = light.name || '吊灯'
         light.color = light.color || '#ffd59a'
+        if (!['ceiling', 'spot', 'strip', 'area'].includes(light.type)) light.type = 'ceiling'
         light.x = Number.isFinite(Number(light.x)) ? Number(light.x) : doc.canvas.w / 2
         light.y = Number.isFinite(Number(light.y)) ? Number(light.y) : doc.canvas.h / 2
         light.intensity = clamp(Number.isFinite(Number(light.intensity)) ? Number(light.intensity) : 1, 0.2, 2.5)
         light.range = clamp(Number.isFinite(Number(light.range)) ? Number(light.range) : 6, 2, 12)
         light.height = clamp(Number.isFinite(Number(light.height)) ? Number(light.height) : 2.6, 1.8, 3.8)
+        light.length = clamp(Number.isFinite(Number(light.length)) ? Number(light.length) : 4, 1, 12)
+        const rotation = Number(light.rotation)
+        light.rotation = Number.isFinite(rotation) ? ((rotation % 360) + 360) % 360 : 0
+        if (typeof light.entityId !== 'string') light.entityId = ''
         if (light.enabled == null) light.enabled = true
       }
       // 设备字段归一化：补齐 icon/stateMap 缺失字段，避免旧文档触发 undefined 访问
@@ -215,6 +223,14 @@ export const ICON_CHOICES = [
 export const OPENING_CHOICES = [
   { kind: 'door', name: '单开门', icon: 'door_front', width: 90, height: 200 },
   { kind: 'window', name: '平开窗', icon: 'window', width: 120, height: 130 },
+]
+
+// 布置型灯光：固定灯具、聚光、线性灯带与大范围环境光。
+export const LIGHT_TYPE_PRESETS = [
+  { key: 'ceiling', name: '吊灯 / 吸顶灯' },
+  { key: 'spot', name: '射灯' },
+  { key: 'strip', name: '灯带' },
+  { key: 'area', name: '大范围光源' },
 ]
 
 // 家具分类与目录（普通家具，非智能设备；拖放/缩放/旋转）

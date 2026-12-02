@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="hc-set-shell pb-4" :style="{ '--hc-set-top': stickyTop + 'px', '--hc-set-bar': barH + 'px' }">
   <h1 class="sr-only">设置</h1>
 
@@ -2647,9 +2647,29 @@ function scrollToSection(id) {
 }
 // 9 套主题（与 src/themes.js THEMES 同源，新增主题只需维护 THEMES）
 const themeOptions = Object.values(THEMES)
-// 主题色卡（4 列）：名称 + 主题自带 swatches 渐变预览
+// 各预设主题的 headline 字体（P4 预览用，与 main.css 各 .theme-* 块保持一致）；
+// 未列出的主题沿用默认 'Space Grotesk'。
+const THEME_PREVIEW_FONT = {
+  china: "'KaiTi','STKaiti','楷体',serif",
+  forest: "'Source Serif 4','Songti SC',Georgia,serif",
+  aurora: "'Orbitron','Space Grotesk',system-ui,sans-serif",
+  geo: "'Archivo Black','Space Grotesk',system-ui,sans-serif",
+  tech: "'JetBrains Mono','Space Grotesk',ui-monospace,monospace",
+  retro: "'Source Serif 4',Georgia,'Songti SC',serif",
+  autumn: "'Source Serif 4','Songti SC',Georgia,serif",
+  festive: "'Playfair Display','Source Serif 4',Georgia,serif",
+  default: "'Space Grotesk',system-ui,sans-serif",
+}
+// 主题色卡（4 列）：名称 + 主题自带 swatches 渐变预览 + 字体示例行（P4）
 const themeChoices = computed(() =>
-  themeOptions.map((t) => ({ key: t.key, name: t.name, desc: t.desc, swatches: t.swatches }))
+  themeOptions.map((t) => ({
+    key: t.key,
+    name: t.name,
+    desc: t.desc,
+    swatches: t.swatches,
+    previewText: 'Aa 汉',
+    previewStyle: { fontFamily: THEME_PREVIEW_FONT[t.key] || THEME_PREVIEW_FONT.default },
+  }))
 )
 const themeDesc = computed(() => {
   const t = THEMES[themeKey.value]
@@ -3581,7 +3601,7 @@ onUnmounted(() => {
   color: rgb(var(--c-muted));
   text-align: center;
   min-width: 0;
-  transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  transition: color var(--dur-1) ease, background var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
 .hc-set-segbtn.on {
   color: rgb(var(--c-on-primary));
@@ -3601,7 +3621,7 @@ onUnmounted(() => {
   font-size: 0.875rem;
   font-weight: 500;
   color: rgb(var(--c-muted));
-  transition: color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+  transition: color var(--dur-1) ease, background var(--dur-1) ease, transform var(--dur-1) ease;
 }
 .hc-set-tab:active { transform: scale(0.97); }
 .hc-set-tab:hover { color: rgb(var(--c-on-surface)); background: rgb(var(--c-surface) / 0.9); }
@@ -3619,7 +3639,7 @@ onUnmounted(() => {
   font-size: 11.5px;
   color: rgb(var(--c-muted));
   white-space: nowrap;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition: color var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 .hc-set-chip:hover { color: rgb(var(--c-on-surface)); border-color: rgb(var(--c-primary) / 0.45); }
 
@@ -3645,7 +3665,7 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.14em;
   color: rgb(var(--c-faint));
-  transition: color 0.15s ease;
+  transition: color var(--dur-1) ease;
   cursor: pointer;
 }
 .hc-set-grouplabel:hover { color: rgb(var(--c-on-surface)); }
@@ -3662,7 +3682,7 @@ onUnmounted(() => {
   font-size: 13px;
   text-align: left;
   color: rgb(var(--c-muted));
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 .hc-set-navitem:hover { color: rgb(var(--c-on-surface)); background: rgb(var(--c-surface) / 0.85); }
 .hc-set-navitem.on {
@@ -3679,7 +3699,7 @@ onUnmounted(() => {
   border-radius: 999px;
   background: rgb(var(--c-primary));
   transform: translateY(-50%) scaleY(0);
-  transition: transform 0.18s ease;
+  transition: transform var(--dur-2) ease;
 }
 .hc-set-navitem.on .hc-set-navrail { transform: translateY(-50%) scaleY(1); }
 
@@ -3697,7 +3717,7 @@ onUnmounted(() => {
   font-size: 12px;
   text-align: left;
   color: rgb(var(--c-faint));
-  transition: color 0.14s ease, background 0.14s ease;
+  transition: color var(--dur-1) ease, background var(--dur-1) ease;
 }
 .hc-set-subnav button:hover {
   color: rgb(var(--c-on-surface));

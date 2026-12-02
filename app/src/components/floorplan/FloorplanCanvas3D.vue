@@ -37,6 +37,7 @@ const props = defineProps({
   canvas: { type: Object, required: true },
   floor: { type: Object, required: true },
   items: { type: Array, default: () => [] },   // [{ dev, entity, name }]
+  lightStates: { type: Array, default: () => [] }, // [{ lightId, entityId, on, brightness, color }]
   editMode: { type: Boolean, default: false },
   selectedFurnitureId: { type: String, default: '' },
 })
@@ -89,29 +90,22 @@ function toScene(x, y) {
   return { x: x - props.canvas.w / 2, z: y - props.canvas.h / 2 }
 }
 
-// 读取主题 CSS 变量（值为 "R G B" 空格分隔三元组）转 THREE.Color，
-// 让 3D 背景色与 2D（rgb(var(--c-surface))）保持一致并随主题切换。
-function cssVarColor(name, fallbackHex) {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  const parts = raw.split(/\s+/).map(Number)
-  if (parts.length >= 3 && parts.every((n) => Number.isFinite(n))) {
-    return new THREE.Color(parts[0] / 255, parts[1] / 255, parts[2] / 255)
-  }
-  return new THREE.Color(fallbackHex)
-}
 let bgGradient = null
-function applyThemeBackground() {
+function shadeHex(hex, factor) {
+  const raw = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex.slice(1) : 'cbc8be'
+  const channels = [0, 2, 4].map((i) => Math.round(parseInt(raw.slice(i, i + 2), 16) * factor))
+  return '#' + channels.map((v) => v.toString(16).padStart(2, '0')).join('')
+}
+function applyRenderBackground(backgroundColor = props.floor.lighting?.backgroundColor) {
   if (!scene || !THREE) return
-  const base = cssVarColor('--c-surface', '#141518')
-  // 垂直渐变：顶部向白色提亮 12%（天光感），底部为 surface 原色，增强空间纵深
+  // 低亮度渐变跟随昼夜色调，但避免浅色背景压过户型模型。
+  const topColor = /^#[0-9a-f]{6}$/i.test(backgroundColor || '') ? backgroundColor : '#cbc8be'
   const c = document.createElement('canvas')
   c.width = 4; c.height = 256
   const ctx = c.getContext('2d')
-  const top = base.clone().lerp(new THREE.Color('#ffffff'), 0.12)
-  const css = (col) => `rgb(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)})`
   const grad = ctx.createLinearGradient(0, 0, 0, 256)
-  grad.addColorStop(0, css(top))
-  grad.addColorStop(1, css(base))
+  grad.addColorStop(0, topColor)
+  grad.addColorStop(1, shadeHex(topColor, 0.86))
   ctx.fillStyle = grad
   ctx.fillRect(0, 0, 4, 256)
   if (bgGradient) bgGradient.dispose()
@@ -943,7 +937,7 @@ async function init() {
   if (!el) return
 
   scene = new THREE.Scene()
-  applyThemeBackground()
+  applyRenderBackground(props.floor.lighting?.backgroundColor)
 
   const w = el.clientWidth || 600
   const h = el.clientHeight || 400
@@ -963,10 +957,10 @@ async function init() {
   scene.environment = pmrem.fromScene(roomEnv, 0.04).texture
   pmrem.dispose()
 
-  // r186 物理光照：IBL + 直射光 + ACES；exposure 1.15 保持明亮且不洗平对比
+  // r186 物理光照：IBL + 直射光 + ACES；较低曝光保留材质与灯池的明暗层次。
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.15
+  renderer.toneMappingExposure = 0.95
   el.appendChild(renderer.domElement)
 
   // CSS2D 层：设备图标 DOM 叠加
@@ -1004,10 +998,6 @@ async function init() {
   ro.observe(el)
   resizeObs = ro
 
-  // 主题切换 → html 的 class/style 变化 → 重读 --c-surface 更新背景
-  themeObs = new MutationObserver(applyThemeBackground)
-  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
-
   const loop = (frameAt) => {
     const delta = previousFrameAt ? Math.min(0.05, (frameAt - previousFrameAt) / 1000) : 0
     previousFrameAt = frameAt
@@ -1022,7 +1012,6 @@ async function init() {
 }
 
 let resizeObs = null
-let themeObs = null
 function onResize() {
   const el = holder.value
   if (!el || !renderer) return
@@ -1040,6 +1029,8 @@ let hemiLight = null
 function applyLighting() {
   if (!scene || !THREE) return
   const L = props.floor.lighting || {}
+  const environment = Math.max(0, Math.min(1.5, Number(L.environment ?? 0.55)))
+  scene.environmentIntensity = environment
 
   if (!ambientLight) {
     ambientLight = new THREE.AmbientLight(0xffffff, 1)
@@ -1053,7 +1044,9 @@ function applyLighting() {
     hemiLight = new THREE.HemisphereLight(0xfff4e0, 0x5a4a38, 1)
     scene.add(hemiLight)
   }
-  hemiLight.intensity = 0.3   // IBL 已提供环境填充，半球光仅作冷暖过渡
+  hemiLight.color.set(L.color || '#fff4e0')
+  hemiLight.groundColor.set(L.color || '#5a4a38').lerp(new THREE.Color('#302b2a'), 0.68)
+  hemiLight.intensity = 0.08 + environment * 0.28
 
   if (!dirLight) {
     dirLight = new THREE.DirectionalLight(0xffffff, 1)
@@ -1103,16 +1096,37 @@ function clearPlacedLights() {
       node.glow.material.dispose()
       node.bulb.geometry.dispose()
       node.bulb.material.dispose()
+      node.strip.geometry.dispose()
+      node.strip.material.dispose()
     }
   }
   placedLightNodes.length = 0
 }
 function createPlacedLightNode(light) {
   const root = new THREE.Group()
-  const point = new THREE.PointLight(light.color || '#ffd59a', 1, 1, 2)
-  point.castShadow = false
+  const type = light.type || 'ceiling'
+  const count = type === 'strip' || type === 'area' ? 5 : 1
+  const sources = []
+  if (type === 'spot') {
+    const spot = new THREE.SpotLight(light.color || '#ffd59a', 1, 1, Math.PI / 7, 0.75, 2)
+    spot.castShadow = false
+    spot.target.position.set(0, 0, 0)
+    root.add(spot, spot.target)
+    sources.push(spot)
+  } else {
+    for (let i = 0; i < count; i++) {
+      const point = new THREE.PointLight(light.color || '#ffd59a', 1, 1, 2)
+      point.castShadow = false
+      root.add(point)
+      sources.push(point)
+    }
+  }
   const bulb = new THREE.Mesh(
     new THREE.SphereGeometry(2.8, 12, 8),
+    new THREE.MeshBasicMaterial({ color: light.color || '#ffd59a', toneMapped: false }),
+  )
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshBasicMaterial({ color: light.color || '#ffd59a', toneMapped: false }),
   )
   const glow = new THREE.Mesh(
@@ -1125,37 +1139,59 @@ function createPlacedLightNode(light) {
   )
   glow.rotation.x = -Math.PI / 2
   glow.position.y = 0.9
-  root.add(point, bulb, glow)
+  root.add(bulb, strip, glow)
   placedLightsGroup.add(root)
-  const node = { id: light.id, root, point, bulb, glow }
+  const node = { id: light.id, type, root, sources, bulb, strip, glow }
   updatePlacedLightNode(node, light)
   placedLightNodes.push(node)
   return node
 }
 function updatePlacedLightNode(node, light) {
   const p = toScene(light.x, light.y)
-  const color = light.color || '#ffd59a'
-  const intensity = Math.max(0.2, Number(light.intensity) || 1)
+  const live = props.lightStates.find((state) => state.lightId === light.id)
+  const color = live?.color || light.color || '#ffd59a'
+  const intensity = Math.max(0.2, Number(light.intensity) || 1) * (live?.brightness || 1)
   const range = Math.max(2, Number(light.range) || 6)
+  const height = Math.max(1.8, Number(light.height) || 2.6) * 30
+  const type = light.type || 'ceiling'
+  const rotation = (Number(light.rotation) || 0) * Math.PI / 180
   node.root.position.set(p.x, 0, p.z)
-  node.point.position.set(0, Math.max(1.8, Number(light.height) || 2.6) * 30, 0)
-  node.point.color.set(color)
-  node.point.intensity = intensity * 9500
-  node.point.distance = range * 40
-  node.bulb.position.copy(node.point.position)
+  node.root.rotation.y = rotation
+  const spread = Math.min(range * 10, 90)
+  const length = Math.max(1, Number(light.length) || 4) * 40
+  const offsets = type === 'area'
+    ? [[0, 0], [spread, 0], [-spread, 0], [0, spread], [0, -spread]]
+    : type === 'strip'
+      ? node.sources.map((_, i) => [((i / Math.max(1, node.sources.length - 1)) - 0.5) * length, 0])
+      : [[0, 0]]
+  const powerScale = type === 'area' ? 0.28 : type === 'strip' ? 0.27 : type === 'spot' ? 1.2 : 1
+  node.sources.forEach((source, i) => {
+    const offset = offsets[i] || [0, 0]
+    source.position.set(offset[0], height, offset[1])
+    source.color.set(color)
+    source.intensity = intensity * 9500 * powerScale
+    source.distance = range * 40 * (type === 'area' ? 1.35 : 1)
+    if (source.isSpotLight) source.angle = Math.PI / 7
+  })
+  node.bulb.position.set(0, height, 0)
   node.bulb.material.color.set(color)
+  node.strip.position.set(0, height, 0)
+  node.strip.scale.set(length, 2.5, 5)
+  node.strip.material.color.set(color)
   node.glow.material.color.set(color)
-  node.glow.material.opacity = Math.min(0.4, 0.16 + intensity * 0.1)
-  node.glow.scale.set(range * 54, range * 54, 1)
-  const enabled = light.enabled !== false
-  node.point.visible = enabled
-  node.bulb.visible = enabled
+  node.glow.material.opacity = Math.min(0.42, (type === 'area' ? 0.2 : 0.16) + intensity * 0.1)
+  const glowSize = type === 'area' ? range * 82 : type === 'strip' ? length * 1.25 : range * (type === 'spot' ? 34 : 54)
+  node.glow.scale.set(glowSize, type === 'strip' ? 48 : glowSize, 1)
+  const enabled = light.enabled !== false && live?.on !== false
+  node.sources.forEach((source) => { source.visible = enabled })
+  node.bulb.visible = enabled && type !== 'strip'
+  node.strip.visible = enabled && type === 'strip'
   node.glow.visible = enabled
 }
 function syncPlacedLights() {
   if (!placedLightsGroup || !THREE) return
   const list = props.floor.lights || []
-  if (list.length !== placedLightNodes.length || list.some((light, i) => light.id !== placedLightNodes[i]?.id)) {
+  if (list.length !== placedLightNodes.length || list.some((light, i) => light.id !== placedLightNodes[i]?.id || (light.type || 'ceiling') !== placedLightNodes[i]?.type)) {
     clearPlacedLights()
     for (const light of list) createPlacedLightNode(light)
     return
@@ -1735,8 +1771,9 @@ async function buildScene() {
   const gen = ++buildToken
   motionPreview.value = false
   clearScene()
-  applyLighting()
   const f = props.floor
+  applyLighting()
+  applyRenderBackground(f.lighting?.backgroundColor)
 
   // 建筑结构（地面/房间/墙/门窗）
   await buildArchitecture()
@@ -1918,14 +1955,15 @@ watch(() => props.selectedFurnitureId, () => { if (scene) updateSelectionHighlig
 
 // 光照参数变化 → 实时更新灯光（不重建场景）
 watch(() => props.floor.lighting, () => { if (scene) applyLighting() }, { deep: true })
+watch(() => [props.floor.id, props.floor.lighting?.backgroundColor], ([, color]) => { if (scene) applyRenderBackground(color) })
 
 // 灯具位置/参数实时同步，不重建建筑和家具。
 watch(() => props.floor.lights, syncPlacedLights, { deep: true })
+watch(() => props.lightStates, syncPlacedLights, { deep: true })
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
   if (resizeObs) { resizeObs.disconnect(); resizeObs = null }
-  if (themeObs) { themeObs.disconnect(); themeObs = null }
   clearScene()
   if (lightGlowTexture) { lightGlowTexture.dispose(); lightGlowTexture = null }
   for (const texture of new Set([...furnitureTextureCache.values(), ...furnitureBumpCache.values()])) texture?.dispose()

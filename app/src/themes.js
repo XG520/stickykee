@@ -6,7 +6,16 @@
 // 本模块同时承载「字体大小」与「图标风格」两项外观偏好（同模式：即时应用 +
 // localStorage 防闪烁缓存 + 登录后后端 prefs 权威值覆盖）。
 
+// 'system' 为虚拟主题：跟随系统明暗，映射到最近的浅色/深色预设对。
+// 目前只有 retro 是浅色预设，故 system=light 映射到 retro；system=dark 映射到 default。
+// 后续新增浅色预设时，在此表加映射即可。
+const SYSTEM_THEME_MAP = {
+  light: 'retro',
+  dark: 'default',
+}
+
 export const THEMES = {
+  system: { key: 'system', name: '跟随系统', desc: '自动匹配浅色/深色', swatches: ['#F0E8D7', '#14151A', '#888888'] },
   default: { key: 'default', name: '默认', desc: '简约纯色 · 琥珀暖光', swatches: ['#F5A623', '#5EC4B0', '#14151A'] },
   china: { key: 'china', name: '中国风', desc: '朱砂鎏金 · 水墨雅韵', swatches: ['#E45C40', '#D4AF37', '#110D0B'] },
   aurora: { key: 'aurora', name: '极光', desc: '渐变色彩 · 紫青夜穹', swatches: ['#5EEAD4', '#A78BFA', '#0D1128'] },
@@ -152,13 +161,43 @@ export function applyFontSize(key) {
 // 少数残留的字体图标（.material-symbols-outlined）由 --icon-fvs 变量轴同步跟随。
 export const ICON_STYLES = ['linear', 'filled', 'duotone', 'minimal']
 const ICON_CACHE_KEY = 'hc_icons'
+// 手动选择标记：值为 'manual' 时用户已显式选过图标风格，切主题不覆盖；
+// 值为 'theme' 或缺省时跟随主题默认。linear 也需持久化——之前不存类导致无法识别手动 linear。
+const ICON_SOURCE_KEY = 'hc_icons_source'
 
-export function applyIconStyle(key) {
+// 各预设主题的默认图标风格；未列出的主题用 'linear'。
+const THEME_ICON_DEFAULT = {
+  china: 'duotone',
+  aurora: 'minimal',
+  forest: 'filled',
+  tech: 'linear',
+  retro: 'filled',
+  geo: 'duotone',
+  autumn: 'duotone',
+  festive: 'filled',
+}
+
+export function applyIconStyle(key, source = 'manual') {
   const k = ICON_STYLES.includes(key) ? key : 'linear'
   const root = document.documentElement
   for (const s of ICON_STYLES) root.classList.remove('ic-' + s)
   if (k !== 'linear') root.classList.add('ic-' + k) // linear 即默认外观，无需类
-  try { localStorage.setItem(ICON_CACHE_KEY, k) } catch { /* 隐私模式忽略 */ }
+  try {
+    localStorage.setItem(ICON_CACHE_KEY, k)
+    localStorage.setItem(ICON_SOURCE_KEY, source === 'theme' ? 'theme' : 'manual')
+  } catch { /* 隐私模式忽略 */ }
+}
+
+// 切换主题时调用：用户手动选过就保持，否则套用该主题的默认图标风格。
+// 首次进入（localStorage 无 ICON_SOURCE_KEY）视为「跟随主题」：
+// 新用户能立刻看到主题默认图标；一旦用户在设置页主动选过任何值（含 linear），
+// 就被标记为 manual，之后切主题不再被覆盖。
+export function applyThemeIconDefault(themeKey) {
+  let source = null
+  try { source = localStorage.getItem(ICON_SOURCE_KEY) } catch { /* ignore */ }
+  if (source === 'manual') return // 用户手动优先
+  const def = THEME_ICON_DEFAULT[themeKey] || 'linear'
+  applyIconStyle(def, 'theme')
 }
 
 // ---- 背景动效（白名单动画层；自定义主题 UI 可选，AI 主题设计可指定） ----
@@ -263,9 +302,16 @@ function syncSystemBars() {
 //   2. 颜色对象 —— 自定义主题的完整调色板
 export function applyTheme(themeKey, custom) {
   const root = document.documentElement
+  // 'system' 虚拟主题：按系统明暗映射到实际预设
+  if (themeKey === 'system') {
+    const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+    themeKey = SYSTEM_THEME_MAP[prefersLight ? 'light' : 'dark'] || 'default'
+  }
   // 1. 清理：先移除全部 inline 变量与主题类，避免切换残留
   for (const k of CUSTOM_VARS) root.style.removeProperty(k)
   for (const k of ALL_THEME_KEYS) root.classList.remove('theme-' + k)
+  // 清掉 custom 主题写入的 inline color-scheme，回到预设类的静态值
+  root.style.colorScheme = ''
   if (themeKey && themeKey !== 'default' && themeKey !== 'custom') root.classList.add('theme-' + themeKey)
 
   const colorsObj = themeKey === 'custom' && custom && typeof custom === 'object' ? custom : null
@@ -276,6 +322,13 @@ export function applyTheme(themeKey, custom) {
     // 2a. 自定义主题：完整调色板 inline 写入
     const vars = deriveCustomVars(colorsObj)
     for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v.join(' '))
+    // custom 无静态类：按派生背景亮度决定 color-scheme（原生控件跟随明暗）
+    const bg = vars['--c-background']
+    if (bg) {
+      const [r, g, b] = bg.map(Number)
+      const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+      root.style.colorScheme = luminance > 0.55 ? 'light' : 'dark'
+    }
     cache = { theme: 'custom', colors: { ...colorsObj } }
   } else if (customHex) {
     // 2b. 预设主题 + 自定义主色覆盖
@@ -296,6 +349,9 @@ export function applyTheme(themeKey, custom) {
 
   // 4. APK：系统栏（状态栏/导航栏）同步为主题底色；网页端为空操作
   syncSystemBars()
+
+  // 4b. 图标风格跟随主题默认（用户手动选过则保持，见 applyThemeIconDefault）
+  if (themeKey && themeKey !== 'custom') applyThemeIconDefault(themeKey)
 
   // 5. 广播主题应用完成：自驱动卡片（如翻页时钟）监听后重跑自身 JS，
   // 保证任何主题（含后续新增类型）/自定义色调整后动画自动恢复，无需刷新页面
@@ -321,6 +377,8 @@ export function loadThemeFromCache() {
       obj.theme && obj.theme in THEMES ? obj.theme : 'default',
       typeof obj.custom === 'string' ? obj.custom : '',
     )
+    // 若用户选了「跟随系统」，初始化系统明暗监听
+    if (obj.theme === 'system') setupSystemThemeListener()
   } catch { /* 缓存损坏时忽略 */ }
 }
 
@@ -345,4 +403,23 @@ export function resolveTheme(pref) {
     if (pref.startsWith('#')) return { themeKey: 'default', customHex: pref, colors: null }
   }
   return { themeKey: 'default', customHex: '', colors: null }
+}
+
+// 'system' 跟随系统：监听系统明暗变化，实时切换到对应预设。
+// 仅当用户选了 system 主题时才生效，避免干扰手动选择的主题。
+let systemThemeListener = null
+export function setupSystemThemeListener() {
+  if (systemThemeListener || !window.matchMedia) return
+  const mq = window.matchMedia('(prefers-color-scheme: light)')
+  systemThemeListener = () => {
+    try {
+      const raw = localStorage.getItem(CACHE_KEY)
+      if (!raw) return
+      const obj = JSON.parse(raw)
+      if (obj && obj.theme === 'system') {
+        applyTheme('system', typeof obj.custom === 'string' ? obj.custom : '')
+      }
+    } catch { /* ignore */ }
+  }
+  mq.addEventListener('change', systemThemeListener)
 }

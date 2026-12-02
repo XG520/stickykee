@@ -1,4 +1,4 @@
-<!-- 户型图设备图标渲染器：三种模式。
+﻿<!-- 户型图设备图标渲染器：三种模式。
      - material：Material Symbols 字形（内置图标）
      - image：用户上传的图片（dataURL）
      - code：用户代码（html+css+js），复用卡片的 renderTemplate/scopeCss/new Function 体系，
@@ -151,7 +151,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   overflow: visible;
-  transition: opacity 0.25s;
+  transition: opacity var(--dur-3);
 }
 .fp-badge {
   width: 100%;
@@ -162,7 +162,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  transition: color 0.25s, background 0.25s, border-color 0.25s, box-shadow 0.3s;
+  transition: color var(--dur-3), background var(--dur-3), border-color var(--dur-3), box-shadow 0.3s;
 }
 .fp-icon-glyph {
   font-size: calc(100% * 0.66);

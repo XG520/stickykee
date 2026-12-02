@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <!-- APK 端「设备·场景」合并页：页内「设备 / 自动化」两段切换。
        设备 tab = 场景置顶一键执行 + 房间分组设备主从详情；自动化 tab = 规则 + 日志。
        Web / 桌面端不使用本组件（仍走 DevicesView / ScenesView 各自页面）。 -->
@@ -782,9 +782,9 @@ onUnmounted(() => {
 .seg-thumb.auto { transform: translateX(calc(100% + 4px)); }
 
 /* 抽屉滑入 */
-.drawer-sheet-enter-active, .drawer-sheet-leave-active { transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1); }
+.drawer-sheet-enter-active, .drawer-sheet-leave-active { transition: transform var(--dur-3) cubic-bezier(0.22, 0.61, 0.36, 1); }
 .drawer-sheet-enter-from, .drawer-sheet-leave-to { transform: translateX(100%); }
-.drawer-sheet-panel { transform: translateX(100%); animation: drawerIn 0.28s cubic-bezier(0.22, 0.61, 0.36, 1) forwards; }
+.drawer-sheet-panel { transform: translateX(100%); animation: drawerIn var(--dur-3) cubic-bezier(0.22, 0.61, 0.36, 1) forwards; }
 @keyframes drawerIn { to { transform: translateX(0); } }
 
 .toast-enter-active, .toast-leave-active { transition: opacity 0.2s, transform 0.2s; }

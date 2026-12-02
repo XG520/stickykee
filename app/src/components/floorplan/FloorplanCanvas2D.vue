@@ -20,7 +20,7 @@
         v-for="light in floor.lights || []" :key="light.id"
         :data-key="'light:'+light.id"
         class="absolute pointer-events-auto grid place-items-center rounded-full border border-amber-300/70 bg-amber-100/90 text-amber-700 shadow-[0_0_18px_rgba(255,190,90,.45)]"
-        :class="editMode && !tool ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'"
+        :class="[editMode && !tool ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none', light.enabled === false ? 'opacity-40 grayscale' : '']"
         :style="lightBoxStyle(light)"
         :title="light.name || '灯光'"
         @pointerdown="onLightDown(light, $event)"
