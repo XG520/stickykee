@@ -131,26 +131,43 @@
         </div>
         <span class="text-[11px] text-muted font-body flex-shrink-0">点击图形查看明细</span>
       </div>
-      <div v-if="seq.length" class="relative">
-        <svg viewBox="0 0 300 120" class="w-full h-[140px] lg:h-[220px]" preserveAspectRatio="none" role="img" :aria-label="`每日${type === 'income' ? '收入' : '支出'}趋势折线图`">
+      <div v-if="seqIncome.length || seqExpense.length" class="relative">
+        <!-- 图例：支出（琥珀）/ 收入（青绿） -->
+        <div class="absolute top-0 right-0 flex items-center gap-3 text-[10px] text-muted font-body">
+          <span class="flex items-center gap-1">
+            <i class="w-3 h-0.5 rounded-full" style="background: rgb(var(--c-primary))"></i>
+            支出
+          </span>
+          <span class="flex items-center gap-1">
+            <i class="w-3 h-0.5 rounded-full" style="background: rgb(var(--c-accent))"></i>
+            收入
+          </span>
+        </div>
+        <svg viewBox="0 0 300 120" class="w-full h-[140px] lg:h-[220px] mt-4" preserveAspectRatio="none" role="img" aria-label="收支趋势折线图（双线：支出与收入）">
           <line x1="0" y1="100" x2="300" y2="100" stroke="rgb(var(--c-border))" stroke-width="1" />
+          <!-- 支出线（琥珀） -->
           <polyline
-            :points="trendPoints"
+            :points="trendPointsExpense"
             fill="none"
-            :stroke="type === 'income' ? 'rgb(var(--c-accent))' : 'rgb(var(--c-primary))'"
+            stroke="rgb(var(--c-primary))"
             stroke-width="2"
             stroke-linecap="round"
             stroke-linejoin="round"
             vector-effect="non-scaling-stroke"
           />
-          <g v-for="(p, i) in points" :key="i">
-            <circle
-              v-if="showDots"
-              :cx="p.x"
-              :cy="p.y"
-              r="2.6"
-              :fill="type === 'income' ? 'rgb(var(--c-accent))' : 'rgb(var(--c-primary))'"
-            />
+          <!-- 收入线（青绿） -->
+          <polyline
+            :points="trendPointsIncome"
+            fill="none"
+            stroke="rgb(var(--c-accent))"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            vector-effect="non-scaling-stroke"
+          />
+          <!-- 支出数据点（圆点 + 热区） -->
+          <g v-for="(p, i) in pointsExpense" :key="'e-' + i">
+            <circle v-if="showDots" :cx="p.x" :cy="p.y" r="2.6" fill="rgb(var(--c-primary))" />
             <circle
               v-if="showHits"
               :cx="p.x"
@@ -159,11 +176,29 @@
               class="trend-hit cursor-pointer"
               tabindex="0"
               role="button"
-              :aria-label="`${p.label} ${money(p.value)}，点击查看明细`"
-              @click="openPoint(i)"
-              @keydown.enter="openPoint(i)"
+              :aria-label="`${p.label} 支出 ${money(p.value)}，点击查看明细`"
+              @click="openPoint(i, 'expense')"
+              @keydown.enter="openPoint(i, 'expense')"
             >
-              <title>{{ p.label }} {{ money(p.value) }}</title>
+              <title>{{ p.label }} 支出 {{ money(p.value) }}</title>
+            </circle>
+          </g>
+          <!-- 收入数据点（圆点 + 热区） -->
+          <g v-for="(p, i) in pointsIncome" :key="'i-' + i">
+            <circle v-if="showDots" :cx="p.x" :cy="p.y" r="2.6" fill="rgb(var(--c-accent))" />
+            <circle
+              v-if="showHits"
+              :cx="p.x"
+              :cy="p.y"
+              :r="hitR"
+              class="trend-hit cursor-pointer"
+              tabindex="0"
+              role="button"
+              :aria-label="`${p.label} 收入 ${money(p.value)}，点击查看明细`"
+              @click="openPoint(i, 'income')"
+              @keydown.enter="openPoint(i, 'income')"
+            >
+              <title>{{ p.label }} 收入 {{ money(p.value) }}</title>
             </circle>
           </g>
         </svg>
@@ -545,8 +580,9 @@ const donut = computed(() => {
 })
 
 // 序列：年 → 12 个月；较长自定义区间 → 逐月（服务端零值填充）；周/月/短自定义 → 逐日。
-const seq = computed(() => {
-  const key = type.value === 'income' ? 'income' : 'expense'
+// 折线图双线同显：seqIncome / seqExpense 分别算收入与支出，互不依赖 type 切换；
+// 总额与环图仍按 type 单选（view 过滤只作用于总额，不影响趋势双线）。
+function buildSeq(key) {
   if (trendUnit.value === 'month') {
     const rows = view.value.by_month || []
     if (dim.value === 'year') {
@@ -561,28 +597,37 @@ const seq = computed(() => {
   for (const d of view.value.by_day || []) map[d.day] = d
   const start = parseDate(range.value.start)
   return Array.from({ length: range.value.days }, (_, i) => Number((map[dateStr(addDays(start, i))] || {})[key] || 0))
-})
+}
+const seqIncome = computed(() => buildSeq('income'))
+const seqExpense = computed(() => buildSeq('expense'))
+// 折线图对外仍叫 seq（向后兼容现有引用）；type 切换时总额/环图用，趋势双线不再依赖它。
+const seq = computed(() => (type.value === 'income' ? seqIncome.value : seqExpense.value))
 
-// 趋势数值平滑过渡：数据变化时用 rAF 从旧值缓动到新值。
-const dispSeq = ref([])
+// 趋势数值平滑过渡：数据变化时用 rAF 从旧值缓动到新值。双线各自独立 tween。
+const dispIncome = ref([])
+const dispExpense = ref([])
 let tweenRaf = 0
-function tweenTo(values) {
-  const from = dispSeq.value.length === values.length ? [...dispSeq.value] : values.map(() => 0)
+function tweenLine(fromArr, toArr, apply) {
+  const from = fromArr.length === toArr.length ? [...fromArr] : toArr.map(() => 0)
   const t0 = performance.now()
   const dur = 420
-  cancelAnimationFrame(tweenRaf)
   const step = (now) => {
     const p = Math.min(1, (now - t0) / dur)
     const e = 1 - Math.pow(1 - p, 3)
-    dispSeq.value = values.map((v, i) => from[i] + (v - from[i]) * e)
+    apply(toArr.map((v, i) => from[i] + (v - from[i]) * e))
     if (p < 1) tweenRaf = requestAnimationFrame(step)
   }
   tweenRaf = requestAnimationFrame(step)
 }
-watch(() => seq.value, tweenTo)
+function tweenBoth() {
+  cancelAnimationFrame(tweenRaf)
+  tweenLine(dispIncome.value, seqIncome.value, (v) => (dispIncome.value = v))
+  tweenLine(dispExpense.value, seqExpense.value, (v) => (dispExpense.value = v))
+}
+watch([seqIncome, seqExpense], tweenBoth)
 
 const pointLabels = computed(() => {
-  const n = seq.value.length
+  const n = seqIncome.value.length
   if (trendUnit.value === 'month') {
     const rows = view.value.by_month || []
     return Array.from({ length: n }, (_, i) => {
@@ -592,36 +637,43 @@ const pointLabels = computed(() => {
     })
   }
   const start = parseDate(range.value.start)
-  return seq.value.map((_, i) => {
+  return Array.from({ length: n }, (_, i) => {
     const d = addDays(start, i)
     return `${d.getMonth() + 1}/${d.getDate()}`
   })
 })
 
-const points = computed(() => {
-  const values = dispSeq.value
+// 双线坐标：y 轴上限取收入与支出的合并最大值，避免某条线被截断。
+const lineMax = computed(() => Math.max(1, ...seqIncome.value, ...seqExpense.value))
+function mapLine(values, rawSeq) {
   const n = values.length
-  const max = Math.max(1, ...seq.value)
+  const max = lineMax.value
   return values.map((v, i) => ({
     x: n === 1 ? 150 : (i / (n - 1)) * 290 + 5,
     y: 100 - (v / max) * 88,
-    value: seq.value[i] || 0,
+    value: rawSeq[i] || 0,
     label: pointLabels.value[i],
   }))
-})
-const trendPoints = computed(() => points.value.map((p) => `${p.x},${p.y}`).join(' '))
+}
+const pointsIncome = computed(() => mapLine(dispIncome.value, seqIncome.value))
+const pointsExpense = computed(() => mapLine(dispExpense.value, seqExpense.value))
+const trendPointsIncome = computed(() => pointsIncome.value.map((p) => `${p.x},${p.y}`).join(' '))
+const trendPointsExpense = computed(() => pointsExpense.value.map((p) => `${p.x},${p.y}`).join(' '))
+// 向后兼容：明细/标签类引用仍走 seq（当前选中的单选线）。
+const points = computed(() => (type.value === 'income' ? pointsIncome.value : pointsExpense.value))
+const trendPoints = computed(() => (type.value === 'income' ? trendPointsIncome.value : trendPointsExpense.value))
 
 // 数据点多时缩小红点/扩大热区，保证移动端可点。
-const showDots = computed(() => seq.value.length <= 32)
-const showHits = computed(() => seq.value.length <= 62)
+const showDots = computed(() => seqIncome.value.length <= 32)
+const showHits = computed(() => seqIncome.value.length <= 62)
 const hitR = computed(() => {
-  const n = seq.value.length
+  const n = seqIncome.value.length
   if (n < 2) return 9
   return Math.min(9, 290 / (n - 1) / 2 + 2)
 })
 
 const xLabels = computed(() => {
-  const len = seq.value.length
+  const len = seqIncome.value.length
   if (!len) return []
   const pct = (i) => (len === 1 ? 50 : (i / (len - 1)) * 100)
   if (trendUnit.value === 'month') {

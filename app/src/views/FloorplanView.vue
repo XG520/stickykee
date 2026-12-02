@@ -439,9 +439,10 @@
               <UiSelect v-model="selectedFurniture.animation" :options="animationOptions" class="flex-1" aria-label="模型动作预设" />
             </label>
             <p class="text-[11px] leading-relaxed text-muted mt-1.5">动作会随户型保存；点击 3D 预览右上角的播放按钮查看。</p>
-            <div v-if="selectedFurniture.model" class="mt-2 space-y-1.5">
+            <p class="text-[10px] leading-relaxed text-muted mt-2">内置家具使用手作模型；将 OBJ 路径替换为自定义文件即可覆盖。</p>
+            <div v-if="selectedFurniture.model" class="mt-1 space-y-1.5">
               <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-                <span class="w-11">OBJ</span>
+                <span class="w-11">OBJ 覆盖</span>
                 <input v-model="selectedFurniture.model.obj" type="text" class="flex-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/…/x.obj" aria-label="OBJ 模型路径" />
               </label>
               <label v-if="selectedFurniture.model.mtl" class="flex items-center gap-1.5 text-[11px] font-body text-muted">

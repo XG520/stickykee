@@ -1,0 +1,640 @@
+// Handcrafted, low-poly furniture for the floorplan preview.
+// Dimensions are in the same units as the floorplan canvas; the origin is the floor center.
+export function buildFloorplanFurniture(THREE, catalogId, w, h, d) {
+  const root = new THREE.Group()
+  root.userData.floorplanProcedural = true
+  root.userData.catalogId = catalogId
+
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1)
+  const sphereGeo = new THREE.SphereGeometry(1, 16, 12)
+  const cylinderGeo = new THREE.CylinderGeometry(1, 1, 1, 20)
+  const taperedGeo = new THREE.CylinderGeometry(0.82, 1, 1, 16)
+  const torusGeo = new THREE.TorusGeometry(1, 0.075, 8, 32)
+  const roundShape = new THREE.Shape()
+  const r = 0.1
+  roundShape.moveTo(-0.5 + r, -0.5)
+  roundShape.lineTo(0.5 - r, -0.5)
+  roundShape.quadraticCurveTo(0.5, -0.5, 0.5, -0.5 + r)
+  roundShape.lineTo(0.5, 0.5 - r)
+  roundShape.quadraticCurveTo(0.5, 0.5, 0.5 - r, 0.5)
+  roundShape.lineTo(-0.5 + r, 0.5)
+  roundShape.quadraticCurveTo(-0.5, 0.5, -0.5, 0.5 - r)
+  roundShape.lineTo(-0.5, -0.5 + r)
+  roundShape.quadraticCurveTo(-0.5, -0.5, -0.5 + r, -0.5)
+  const roundedGeo = new THREE.ExtrudeGeometry(roundShape, {
+    depth: 1, steps: 1, curveSegments: 4, bevelEnabled: true,
+    bevelSegments: 2, bevelSize: 0.018, bevelThickness: 0.018,
+  })
+  roundedGeo.translate(0, 0, -0.5)
+  roundedGeo.computeVertexNormals()
+
+  const part = (geometry, sx, sy, sz, x, y, z, role = 'primary', color = '') => {
+    const mesh = new THREE.Mesh(geometry, null)
+    mesh.position.set(x, y, z)
+    mesh.scale.set(sx, sy, sz)
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    mesh.userData.floorplanPart = role
+    if (color) mesh.userData.floorplanPartColor = color
+    root.add(mesh)
+    return mesh
+  }
+  const B = (sx, sy, sz, x, y, z, role = 'primary') => part(boxGeo, sx, sy, sz, x, y, z, role)
+  const R = (sx, sy, sz, x, y, z, role = 'primary') => part(roundedGeo, sx, sy, sz, x, y, z, role)
+  const C = (radius, height, x, y, z, role = 'metal', tapered = false) =>
+    part(tapered ? taperedGeo : cylinderGeo, radius, height, radius, x, y, z, role)
+  const rod = (a, b, radius, role = 'metal') => {
+    const start = new THREE.Vector3(a[0], a[1], a[2])
+    const end = new THREE.Vector3(b[0], b[1], b[2])
+    const dir = end.clone().sub(start)
+    const mesh = part(cylinderGeo, radius, dir.length(), radius, 0, 0, 0, role)
+    mesh.position.copy(start.add(end).multiplyScalar(0.5))
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())
+    return mesh
+  }
+  const feet4 = (xInset, zInset, footH, y = footH / 2, role = 'wood') => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      R(Math.max(1.4, w * 0.035), footH, Math.max(1.4, d * 0.035),
+        sx * (w / 2 - xInset), y, sz * (d / 2 - zInset), role)
+    }
+  }
+  const frontPanel = (x, y, width, height, z, role = 'front') => R(width, height, Math.max(0.8, d * 0.018), x, y, z, role)
+  const handle = (x, y, z, length = 4, horizontal = false) => {
+    if (horizontal) R(length, 1.35, 1.3, x, y, z, 'metal')
+    else R(1.35, length, 1.3, x, y, z, 'metal')
+    C(1.05, 1.3, x - (horizontal ? length / 2 : 0), y - (horizontal ? 0 : length / 2), z, 'metal')
+    C(1.05, 1.3, x + (horizontal ? length / 2 : 0), y + (horizontal ? 0 : length / 2), z, 'metal')
+  }
+  const apron = (width, depth, y, thickness, role = 'wood') => {
+    B(width, thickness, Math.max(2.4, d * 0.045), 0, y, -depth / 2 + d * 0.04, role)
+    B(width, thickness, Math.max(2.4, d * 0.045), 0, y, depth / 2 - d * 0.04, role)
+    B(Math.max(2.4, w * 0.045), thickness, depth, -width / 2 + w * 0.03, y, 0, role)
+    B(Math.max(2.4, w * 0.045), thickness, depth, width / 2 - w * 0.03, y, 0, role)
+  }
+
+  switch (catalogId) {
+    case 'sofa':
+    case 'sofa_loveseat':
+    case 'armchair': {
+      const base = h * 0.28
+      const seats = catalogId === 'armchair' ? 1 : catalogId === 'sofa_loveseat' ? 2 : 3
+      const cushionW = w * (seats === 1 ? 0.68 : seats === 2 ? 0.43 : 0.29)
+      feet4(w * 0.12, d * 0.11, h * 0.11, h * 0.055, 'wood')
+      R(w * 0.96, base, d * 0.83, 0, base / 2 + h * 0.1, d * 0.045, 'wood')
+      R(w * 0.97, h * 0.28, d * 0.2, 0, h * 0.54, -d * 0.38, 'upholstery')
+      R(w * 0.12, h * 0.48, d * 0.82, -w * 0.44, h * 0.37, d * 0.06, 'upholstery')
+      R(w * 0.12, h * 0.48, d * 0.82, w * 0.44, h * 0.37, d * 0.06, 'upholstery')
+      for (let i = 0; i < seats; i++) {
+        const x = (i - (seats - 1) / 2) * w * (seats === 1 ? 0 : 0.29)
+        R(cushionW, h * 0.13, d * 0.59, x, h * 0.37, d * 0.12, 'cushion')
+        R(cushionW * 0.96, h * 0.25, d * 0.12, x, h * 0.62, -d * 0.29, 'cushion')
+      }
+      R(w * 0.18, h * 0.17, d * 0.13, -w * 0.25, h * 0.67, -d * 0.16, 'linen')
+      R(w * 0.18, h * 0.17, d * 0.13, w * 0.25, h * 0.67, -d * 0.16, 'accent')
+      break
+    }
+    case 'sectional_sofa': {
+      const base = h * 0.27
+      feet4(w * 0.1, d * 0.09, h * 0.1, h * 0.05, 'wood')
+      R(w * 0.98, base, d * 0.56, 0, base / 2 + h * 0.1, d * 0.2, 'wood')
+      R(w * 0.43, base, d * 0.62, -w * 0.275, base / 2 + h * 0.1, -d * 0.08, 'wood')
+      R(w * 0.98, h * 0.32, d * 0.16, 0, h * 0.48, -d * 0.39, 'upholstery')
+      R(w * 0.16, h * 0.5, d * 0.54, w * 0.42, h * 0.38, d * 0.17, 'upholstery')
+      R(w * 0.14, h * 0.5, d * 0.62, -w * 0.43, h * 0.38, -d * 0.08, 'upholstery')
+      for (let i = 0; i < 3; i++) {
+        const x = (i - 1) * w * 0.29
+        R(w * 0.28, h * 0.13, d * 0.38, x, h * 0.37, d * 0.23, 'cushion')
+        R(w * 0.27, h * 0.24, d * 0.11, x, h * 0.62, -d * 0.31, 'cushion')
+      }
+      R(w * 0.34, h * 0.13, d * 0.43, -w * 0.28, h * 0.37, -d * 0.12, 'cushion')
+      break
+    }
+    case 'ottoman': {
+      feet4(w * 0.16, d * 0.14, h * 0.16, h * 0.08, 'wood')
+      R(w * 0.92, h * 0.62, d * 0.9, 0, h * 0.44, 0, 'upholstery')
+      R(w * 0.92, h * 0.18, d * 0.9, 0, h * 0.82, 0, 'cushion')
+      for (let i = 0; i < 4; i++) {
+        const x = (i - 1.5) * w * 0.18
+        B(0.8, h * 0.012, d * 0.72, x, h * 0.87, 0, 'trim')
+      }
+      break
+    }
+    case 'coffee_table': {
+      feet4(w * 0.1, d * 0.12, h * 0.58, h * 0.29, 'metal')
+      R(w * 0.96, h * 0.12, d * 0.96, 0, h * 0.9, 0, 'top')
+      B(w * 0.9, h * 0.055, d * 0.82, 0, h * 0.38, 0, 'wood')
+      B(w * 0.18, h * 0.05, d * 0.78, -w * 0.32, h * 0.61, 0, 'metal')
+      B(w * 0.18, h * 0.05, d * 0.78, w * 0.32, h * 0.61, 0, 'metal')
+      break
+    }
+    case 'round_coffee_table': {
+      C(w * 0.48, h * 0.12, 0, h * 0.9, 0, 'top')
+      C(w * 0.12, h * 0.58, 0, h * 0.58, 0, 'wood')
+      C(w * 0.36, h * 0.07, 0, h * 0.28, 0, 'wood')
+      break
+    }
+    case 'side_table':
+    case 'console_table': {
+      const console = catalogId === 'console_table'
+      const footH = h * (console ? 0.82 : 0.68)
+      feet4(w * 0.12, d * 0.14, footH, footH / 2, 'wood')
+      R(w * 0.98, h * 0.12, d * 0.98, 0, h * 0.94, 0, 'top')
+      if (console) {
+        B(w * 0.78, h * 0.045, d * 0.72, 0, h * 0.27, 0, 'wood')
+        B(w * 0.08, h * 0.06, d * 0.74, -w * 0.34, h * 0.68, 0, 'wood')
+      } else {
+        C(w * 0.35, h * 0.045, 0, h * 0.36, 0, 'wood')
+      }
+      break
+    }
+    case 'tv_stand': {
+      const foot = h * 0.1
+      feet4(w * 0.09, d * 0.1, foot, foot / 2, 'metal')
+      R(w * 0.98, h * 0.68, d * 0.88, 0, foot + h * 0.35, 0, 'wood')
+      R(w * 1.04, h * 0.08, d * 0.96, 0, h * 0.84, 0, 'top')
+      for (let i = 0; i < 3; i++) {
+        const x = (i - 1) * w * 0.31
+        const width = w * 0.29
+        frontPanel(x, h * 0.44, width, h * 0.53, d * 0.45, i === 1 ? 'dark' : 'front')
+        B(width * 0.75, h * 0.012, 0.8, x, h * 0.7, d * 0.465, 'metal')
+        if (i !== 1) handle(x, h * 0.45, d * 0.48, 2.4, true)
+      }
+      break
+    }
+    case 'television':
+    case 'monitor': {
+      const screenW = w * 0.92
+      const screenH = h * 0.76
+      R(screenW, screenH, Math.max(1.4, d * 0.12), 0, h * 0.61, -d * 0.04, 'dark')
+      R(screenW * 0.94, screenH * 0.91, Math.max(0.7, d * 0.035), 0, h * 0.62, d * 0.025, 'screen')
+      R(w * 0.045, h * 0.12, d * 0.1, 0, h * 0.15, 0, 'metal')
+      R(w * 0.28, h * 0.035, d * 0.42, 0, h * 0.035, 0, 'dark')
+      B(w * 0.055, h * 0.008, d * 0.02, 0, h * 0.13, d * 0.04, 'accent')
+      break
+    }
+    case 'bed':
+    case 'single_bed': {
+      const foot = h * 0.12
+      const frameY = foot + h * 0.18
+      feet4(w * 0.1, d * 0.06, foot, foot / 2, 'wood')
+      R(w * 0.98, h * 0.22, d * 0.98, 0, frameY, 0, 'wood')
+      R(w * 0.94, h * 0.27, d * 0.92, 0, frameY + h * 0.22, 0, 'mattress')
+      R(w * 0.9, h * 0.12, d * 0.58, 0, frameY + h * 0.405, d * 0.15, 'linen')
+      R(w * 0.96, h * 0.9, d * 0.1, 0, h * 0.54, -d * 0.46, 'upholstery')
+      for (let i = 0; i < 2; i++) {
+        const x = (i ? 1 : -1) * w * 0.23
+        R(w * 0.4, h * 0.11, d * 0.17, x, frameY + h * 0.39, -d * 0.34, 'cushion')
+      }
+      R(w * 0.94, h * 0.09, d * 0.18, 0, frameY + h * 0.47, d * 0.31, 'accent')
+      for (let i = 0; i < 4; i++) B(w * 0.018, h * 0.025, 0.7, (i - 1.5) * w * 0.2, h * 0.56, -d * 0.405, 'metal')
+      break
+    }
+    case 'wardrobe': {
+      const foot = h * 0.035
+      feet4(w * 0.08, d * 0.1, foot, foot / 2, 'wood')
+      R(w * 0.96, h * 0.91, d * 0.94, 0, foot + h * 0.47, 0, 'wood')
+      B(w * 0.98, h * 0.035, d * 0.98, 0, h * 0.96, 0, 'top')
+      for (let i = 0; i < 2; i++) {
+        const x = (i ? 1 : -1) * w * 0.245
+        frontPanel(x, h * 0.5, w * 0.47, h * 0.82, d * 0.485, i ? 'front' : 'primary')
+        B(w * 0.34, h * 0.009, 0.65, x, h * 0.81, d * 0.495, 'trim')
+        B(w * 0.34, h * 0.009, 0.65, x, h * 0.19, d * 0.495, 'trim')
+        R(1.5, h * 0.27, 1.6, x + (i ? -w * 0.15 : w * 0.15), h * 0.5, d * 0.51, 'metal')
+      }
+      B(w * 0.98, h * 0.045, d * 0.98, 0, foot + h * 0.04, 0, 'wood')
+      break
+    }
+    case 'nightstand': {
+      const foot = h * 0.12
+      feet4(w * 0.12, d * 0.1, foot, foot / 2, 'wood')
+      R(w * 0.96, h * 0.7, d * 0.9, 0, foot + h * 0.36, 0, 'wood')
+      R(w * 1.04, h * 0.09, d * 0.98, 0, h * 0.87, 0, 'top')
+      for (let i = 0; i < 2; i++) {
+        const y = foot + h * (0.58 - i * 0.29)
+        frontPanel(0, y, w * 0.86, h * 0.27, d * 0.46, 'front')
+        C(w * 0.035, 1.5, 0, y, d * 0.485, 'metal')
+      }
+      break
+    }
+    case 'dresser': {
+      const foot = h * 0.075
+      feet4(w * 0.11, d * 0.12, foot, foot / 2, 'wood')
+      R(w * 0.96, h * 0.78, d * 0.9, 0, foot + h * 0.39, 0, 'wood')
+      R(w * 1.03, h * 0.08, d * 0.98, 0, h * 0.93, 0, 'top')
+      for (let row = 0; row < 4; row++) {
+        const y = foot + h * (0.12 + row * 0.19)
+        frontPanel(0, y, w * 0.84, h * 0.17, d * 0.46, 'front')
+        for (const sx of [-1, 1]) C(1.1, 1.3, sx * w * 0.22, y, d * 0.49, 'metal')
+      }
+      break
+    }
+    case 'crib': {
+      const baseY = h * 0.22
+      R(w * 0.92, h * 0.1, d * 0.92, 0, baseY, 0, 'wood')
+      R(w * 0.82, h * 0.1, d * 0.82, 0, baseY + h * 0.07, 0, 'mattress')
+      for (const sx of [-1, 1]) {
+        R(w * 0.075, h * 0.56, d * 0.94, sx * w * 0.46, h * 0.61, 0, 'wood')
+        for (let i = 0; i < 7; i++) {
+          const z = (i - 3) * d * 0.12
+          rod([sx * w * 0.46, baseY + h * 0.12, z], [sx * w * 0.46, h * 0.92, z], 1.15, 'trim')
+        }
+      }
+      for (const sz of [-1, 1]) {
+        R(w * 0.94, h * 0.56, d * 0.075, 0, h * 0.61, sz * d * 0.46, 'wood')
+        for (let i = 0; i < 5; i++) {
+          const x = (i - 2) * w * 0.17
+          rod([x, baseY + h * 0.12, sz * d * 0.46], [x, h * 0.9, sz * d * 0.46], 1.15, 'trim')
+        }
+      }
+      break
+    }
+    case 'vanity': {
+      const topY = h * 0.77
+      R(w * 0.98, h * 0.09, d * 0.95, 0, topY, 0, 'top')
+      feet4(w * 0.12, d * 0.11, h * 0.62, h * 0.31, 'wood')
+      R(w * 0.46, h * 0.38, d * 0.72, 0, h * 0.49, -d * 0.03, 'wood')
+      for (let i = 0; i < 2; i++) {
+        const x = (i ? 1 : -1) * w * 0.12
+        frontPanel(x, h * (0.48 + i * 0.17), w * 0.18, h * 0.14, d * 0.36, 'front')
+        C(1.1, 1.2, x, h * (0.48 + i * 0.17), d * 0.39, 'metal')
+      }
+      R(w * 0.55, h * 0.35, d * 0.045, 0, h * 0.96, -d * 0.4, 'wood')
+      R(w * 0.48, h * 0.29, d * 0.012, 0, h * 0.96, -d * 0.37, 'glass')
+      break
+    }
+    case 'dining_table': {
+      const top = h * 0.12
+      feet4(w * 0.12, d * 0.12, h * 0.77, h * 0.385, 'wood')
+      apron(w * 0.86, d * 0.86, h * 0.79, h * 0.1, 'wood')
+      R(w * 0.98, top, d * 0.98, 0, h - top / 2, 0, 'top')
+      for (let i = 0; i < 2; i++) {
+        const x = (i ? 1 : -1) * w * 0.27
+        B(w * 0.012, h * 0.008, d * 0.78, x, h - top * 0.15, 0, 'accent')
+      }
+      break
+    }
+    case 'chair':
+    case 'upholstered_chair': {
+      const seatY = h * 0.46
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        rod([sx * w * 0.36, 0, sz * d * 0.34], [sx * w * 0.3, seatY, sz * d * 0.3], Math.max(1.2, w * 0.045), 'wood')
+      }
+      R(w * 0.94, h * 0.08, d * 0.92, 0, seatY, d * 0.02, 'wood')
+      R(w * 0.84, h * 0.09, d * 0.8, 0, seatY + h * 0.07, d * 0.02, 'upholstery')
+      for (const sx of [-1, 1]) {
+        rod([sx * w * 0.34, seatY, -d * 0.32], [sx * w * 0.34, h * 0.94, -d * 0.39], Math.max(1.3, w * 0.04), 'wood')
+      }
+      R(w * 0.83, h * 0.42, d * 0.09, 0, h * 0.72, -d * 0.39, 'wood')
+      R(w * 0.69, h * 0.29, d * 0.035, 0, h * 0.72, -d * 0.44, 'cushion')
+      for (let i = 0; i < 4; i++) {
+        const x = (i - 1.5) * w * 0.16
+        rod([x, seatY + h * 0.12, -d * 0.39], [x, h * 0.91, -d * 0.39], Math.max(0.65, w * 0.018), 'wood')
+      }
+      break
+    }
+    case 'bar_stool': {
+      const seatY = h * 0.78
+      C(w * 0.44, h * 0.11, 0, seatY, 0, 'upholstery')
+      R(w * 0.42, h * 0.045, d * 0.42, 0, seatY + h * 0.075, 0, 'cushion')
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        rod([sx * w * 0.34, 0, sz * d * 0.34], [sx * w * 0.29, seatY, sz * d * 0.29], 1.8, 'metal')
+      }
+      const footRing = part(torusGeo, w * 0.34, d * 0.34, 10, 0, h * 0.34, 0, 'metal')
+      footRing.rotation.x = Math.PI / 2
+      for (const sx of [-1, 1]) B(w * 0.62, h * 0.025, 1.8, 0, h * 0.34, sx * d * 0.29, 'metal')
+      break
+    }
+    case 'bench': {
+      const seatY = h * 0.82
+      for (let i = 0; i < 3; i++) B(w * 0.96, h * 0.07, d * 0.28, 0, seatY, (i - 1) * d * 0.3, 'top')
+      for (const sx of [-1, 1]) {
+        R(w * 0.1, h * 0.68, d * 0.82, sx * w * 0.37, h * 0.39, 0, 'wood')
+        B(w * 0.1, h * 0.06, d * 0.78, sx * w * 0.37, h * 0.13, 0, 'metal')
+      }
+      break
+    }
+    case 'counter': {
+      const toe = h * 0.07
+      B(w * 0.94, toe, d * 0.88, 0, toe / 2, 0, 'dark')
+      R(w * 0.96, h * 0.72, d * 0.88, 0, toe + h * 0.36, 0, 'wood')
+      R(w * 1.05, h * 0.09, d * 0.98, 0, h * 0.84, 0, 'top')
+      for (let i = 0; i < 3; i++) {
+        const x = (i - 1) * w * 0.31
+        frontPanel(x, toe + h * 0.39, w * 0.29, h * 0.66, d * 0.45, 'front')
+        handle(x, toe + h * 0.69, d * 0.49, w * 0.12, true)
+      }
+      R(w * 0.38, h * 0.014, d * 0.29, -w * 0.18, h * 0.895, -d * 0.12, 'dark')
+      R(w * 0.32, h * 0.012, d * 0.23, -w * 0.18, h * 0.91, -d * 0.12, 'glass')
+      rod([-w * 0.18, h * 0.9, -d * 0.35], [-w * 0.18, h * 1.08, -d * 0.35], 1.4, 'metal')
+      rod([-w * 0.18, h * 1.08, -d * 0.35], [-w * 0.18, h * 1.08, -d * 0.22], 1.4, 'metal')
+      break
+    }
+    case 'upper_cabinet': {
+      R(w * 0.98, h * 0.92, d * 0.92, 0, h * 0.52, 0, 'wood')
+      R(w * 1.03, h * 0.055, d * 0.97, 0, h * 0.985, 0, 'top')
+      for (let i = 0; i < 2; i++) {
+        const x = (i ? 1 : -1) * w * 0.245
+        frontPanel(x, h * 0.52, w * 0.47, h * 0.82, d * 0.48, 'front')
+        R(1.3, h * 0.26, 1.5, x + (i ? -w * 0.15 : w * 0.15), h * 0.52, d * 0.51, 'metal')
+      }
+      B(w * 0.85, h * 0.025, d * 0.82, 0, h * 0.27, 0, 'top')
+      break
+    }
+    case 'oven': {
+      R(w * 0.96, h * 0.96, d * 0.94, 0, h * 0.49, 0, 'dark')
+      R(w * 0.91, h * 0.67, d * 0.055, 0, h * 0.4, d * 0.48, 'front')
+      R(w * 0.72, h * 0.43, d * 0.025, 0, h * 0.39, d * 0.52, 'glass')
+      R(w * 0.86, h * 0.12, d * 0.05, 0, h * 0.87, d * 0.48, 'metal')
+      for (let i = 0; i < 3; i++) C(w * 0.035, 1.4, (i - 1) * w * 0.16, h * 0.87, d * 0.52, 'metal')
+      B(w * 0.65, h * 0.012, 1, 0, h * 0.13, d * 0.48, 'accent')
+      break
+    }
+    case 'microwave': {
+      R(w * 0.98, h * 0.94, d * 0.94, 0, h * 0.49, 0, 'ceramic')
+      R(w * 0.72, h * 0.72, d * 0.04, -w * 0.1, h * 0.5, d * 0.49, 'dark')
+      R(w * 0.65, h * 0.64, d * 0.018, -w * 0.1, h * 0.5, d * 0.52, 'glass')
+      B(w * 0.02, h * 0.58, 0.8, w * 0.31, h * 0.5, d * 0.52, 'metal')
+      R(w * 0.08, h * 0.08, d * 0.02, w * 0.34, h * 0.77, d * 0.53, 'screen')
+      for (let i = 0; i < 3; i++) C(1.2, 1.2, w * 0.34, h * (0.55 - i * 0.13), d * 0.53, 'metal')
+      break
+    }
+    case 'cooktop': {
+      R(w * 0.98, h * 0.2, d * 0.96, 0, h * 0.83, 0, 'glass')
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const x = sx * w * 0.24, z = sz * d * 0.23
+        C(w * 0.17, h * 0.045, x, h * 0.95, z, 'metal')
+        C(w * 0.11, h * 0.035, x, h * 0.98, z, 'dark')
+        C(w * 0.035, h * 0.04, x, h * 0.995, z, 'accent')
+      }
+      break
+    }
+    case 'kitchen_sink': {
+      R(w * 0.98, h * 0.09, d * 0.96, 0, h * 0.9, 0, 'metal')
+      R(w * 0.62, h * 0.025, d * 0.62, 0, h * 0.83, 0, 'dark')
+      R(w * 0.55, h * 0.018, d * 0.55, 0, h * 0.81, 0, 'ceramic')
+      rod([0, h * 0.88, -d * 0.37], [0, h * 1.28, -d * 0.37], 1.3, 'metal')
+      rod([0, h * 1.28, -d * 0.37], [0, h * 1.28, -d * 0.12], 1.3, 'metal')
+      rod([0, h * 1.28, -d * 0.12], [0, h * 0.98, -d * 0.12], 1.3, 'metal')
+      break
+    }
+    case 'dishwasher': {
+      R(w * 0.96, h * 0.95, d * 0.95, 0, h * 0.48, 0, 'ceramic')
+      frontPanel(0, h * 0.47, w * 0.9, h * 0.72, d * 0.49, 'front')
+      R(w * 0.7, h * 0.055, d * 0.025, 0, h * 0.87, d * 0.53, 'metal')
+      B(w * 0.84, h * 0.012, 1, 0, h * 0.84, d * 0.535, 'dark')
+      break
+    }
+    case 'range_hood': {
+      R(w * 0.16, h * 0.56, d * 0.2, 0, h * 0.72, -d * 0.3, 'metal')
+      R(w * 0.96, h * 0.22, d * 0.76, 0, h * 0.31, 0, 'metal')
+      B(w * 0.78, h * 0.025, d * 0.52, 0, h * 0.18, 0, 'dark')
+      for (let i = 0; i < 6; i++) B(w * 0.012, h * 0.018, d * 0.48, (i - 2.5) * w * 0.1, h * 0.18, 0, 'trim')
+      break
+    }
+    case 'fridge': {
+      const foot = h * 0.035
+      R(w * 0.96, h * 0.94, d * 0.96, 0, foot + h * 0.47, 0, 'ceramic')
+      R(w * 0.99, h * 0.58, d * 0.045, 0, foot + h * 0.67, d * 0.49, 'front')
+      R(w * 0.99, h * 0.32, d * 0.045, 0, foot + h * 0.17, d * 0.49, 'front')
+      B(w * 0.91, h * 0.012, 1, 0, foot + h * 0.35, d * 0.516, 'dark')
+      R(w * 0.035, h * 0.37, d * 0.025, w * 0.35, foot + h * 0.68, d * 0.53, 'metal')
+      R(w * 0.035, h * 0.21, d * 0.025, w * 0.35, foot + h * 0.17, d * 0.53, 'metal')
+      R(w * 0.15, h * 0.06, d * 0.02, -w * 0.28, foot + h * 0.79, d * 0.52, 'screen')
+      for (let i = 0; i < 4; i++) B(w * 0.58, h * 0.008, 0.7, 0, foot + h * (0.045 + i * 0.018), d * 0.47, 'dark')
+      break
+    }
+    case 'desk': {
+      const topY = h * 0.84
+      R(w * 0.98, h * 0.1, d * 0.98, 0, topY, 0, 'top')
+      const pedestalX = -w * 0.32
+      R(w * 0.29, h * 0.6, d * 0.78, pedestalX, h * 0.39, -d * 0.02, 'wood')
+      for (let i = 0; i < 3; i++) {
+        const y = h * (0.67 - i * 0.19)
+        frontPanel(pedestalX, y, w * 0.25, h * 0.16, d * 0.39, 'front')
+        C(1.2, 1.3, pedestalX, y, d * 0.415, 'metal')
+      }
+      for (const sx of [-1, 1]) {
+        const x = sx * w * 0.39
+        if (sx < 0) continue
+        for (const sz of [-1, 1]) B(w * 0.055, topY - h * 0.1, d * 0.06, x, (topY - h * 0.1) / 2, sz * d * 0.4, 'metal')
+        B(w * 0.62, h * 0.055, d * 0.055, w * 0.08, h * 0.31, 0, 'wood')
+      }
+      R(w * 0.28, h * 0.2, d * 0.018, w * 0.13, topY + h * 0.17, -d * 0.18, 'dark')
+      R(w * 0.25, h * 0.17, d * 0.012, w * 0.13, topY + h * 0.17, -d * 0.168, 'screen')
+      rod([w * 0.13, topY + h * 0.07, -d * 0.18], [w * 0.13, topY + h * 0.1, -d * 0.18], Math.max(0.8, w * 0.02), 'metal')
+      R(w * 0.15, h * 0.018, d * 0.1, 0, topY + h * 0.065, -d * 0.28, 'accent')
+      break
+    }
+    case 'bookshelf': {
+      const side = w * 0.055
+      B(side, h, d, -w / 2 + side / 2, h / 2, 0, 'wood')
+      B(side, h, d, w / 2 - side / 2, h / 2, 0, 'wood')
+      B(w, h * 0.045, d, 0, h * 0.975, 0, 'top')
+      B(w, h * 0.045, d, 0, h * 0.025, 0, 'wood')
+      B(w * 0.88, h * 0.94, d * 0.035, 0, h * 0.5, -d * 0.47, 'back')
+      for (let shelf = 1; shelf <= 4; shelf++) {
+        const y = h * shelf / 5
+        B(w * 0.91, h * 0.035, d * 0.9, 0, y, 0, 'top')
+        if (shelf === 4) continue
+        const count = shelf % 2 ? 5 : 4
+        for (let i = 0; i < count; i++) {
+          const bw = w * (0.075 + (i % 2) * 0.012)
+          const bh = h * (0.15 + ((i * 7 + shelf * 3) % 5) * 0.018)
+          const x = -w * 0.39 + i * w * 0.17
+          const z = d * 0.24
+          const color = ['#7b4b3a', '#526b62', '#35465b', '#c49a62', '#a86850', '#637b8a'][(i + shelf) % 6]
+          const bookY = y + h * 0.02 + bh / 2
+          const book = R(bw, bh, d * 0.25, x, bookY, z, 'book', color)
+          book.rotation.z = (i % 3 === 0 ? -1 : 1) * 0.025
+          B(bw * 0.72, bh * 0.06, d * 0.012, x, bookY - bh * 0.25, z + d * 0.13, 'bookMark')
+        }
+      }
+      break
+    }
+    case 'bathtub': {
+      const foot = h * 0.055
+      const wallThicknessX = w * 0.105
+      const wallThicknessZ = d * 0.09
+      const wallHeight = h * 0.34
+      const wallBottom = foot + h * 0.14
+      const wallY = wallBottom + wallHeight / 2
+      const rimY = wallBottom + wallHeight + h * 0.025
+
+      // 低矮底座和内胆底板分开建模；四片围边留下真实可见的凹腔。
+      feet4(w * 0.1, d * 0.1, foot, foot / 2, 'metal')
+      R(w * 0.9, h * 0.15, d * 0.9, 0, foot + h * 0.075, 0, 'ceramic')
+      R(w * 0.68, h * 0.035, d * 0.68, 0, wallBottom + h * 0.035, 0, 'ceramic')
+      R(wallThicknessX, wallHeight, d * 0.86, -w * 0.415, wallY, 0, 'ceramic')
+      R(wallThicknessX, wallHeight, d * 0.86, w * 0.415, wallY, 0, 'ceramic')
+      R(w * 0.86, wallHeight, wallThicknessZ, 0, wallY, -d * 0.415, 'ceramic')
+      R(w * 0.86, wallHeight, wallThicknessZ, 0, wallY, d * 0.415, 'ceramic')
+      R(w * 0.96, h * 0.055, d * 0.1, 0, rimY, -d * 0.43, 'ceramic')
+      R(w * 0.96, h * 0.055, d * 0.1, 0, rimY, d * 0.43, 'ceramic')
+      R(w * 0.1, h * 0.055, d * 0.78, -w * 0.43, rimY, 0, 'ceramic')
+      R(w * 0.1, h * 0.055, d * 0.78, w * 0.43, rimY, 0, 'ceramic')
+      R(w * 0.62, h * 0.018, d * 0.62, 0, wallBottom + h * 0.055, 0, 'water')
+
+      // 靠墙一端布置双控把手和弧形出水嘴。
+      for (const sx of [-1, 1]) {
+        C(1.6, h * 0.07, sx * w * 0.18, rimY + h * 0.04, -d * 0.37, 'metal')
+        R(w * 0.055, h * 0.012, d * 0.06, sx * w * 0.18, rimY + h * 0.08, -d * 0.37, 'metal')
+      }
+      rod([0, rimY, -d * 0.39], [0, rimY + h * 0.17, -d * 0.39], 1.4, 'metal')
+      rod([0, rimY + h * 0.17, -d * 0.39], [0, rimY + h * 0.2, -d * 0.31], 1.4, 'metal')
+      rod([0, rimY + h * 0.2, -d * 0.31], [0, rimY + h * 0.12, -d * 0.23], 1.4, 'metal')
+      C(1.8, 0.7, 0, wallBottom + h * 0.07, d * 0.25, 'metal')
+      break
+    }
+    case 'toilet': {
+      const baseH = h * 0.27
+      part(taperedGeo, w * 0.34, baseH, d * 0.28, 0, baseH / 2, d * 0.13, 'ceramic')
+      R(w * 0.78, h * 0.12, d * 0.3, 0, baseH + h * 0.06, d * 0.13, 'ceramic')
+      const seat = part(torusGeo, w * 0.34, d * 0.27, 16, 0, baseH + h * 0.14, d * 0.15, 'ceramic')
+      seat.rotation.x = Math.PI / 2
+      R(w * 0.76, h * 0.055, d * 0.29, 0, baseH + h * 0.21, d * 0.15, 'ceramic')
+      R(w * 0.78, h * 0.55, d * 0.28, 0, h * 0.7, -d * 0.34, 'ceramic')
+      R(w * 0.08, h * 0.06, d * 0.08, 0, h * 0.99, -d * 0.34, 'metal')
+      break
+    }
+    case 'washer': {
+      const foot = h * 0.035
+      feet4(w * 0.12, d * 0.1, foot, foot / 2, 'rubber')
+      R(w * 0.96, h * 0.9, d * 0.95, 0, foot + h * 0.45, 0, 'ceramic')
+      R(w * 0.93, h * 0.14, d * 0.035, 0, foot + h * 0.84, d * 0.49, 'front')
+      R(w * 0.08, h * 0.08, d * 0.025, -w * 0.34, foot + h * 0.84, d * 0.52, 'screen')
+      C(w * 0.055, 1.5, w * 0.31, foot + h * 0.84, d * 0.52, 'metal')
+      for (let i = 0; i < 3; i++) C(w * 0.018, 1.1, w * (0.08 + i * 0.065), foot + h * 0.84, d * 0.52, 'accent')
+      const doorZ = d * 0.51
+      part(torusGeo, w * 0.34, h * 0.27, 20, 0, foot + h * 0.45, doorZ, 'metal')
+      const glass = part(cylinderGeo, w * 0.24, d * 0.025, h * 0.2, 0, foot + h * 0.45, d * 0.49, 'glass')
+      glass.rotation.x = Math.PI / 2
+      part(torusGeo, w * 0.24, h * 0.2, 16, 0, foot + h * 0.45, d * 0.515, 'dark')
+      B(w * 0.22, h * 0.02, d * 0.018, 0, foot + h * 0.2, d * 0.51, 'metal')
+      break
+    }
+    case 'bathroom_vanity': {
+      const foot = h * 0.07
+      R(w * 0.94, h * 0.68, d * 0.86, 0, foot + h * 0.34, 0, 'wood')
+      R(w * 1.04, h * 0.09, d * 0.96, 0, h * 0.82, 0, 'ceramic')
+      for (let i = 0; i < 2; i++) {
+        const x = (i ? 1 : -1) * w * 0.23
+        frontPanel(x, foot + h * 0.36, w * 0.42, h * 0.58, d * 0.45, 'front')
+        C(1.3, 1.4, x, foot + h * 0.39, d * 0.49, 'metal')
+      }
+      R(w * 0.42, h * 0.03, d * 0.39, 0, h * 0.84, 0, 'dark')
+      R(w * 0.34, h * 0.024, d * 0.31, 0, h * 0.83, 0, 'water')
+      rod([0, h * 0.84, -d * 0.34], [0, h * 1.05, -d * 0.34], 1.3, 'metal')
+      rod([0, h * 1.05, -d * 0.34], [0, h * 1.05, -d * 0.2], 1.3, 'metal')
+      break
+    }
+    case 'shower': {
+      R(w * 0.98, h * 0.045, d * 0.98, 0, h * 0.025, 0, 'ceramic')
+      R(w * 0.84, h * 0.025, d * 0.84, 0, h * 0.05, 0, 'water')
+      for (const sx of [-1, 1]) {
+        B(w * 0.018, h * 0.94, d * 0.018, sx * w * 0.47, h * 0.5, -d * 0.45, 'metal')
+      }
+      B(w * 0.94, h * 0.94, d * 0.016, 0, h * 0.5, -d * 0.45, 'glass')
+      B(w * 0.016, h * 0.94, d * 0.94, w * 0.47, h * 0.5, 0, 'glass')
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        C(1.2, h * 0.94, sx * w * 0.47, h * 0.5, sz * d * 0.45, 'metal')
+      }
+      rod([-w * 0.38, h * 0.62, -d * 0.38], [-w * 0.38, h * 0.88, -d * 0.38], 1.4, 'metal')
+      rod([-w * 0.38, h * 0.88, -d * 0.38], [-w * 0.2, h * 0.88, -d * 0.38], 1.4, 'metal')
+      C(w * 0.12, 1.8, -w * 0.2, h * 0.88, -d * 0.38, 'metal')
+      R(w * 0.04, h * 0.11, d * 0.04, -w * 0.4, h * 0.38, -d * 0.38, 'metal')
+      break
+    }
+    case 'mirror': {
+      R(w * 0.98, h * 0.98, d * 0.16, 0, h * 0.5, 0, 'wood')
+      R(w * 0.82, h * 0.88, d * 0.04, 0, h * 0.53, d * 0.09, 'glass')
+      R(w * 0.7, h * 0.035, d * 0.18, 0, h * 0.035, 0, 'metal')
+      rod([-w * 0.32, h * 0.06, 0], [-w * 0.42, 0, -d * 0.4], 1.6, 'metal')
+      rod([w * 0.32, h * 0.06, 0], [w * 0.42, 0, -d * 0.4], 1.6, 'metal')
+      break
+    }
+    case 'towel_rack': {
+      for (const sx of [-1, 1]) {
+        B(w * 0.05, h * 0.86, d * 0.1, sx * w * 0.42, h * 0.5, -d * 0.35, 'metal')
+        C(2, h * 0.035, sx * w * 0.42, h * 0.88, -d * 0.35, 'metal')
+      }
+      for (let i = 0; i < 3; i++) {
+        const y = h * (0.22 + i * 0.29)
+        rod([-w * 0.42, y, 0], [w * 0.42, y, 0], 1.5, 'metal')
+      }
+      R(w * 0.7, h * 0.12, d * 0.24, 0, h * 0.52, d * 0.03, 'linen')
+      break
+    }
+    case 'office_chair': {
+      const seatY = h * 0.46
+      C(w * 0.11, h * 0.28, 0, h * 0.14, 0, 'metal')
+      for (let i = 0; i < 5; i++) {
+        const angle = i * Math.PI * 2 / 5
+        const x = Math.cos(angle) * w * 0.39
+        const z = Math.sin(angle) * d * 0.39
+        rod([0, h * 0.08, 0], [x, h * 0.08, z], 1.8, 'metal')
+        C(w * 0.055, h * 0.07, x, h * 0.045, z, 'rubber')
+      }
+      R(w * 0.78, h * 0.1, d * 0.72, 0, seatY, d * 0.04, 'upholstery')
+      R(w * 0.72, h * 0.36, d * 0.12, 0, h * 0.72, -d * 0.29, 'upholstery')
+      for (const sx of [-1, 1]) {
+        B(w * 0.055, h * 0.04, d * 0.42, sx * w * 0.39, h * 0.57, -d * 0.04, 'metal')
+        R(w * 0.07, h * 0.2, d * 0.07, sx * w * 0.39, h * 0.47, -d * 0.04, 'metal')
+      }
+      break
+    }
+    case 'file_cabinet': {
+      const foot = h * 0.045
+      R(w * 0.96, h * 0.91, d * 0.93, 0, foot + h * 0.455, 0, 'metal')
+      for (let i = 0; i < 4; i++) {
+        const y = foot + h * (0.12 + i * 0.2)
+        frontPanel(0, y, w * 0.88, h * 0.18, d * 0.485, 'front')
+        R(w * 0.16, h * 0.025, 1.4, 0, y + h * 0.035, d * 0.51, 'metal')
+        B(w * 0.05, h * 0.035, 1.1, w * 0.3, y, d * 0.51, 'accent')
+      }
+      R(w * 0.98, h * 0.035, d * 0.97, 0, h * 0.975, 0, 'top')
+      break
+    }
+    case 'plant': {
+      C(w * 0.32, h * 0.24, 0, h * 0.12, 0, 'ceramic', true)
+      C(w * 0.29, h * 0.025, 0, h * 0.245, 0, 'soil')
+      rod([0, h * 0.24, 0], [0, h * 0.78, 0], 1.3, 'leaf')
+      const leaves = [
+        [-0.22, 0.48, -0.05], [0.2, 0.55, 0.02], [-0.18, 0.69, 0.08],
+        [0.18, 0.76, -0.04], [-0.08, 0.88, -0.03], [0.09, 0.62, -0.14],
+      ]
+      leaves.forEach(([sx, sy, sz], i) => {
+        const x = sx * w, y = sy * h, z = sz * d
+        rod([0, h * (sy - 0.08), 0], [x * 0.72, y, z * 0.72], 0.9, 'leaf')
+        const leaf = part(sphereGeo, w * (i % 2 ? 0.13 : 0.11), h * 0.075, d * 0.08, x, y, z, 'leaf')
+        leaf.rotation.z = sx * 0.55
+      })
+      break
+    }
+    case 'floor_lamp':
+    case 'table_lamp': {
+      const floorLamp = catalogId === 'floor_lamp'
+      C(w * 0.34, h * 0.06, 0, h * 0.03, 0, 'metal')
+      C(w * 0.055, h * (floorLamp ? 0.78 : 0.48), 0, h * (floorLamp ? 0.45 : 0.29), 0, 'metal')
+      const shadeY = floorLamp ? h * 0.87 : h * 0.76
+      part(taperedGeo, w * 0.34, h * 0.2, d * 0.34, 0, shadeY, 0, 'shade')
+      C(w * 0.08, h * 0.025, 0, shadeY - h * 0.12, 0, 'accent')
+      C(w * 0.22, h * 0.018, 0, shadeY - h * 0.17, 0, 'screen')
+      break
+    }
+    case 'rug': {
+      R(w, h * 0.24, d, 0, h * 0.38, 0, 'rug')
+      R(w * 0.94, h * 0.08, d * 0.94, 0, h * 0.53, 0, 'accent')
+      R(w * 0.88, h * 0.08, d * 0.88, 0, h * 0.6, 0, 'rug')
+      for (let i = 0; i < 9; i++) {
+        const x = (i - 4) * w * 0.105
+        B(w * 0.006, h * 0.2, d * 0.018, x, h * 0.38, d * 0.5, 'trim')
+        B(w * 0.006, h * 0.2, d * 0.018, x, h * 0.38, -d * 0.5, 'trim')
+      }
+      break
+    }
+    default:
+      return null
+  }
+
+  return root
+}

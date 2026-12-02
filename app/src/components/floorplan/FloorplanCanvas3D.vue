@@ -31,7 +31,8 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, createApp } from 'vue'
 import DeviceIconRenderer from './DeviceIconRenderer.vue'
-import { wallVisibleSegments, pointAlong } from '@/utils/floorplanDoc'
+import { wallVisibleSegments, pointAlong, FURNITURE_CATALOG, catalogColor } from '@/utils/floorplanDoc'
+import { buildFloorplanFurniture } from '@/utils/floorplanFurniture3D'
 
 const props = defineProps({
   canvas: { type: Object, required: true },
@@ -64,7 +65,7 @@ const deviceNodes = []      // [{ id, obj }] 设备 CSS2D 对象，供位置实�
 const raycaster = { enabled: false, downX: 0, downY: 0 }
 let rebuildTimer = null     // 家具增删/尺寸变化 → 防抖全量重建
 let archGroup = null        // 建筑结构层：地面/房间色块/墙体/门窗（编辑时只重建此组）
-let furnitureGroup = null   // 家具层（OBJ 模型，架构重建不受影响）
+let furnitureGroup = null   // 家具层（手作内置模型与自定义 OBJ，架构重建不受影响）
 let archTimer = null        // 墙/门/窗/房间变化 → 防抖重建架构层
 let archToken = 0           // 架构重建代际，丢弃过期的底图异步加载
 const bgCache = { key: '', tex: null }  // 背景底图纹理缓存（dataUrl 不变则复用，避免反复 decode）
@@ -1357,7 +1358,7 @@ function disposeObject(root) {
 }
 
 // 加载家具 OBJ/MTL 模型（three 内置 loader，无额外依赖）。
-// mtl 可选：提供则先加载材质并预加载纹理；加载失败由调用方静默回退 Box。
+// MTL 可选：提供则预加载材质；自定义模型加载失败时会回退到对应手作家具。
 async function loadFurnitureModel(model) {
   if (!OBJLoaderCtor) return null
   const objLoader = new OBJLoaderCtor()
@@ -1384,116 +1385,110 @@ async function loadFurnitureModel(model) {
   }
 }
 
-// ---- 程序化内置家具模型：纯几何体搭建（免外部 OBJ），原点地面中心，目标 w×hh×d ----
-// 材质留空，由 applyFurnitureMaterial 统一替换；返回 Group，不识别的 catalogId 返回 null
-function buildProceduralModel(catalogId, w, hh, d) {
-  const g = new THREE.Group()
-  const B = (bw, bh, bd, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), null)
-    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true
-    g.add(m); return m
+// 内置家具几何由 floorplanFurniture3D.js 统一搭建。
+
+// 手作家具按部件分别着色，保留软包、木作、陶瓷与金属之间的材质层次。
+const HANDMADE_PART_COLORS = {
+  primary: '#aa8d6b', front: '#977654', top: '#c1a27c', wood: '#75583c',
+  trim: '#4d3b2b', upholstery: '#a9917a', cushion: '#d0bda8', linen: '#eee4d6',
+  mattress: '#e9e4dc', accent: '#bd9360', metal: '#89847c', ceramic: '#efeee9',
+  glass: '#253940', dark: '#272b2c', screen: '#75bbca', rubber: '#363636',
+  back: '#664a34', water: '#9ebdc4', bookMark: '#d7bd85',
+}
+const HANDMADE_MODEL_PALETTES = {
+  sofa: { upholstery: '#857565', cushion: '#b9aa98', linen: '#d6c9b9', accent: '#9b7955', wood: '#514338' },
+  coffee_table: { primary: '#b79265', top: '#c3a179', wood: '#76583b', metal: '#685c50' },
+  tv_stand: { primary: '#80664c', front: '#9a7c5c', top: '#b3926e', wood: '#594735' },
+  bed: { primary: '#806148', wood: '#704f36', upholstery: '#ae9b87', cushion: '#e3d8ca', linen: '#ddd3c6', mattress: '#f0ece5', accent: '#b69367' },
+  wardrobe: { primary: '#977754', front: '#a48661', top: '#b08d68', wood: '#72573c', trim: '#d1b993' },
+  nightstand: { primary: '#967757', front: '#b08d65', top: '#c1a27c', wood: '#604831' },
+  dining_table: { primary: '#9b744e', top: '#bc9567', wood: '#79583a', accent: '#d4b488' },
+  chair: { primary: '#795b3f', wood: '#75563a', upholstery: '#b49b7e', cushion: '#d1bda2' },
+  counter: { primary: '#88745d', front: '#a18d75', top: '#ddd9d0', wood: '#75614b', metal: '#8b8b86' },
+  fridge: { primary: '#e7e7e2', front: '#f3f2ed', ceramic: '#e8e9e6', metal: '#777d80' },
+  desk: { primary: '#8a6b4b', front: '#a1805a', top: '#bd9b72', wood: '#684c34', accent: '#d4c0a0' },
+  bookshelf: { primary: '#795638', front: '#886444', top: '#a37e56', wood: '#69492f', back: '#63472f' },
+  bathtub: { primary: '#e7e6df', ceramic: '#f3f2ed', water: '#a9c5c9', metal: '#93877a' },
+  toilet: { primary: '#edede8', ceramic: '#f5f4ef', metal: '#a49d90' },
+  washer: { primary: '#e3e4e1', front: '#f0f1ee', ceramic: '#e7e8e5', metal: '#81898a', screen: '#63aeba' },
+}
+const HANDMADE_DEFAULT_TEXTURES = {
+  sofa: 'fabric', coffee_table: 'wood', tv_stand: 'wood', bed: 'fabric',
+  wardrobe: 'wood', nightstand: 'wood', dining_table: 'wood', chair: 'wood',
+  counter: 'marble', fridge: 'metal', desk: 'wood', bookshelf: 'wood',
+  bathtub: 'tile', toilet: 'tile', washer: 'metal',
+}
+const HANDMADE_COLORABLE_PARTS = new Set([
+  'primary', 'front', 'top', 'wood', 'upholstery', 'cushion', 'linen',
+  'mattress', 'accent', 'ceramic', 'back',
+])
+const HANDMADE_TEXTURELESS_PARTS = new Set([
+  'trim', 'metal', 'glass', 'dark', 'screen', 'rubber', 'water', 'bookMark',
+])
+
+function applyHandmadeFurnitureMaterial(root, fu, meshes) {
+  const palette = { ...HANDMADE_PART_COLORS, ...(HANDMADE_MODEL_PALETTES[fu.catalogId] || {}) }
+  const pickedColor = new THREE.Color(fu.color || '#ffffff')
+  const savedDefault = new THREE.Color(catalogColor(fu.catalogId) || '#ffffff')
+  const customColor = pickedColor.getHexString() !== savedDefault.getHexString()
+  const chosenTexture = fu.texture && fu.texture !== 'original'
+    ? fu.texture
+    : HANDMADE_DEFAULT_TEXTURES[fu.catalogId] || 'wood'
+  const map = cachedFurnitureTexture(chosenTexture)
+  const bump = cachedFurnitureBump(chosenTexture)
+  const materials = new Map()
+
+  for (const mesh of meshes) {
+    const role = mesh.userData.floorplanPart || 'primary'
+    const colorHex = mesh.userData.floorplanPartColor || palette[role] || palette.primary
+    const key = [role, colorHex, chosenTexture, customColor ? pickedColor.getHexString() : '', fu.metalness, fu.roughness].join('|')
+    let material = materials.get(key)
+    if (!material) {
+      const color = new THREE.Color(colorHex)
+      if (customColor && HANDMADE_COLORABLE_PARTS.has(role)) {
+        color.lerp(pickedColor, role === 'wood' || role === 'back' ? 0.42 : 0.78)
+      }
+      const textured = !HANDMADE_TEXTURELESS_PARTS.has(role) && role.indexOf('book') !== 0
+      const defaultMetalness = role === 'metal' ? 0.78 : role === 'glass' ? 0.18 : 0.025
+      const defaultRoughness = role === 'metal' ? 0.34 : role === 'glass' ? 0.16
+        : role === 'ceramic' ? 0.24 : role === 'upholstery' || role === 'cushion' || role === 'linen' ? 0.9
+          : chosenTexture === 'marble' ? 0.25 : chosenTexture === 'wood' ? 0.52 : 0.72
+      const metalness = role === 'metal' ? Math.max(defaultMetalness, fu.metalness || 0) : (fu.metalness !== 0.05 ? fu.metalness : defaultMetalness)
+      const roughness = fu.roughness !== 0.7 ? fu.roughness : defaultRoughness
+      const physical = role === 'upholstery' || role === 'cushion' || role === 'linen' || chosenTexture === 'leather' || chosenTexture === 'marble'
+      const Ctor = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
+      const options = {
+        color,
+        map: textured ? map : null,
+        bumpMap: textured ? bump : null,
+        bumpScale: textured ? 0.18 : 0,
+        metalness, roughness, envMapIntensity: role === 'metal' ? 1 : 0.65,
+      }
+      if (role === 'screen') {
+        options.color = new THREE.Color(colorHex)
+        options.emissive = new THREE.Color(colorHex)
+        options.emissiveIntensity = 0.42
+        options.roughness = 0.28
+      }
+      if (role === 'upholstery' || role === 'cushion' || role === 'linen') {
+        options.sheen = 0.32
+        options.sheenRoughness = 0.86
+        options.sheenColor = color.clone().multiplyScalar(1.12)
+      }
+      if (role === 'wood' || role === 'top' || role === 'front') {
+        options.clearcoat = chosenTexture === 'wood' ? 0.18 : 0.04
+        options.clearcoatRoughness = 0.42
+      }
+      material = new Ctor(options)
+      material.userData.floorplanManaged = true
+      materials.set(key, material)
+    }
+    mesh.material = material
   }
-  const legs4 = (top, lh, inset) => {
-    const lx = w / 2 - inset, lz = d / 2 - inset
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(3.2, lh, 3.2, sx * lx, lh / 2, sz * lz)
-  }
-  switch (catalogId) {
-    case 'sofa': {
-      const seatH = hh * 0.32
-      B(w, seatH, d * 0.82, 0, seatH / 2, d * 0.09)                 // 底座
-      B(w, hh * 0.62, d * 0.22, 0, hh * 0.5, -d * 0.39)            // 靠背
-      B(w * 0.1, hh * 0.42, d * 0.82, -w * 0.45, hh * 0.34, d * 0.09)  // 扶手
-      B(w * 0.1, hh * 0.42, d * 0.82, w * 0.45, hh * 0.34, d * 0.09)
-      B(w * 0.44, hh * 0.1, d * 0.66, -w * 0.23, seatH + hh * 0.05, d * 0.11)  // 坐垫
-      B(w * 0.44, hh * 0.1, d * 0.66, w * 0.23, seatH + hh * 0.05, d * 0.11)
-      break
-    }
-    case 'bed': {
-      const baseH = hh * 0.42
-      B(w, baseH, d, 0, baseH / 2, 0)                               // 床架
-      B(w * 0.96, hh * 0.3, d * 0.94, 0, baseH + hh * 0.15, d * 0.02)  // 床垫
-      B(w, hh * 0.55, d * 0.1, 0, hh * 0.5, -d * 0.47)            // 床头板
-      B(w * 0.4, hh * 0.12, d * 0.2, -w * 0.22, baseH + hh * 0.32, -d * 0.32)  // 枕
-      B(w * 0.4, hh * 0.12, d * 0.2, w * 0.22, baseH + hh * 0.32, -d * 0.32)
-      B(w * 0.96, hh * 0.1, d * 0.5, 0, baseH + hh * 0.28, d * 0.22)   // 被子
-      break
-    }
-    case 'chair': {
-      const seatH = hh * 0.48
-      B(w * 0.9, hh * 0.09, d * 0.9, 0, seatH, 0)                  // 座面
-      legs4(seatH, seatH, w * 0.12)
-      B(w * 0.9, hh * 0.5, d * 0.1, 0, seatH + hh * 0.25, -d * 0.42)  // 靠背
-      break
-    }
-    case 'coffee_table':
-    case 'dining_table':
-    case 'desk': {
-      const topH = hh * 0.09
-      B(w, topH, d, 0, hh - topH / 2, 0)                           // 桌面
-      if (catalogId === 'desk') {
-        B(w * 0.46, hh * 0.5, d * 0.9, -w * 0.25, hh * 0.25, 0)    // 侧柜
-        legs4(hh - topH, hh - topH, w * 0.08)
-      } else if (catalogId === 'coffee_table') {
-        B(w, hh * 0.06, d, 0, hh * 0.18, 0)                        // 下层板
-        legs4(hh - topH, hh - topH, w * 0.1)
-      } else legs4(hh - topH, hh - topH, w * 0.1)
-      break
-    }
-    case 'tv_stand':
-    case 'nightstand': {
-      B(w, hh * 0.96, d, 0, hh * 0.48, 0)                          // 柜体
-      B(w * 0.3, hh * 0.05, 0.8, 0, hh * 0.62, d / 2 + 0.4)        // 把手
-      B(w * 0.3, hh * 0.05, 0.8, 0, hh * 0.3, d / 2 + 0.4)
-      break
-    }
-    case 'wardrobe': {
-      B(w, hh * 0.98, d, 0, hh * 0.49, 0)
-      B(1.2, hh * 0.9, d * 0.96, 0, hh * 0.49, 0)                  // 中缝
-      B(0.8, hh * 0.3, 0.8, -w * 0.06, hh * 0.5, d / 2 + 0.4)
-      B(0.8, hh * 0.3, 0.8, w * 0.06, hh * 0.5, d / 2 + 0.4)       // 把手
-      break
-    }
-    case 'counter': {
-      B(w, hh * 0.84, d, 0, hh * 0.42, 0)                          // 地柜
-      B(w * 1.04, hh * 0.08, d * 1.04, 0, hh * 0.88, 0)           // 台面
-      break
-    }
-    case 'fridge': {
-      B(w * 0.98, hh * 0.98, d * 0.98, 0, hh * 0.49, 0)
-      B(w * 0.4, 0.8, 0.8, 0, hh * 0.72, d / 2 + 0.4)              // 门缝把手
-      break
-    }
-    case 'bookshelf': {
-      B(w * 0.06, hh, d, -w / 2 + w * 0.03, hh / 2, 0)
-      B(w * 0.06, hh, d, w / 2 - w * 0.03, hh / 2, 0)              // 侧板
-      B(w, hh * 0.05, d, 0, hh * 0.97, 0)                          // 顶板
-      for (let i = 1; i <= 4; i++) B(w * 0.9, hh * 0.04, d, 0, hh * i / 5, 0)  // 隔板
-      break
-    }
-    case 'bathtub': {
-      B(w, hh * 0.4, d, 0, hh * 0.2, 0)                            // 缸体
-      B(w * 0.8, hh * 0.08, d * 0.84, 0, hh * 0.42, 0)            // 缸沿
-      break
-    }
-    case 'toilet': {
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.42, w * 0.36, hh * 0.42, 20), null)
-      c.position.set(0, hh * 0.21, d * 0.12); c.castShadow = true; c.receiveShadow = true; g.add(c)
-      B(w * 0.8, hh * 0.4, d * 0.28, 0, hh * 0.6, -d * 0.34)       // 水箱
-      break
-    }
-    case 'washer': {
-      B(w * 0.98, hh * 0.98, d * 0.98, 0, hh * 0.49, 0)
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.32, w * 0.32, 1.2, 24), null)
-      c.position.set(0, hh * 0.72, d / 2 + 0.4); c.rotation.x = Math.PI / 2; g.add(c)  // 舱门
-      break
-    }
-    default:
-      return null
-  }
-  return g
+  root.userData.floorplanManagedMaterials = [...materials.values()]
 }
 
-// 统一应用家具材质参数（颜色/金属度/粗糙度/贴图纹理）到 OBJ 子树或 Box。
+// 统一应用家具材质参数（颜色/金属度/粗糙度/贴图纹理）到 OBJ 子树或手作部件。
 // 模型自带贴图（MTL map_Kd）作为默认贴图，用户选纹理预设时覆盖；
 // 按预设给出 PBR 分级：漆面木质 clearcoat / 金属高金属度 / 织物高粗糙 / 皮革 sheen。
 function applyFurnitureMaterial(root, fu) {
@@ -1511,6 +1506,11 @@ function applyFurnitureMaterial(root, fu) {
     }
   })
   for (const m of oldManagedMaterials) m.dispose()
+
+  if (root.userData.floorplanProcedural) {
+    applyHandmadeFurnitureMaterial(root, fu, meshes)
+    return
+  }
 
   const texture = fu.texture || 'original'
   if (texture === 'original') {
@@ -1780,7 +1780,7 @@ async function buildScene() {
   if (gen !== buildToken) return
   syncPlacedLights()
 
-  // ---- 家具：优先加载 OBJ 模型，无模型/加载失败回退 BoxGeometry ----
+  // ---- 家具：内置目录模型使用手作几何，自定义 OBJ 路径仍可覆盖 ----
   for (const fu of (f.furniture || [])) {
     if (gen !== buildToken) return
     const w = Math.max(4, fu.w || 60)
@@ -1789,7 +1789,14 @@ async function buildScene() {
     const p = toScene(fu.x, fu.y)
     let root = null
 
-    if (fu.model && fu.model.obj) {
+    const catalogItem = FURNITURE_CATALOG.find((item) => item.id === fu.catalogId)
+      || FURNITURE_CATALOG.find((item) => fu.model?.obj && item.model?.obj && item.model.obj === fu.model.obj)
+      || FURNITURE_CATALOG.find((item) => item.name === fu.name)
+    const furnitureType = catalogItem?.id || fu.catalogId
+    const catalogAsset = catalogItem?.model || null
+    if (!fu.catalogId && catalogItem) fu.catalogId = catalogItem.id
+    const hasCustomModel = fu.model && fu.model.obj && (!catalogAsset || fu.model.obj !== catalogAsset.obj)
+    if (hasCustomModel) {
       const raw = await loadFurnitureModel(fu.model).catch(() => null)
       if (gen !== buildToken) { disposeObject(raw); return }
       if (raw) {
@@ -1817,10 +1824,11 @@ async function buildScene() {
     }
 
     if (!root) {
-      // OBJ 缺失/加载失败：优先程序化内置模型，仍不识别才回退方块
-      const pm = buildProceduralModel(fu.catalogId, w, hh, d)
+      // 目录家具统一使用精修手作模型；只有未知类型才回退基础占位。
+      const pm = buildFloorplanFurniture(THREE, furnitureType, w, hh, d)
       if (pm) {
         const wrap = new THREE.Group()
+        wrap.userData.floorplanProcedural = true
         wrap.add(pm)
         wrap.rotation.y = (fu.rotation || 0) * Math.PI / 180
         wrap.position.set(p.x, 0, p.z)
