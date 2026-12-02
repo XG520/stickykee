@@ -1394,6 +1394,7 @@ const HANDMADE_PART_COLORS = {
   mattress: '#e9e4dc', accent: '#bd9360', metal: '#89847c', ceramic: '#efeee9',
   glass: '#253940', dark: '#272b2c', screen: '#75bbca', rubber: '#363636',
   back: '#664a34', water: '#9ebdc4', bookMark: '#d7bd85',
+  leaf: '#65805f', soil: '#514637', shade: '#e8dcc4', rug: '#a68b76', emitter: '#ffe3a8',
 }
 const HANDMADE_MODEL_PALETTES = {
   sofa: { upholstery: '#857565', cushion: '#b9aa98', linen: '#d6c9b9', accent: '#9b7955', wood: '#514338' },
@@ -1411,19 +1412,58 @@ const HANDMADE_MODEL_PALETTES = {
   bathtub: { primary: '#e7e6df', ceramic: '#f3f2ed', water: '#a9c5c9', metal: '#93877a' },
   toilet: { primary: '#edede8', ceramic: '#f5f4ef', metal: '#a49d90' },
   washer: { primary: '#e3e4e1', front: '#f0f1ee', ceramic: '#e7e8e5', metal: '#81898a', screen: '#63aeba' },
+  sectional_sofa: { upholstery: '#857565', cushion: '#b9aa98', wood: '#514338' },
+  armchair: { upholstery: '#857565', cushion: '#b9aa98', wood: '#514338' },
+  sofa_loveseat: { upholstery: '#857565', cushion: '#b9aa98', wood: '#514338' },
+  ottoman: { upholstery: '#927e69', cushion: '#c9b7a1', wood: '#584638' },
+  television: { screen: '#293e49', dark: '#181b1d', metal: '#4b5052' },
+  monitor: { screen: '#293e49', dark: '#181b1d', metal: '#4b5052' },
+  single_bed: { primary: '#806148', wood: '#704f36', upholstery: '#ae9b87', cushion: '#e3d8ca', linen: '#ddd3c6', mattress: '#f0ece5', accent: '#b69367' },
+  crib: { primary: '#d9c5a4', wood: '#b6966e', trim: '#e5d7c0', mattress: '#f0ece5' },
+  vanity: { primary: '#967757', front: '#b08d65', top: '#c1a27c', glass: '#9eaeb0' },
+  dresser: { primary: '#967757', front: '#b08d65', top: '#c1a27c', wood: '#604831' },
+  upholstered_chair: { primary: '#795b3f', wood: '#75563a', upholstery: '#b49b7e', cushion: '#d1bda2' },
+  bar_stool: { primary: '#795b3f', wood: '#75563a', upholstery: '#b49b7e', cushion: '#d1bda2' },
+  bench: { primary: '#9b744e', top: '#bc9567', wood: '#79583a' },
+  upper_cabinet: { primary: '#977754', front: '#a48661', top: '#b08d68', wood: '#72573c' },
+  oven: { primary: '#34383a', front: '#686d6f', metal: '#92999b', glass: '#202a2d' },
+  microwave: { primary: '#e3e4e1', front: '#f0f1ee', ceramic: '#e7e8e5', metal: '#81898a', glass: '#263337' },
+  cooktop: { glass: '#242729', dark: '#111315', metal: '#817d76', accent: '#b07e49' },
+  kitchen_sink: { metal: '#9a9d9c', dark: '#343a3b', water: '#9ebdc4' },
+  dishwasher: { primary: '#e7e8e5', front: '#f3f3ef', metal: '#898d8c' },
+  range_hood: { primary: '#bfc1bf', metal: '#a4a8a7', dark: '#555a5a' },
+  bathroom_vanity: { primary: '#88745d', front: '#a18d75', top: '#ddd9d0', wood: '#75614b' },
+  shower: { primary: '#d8d9d7', glass: '#b7d1d5', metal: '#969b99', water: '#a9c5c9' },
+  mirror: { primary: '#5b4b3e', wood: '#5b4b3e', glass: '#aab8bb', metal: '#9a9c98' },
+  towel_rack: { metal: '#999a96', linen: '#eee4d6' },
+  office_chair: { primary: '#353a3e', upholstery: '#454a4d', metal: '#6d7375', rubber: '#292a2b' },
+  file_cabinet: { primary: '#777d80', front: '#909698', top: '#a2a6a4', metal: '#777d80' },
+  plant: { leaf: '#64815f', ceramic: '#b89a7b', soil: '#514637' },
+  floor_lamp: { shade: '#e8dcc4', metal: '#817b70', accent: '#d6bd8a', emitter: '#ffe3a8' },
+  table_lamp: { shade: '#e8dcc4', metal: '#817b70', accent: '#d6bd8a', emitter: '#ffe3a8' },
+  rug: { rug: '#a68b76', accent: '#786452', trim: '#d0b99e' },
 }
 const HANDMADE_DEFAULT_TEXTURES = {
   sofa: 'fabric', coffee_table: 'wood', tv_stand: 'wood', bed: 'fabric',
   wardrobe: 'wood', nightstand: 'wood', dining_table: 'wood', chair: 'wood',
   counter: 'marble', fridge: 'metal', desk: 'wood', bookshelf: 'wood',
   bathtub: 'tile', toilet: 'tile', washer: 'metal',
+  sofa_loveseat: 'fabric', sectional_sofa: 'fabric', armchair: 'fabric', ottoman: 'leather',
+  round_coffee_table: 'wood', side_table: 'wood', console_table: 'wood', television: 'metal',
+  single_bed: 'fabric', dresser: 'wood', crib: 'wood', vanity: 'wood',
+  upholstered_chair: 'fabric', bar_stool: 'wood', bench: 'wood', upper_cabinet: 'wood',
+  oven: 'metal', microwave: 'metal', cooktop: 'metal', kitchen_sink: 'metal',
+  dishwasher: 'metal', range_hood: 'metal', bathroom_vanity: 'marble',
+  shower: 'tile', mirror: 'metal', towel_rack: 'metal', office_chair: 'leather',
+  file_cabinet: 'metal', monitor: 'metal', plant: 'rattan', floor_lamp: 'fabric',
+  table_lamp: 'fabric', rug: 'fabric',
 }
 const HANDMADE_COLORABLE_PARTS = new Set([
   'primary', 'front', 'top', 'wood', 'upholstery', 'cushion', 'linen',
-  'mattress', 'accent', 'ceramic', 'back',
+  'mattress', 'accent', 'ceramic', 'back', 'leaf', 'shade', 'rug', 'emitter',
 ])
 const HANDMADE_TEXTURELESS_PARTS = new Set([
-  'trim', 'metal', 'glass', 'dark', 'screen', 'rubber', 'water', 'bookMark',
+  'trim', 'metal', 'glass', 'dark', 'screen', 'rubber', 'water', 'bookMark', 'leaf', 'soil', 'emitter',
 ])
 
 function applyHandmadeFurnitureMaterial(root, fu, meshes) {
@@ -1464,10 +1504,10 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes) {
         bumpScale: textured ? 0.18 : 0,
         metalness, roughness, envMapIntensity: role === 'metal' ? 1 : 0.65,
       }
-      if (role === 'screen') {
+      if (role === 'screen' || role === 'emitter') {
         options.color = new THREE.Color(colorHex)
         options.emissive = new THREE.Color(colorHex)
-        options.emissiveIntensity = 0.42
+        options.emissiveIntensity = role === 'emitter' ? 0.7 : 0.42
         options.roughness = 0.28
       }
       if (role === 'upholstery' || role === 'cushion' || role === 'linen') {
@@ -1785,7 +1825,7 @@ async function buildScene() {
     if (gen !== buildToken) return
     const w = Math.max(4, fu.w || 60)
     const d = Math.max(4, fu.d || 60)
-    const hh = Math.max(4, (fu.h || 80) * 0.3)
+    const hh = Math.max(fu.catalogId === 'rug' ? 0.8 : 4, (fu.h || 80) * 0.3)
     const p = toScene(fu.x, fu.y)
     let root = null
 
@@ -1794,7 +1834,7 @@ async function buildScene() {
       || FURNITURE_CATALOG.find((item) => item.name === fu.name)
     const furnitureType = catalogItem?.id || fu.catalogId
     const catalogAsset = catalogItem?.model || null
-    if (!fu.catalogId && catalogItem) fu.catalogId = catalogItem.id
+    if (catalogItem && fu.catalogId !== catalogItem.id) fu.catalogId = catalogItem.id
     const hasCustomModel = fu.model && fu.model.obj && (!catalogAsset || fu.model.obj !== catalogAsset.obj)
     if (hasCustomModel) {
       const raw = await loadFurnitureModel(fu.model).catch(() => null)

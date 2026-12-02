@@ -595,7 +595,8 @@ export function buildFloorplanFurniture(THREE, catalogId, w, h, d) {
       break
     }
     case 'plant': {
-      C(w * 0.32, h * 0.24, 0, h * 0.12, 0, 'ceramic', true)
+      const pot = C(w * 0.32, h * 0.24, 0, h * 0.12, 0, 'ceramic', true)
+      pot.rotation.z = Math.PI
       C(w * 0.29, h * 0.025, 0, h * 0.245, 0, 'soil')
       rod([0, h * 0.24, 0], [0, h * 0.78, 0], 1.3, 'leaf')
       const leaves = [
@@ -618,7 +619,7 @@ export function buildFloorplanFurniture(THREE, catalogId, w, h, d) {
       const shadeY = floorLamp ? h * 0.87 : h * 0.76
       part(taperedGeo, w * 0.34, h * 0.2, d * 0.34, 0, shadeY, 0, 'shade')
       C(w * 0.08, h * 0.025, 0, shadeY - h * 0.12, 0, 'accent')
-      C(w * 0.22, h * 0.018, 0, shadeY - h * 0.17, 0, 'screen')
+      C(w * 0.22, h * 0.018, 0, shadeY - h * 0.17, 0, 'emitter')
       break
     }
     case 'rug': {

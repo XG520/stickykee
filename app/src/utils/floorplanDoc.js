@@ -344,6 +344,15 @@ const CATALOG_TEXTURE_DEFAULTS = {
   wardrobe: 'wood', nightstand: 'wood', dining_table: 'wood', chair: 'wood',
   counter: 'marble', fridge: 'metal', desk: 'wood', bookshelf: 'wood',
   bathtub: 'tile', toilet: 'tile', washer: 'metal',
+  sofa_loveseat: 'fabric', sectional_sofa: 'fabric', armchair: 'fabric', ottoman: 'leather',
+  round_coffee_table: 'wood', side_table: 'wood', console_table: 'wood', television: 'metal',
+  single_bed: 'fabric', dresser: 'wood', crib: 'wood', vanity: 'wood',
+  upholstered_chair: 'fabric', bar_stool: 'wood', bench: 'wood', upper_cabinet: 'wood',
+  oven: 'metal', microwave: 'metal', cooktop: 'metal', kitchen_sink: 'metal',
+  dishwasher: 'metal', range_hood: 'metal', bathroom_vanity: 'marble',
+  shower: 'tile', mirror: 'metal', towel_rack: 'metal', office_chair: 'leather',
+  file_cabinet: 'metal', monitor: 'metal', plant: 'rattan', floor_lamp: 'fabric',
+  table_lamp: 'fabric', rug: 'fabric',
 }
 function defaultFurnitureTexture(catalogId) {
   return CATALOG_TEXTURE_DEFAULTS[catalogId] || 'wood'

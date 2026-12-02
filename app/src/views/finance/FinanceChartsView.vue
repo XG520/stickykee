@@ -958,8 +958,10 @@ function openSelectedDetail() {
   openCategoryDetail(row, i >= 0 ? i : 0)
 }
 
-// 趋势数据点点击：弹出当日（或当月）的明细。
-function openPoint(i) {
+// 趋势数据点点击：弹出当日（或当月）的明细。kind 由点击的线决定（expense/income），
+// 不再依赖顶部 type 单选——双线同显时点击收入点就看收入明细。
+function openPoint(i, kind) {
+  const t = kind || type.value
   const label = pointLabels.value[i]
   if (!label) return
   const catFilter = categoryFilter(selectedCategory.value) || {}
@@ -976,18 +978,19 @@ function openPoint(i) {
       m = Number(String(row.month || '0').slice(5))
     }
     title = `${y}年${m}月`
-    filters = { start: `${y}-${pad2(m)}-01`, end: dateStr(new Date(y, m, 0)), types: [type.value], ...catFilter }
+    filters = { start: `${y}-${pad2(m)}-01`, end: dateStr(new Date(y, m, 0)), types: [t], ...catFilter }
   } else {
     const d = addDays(parseDate(range.value.start), i)
     title = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
     const ds = dateStr(d)
-    filters = { start: ds, end: ds, types: [type.value], ...catFilter }
+    filters = { start: ds, end: ds, types: [t], ...catFilter }
   }
   if (selectedCategory.value) title += ` · ${selectedCategory.value.name}`
+  const seqArr = t === 'income' ? seqIncome.value : seqExpense.value
   openDetail({
     title,
-    amount: Number(seq.value[i] || 0),
-    subtitle: `${rangeText(filters)} · ${type.value === 'income' ? '收入' : '支出'}`,
+    amount: Number(seqArr[i] || 0),
+    subtitle: `${rangeText(filters)} · ${t === 'income' ? '收入' : '支出'}`,
     filters,
   })
 }
