@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>家具模型几何预览</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#e9e5dc;color:#403b33;font:13px system-ui,"Microsoft YaHei",sans-serif}
+#root{width:100%;height:100%}canvas{display:block}.label{padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.78);white-space:nowrap;font-size:11px;box-shadow:0 2px 10px #0002}
+#meta{position:fixed;left:12px;top:10px;padding:6px 10px;border-radius:8px;background:#fff9;z-index:2}
+</style>
+</head>
+<body><div id="root"></div><div id="meta">手作家具目录 · 48 类 · 俯视 3D 几何核对</div>
+<script type="module">
+import * as THREE from 'three'
+import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
+import { FURNITURE_CATALOG } from './src/utils/floorplanDoc.js'
+import { buildFloorplanFurniture } from './src/utils/floorplanFurniture3D.js'
+const root = document.querySelector('#root')
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#e9e5dc')
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, .1, 200)
+camera.position.set(25, 32, 42); camera.lookAt(0, 0, 0)
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; root.append(renderer.domElement)
+const labels = new CSS2DRenderer(); labels.setSize(innerWidth, innerHeight); labels.domElement.style.position='absolute'; labels.domElement.style.inset='0'; labels.domElement.style.pointerEvents='none'; root.append(labels.domElement)
+scene.add(new THREE.HemisphereLight('#fff5e6','#6f675a',2.2)); const sun=new THREE.DirectionalLight('#fff0d9',3.2); sun.position.set(-20,35,25); sun.castShadow=true; scene.add(sun)
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(42,34),new THREE.MeshStandardMaterial({color:'#d8d1c4',roughness:.92}));floor.rotation.x=-Math.PI/2;floor.position.y=-.12;floor.receiveShadow=true;scene.add(floor)
+const roles={primary:'#aa8d6b',front:'#977654',top:'#c1a27c',wood:'#75583c',trim:'#4d3b2b',upholstery:'#b5a18e',cushion:'#d0bda8',linen:'#eee4d6',mattress:'#e9e4dc',accent:'#bd9360',metal:'#89847c',ceramic:'#efeee9',glass:'#759298',dark:'#272b2c',screen:'#18333b',rubber:'#363636',back:'#664a34',water:'#9ebdc4',bookMark:'#d7bd85',leaf:'#65805f',soil:'#514637',shade:'#e8dcc4',rug:'#a68b76',emitter:'#ffe3a8'}
+const cols=6, gap=5.2, rows=Math.ceil(FURNITURE_CATALOG.length/cols)
+FURNITURE_CATALOG.forEach((item,index)=>{
+ const h=Math.max(item.id==='rug'?.8:4,item.h*.3)
+ const model=buildFloorplanFurniture(THREE,item.id,item.w,h,item.d)
+ const max=Math.max(item.w,item.d); model.scale.setScalar(2.4/max)
+ const x=(index%cols-(cols-1)/2)*gap,z=(Math.floor(index/cols)-(rows-1)/2)*gap
+ model.position.set(x,0,z)
+ model.traverse(o=>{if(!o.isMesh)return;const role=o.userData.floorplanPart||'primary';o.material=new THREE.MeshStandardMaterial({color:o.userData.floorplanPartColor||roles[role]||roles.primary,roughness:role==='metal'?.34:.72,metalness:role==='metal'?.72:.04});o.castShadow=true;o.receiveShadow=true})
+ scene.add(model)
+ const label=document.createElement('div');label.className='label';label.textContent=item.name
+ const object=new CSS2DObject(label);object.position.set(x,2.5,z);scene.add(object)
+})
+function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);labels.setSize(innerWidth,innerHeight)}
+addEventListener('resize',resize)
+function frame(){renderer.render(scene,camera);labels.render(scene,camera);requestAnimationFrame(frame)} frame()
+</script></body></html>
