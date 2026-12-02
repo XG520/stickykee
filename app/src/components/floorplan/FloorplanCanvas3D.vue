@@ -882,9 +882,9 @@ function setViewPreset(kind) {
     // 人视透视：低俯角（约 22°），目标点贴近地面
     camera.position.set(target.x, dist * 0.38, target.z + dist * 0.93)
   } else if (kind === 'front') {
-    // 立面：人眼高度（≈1.6m=48）正看，目标点同样抬高
-    camera.position.set(target.x, 48, target.z + dist)
-    target.y = 44
+    // 立面：人眼高度（≈1.6m=160）正看，目标点同样抬高
+    camera.position.set(target.x, 160, target.z + dist)
+    target.y = 140
   }
   controls.target.copy(target)
   controls.update()
@@ -1155,7 +1155,7 @@ function updatePlacedLightNode(node, light) {
   const color = live?.color || light.color || '#ffd59a'
   const intensity = Math.max(0.2, Number(light.intensity) || 1) * (live?.brightness || 1)
   const range = Math.max(2, Number(light.range) || 6)
-  const height = Math.max(1.8, Number(light.height) || 2.6) * 30
+  const height = Math.max(1.8, Number(light.height) || 2.6) * 100   // 米 → 场景单位（1 单位 = 1cm）
   const type = light.type || 'ceiling'
   const rotation = (Number(light.rotation) || 0) * Math.PI / 180
   node.root.position.set(p.x, 0, p.z)
@@ -1739,7 +1739,7 @@ async function buildArchitecture() {
   })
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x878c93, roughness: 0.35, metalness: 0.85, envMapIntensity: 1.0 })   // 铝合金窗框
   const skirtMat = new THREE.MeshStandardMaterial({ color: 0x6e6258, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.6 })   // 踢脚线
-  const SKIRT_H = 2.6   // 踢脚线高（≈8.7cm）
+  const SKIRT_H = 8.7   // 踢脚线高（≈8.7cm，1 单位 = 1cm）
 
   // 在两个画布点之间（a/b）放置一段墙体/门窗盒体
   const addBox = (a, b, y0, y1, mat, thickness) => {
@@ -1771,8 +1771,8 @@ async function buildArchitecture() {
   for (const wall of f.walls) {
     const pts = wall.pts || []
     if (pts.length < 2) continue
-    const H = (wall.h || 2.8) * 30   // 米 → 场景单位（与画布像素尺度大致匹配）
-    const T = Math.max(4, (wall.t || 0.12) * 30)
+    const H = (wall.h || 2.8) * 100   // 米 → 场景单位（1 单位 = 1cm，与画布水平尺度一致）
+    const T = Math.max(4, (wall.t || 0.12) * 100)
     const wallOpenings = (f.openings || []).filter((o) => o.wallId === wall.id)
 
     // 主墙（全高，洞口处断开）+ 墙根踢脚线（凸出墙两侧）
@@ -1791,7 +1791,7 @@ async function buildArchitecture() {
       const A = toScene(p0[0], p0[1]), B = toScene(p1[0], p1[1])
       const dirAng = -Math.atan2(B.z - A.z, B.x - A.x)
       if (o.kind === 'door') {
-        const doorH = (o.height || 200) * 0.3   // 厘米 → 场景单位
+        const doorH = (o.height || 200)   // 厘米 → 场景单位（1 单位 = 1cm）
         const len = Math.hypot(B.x - A.x, B.z - A.z)
         if (len >= 1) {
           const panel = new THREE.Mesh(new THREE.BoxGeometry(len, doorH, T * 0.35), doorMat)
@@ -1807,7 +1807,7 @@ async function buildArchitecture() {
         addBox(p0, p1, doorH - 3, doorH, doorMat, T + 2)
         addBox(p0, p1, doorH, H, wallMat, T)   // 门楣
       } else {
-        const winH = (o.height || 130) * 0.3
+        const winH = (o.height || 130)   // 厘米 → 场景单位（1 单位 = 1cm）
         const sill = Math.max(H * 0.15, (H - winH) / 2)
         const top = Math.min(H, sill + winH)
         addBox(p0, p1, 0, sill, wallMat, T)    // 窗台
@@ -1852,7 +1852,7 @@ async function buildScene() {
     if (gen !== buildToken) return
     const w = Math.max(4, fu.w || 60)
     const d = Math.max(4, fu.d || 60)
-    const hh = Math.max(fu.catalogId === 'rug' ? 0.8 : 4, (fu.h || 80) * 0.3)
+    const hh = Math.max(fu.catalogId === 'rug' ? 0.8 : 4, fu.h || 80)   // 厘米 → 场景单位（1 单位 = 1cm，与宽/深同尺度）
     const p = toScene(fu.x, fu.y)
     let root = null
 
@@ -1958,7 +1958,7 @@ async function buildScene() {
     iconApps.push(app)
     const p = toScene(it.dev.x, it.dev.y)
     const obj = new (css2dRef())(div)
-    obj.position.set(p.x, 26, p.z)
+    obj.position.set(p.x, 160, p.z)   // 图标悬浮到人眼高度上方（≈1.6m+）
     scene.add(obj)
     deviceNodes.push({ id: it.dev.id, obj })
   })
@@ -2016,7 +2016,7 @@ function syncDevices() {
     const node = byId.get(it.dev.id)
     if (!node) continue
     const p = toScene(it.dev.x, it.dev.y)
-    node.obj.position.set(p.x, 26, p.z)
+    node.obj.position.set(p.x, 160, p.z)
   }
 }
 
