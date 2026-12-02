@@ -516,6 +516,7 @@ import { ui, entityStates, entityList, registryDevices, loadRegistry, haTokenCon
 import { useEntities } from '@/composables/useLive'
 import { useAutoHide } from '@/composables/useAutoHide'
 import { useDashGrid } from '@/composables/useDashGrid'
+import { orientation } from '@/utils/orientation'
 import { mark, count, measure as perfMeasure } from '@/utils/perf'
 import PersonMoreInfo from '@/components/PersonMoreInfo.vue'
 import SensorMoreInfo from '@/components/SensorMoreInfo.vue'
@@ -968,8 +969,11 @@ function updateCols() {
   // 「显示大小」缩放会让 CSS 视口在 360~443px 间浮动，任何基于宽度的阈值除法
   // 都会出现一台 3 列、一台 2 列的机型偏差，列数定死后跨机型渲染完全一致，
   // 卡片内部靠 zoom 等比缩放自适应格子大小；平板/桌面/横屏按宽度阈值算列数。
+  // 横屏独立布局不受竖屏列数偏好约束：按宽度自动算列数，格子大小与竖屏一致，
+  // 多出来的横向空间用于多放卡片（而不是把卡片整体放大）。
+  const apkLandscape = isApk && landscapeLayout.value
   const manual = parseInt(localStorage.getItem('hc_dash_cols') || '', 10)
-  cols.value = manual >= 2 && manual <= 8
+  cols.value = (!apkLandscape && manual >= 2 && manual <= 8)
     ? manual
     : (gridEl.value.clientWidth < 480 ? 3 : Math.max(1, Math.min(8, Math.floor(gridEl.value.clientWidth / 120))))
   measureCells()
@@ -1157,8 +1161,14 @@ const webDrop = {
 }
 // 退出编辑（完成/取消）时清掉可能残留的占位符（如拖拽中面板被关闭）
 watch(editing, (v) => { if (!v) webGhost.value = null })
+// APK 横屏与竖屏各用一套独立的仪表盘布局键，互不干扰：
+//   竖屏 dashboard_apk_<本机> / 横屏 dashboard_apk_<本机>_landscape
+// 用 ref 记录「当前生效的朝向」，旋转时由 switchOrientationLayout 显式切换；
+// 编辑中旋转不立即切换（避免把未保存修改写进另一套布局/丢失），等退出编辑后再切。
+const LANDSCAPE_SUFFIX = '_landscape'
+const landscapeLayout = ref(isApk && orientation.landscape)
 const activeDashKey = computed(() => {
-  if (isApk) return layoutKeyFor(ownDeviceId.value) // 手机端：dashboard_apk_<本机>
+  if (isApk) return layoutKeyFor(ownDeviceId.value) + (landscapeLayout.value ? LANDSCAPE_SUFFIX : '')
   return LAYOUT_KEY_WEB // 网页端：dashboard（手机端布局由右栏 ApkDashPane 独立读写）
 })
 // 进入编辑时已保存的快照：取消编辑时用于检测/回滚未保存修改
@@ -1204,7 +1214,8 @@ async function loadLayout({ fresh = false } = {}) {
   //    本端缓存为空时读一次升级前的旧共享缓存（随后会写入本端新键）。
   //    这一步决定「网格就绪」的时刻——原先它必须等布局请求回来才开始渲染。
   let cached = await loadKV(cacheKeyFor(dashKey)).catch(() => null)
-  if (!cached?.dashboard && isApk) {
+  // 旧共享缓存仅作竖屏回退：横屏独立布局首次使用时不读，避免把竖屏画面当横屏缓存
+  if (!cached?.dashboard && isApk && !dashKey.endsWith(LANDSCAPE_SUFFIX)) {
     const legacy = await loadKV(LEGACY_CACHE_KEY).catch(() => null)
     if (legacy?.dashboard) cached = legacy
   }
@@ -1219,7 +1230,10 @@ async function loadLayout({ fresh = false } = {}) {
   // 此时该手机实际显示的就是回退键里的布局，以其为编辑起点。
   let dash = data[dashKey] || ''
   if (!dash && isApk) {
-    dash = data.dashboard_apk || data.dashboard || ''
+    // 横屏首次使用：以竖屏布局为起点（视觉连续）；此后保存即写入独立横屏键，互不干扰。
+    dash = dashKey.endsWith(LANDSCAPE_SUFFIX)
+      ? (data[layoutKeyFor(ownDeviceId.value)] || data.dashboard_apk || data.dashboard || '')
+      : (data.dashboard_apk || data.dashboard || '')
   }
   const mapJson = data.map_config || ''
   let has = false
@@ -1236,6 +1250,32 @@ async function loadLayout({ fresh = false } = {}) {
   // 旧结构迁移后落库一次到本端键（只在确实迁移过时写，避免与「完成」保存竞争）
   if (migrated) putPrefs({ [dashKey]: serializeDashboard(pages.value) }).catch(() => {})
 }
+// ---- 横竖屏独立布局：旋转时切换到对应朝向的布局键并重载（APK 专属）----
+// 编辑中旋转不立即切换：挂起一次，退出编辑后再切，避免未保存修改跨布局丢失或被写错键。
+let pendingOrientationSwitch = false
+async function switchOrientationLayout() {
+  landscapeLayout.value = orientation.landscape
+  pages.value = []
+  currentPageIndex.value = 0
+  selectedUid.value = ''
+  loaded.value = false
+  await loadLayout()
+  await nextTick()
+  measure()
+}
+function onOrientationChange() {
+  if (!isApk || !ownDeviceId.value) return
+  if (orientation.landscape === landscapeLayout.value) return
+  if (editing.value) { pendingOrientationSwitch = true; return }
+  switchOrientationLayout()
+}
+watch(() => orientation.landscape, onOrientationChange)
+watch(editing, (v) => {
+  if (!v && pendingOrientationSwitch) {
+    pendingOrientationSwitch = false
+    if (orientation.landscape !== landscapeLayout.value) switchOrientationLayout()
+  }
+})
 async function saveLayout() {
   const dashKey = activeDashKey.value
   const json = serializeDashboard(pages.value)
@@ -1638,6 +1678,14 @@ onBeforeUnmount(() => {
   gap: 12px;
   overflow: hidden;
   align-content: start;
+}
+/* 仪表盘区域恢复滚动链：网格与卡片壳都是 overflow 容器，若继承全局
+   overscroll-behavior: contain，手势会在仪表盘内被吞掉、不再传递给页面，
+   横屏内容超出一屏时就表现为「整页完全滚不动」。这里把该区域改为 auto，
+   手势可正常向上传递给整页滚动。 */
+.dashboard-grid,
+.dashboard-grid * {
+  overscroll-behavior: auto;
 }
 .hc-card-holder {
   position: relative;

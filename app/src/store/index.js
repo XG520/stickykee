@@ -777,8 +777,9 @@ function connectWS() {
         const isLayout = (k) => k === 'dashboard' ||
           (k.startsWith('dashboard_apk') && !k.startsWith('dashboard_apk_cols'))
         const ownKey = isApk ? layoutKeyFor(getDeviceId()) : null
+        // 本机键含横屏独立布局键（ownKey + '_landscape'）：横竖屏布局任一变更都要热刷新
         const hit = keys.some((k) => isLayout(k) &&
-          (isApk ? (k === 'dashboard_apk' || k === ownKey) : k === 'dashboard'))
+          (isApk ? (k === 'dashboard_apk' || k === ownKey || k === ownKey + '_landscape') : k === 'dashboard'))
         if (keys.length === 0 || hit) dashboardRev.value++
       }
       // 品牌设置变更（系统名称/英文名/图标）：任一端的管理员保存后，

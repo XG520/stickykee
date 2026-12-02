@@ -456,6 +456,16 @@ html.theme-china body::after {
     }
   }
 
+  /* APK 横屏：WebView 旋转后文档级滚动偶发失效（内容超出一屏却无法上下滑）。
+     把 body 显式设为固定高的滚动容器，横屏下页面始终可滚动；竖屏与 Web 端不受影响。 */
+  @media (orientation: landscape) {
+    html.native-app body:not(.hc-fit-view) {
+      height: 100dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+  }
+
   /* 键盘焦点统一可见，保证桌面端可操作性 */
   :focus-visible {
     outline: 2px solid rgb(var(--c-primary) / .75);
