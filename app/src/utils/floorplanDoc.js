@@ -43,6 +43,25 @@ export function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v))
 }
 
+// 旧版随包 OBJ 路径映射：升级到 glTF 后迁移旧户型，并区分用户自定义路径。
+export const LEGACY_FURNITURE_MODEL_CATALOG_IDS = Object.freeze({
+  'models/furniture/sofa/sofa1.obj': 'sofa',
+  'models/furniture/coffee_table/tableBasse.obj': 'coffee_table',
+  'models/furniture/tv_stand/TVCenter.obj': 'tv_stand',
+  'models/furniture/bed/lettoCiliegio.obj': 'bed',
+  'models/furniture/wardrobe/armoireLotus.obj': 'wardrobe',
+  'models/furniture/nightstand/meubleChevet.obj': 'nightstand',
+  'models/furniture/dining_table/table2.obj': 'dining_table',
+  'models/furniture/chair/chair.obj': 'chair',
+  'models/furniture/counter/kitchenIsland.obj': 'counter',
+  'models/furniture/fridge/frigo.obj': 'fridge',
+  'models/furniture/desk/scrivania160W.obj': 'desk',
+  'models/furniture/bookshelf/bookcase.obj': 'bookshelf',
+  'models/furniture/bathtub/bathtub_jet_system.obj': 'bathtub',
+  'models/furniture/toilet/toilet_hang_round.obj': 'toilet',
+  'models/furniture/washer/washer_dryer.obj': 'washer',
+})
+
 export function defaultFloor(name = '一层') {
   // IBL 环境光照提供环境填充，直射光只需塑造阴影立体感
   return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lights: [], lighting: { ambient: 0.25, dir: 2.2, environment: 0.55, backgroundColor: '#cbc8be', color: '#ffffff', shadow: true, azimuth: 45, elevation: 55 }, floorPoly: null, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint', wallOpacity: 0.34 }
@@ -113,23 +132,28 @@ export function parseDoc(raw) {
       // 家具字段归一化
       for (const fu of f.furniture) {
         if (!fu.id) fu.id = uid('fr')
+        if (!fu.catalogId && LEGACY_FURNITURE_MODEL_CATALOG_IDS[fu.model?.obj]) {
+          fu.catalogId = LEGACY_FURNITURE_MODEL_CATALOG_IDS[fu.model.obj]
+        }
         fu.rotation = fu.rotation || 0
         if (fu.w == null) fu.w = 60
         if (fu.d == null) fu.d = 60
         if (fu.h == null) fu.h = 80
         // 材质/渲染字段（未持久化的旧文档补齐默认值）
-        // 兼容旧 OBJ 文档与新 glTF 文档；未保存模型路径时从目录回填。
-        fu.model = (fu.model && (fu.model.obj || fu.model.gltf)) ? fu.model : catalogModel(fu.catalogId)
+        // 兼容旧 OBJ 文档与新 glTF 文档；默认 OBJ 升级到目录的 glTF。
+        const catalogAsset = catalogModel(fu.catalogId)
+        const hadSavedModelPath = Boolean(fu.model?.obj || fu.model?.gltf)
+        const legacyDefaultModelId = LEGACY_FURNITURE_MODEL_CATALOG_IDS[fu.model?.obj]
+        const migratedToGltf = Boolean(catalogAsset?.gltf && legacyDefaultModelId === fu.catalogId)
+        fu.model = migratedToGltf
+          ? catalogAsset
+          : (fu.model && (fu.model.obj || fu.model.gltf)) ? fu.model : catalogAsset
         if (fu.color == null) fu.color = catalogColor(fu.catalogId) || '#8A8986'
         if (fu.metalness == null) fu.metalness = 0.05
         if (fu.roughness == null) fu.roughness = 0.7
-        const catalogAsset = catalogModel(fu.catalogId)
-        const legacyBuiltInObj = typeof fu.model?.obj === 'string'
-          && fu.model.obj.startsWith('models/furniture/')
-          && !fu.model.obj.startsWith('models/furniture/custom/')
         // 内置模型切换到 glTF 后，旧目录默认的程序纹理不应覆盖模型自身贴图。
         if (catalogAsset?.gltf
-          && (legacyBuiltInObj || !fu.model?.obj)
+          && (migratedToGltf || !hadSavedModelPath)
           && fu.texture === CATALOG_TEXTURE_DEFAULTS[fu.catalogId]) fu.texture = 'original'
         // 旧文档的空纹理预设迁移为适合该家具的默认设计材质。
         if (fu.texture == null || fu.texture === '') fu.texture = defaultFurnitureTexture(fu.catalogId, catalogAsset)

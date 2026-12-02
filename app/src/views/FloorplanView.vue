@@ -441,7 +441,7 @@
             <p class="text-[11px] leading-relaxed text-muted mt-1.5">动作会随户型保存；点击 3D 预览右上角的播放按钮查看。</p>
             <p class="text-[10px] leading-relaxed text-muted mt-2">目录家具优先使用随包材质模型；其他类型使用手作模型。可替换 glTF 或 OBJ 路径。</p>
             <div v-if="selectedFurniture.model" class="mt-1 space-y-1.5">
-              <label v-if="selectedFurniture.model.gltf" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+              <label v-if="selectedFurniture.model.gltf !== undefined" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
                 <span class="w-11">glTF 模型</span>
                 <input v-model="selectedFurniture.model.gltf" type="text" class="flex-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/custom/model.gltf" aria-label="glTF 模型路径" />
               </label>

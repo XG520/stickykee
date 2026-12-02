@@ -31,7 +31,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, createApp } from 'vue'
 import DeviceIconRenderer from './DeviceIconRenderer.vue'
-import { wallVisibleSegments, pointAlong, FURNITURE_CATALOG, catalogColor } from '@/utils/floorplanDoc'
+import { wallVisibleSegments, pointAlong, FURNITURE_CATALOG, LEGACY_FURNITURE_MODEL_CATALOG_IDS, catalogColor } from '@/utils/floorplanDoc'
 import { buildFloorplanFurniture } from '@/utils/floorplanFurniture3D'
 
 const props = defineProps({
@@ -1859,17 +1859,17 @@ async function buildScene() {
     const currentModelPath = furnitureModelPath(fu.model)
     const catalogItem = FURNITURE_CATALOG.find((item) => item.id === fu.catalogId)
       || FURNITURE_CATALOG.find((item) => currentModelPath && furnitureModelPath(item.model) === currentModelPath)
+      || FURNITURE_CATALOG.find((item) => LEGACY_FURNITURE_MODEL_CATALOG_IDS[currentModelPath] === item.id)
       || FURNITURE_CATALOG.find((item) => item.name === fu.name)
     const furnitureType = catalogItem?.id || fu.catalogId
     const catalogAsset = catalogItem?.model || null
     if (catalogItem && fu.catalogId !== catalogItem.id) fu.catalogId = catalogItem.id
     // 旧户型把内置 OBJ 路径保存在实例中。目录替换为 glTF 后，自动切到新内置模型；
     // models/furniture/custom 下的用户路径仍作为自定义覆盖保留。
-    const isLegacyBundledObj = currentModelPath.startsWith('models/furniture/')
-      && !currentModelPath.startsWith('models/furniture/custom/')
+    const isLegacyBundledObj = Object.prototype.hasOwnProperty.call(LEGACY_FURNITURE_MODEL_CATALOG_IDS, currentModelPath)
     const catalogModelPath = furnitureModelPath(catalogAsset)
     const hasCustomModel = currentModelPath && currentModelPath !== catalogModelPath && !isLegacyBundledObj
-    const modelToLoad = hasCustomModel ? fu.model : catalogAsset
+    const modelToLoad = hasCustomModel ? fu.model : (catalogAsset?.gltf ? catalogAsset : null)
     if (furnitureModelPath(modelToLoad)) {
       const raw = await loadFurnitureModel(modelToLoad).catch(() => null)
       if (gen !== buildToken) { disposeObject(raw); return }
