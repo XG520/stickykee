@@ -3,7 +3,7 @@
 // {
 //   version, canvas: {w, h, grid},
 //   floors: [{
-//     id, name, bg: {dataUrl, opacity},
+//     id, name, bg: {dataUrl, opacity}, lights: [{id,name,x,y,color,intensity,range,height,enabled}], wallOpacity,
 //     walls: [{id, pts, h, t}],                       // h 墙高(米) t 墙厚(米)
 //     openings: [{id, wallId, offset, width, height, kind: door|window, name}],  // 门窗洞口
 //     furniture: [{id, catalogId, category, name, x, y, w, d, h, rotation, icon, color, texture, animation, model}], // 普通家具；animation 为 3D 预览动作
@@ -45,7 +45,7 @@ export function clamp(v, min, max) {
 
 export function defaultFloor(name = '一层') {
   // IBL 环境光照提供环境填充，直射光只需塑造阴影立体感
-  return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lighting: { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true, azimuth: 45, elevation: 55 }, floorPoly: null, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint' }
+  return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lights: [], lighting: { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true, azimuth: 45, elevation: 55 }, floorPoly: null, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint', wallOpacity: 0.34 }
 }
 
 export function defaultDoc() {
@@ -72,6 +72,9 @@ export function parseDoc(raw) {
       f.openings = Array.isArray(f.openings) ? f.openings : []
       f.furniture = Array.isArray(f.furniture) ? f.furniture : []
       f.rooms = Array.isArray(f.rooms) ? f.rooms : []
+      f.lights = Array.isArray(f.lights) ? f.lights : []
+      if (f.wallOpacity == null || !Number.isFinite(Number(f.wallOpacity))) f.wallOpacity = 0.34
+      f.wallOpacity = clamp(Number(f.wallOpacity), 0.08, 1)
       // 地板多边形：null = 用整个画布；数组 = 自定义形状
       if (f.floorPoly === undefined) f.floorPoly = null
       if (f.floorColor == null) f.floorColor = ''
@@ -120,6 +123,18 @@ export function parseDoc(raw) {
         // 旧文档的空纹理预设迁移为适合该家具的默认材质；用户仍可选“模型原材质”。
         if (fu.texture == null || fu.texture === '') fu.texture = defaultFurnitureTexture(fu.catalogId, fu.model)
         if (!['none', 'turntable', 'float', 'sway'].includes(fu.animation)) fu.animation = 'none'
+      }
+      // 可布置灯光：坐标以画布为单位，range 使用米，height 为离地高度（米）。
+      for (const light of f.lights) {
+        if (!light.id) light.id = uid('light')
+        light.name = light.name || '吊灯'
+        light.color = light.color || '#ffd59a'
+        light.x = Number.isFinite(Number(light.x)) ? Number(light.x) : doc.canvas.w / 2
+        light.y = Number.isFinite(Number(light.y)) ? Number(light.y) : doc.canvas.h / 2
+        light.intensity = clamp(Number.isFinite(Number(light.intensity)) ? Number(light.intensity) : 1, 0.2, 2.5)
+        light.range = clamp(Number.isFinite(Number(light.range)) ? Number(light.range) : 6, 2, 12)
+        light.height = clamp(Number.isFinite(Number(light.height)) ? Number(light.height) : 2.6, 1.8, 3.8)
+        if (light.enabled == null) light.enabled = true
       }
       // 设备字段归一化：补齐 icon/stateMap 缺失字段，避免旧文档触发 undefined 访问
       for (const d of f.devices) {

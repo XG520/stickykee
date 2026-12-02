@@ -126,6 +126,7 @@ const tools = [
   { key: 'wall', label: '画墙', icon: 'draw', hint: '单击落点，回车或「完成」结束' },
   { key: 'room', label: '画房间', icon: 'meeting_room', hint: '单击落点围合，回车闭合' },
   { key: 'floor', label: '地板', icon: 'grid_on', hint: '单击落点画地板轮廓，回车闭合' },
+  { key: 'light', label: '灯光', icon: 'lightbulb', hint: '单击画布放置灯光，选中后可调整亮度、范围与高度' },
   { key: 'door', label: '门', icon: 'door_front', hint: '单击墙段放置门' },
   { key: 'window', label: '窗', icon: 'window', hint: '单击墙段放置窗' },
 ]

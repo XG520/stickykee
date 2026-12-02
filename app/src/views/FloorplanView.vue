@@ -14,7 +14,7 @@
     <FloorplanToolbar
       :view="view" @update:view="setView"
       :edit-mode="editMode" :can-edit="canEdit" @toggle-edit="toggleEdit"
-      :tool="tool" @update:tool="tool = $event"
+      :tool="tool" @update:tool="setTool"
       :save-state="saveState" :floor-count="doc.floors.length"
       :can-undo="canUndo" :can-redo="canRedo"
       @add-floor="addFloor" @del-floor="delFloor" @bg-upload="onBgUpload" @save="saveNow"
@@ -48,6 +48,32 @@
       </div>
 
       <!-- 家具编辑工具（选中家具时）：旋转 / 宽深 / 删除 -->
+      <div v-if="editMode && !tool && selectedLight" class="flex items-center gap-2 ml-1 flex-wrap">
+        <span class="text-[11px] font-body text-amber-600 font-medium">灯光</span>
+        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+          <span>颜色</span>
+          <input v-model="selectedLight.color" type="color" class="w-6 h-6 rounded cursor-pointer" aria-label="灯光颜色" />
+        </label>
+        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+          <span>亮度</span>
+          <input v-model.number="selectedLight.intensity" type="range" min="0.2" max="2.5" step="0.05" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光亮度 ' + selectedLight.intensity.toFixed(2)" />
+          <span class="w-8 tabular-nums">{{ selectedLight.intensity.toFixed(1) }}</span>
+        </label>
+        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+          <span>范围</span>
+          <input v-model.number="selectedLight.range" type="range" min="2" max="12" step="0.5" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光范围 ' + selectedLight.range.toFixed(1) + ' 米'" />
+          <span class="w-9 tabular-nums">{{ selectedLight.range.toFixed(1) }}m</span>
+        </label>
+        <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+          <span>高度</span>
+          <input v-model.number="selectedLight.height" type="range" min="1.8" max="3.8" step="0.1" class="w-16 accent-primary cursor-pointer" :aria-label="'灯光高度 ' + selectedLight.height.toFixed(1) + ' 米'" />
+          <span class="w-8 tabular-nums">{{ selectedLight.height.toFixed(1) }}m</span>
+        </label>
+        <button class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-error hover:border-error/50 transition-colors" title="删除灯光" @click="deleteSelectedLight">
+          <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
+        </button>
+      </div>
+
       <div v-if="editMode && !tool && selectedFurniture" class="flex items-center gap-2 ml-1">
         <button
           class="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -189,6 +215,11 @@
           <span>材质</span>
           <UiSelect v-model="floor.wallTexture" :options="wallTextureOptions" aria-label="墙面材质" />
         </label>
+        <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+          <span>透明度</span>
+          <input v-model.number="floor.wallOpacity" type="range" min="0.08" max="1" step="0.02" class="w-20 accent-primary cursor-pointer" :aria-label="'墙体不透明度 ' + Math.round(floor.wallOpacity * 100) + '%'" />
+          <span class="w-8 tabular-nums">{{ Math.round(floor.wallOpacity * 100) }}%</span>
+        </label>
       </div>
 
     </div>
@@ -205,6 +236,7 @@
               :canvas="doc.canvas" :floor="floor" :items="items"
               :edit-mode="editMode" :tool="tool"
               :selected-id="selectedId" :selected-room-id="selectedRoomId" :selected-furniture-id="selectedFurnitureId" :selected-wall-id="selectedWallId"
+              :selected-light-id="selectedLightId"
               :multi-keys="multiKeys"
               @device-click="onDeviceClick" @device-moved="onDeviceMoved"
               @room-click="onRoomClick" @blank-click="onBlankClick"
@@ -213,6 +245,7 @@
               @wall-click="onWallClick" @wall-moved="onWallMoved" @room-moved="onRoomMoved"
               @edit-begin="pushHistory"
               @floor-click="onFloorClick" @floor-moved="onFloorMoved"
+              @light-place="onLightPlace" @light-click="onLightClick" @light-moved="onLightMoved"
               @marquee-select="onMarqueeSelect" @context-menu="openContextMenu"
               :selected-floor-id="selectedFloorId"
             />
@@ -569,7 +602,7 @@ const floor = computed(() => doc.floors[clamp(floorIdx.value, 0, doc.floors.leng
 // ================= 模式状态机 =================
 const view = ref('2d')                       // '2d' | '3d'
 const editMode = ref(false)
-const tool = ref('')                         // '' | 'wall' | 'room'
+const tool = ref('')                         // wall | room | floor | light | door | window
 const selectedId = ref('')                   // 编辑态选中设备
 const selectedRoomId = ref('')               // 查看态高亮房间
 const canvas2d = ref(null)
@@ -577,6 +610,7 @@ const wallH = ref(2.8)                        // 画墙默认墙高（米）
 const wallT = ref(0.12)                       // 画墙默认墙厚（米）
 const paletteTab = ref('device')              // 编辑侧栏：device | furniture
 const selectedFurnitureId = ref('')           // 编辑态选中家具
+const selectedLightId = ref('')                // 编辑态选中灯光
 const selectedWallId = ref('')                // 编辑态选中墙体
 const selectedFloorId = ref('')               // 编辑态选中地板轮廓
 const multiKeys = ref([])                     // 框选/多选对象键集合（≥2 时整组操作）
@@ -597,7 +631,8 @@ const toolHint = computed(() => {
     case 'door': return '单击墙段放置门'
     case 'window': return '单击墙段放置窗'
     case 'floor': return '单击落点画地板轮廓，回车闭合'
-    default: return '拖动设备/墙体/房间调整位置，点击可选中编辑或删除'
+    case 'light': return '单击画布放置灯光，选中后可调整亮度、范围与高度'
+    default: return '拖动家具、灯光、设备或墙体调整位置，点击可编辑或删除'
   }
 })
 
@@ -617,6 +652,10 @@ function onResize() {
 function setView(v) {
   view.value = v
   if (v === '3d' && editMode.value) toggleEdit() // 3D 下不支持编辑
+}
+function setTool(value) {
+  tool.value = value
+  clearSelection()
 }
 function toggleEdit() {
   editMode.value = !editMode.value
@@ -797,7 +836,7 @@ function openMore(entityId) { if (entityId) moreEntityId.value = entityId }
 function onDeviceClick(dev) {
   if (editMode.value) {
     multiKeys.value = []
-    selectedId.value = dev.id; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''
+    selectedId.value = dev.id; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedLightId.value = ''; selectedFloorId.value = ''
   }
   else openMore(dev.entityId)
 }
@@ -811,6 +850,7 @@ function onRoomClick(r) {
     selectedFurnitureId.value = ''
     selectedWallId.value = ''
     selectedFloorId.value = ''
+    selectedLightId.value = ''
   } else {
     selectedRoomId.value = selectedRoomId.value === r.id ? '' : r.id
   }
@@ -822,19 +862,34 @@ function onWallClick(w) {
   selectedRoomId.value = ''
   selectedFurnitureId.value = ''
   selectedFloorId.value = ''
+  selectedLightId.value = ''
 }
 function onWallMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function onRoomMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function onBlankClick() {
   multiKeys.value = []
-  selectedRoomId.value = ''; selectedId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedFloorId.value = ''
+  selectedRoomId.value = ''; selectedId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedFloorId.value = ''; selectedLightId.value = ''
 }
 function onFloorClick(f) {
   multiKeys.value = []
   selectedFloorId.value = f.id
   selectedId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''
+  selectedLightId.value = ''
 }
 function onFloorMoved() { /* 位置已写入文档，深监听自动保存 */ }
+function onLightPlace({ x, y }) {
+  pushHistory()
+  const light = { id: uid('light'), name: '吊灯', x, y, color: '#ffd59a', intensity: 1, range: 6, height: 2.6, enabled: true }
+  floor.value.lights.push(light)
+  clearSelection()
+  selectedLightId.value = light.id
+  tool.value = ''
+}
+function onLightClick(light) {
+  clearSelection()
+  selectedLightId.value = light.id
+}
+function onLightMoved() { /* 位置已写入文档，深监听自动保存 */ }
 
 // 房间浮层：显示该房间放置的设备数，点击打开设备抽屉（按区域名过滤）
 const selectedRoom = computed(() => floor.value.rooms.find((r) => r.id === selectedRoomId.value) || null)
@@ -862,6 +917,7 @@ function applyLightPreset(p) {
   L.azimuth = p.azimuth; L.elevation = p.elevation
 }
 const selectedWall = computed(() => floor.value.walls.find((w) => w.id === selectedWallId.value) || null)
+const selectedLight = computed(() => floor.value.lights.find((light) => light.id === selectedLightId.value) || null)
 const selectedFloor = computed(() => selectedFloorId.value ? floor.value : null)
 const roomDetail = computed(() => {
   if (!selectedRoom.value) return ''
@@ -879,6 +935,7 @@ function onWallDone(pts) {
   const snapped = snapWallPts(pts, floor.value.walls, (doc.canvas.grid || 20) / 2)
   if (snapped.length < 2) { tool.value = ''; return }
   pushHistory()
+  clearSelection()
   floor.value.walls.push({ id: uid('w'), pts: snapped, h: wallH.value, t: wallT.value })
   tool.value = ''
 }
@@ -886,6 +943,7 @@ function onRoomDone(poly) {
   const name = window.prompt('房间名称', '房间') || '房间'
   const colors = ['#F5A623', '#5EC4B0', '#6BA3D9', '#E8A84C', '#B08AD9']
   pushHistory()
+  clearSelection()
   floor.value.rooms.push({
     id: uid('r'), name, area: name, poly,
     color: colors[floor.value.rooms.length % colors.length],
@@ -895,6 +953,7 @@ function onRoomDone(poly) {
 }
 function onFloorDone(poly) {
   pushHistory()
+  clearSelection()
   floor.value.floorPoly = poly
   selectedFloorId.value = floor.value.id
   tool.value = ''
@@ -903,6 +962,7 @@ function onFloorDone(poly) {
 function onOpeningPlace({ wallId, offset, kind }) {
   const spec = OPENING_CHOICES.find((o) => o.kind === kind) || { kind, name: '门', width: 90, height: 200 }
   pushHistory()
+  clearSelection()
   floor.value.openings.push({
     id: uid('o'), wallId, offset,
     width: spec.width, height: spec.height,
@@ -1023,6 +1083,8 @@ function onFurnitureClick(fu) {
   selectedWallId.value = ''
   selectedRoomId.value = ''
   selectedId.value = ''
+  selectedLightId.value = ''
+  selectedFloorId.value = ''
 }
 function onFurnitureMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function rotateFurniture(d) {
@@ -1036,6 +1098,13 @@ function deleteSelectedFurniture() {
   pushHistory()
   floor.value.furniture.splice(i, 1)
   selectedFurnitureId.value = ''
+}
+function deleteSelectedLight() {
+  const i = floor.value.lights.findIndex((light) => light.id === selectedLightId.value)
+  if (i < 0) { selectedLightId.value = ''; return }
+  pushHistory()
+  floor.value.lights.splice(i, 1)
+  selectedLightId.value = ''
 }
 function deleteSelectedWall() {
   const id = selectedWallId.value
@@ -1135,6 +1204,7 @@ function deleteCurrentSelection() {
   if (selectedWallId.value) { deleteSelectedWall(); return }
   if (selectedRoomId.value) { deleteSelectedRoom(); return }
   if (selectedFurnitureId.value) { deleteSelectedFurniture(); return }
+  if (selectedLightId.value) { deleteSelectedLight(); return }
   if (selectedFloorId.value) deleteSelectedFloorShape()
 }
 function clearSelection() {
@@ -1142,11 +1212,24 @@ function clearSelection() {
   selectedWallId.value = ''
   selectedRoomId.value = ''
   selectedFurnitureId.value = ''
+  selectedLightId.value = ''
   selectedFloorId.value = ''
   multiKeys.value = []
 }
 // 复制当前选中（家具 / 墙），偏移 28px 并选中新对象
 function duplicateSelection() {
+  if (selectedLight.value) {
+    const light = selectedLight.value
+    const clone = JSON.parse(JSON.stringify(light))
+    clone.id = uid('light')
+    clone.x = clamp(light.x + 28, 18, doc.canvas.w - 18)
+    clone.y = clamp(light.y + 28, 18, doc.canvas.h - 18)
+    pushHistory()
+    floor.value.lights.push(clone)
+    clearSelection()
+    selectedLightId.value = clone.id
+    return
+  }
   if (selectedFurniture.value) {
     const fu = selectedFurniture.value
     const clone = JSON.parse(JSON.stringify(fu))
@@ -1174,11 +1257,14 @@ function duplicateSelection() {
 // ================= 框选 / 多选操作 =================
 function syncSingleFromKey(k) {
   const [t, id] = k.split(':')
-  if (t === 'device') { selectedId.value = id; selectedWallId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedFloorId.value = '' }
-  else if (t === 'furniture') { selectedFurnitureId.value = id; selectedId.value = ''; selectedWallId.value = ''; selectedRoomId.value = ''; selectedFloorId.value = '' }
-  else if (t === 'wall') { selectedWallId.value = id; selectedId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedFloorId.value = '' }
-  else if (t === 'room') { selectedRoomId.value = id; selectedId.value = ''; selectedWallId.value = ''; selectedFurnitureId.value = ''; selectedFloorId.value = '' }
-  else if (t === 'floor') { selectedFloorId.value = id; selectedId.value = ''; selectedWallId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = '' }
+  selectedId.value = ''; selectedFurnitureId.value = ''; selectedLightId.value = ''
+  selectedWallId.value = ''; selectedRoomId.value = ''; selectedFloorId.value = ''
+  if (t === 'device') selectedId.value = id
+  else if (t === 'furniture') selectedFurnitureId.value = id
+  else if (t === 'light') selectedLightId.value = id
+  else if (t === 'wall') selectedWallId.value = id
+  else if (t === 'room') selectedRoomId.value = id
+  else if (t === 'floor') selectedFloorId.value = id
 }
 function onMarqueeSelect({ keys, additive }) {
   if (!keys.length) { if (!additive) multiKeys.value = []; return }
@@ -1190,7 +1276,7 @@ function onMarqueeSelect({ keys, additive }) {
   } else next = keys.slice()
   multiKeys.value = next
   if (next.length === 1) syncSingleFromKey(next[0])
-  else { selectedId.value = ''; selectedWallId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedFloorId.value = '' }
+  else { selectedId.value = ''; selectedWallId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedLightId.value = ''; selectedFloorId.value = '' }
 }
 // 批量删除（含墙的连带洞口）
 function deleteMulti() {
@@ -1199,6 +1285,7 @@ function deleteMulti() {
   const keys = new Set(multiKeys.value)
   floor.value.devices = floor.value.devices.filter((d) => !keys.has(`device:${d.id}`))
   floor.value.furniture = floor.value.furniture.filter((f) => !keys.has(`furniture:${f.id}`))
+  floor.value.lights = floor.value.lights.filter((light) => !keys.has(`light:${light.id}`))
   const deadWalls = new Set()
   floor.value.walls = floor.value.walls.filter((w) => {
     if (keys.has(`wall:${w.id}`)) { deadWalls.add(w.id); return false }
@@ -1228,6 +1315,11 @@ function duplicateMulti() {
   for (const f of floor.value.furniture.filter((x) => keys.has(`furniture:${x.id}`))) {
     const c = cloneAt(f, 'fu'); floor.value.furniture.push(c); nk.push(`furniture:${c.id}`)
   }
+  for (const light of floor.value.lights.filter((x) => keys.has(`light:${x.id}`))) {
+    const c = cloneAt(light, 'light')
+    c.x = clamp(c.x, 18, doc.canvas.w - 18); c.y = clamp(c.y, 18, doc.canvas.h - 18)
+    floor.value.lights.push(c); nk.push(`light:${c.id}`)
+  }
   for (const w of floor.value.walls.filter((x) => keys.has(`wall:${x.id}`))) {
     const c = { id: uid('w'), pts: w.pts.map((p) => [clamp(p[0] + 28, 0, doc.canvas.w), clamp(p[1] + 28, 0, doc.canvas.h)]), h: w.h, t: w.t }
     floor.value.walls.push(c); nk.push(`wall:${c.id}`)
@@ -1254,6 +1346,7 @@ function ctxSelectAll() {
   const objs = []
   for (const d of floor.value.devices) objs.push(`device:${d.id}`)
   for (const f of floor.value.furniture) objs.push(`furniture:${f.id}`)
+  for (const light of floor.value.lights) objs.push(`light:${light.id}`)
   for (const w of floor.value.walls) objs.push(`wall:${w.id}`)
   for (const r of floor.value.rooms) objs.push(`room:${r.id}`)
   if (floor.value.floorPoly) objs.push(`floor:${floor.value.id}`)

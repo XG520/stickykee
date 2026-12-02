@@ -33,6 +33,30 @@
   /* 图标风格变量轴：字体图标（.material-symbols-outlined）跟随；
      html.ic-* 类覆盖（见文末「图标风格」节，对应 src/themes.js applyIconStyle） */
   --icon-fvs: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+
+  /* ============ 主题 token（P1/P2/P3 统一在此维护） ============
+     全部预设主题共享此默认值；预设主题块按需覆盖。
+     圆角档位：对齐 tailwind borderRadius 全部档位，避免 tailwind 类脱离 token。 */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  /* 阴影：卡片（默认表面）与浮层（popover/modal 用更抬一层）。
+     颜色取自 --c-background 深色基底，透明度低，主题切亮时保持可辨。 */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.20), 0 2px 8px rgb(0 0 0 / 0.12);
+  --shadow-pop:  0 4px 16px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.18);
+  /* 间距（密度 token）：主题密度只改这些，不动根字号。
+     --space-card：卡片内 padding；--space-gap：卡片网格 gap。 */
+  --space-card: 14px;
+  --space-gap: 14px;
+  /* 动效：过渡时长与缓动。hover/弹层统一用 token，避免组件各自写死。 */
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* 明暗默认值（custom 主题按背景明暗覆盖） */
+  color-scheme: dark;
 }
 
 /* ================= 中国风主题 =================
@@ -62,6 +86,15 @@
   --c-info: 122 142 194; /* 黛蓝（提亮，对卡片 ≥4.5:1） */
   --font-headline: 'KaiTi', 'STKaiti', '楷体', 'Noto Serif SC', serif;
   --font-body: 'Source Han Serif SC', 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
+  /* 国风偏柔和：圆角略放大，阴影更沉 */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 22px;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.28), 0 3px 10px rgb(0 0 0 / 0.18);
+  --shadow-pop:  0 6px 20px rgb(0 0 0 / 0.40), 0 2px 8px rgb(0 0 0 / 0.22);
+  color-scheme: dark;
 }
 
 /* ================= 多风格主题背景系统 =================
@@ -93,6 +126,15 @@
   --c-warning: 251 191 36;
   --c-success: 52 211 153;
   --c-info: 96 165 250;
+  /* 极光偏未来感：几何无衬线 + 更大圆角 */
+  --font-headline: 'Space Grotesk', 'Avenir Next', system-ui, sans-serif;
+  --font-body: 'Source Sans 3', 'Segoe UI', system-ui, sans-serif;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  color-scheme: dark;
 }
 html.theme-aurora { background-color: rgb(9 12 26 / 1); }
 html.theme-aurora body { background-color: transparent; }
@@ -130,6 +172,15 @@ html.theme-aurora body::before {
   --c-warning: 200 156 84;
   --c-success: 92 158 118;
   --c-info: 120 150 170;
+  /* 森林偏自然温和：衬线正文 + 略大圆角 */
+  --font-headline: 'Source Serif 4', 'Songti SC', Georgia, serif;
+  --font-body: 'Source Sans 3', system-ui, sans-serif;
+  --radius-sm: 5px;
+  --radius-md: 9px;
+  --radius-lg: 13px;
+  --radius-xl: 17px;
+  --radius-2xl: 21px;
+  color-scheme: dark;
 }
 html.theme-forest { background-color: rgb(11 19 14 / 1); }
 html.theme-forest body { background-color: transparent; }

@@ -55,6 +55,8 @@ let motionClock = 0
 let previousFrameAt = 0
 let buildToken = 0   // 每次 buildScene 递增，丢弃过期异步加载结果
 let ambientLight = null, dirLight = null
+let placedLightsGroup = null, lightGlowTexture = null
+const placedLightNodes = []
 const iconApps = []   // 每个设备图标一个迷你 Vue app（挂到 CSS2DObject 的 DOM 上）
 const furnitureNodes = []   // [{ fu, root }] 供编辑态射线拾取家具
 const deviceNodes = []      // [{ id, obj }] 设备 CSS2D 对象，供位置实时同步
@@ -991,8 +993,10 @@ async function init() {
   // 架构层 / 家具层：整层重建，互不影响
   archGroup = new THREE.Group()
   furnitureGroup = new THREE.Group()
+  placedLightsGroup = new THREE.Group()
   scene.add(archGroup)
   scene.add(furnitureGroup)
+  scene.add(placedLightsGroup)
 
   buildScene()
 
@@ -1073,6 +1077,90 @@ function applyLighting() {
   dirLight.intensity = L.dir != null ? L.dir : 3.4
   dirLight.color.set(L.color || '#ffffff')
   dirLight.castShadow = L.shadow !== false
+}
+
+// 可编辑灯光：真实 PointLight 负责照亮材质，半透明径向平面负责呈现参考图里的柔和灯池。
+function ensureLightGlowTexture() {
+  if (lightGlowTexture || !THREE) return lightGlowTexture
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 256
+  const ctx = canvas.getContext('2d')
+  const gradient = ctx.createRadialGradient(128, 128, 0, 128, 128, 128)
+  gradient.addColorStop(0, 'rgba(255,255,255,0.82)')
+  gradient.addColorStop(0.2, 'rgba(255,255,255,0.55)')
+  gradient.addColorStop(0.62, 'rgba(255,255,255,0.12)')
+  gradient.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 256, 256)
+  lightGlowTexture = new THREE.CanvasTexture(canvas)
+  return lightGlowTexture
+}
+function clearPlacedLights() {
+  if (placedLightsGroup) {
+    for (const node of placedLightNodes) {
+      placedLightsGroup.remove(node.root)
+      node.glow.geometry.dispose()
+      node.glow.material.dispose()
+      node.bulb.geometry.dispose()
+      node.bulb.material.dispose()
+    }
+  }
+  placedLightNodes.length = 0
+}
+function createPlacedLightNode(light) {
+  const root = new THREE.Group()
+  const point = new THREE.PointLight(light.color || '#ffd59a', 1, 1, 2)
+  point.castShadow = false
+  const bulb = new THREE.Mesh(
+    new THREE.SphereGeometry(2.8, 12, 8),
+    new THREE.MeshBasicMaterial({ color: light.color || '#ffd59a', toneMapped: false }),
+  )
+  const glow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({
+      color: light.color || '#ffd59a', map: ensureLightGlowTexture(), transparent: true,
+      opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false,
+      side: THREE.DoubleSide, toneMapped: false,
+    }),
+  )
+  glow.rotation.x = -Math.PI / 2
+  glow.position.y = 0.9
+  root.add(point, bulb, glow)
+  placedLightsGroup.add(root)
+  const node = { id: light.id, root, point, bulb, glow }
+  updatePlacedLightNode(node, light)
+  placedLightNodes.push(node)
+  return node
+}
+function updatePlacedLightNode(node, light) {
+  const p = toScene(light.x, light.y)
+  const color = light.color || '#ffd59a'
+  const intensity = Math.max(0.2, Number(light.intensity) || 1)
+  const range = Math.max(2, Number(light.range) || 6)
+  node.root.position.set(p.x, 0, p.z)
+  node.point.position.set(0, Math.max(1.8, Number(light.height) || 2.6) * 30, 0)
+  node.point.color.set(color)
+  node.point.intensity = intensity * 9500
+  node.point.distance = range * 40
+  node.bulb.position.copy(node.point.position)
+  node.bulb.material.color.set(color)
+  node.glow.material.color.set(color)
+  node.glow.material.opacity = Math.min(0.4, 0.16 + intensity * 0.1)
+  node.glow.scale.set(range * 54, range * 54, 1)
+  const enabled = light.enabled !== false
+  node.point.visible = enabled
+  node.bulb.visible = enabled
+  node.glow.visible = enabled
+}
+function syncPlacedLights() {
+  if (!placedLightsGroup || !THREE) return
+  const list = props.floor.lights || []
+  if (list.length !== placedLightNodes.length || list.some((light, i) => light.id !== placedLightNodes[i]?.id)) {
+    clearPlacedLights()
+    for (const light of list) createPlacedLightNode(light)
+    return
+  }
+  for (let i = 0; i < list.length; i++) updatePlacedLightNode(placedLightNodes[i], list[i])
 }
 
 // 动作只在用户主动预览时播放；保存的是家具动作预设，预览开关本身不写入户型。
@@ -1205,6 +1293,7 @@ function clearArch() {
 // 清空场景内容（楼层切换时重建）
 function clearScene() {
   if (!scene) return
+  clearPlacedLights()
   for (const app of iconApps) { try { app.unmount() } catch {} }
   iconApps.length = 0
   furnitureNodes.length = 0
@@ -1527,6 +1616,10 @@ async function buildArchitecture() {
 
   // ---- 墙体：按门窗洞口断开逐段 Box + 门窗立体（墙面材质按楼层预设） ----
   const wallMat = makeWallMaterial(f.wallTexture || 'paint', f.wallColor)
+  wallMat.opacity = Math.max(0.08, Math.min(1, Number(f.wallOpacity ?? 0.34)))
+  wallMat.transparent = wallMat.opacity < 0.999
+  wallMat.depthWrite = !wallMat.transparent
+  wallMat.needsUpdate = true
   const doorTex = proceduralFurnitureTexture('wood')
   const doorBump = proceduralBumpTexture('wood', 256)
   const doorMat = new THREE.MeshPhysicalMaterial({
@@ -1648,6 +1741,7 @@ async function buildScene() {
   // 建筑结构（地面/房间/墙/门窗）
   await buildArchitecture()
   if (gen !== buildToken) return
+  syncPlacedLights()
 
   // ---- 家具：优先加载 OBJ 模型，无模型/加载失败回退 BoxGeometry ----
   for (const fu of (f.furniture || [])) {
@@ -1808,7 +1902,7 @@ onMounted(async () => {
 watch(() => [props.floor.id, props.items.length], () => { if (scene) buildScene() })
 
 // 墙体 / 门窗洞口 / 房间 / 地板（形状/颜色/材质）变化 → 防抖只重建架构层（编辑态 3D 实时预览）
-watch(() => [props.floor.walls, props.floor.openings, props.floor.rooms, props.floor.floorPoly, props.floor.floorColor, props.floor.floorTexture, props.floor.wallColor, props.floor.wallTexture], scheduleArchRebuild, { deep: true })
+watch(() => [props.floor.walls, props.floor.openings, props.floor.rooms, props.floor.floorPoly, props.floor.floorColor, props.floor.floorTexture, props.floor.wallColor, props.floor.wallTexture, props.floor.wallOpacity], scheduleArchRebuild, { deep: true })
 
 // 背景底图（图片/透明度）变化 → 重建架构层，纹理走缓存不重新 decode
 watch(() => props.floor.bg, scheduleArchRebuild, { deep: true })
@@ -1825,11 +1919,15 @@ watch(() => props.selectedFurnitureId, () => { if (scene) updateSelectionHighlig
 // 光照参数变化 → 实时更新灯光（不重建场景）
 watch(() => props.floor.lighting, () => { if (scene) applyLighting() }, { deep: true })
 
+// 灯具位置/参数实时同步，不重建建筑和家具。
+watch(() => props.floor.lights, syncPlacedLights, { deep: true })
+
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
   if (resizeObs) { resizeObs.disconnect(); resizeObs = null }
   if (themeObs) { themeObs.disconnect(); themeObs = null }
   clearScene()
+  if (lightGlowTexture) { lightGlowTexture.dispose(); lightGlowTexture = null }
   for (const texture of new Set([...furnitureTextureCache.values(), ...furnitureBumpCache.values()])) texture?.dispose()
   furnitureTextureCache.clear()
   furnitureBumpCache.clear()
@@ -1852,6 +1950,7 @@ onBeforeUnmount(() => {
   if (archTimer) { clearTimeout(archTimer); archTimer = null }
   archGroup = null
   furnitureGroup = null
+  placedLightsGroup = null
   scene = null
 })
 </script>

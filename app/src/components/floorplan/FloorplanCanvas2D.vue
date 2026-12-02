@@ -14,6 +14,23 @@
     <!-- SVG 几何层挂载点（背景/网格/房间/墙体/底图 + 绘制草稿） -->
     <div ref="svgMount" class="absolute inset-0"></div>
 
+    <!-- 灯具覆盖层：2D 中可见、可拖动，位置与画布坐标保持一致 -->
+    <div class="absolute inset-0 pointer-events-none">
+      <div
+        v-for="light in floor.lights || []" :key="light.id"
+        :data-key="'light:'+light.id"
+        class="absolute pointer-events-auto grid place-items-center rounded-full border border-amber-300/70 bg-amber-100/90 text-amber-700 shadow-[0_0_18px_rgba(255,190,90,.45)]"
+        :class="editMode && !tool ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'"
+        :style="lightBoxStyle(light)"
+        :title="light.name || '灯光'"
+        @pointerdown="onLightDown(light, $event)"
+      >
+        <span v-if="editMode && selectedLightId === light.id" class="absolute -inset-1 rounded-full border-2 border-dashed border-primary"></span>
+        <span v-if="editMode && multiKeys.includes('light:'+light.id)" class="absolute -inset-1 rounded-full border-2 border-[#12C2B5]"></span>
+        <span class="material-symbols-outlined relative leading-none" style="font-size:17px">lightbulb</span>
+      </div>
+    </div>
+
     <!-- 家具 DOM 覆盖层（普通家具，位于设备之下；编辑态可拖拽/选中） -->
     <div class="absolute inset-0 pointer-events-none">
       <div
@@ -49,7 +66,7 @@
         v-for="it in items" :key="it.dev.id"
         class="absolute pointer-events-auto"
         :data-key="'device:'+it.dev.id"
-        :class="editMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'"
+        :class="editMode ? (tool ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing') : 'cursor-pointer'"
         :style="iconBoxStyle(it.dev)"
         @pointerdown="onDeviceDown(it.dev, $event)"
         @click="onDeviceClick(it.dev)"
@@ -82,6 +99,13 @@
         <div class="font-body max-w-24 truncate" :style="{ fontSize: Math.max(8, 9 * scale) + 'px', color: 'rgb(var(--c-muted))' }">{{ truncName(it.name) }}</div>
       </div>
     </div>
+
+    <!-- 灯光工具激活时，点击画布直接落灯；覆盖其它对象，避免误拖动家具或设备 -->
+    <div
+      v-if="editMode && tool === 'light'"
+      class="absolute inset-0 z-[5] cursor-crosshair"
+      @pointerdown.stop.prevent="onLightPlaceDown"
+    ></div>
 
     <!-- 绘制中浮层控制（画墙/画房间）：右上角，提示文字数秒后自动淡出，悬停按钮可再次查看 -->
     <div
@@ -195,10 +219,11 @@ const props = defineProps({
   selectedRoomId: { type: String, default: '' },
   selectedFurnitureId: { type: String, default: '' },
   selectedWallId: { type: String, default: '' },
+  selectedLightId: { type: String, default: '' },
   selectedFloorId: { type: String, default: '' },
   multiKeys: { type: Array, default: () => [] },   // 框选/多选对象键 "type:id"
 })
-const emit = defineEmits(['edit-begin', 'device-click', 'device-moved', 'room-click', 'blank-click', 'wall-done', 'room-done', 'floor-done', 'furniture-click', 'furniture-moved', 'opening-place', 'wall-click', 'wall-moved', 'room-moved', 'floor-click', 'floor-moved', 'marquee-select', 'context-menu', 'group-moved'])
+const emit = defineEmits(['edit-begin', 'device-click', 'device-moved', 'room-click', 'blank-click', 'wall-done', 'room-done', 'floor-done', 'furniture-click', 'furniture-moved', 'opening-place', 'wall-click', 'wall-moved', 'room-moved', 'floor-click', 'floor-moved', 'marquee-select', 'context-menu', 'group-moved', 'light-place', 'light-click', 'light-moved'])
 
 const holder = ref(null)
 const svgMount = ref(null)
@@ -256,6 +281,7 @@ function contentBounds() {
     const r = (d.size || 40) / 2
     add(d.x - r, d.y - r); add(d.x + r, d.y + r)
   }
+  for (const light of props.floor.lights || []) add(light.x, light.y)
   return isFinite(minX) ? { minX, minY, maxX, maxY } : null
 }
 
@@ -292,6 +318,10 @@ function allObjects() {
   for (const fu of f.furniture || []) {
     // 轴对齐包围盒（忽略旋转）
     out.push({ key: keyOf('furniture', fu), type: 'furniture', obj: fu, box: { minX: fu.x - fu.w / 2, minY: fu.y - fu.d / 2, maxX: fu.x + fu.w / 2, maxY: fu.y + fu.d / 2 } })
+  }
+  for (const light of f.lights || []) {
+    const r = 18
+    out.push({ key: keyOf('light', light), type: 'light', obj: light, box: { minX: light.x - r, minY: light.y - r, maxX: light.x + r, maxY: light.y + r } })
   }
   for (const w of f.walls || []) out.push({ key: keyOf('wall', w), type: 'wall', obj: w, box: boxOfPts(w.pts) })
   for (const r of f.rooms || []) out.push({ key: keyOf('room', r), type: 'room', obj: r, box: boxOfPts(r.poly) })
@@ -374,8 +404,19 @@ function nameStyle(dev) {
   }
 }
 
-// 家具是否可交互：编辑态且未在画墙/画房间时
-const furnitureEditable = computed(() => props.editMode && props.tool !== 'wall' && props.tool !== 'room')
+function lightBoxStyle(light) {
+  const size = Math.max(26, Math.min(38, 32 * scale.value))
+  return {
+    left: (offsetX.value + light.x * scale.value) + 'px',
+    top: (offsetY.value + light.y * scale.value) + 'px',
+    width: size + 'px', height: size + 'px',
+    transform: 'translate(-50%,-50%)',
+    color: light.color || '#c98524',
+  }
+}
+
+// 家具是否可交互：编辑态且没有激活工具时
+const furnitureEditable = computed(() => props.editMode && !props.tool)
 
 // 家具 DOM 定位（x/y 为中心，w×d 为占地，rotation 绕中心旋转）
 function furnitureBoxStyle(fu) {
@@ -1273,6 +1314,55 @@ function onFurnitureUp() {
 }
 function onFurnitureClick(fu) {
   if (props.editMode) return // 编辑态点击已在 pointerup 分发
+}
+
+// ---- 灯光放置 / 拖动（与家具共用画布坐标、吸附和参考线） ----
+function onLightPlaceDown(e) {
+  const p = clientToCanvas(e)
+  const g = grid.value
+  emit('light-place', {
+    x: clamp(snap(p.x, g), 18, props.canvas.w - 18),
+    y: clamp(snap(p.y, g), 18, props.canvas.h - 18),
+  })
+}
+let lightTarget = null
+let lightOffsetX = 0, lightOffsetY = 0, lightMoved = false
+function onLightDown(light, e) {
+  if (!props.editMode || props.tool) return
+  if (e.altKey || (e.pointerType === 'mouse' && e.button !== 0)) return
+  if (tryStartGroupDrag(`light:${light.id}`, e)) return
+  e.preventDefault(); e.stopPropagation()
+  emit('edit-begin')
+  const p = clientToCanvas(e)
+  lightTarget = light
+  lightOffsetX = p.x - light.x
+  lightOffsetY = p.y - light.y
+  lightMoved = false
+  window.addEventListener('pointermove', onLightMove, { passive: false })
+  window.addEventListener('pointerup', onLightUp, { once: true })
+}
+function onLightMove(e) {
+  if (!lightTarget) return
+  e.preventDefault()
+  const p = clientToCanvas(e)
+  let nx = snap(p.x - lightOffsetX, grid.value)
+  let ny = snap(p.y - lightOffsetY, grid.value)
+  const al = computeAlign({ minX: nx - 18, minY: ny - 18, maxX: nx + 18, maxY: ny + 18 }, [`light:${lightTarget.id}`])
+  nx = clamp(nx + al.dx, 18, props.canvas.w - 18)
+  ny = clamp(ny + al.dy, 18, props.canvas.h - 18)
+  if (nx !== lightTarget.x || ny !== lightTarget.y) lightMoved = true
+  lightTarget.x = nx; lightTarget.y = ny
+  drawGuides(al.guides)
+}
+function onLightUp() {
+  if (!lightTarget) return
+  const light = lightTarget
+  const moved = lightMoved
+  lightTarget = null; lightMoved = false
+  window.removeEventListener('pointermove', onLightMove)
+  clearOverlay()
+  if (moved) emit('light-moved', light)
+  else emit('light-click', light)
 }
 
 // ---- 滚轮缩放（以指针位置为锚点） ----
