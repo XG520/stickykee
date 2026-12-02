@@ -2,8 +2,8 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Vue 3](https://img.shields.io/badge/Vue-3.x-42b883.svg)](https://vuejs.org/)
-[![Go](https://img.shields.io/badge/Go-1.21+-00ADD8.svg)](https://go.dev/)
-[![Android](https://img.shields.io/badge/Android-7.0+-3DDC84.svg)](https://developer.android.com/)
+[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8.svg)](https://go.dev/)
+[![Android](https://img.shields.io/badge/Android-5.1+-3DDC84.svg)](https://developer.android.com/)
 
 基于 Home Assistant 的智能家画布应用：酷家乐式户型图编辑器（2D 绘制 + 3D 渲染；个人精力有限没有测试，户型图只是个雏形）、智能仪表盘卡片、聊天与系统通知（文本/图片/语音消息/一对一及多人语音通话/内置 HA 智家助手）、移动端适配。代码完全由ai生成，个人精力有限，功能可能有缺失或错误。欢迎提交pull request或反馈问题。
 
@@ -29,6 +29,7 @@
 
 ### 移动端
 - **Android APP**：原生壳 + 远程加载，自动更新
+- **横竖屏独立布局**：APP 横屏 / 竖屏各存一套仪表盘，旋转自动切换、互不覆盖
 - **传感器上报**：电池、网络、位置、环境光等
 - **后台运行**：常驻保活、开机自启动
 - **扫码录入**：条码识别、商品自动填充
@@ -46,7 +47,7 @@
 ## 目录结构
 
 ```
-homecanvas/
+stickykee/
 ├── app/                 # Vue 3 前端（vite，构建产物 dist/）
 ├── server/              # Go 后端（cmd/server 入口）
 │   └── Dockerfile       # 纯后端镜像（前后端分离部署用）
@@ -105,9 +106,12 @@ go run ./cmd/server/main.go    # 监听 :18480，数据库 data/stickynuo.db
 - [使用手册](docs/使用手册.md) - 完整功能说明
 - [打包指南](docs/打包指南.md) - APK 打包与发版流程
 - [更新日志](docs/更新日志.md) - 版本更新记录
+- [路由架构说明](docs/路由架构说明.md) - 路由表、Web/APK 页面分支与回归清单
 - [传感器开发规范](docs/传感器原生采集开发规范.md) - 原生传感器开发
 - [库存系统设计](docs/库存系统设计.md) - 库存与扫码功能
 - [记账系统设计](docs/记账系统设计.md) - 记账模块设计
+- [生活模块多页面重构设计](docs/生活模块多页面重构设计.md) - 生活页多页面结构
+- [卡片设计器方案](docs/卡片设计器方案.md) - 仪表盘卡片设计器
 
 ## 环境变量
 
