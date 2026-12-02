@@ -504,6 +504,71 @@ function proceduralBumpTexture(preset, size = 256) {
       }
       for (let y = 0; y < size; y += 74) { ctx.fillStyle = '#505050'; ctx.fillRect(0, y, size, 3) }
       break
+    case 'walnut':
+    case 'oak':
+      for (let y = 0; y < size; y += 5) {
+        ctx.fillStyle = `rgb(${Math.round(rnd(110, 150))},${Math.round(rnd(110, 150))},${Math.round(rnd(110, 150))})`
+        ctx.fillRect(0, y, size, 2)
+      }
+      for (let i = 0; i < 200; i++) {
+        ctx.fillStyle = 'rgba(60,60,60,0.25)'
+        ctx.fillRect(rnd(0, size), rnd(0, size), rnd(8, 30), 1)
+      }
+      break
+    case 'terrazzo':
+      noise(900, 6)
+      for (let i = 0; i < 160; i++) {
+        ctx.fillStyle = Math.random() < 0.5 ? '#9a9a9a' : '#e0e0e0'
+        ctx.beginPath(); ctx.arc(rnd(0, size), rnd(0, size), rnd(2, 5), 0, Math.PI * 2); ctx.fill()
+      }
+      break
+    case 'brick': {
+      const bh = Math.round(size / 8)
+      const bw = Math.round(size / 4)
+      ctx.fillStyle = '#606060'; ctx.fillRect(0, 0, size, size)
+      for (let row = 0; row < 8; row++) {
+        const offset = row % 2 ? -bw / 2 : 0
+        for (let col = -1; col < 5; col++) {
+          ctx.fillStyle = '#9a9a9a'
+          ctx.fillRect(col * bw + offset + 2, row * bh + 2, bw - 4, bh - 4)
+        }
+      }
+      break
+    }
+    case 'brass':
+    case 'chrome':
+      for (let i = 0; i < 600; i++) {
+        ctx.fillStyle = `rgba(255,255,255,${rnd(0.05, 0.16)})`
+        ctx.fillRect(0, rnd(0, size), size, 1)
+      }
+      noise(300, 2)
+      break
+    case 'wool':
+      for (let i = 0; i < 1200; i++) {
+        ctx.strokeStyle = `rgba(${Math.round(rnd(90, 180))},${Math.round(rnd(90, 180))},${Math.round(rnd(90, 180))},0.35)`
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.arc(rnd(0, size), rnd(0, size), rnd(2, 6), rnd(0, 6), rnd(3, 6))
+        ctx.stroke()
+      }
+      break
+    case 'suede':
+      noise(4000, 12)
+      for (let i = 0; i < 40; i++) {
+        ctx.fillStyle = `rgba(120,120,120,${rnd(0.05, 0.12)})`
+        ctx.beginPath(); ctx.arc(rnd(0, size), rnd(0, size), rnd(20, 60), 0, Math.PI * 2); ctx.fill()
+      }
+      break
+    case 'cork':
+      noise(5200, 18)
+      for (let i = 0; i < 500; i++) {
+        ctx.fillStyle = Math.random() < 0.5 ? '#4a4a4a' : '#d0d0d0'
+        ctx.beginPath(); ctx.arc(rnd(0, size), rnd(0, size), rnd(1.5, 4), 0, Math.PI * 2); ctx.fill()
+      }
+      break
+    case 'acrylic':
+      noise(240, 2)
+      break
     // ===== 墙面（512，与 proceduralWallTexture 同几何） =====
     case 'paint':
       noise(1500, 3)
@@ -855,6 +920,145 @@ function proceduralFurnitureTexture(preset) {
       for (let y = 0; y < 256; y += 74) {
         ctx.fillStyle = 'rgba(90,68,36,0.4)'
         ctx.fillRect(0, y, 256, 2)
+      }
+      break
+    }
+    case 'walnut': {
+      // 深胡桃木：深棕底 + 浅色山形木纹 + 结疤
+      ctx.fillStyle = '#6b4a32'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 26; i++) {
+        ctx.strokeStyle = `rgba(226,190,152,${rnd(0.08, 0.22)})`
+        ctx.lineWidth = rnd(1, 3.2)
+        ctx.beginPath()
+        const y = rnd(0, 256)
+        ctx.moveTo(0, y)
+        for (let x = 0; x <= 256; x += 32) ctx.lineTo(x, y + Math.sin((x + i * 24) / 26) * rnd(3, 9))
+        ctx.stroke()
+      }
+      for (let i = 0; i < 3; i++) {
+        ctx.strokeStyle = 'rgba(62,40,26,0.5)'
+        ctx.lineWidth = 2
+        ctx.beginPath(); ctx.ellipse(rnd(20, 236), rnd(20, 236), rnd(3, 7), rnd(8, 16), rnd(0, 3), 0, Math.PI * 2); ctx.stroke()
+      }
+      break
+    }
+    case 'oak': {
+      // 白橡木：浅底细直纹
+      ctx.fillStyle = '#d8bf98'; ctx.fillRect(0, 0, 256, 256)
+      for (let y = 0; y < 256; y += 4) {
+        ctx.fillStyle = `rgba(150,116,76,${rnd(0.03, 0.1)})`
+        ctx.fillRect(0, y, 256, rnd(0.8, 2))
+      }
+      for (let i = 0; i < 40; i++) {
+        ctx.strokeStyle = `rgba(122,92,58,${rnd(0.05, 0.14)})`
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        const y = rnd(0, 256)
+        ctx.moveTo(0, y); ctx.bezierCurveTo(86, y - 6, 170, y + 6, 256, y)
+        ctx.stroke()
+      }
+      break
+    }
+    case 'terrazzo': {
+      // 水磨石：暖白底 + 彩色石粒
+      ctx.fillStyle = '#e6e2d8'; ctx.fillRect(0, 0, 256, 256)
+      const chips = ['#8f8a80', '#b9a892', '#7d8b84', '#c07a5e', '#6f7f96', '#d6c9ae']
+      for (let i = 0; i < 420; i++) {
+        ctx.fillStyle = chips[Math.floor(rnd(0, chips.length))]
+        ctx.globalAlpha = rnd(0.35, 0.8)
+        const x = rnd(0, 256), y = rnd(0, 256), s = rnd(1.5, 6)
+        ctx.beginPath(); ctx.ellipse(x, y, s, s * rnd(0.5, 1), rnd(0, 3), 0, Math.PI * 2); ctx.fill()
+      }
+      ctx.globalAlpha = 1
+      break
+    }
+    case 'brick': {
+      // 砖纹：错缝砖块 + 浅灰勾缝
+      ctx.fillStyle = '#d9c7b4'; ctx.fillRect(0, 0, 256, 256)
+      const bh = 32, bw = 64
+      for (let row = 0; row < 8; row++) {
+        const offset = row % 2 ? -bw / 2 : 0
+        for (let col = -1; col < 5; col++) {
+          const x = col * bw + offset + 2, y = row * bh + 2
+          ctx.fillStyle = `rgb(${Math.round(rnd(150, 185))},${Math.round(rnd(88, 112))},${Math.round(rnd(70, 88))})`
+          ctx.fillRect(x, y, bw - 4, bh - 4)
+        }
+      }
+      break
+    }
+    case 'brass': {
+      // 黄铜：暖金底 + 横向拉丝
+      ctx.fillStyle = '#b58b3f'; ctx.fillRect(0, 0, 256, 256)
+      const grad = ctx.createLinearGradient(0, 0, 0, 256)
+      grad.addColorStop(0, 'rgba(255,232,170,0.28)')
+      grad.addColorStop(0.5, 'rgba(120,84,28,0.18)')
+      grad.addColorStop(1, 'rgba(255,238,190,0.24)')
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 800; i++) {
+        ctx.fillStyle = `rgba(255,244,210,${rnd(0.03, 0.12)})`
+        ctx.fillRect(0, rnd(0, 256), 256, rnd(0.5, 1.4))
+      }
+      break
+    }
+    case 'chrome': {
+      // 镀铬：冷银底 + 竖向高光带
+      const g2 = ctx.createLinearGradient(0, 0, 256, 0)
+      g2.addColorStop(0, '#aeb6bd'); g2.addColorStop(0.35, '#eef2f5')
+      g2.addColorStop(0.55, '#c3cad1'); g2.addColorStop(0.8, '#f6f9fb'); g2.addColorStop(1, '#a8b0b8')
+      ctx.fillStyle = g2; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 260; i++) {
+        ctx.fillStyle = `rgba(255,255,255,${rnd(0.05, 0.16)})`
+        ctx.fillRect(rnd(0, 256), 0, rnd(0.5, 1.6), 256)
+      }
+      break
+    }
+    case 'wool': {
+      // 羊毛：暖灰底 + 卷曲绒圈
+      ctx.fillStyle = '#cfc7b6'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 1600; i++) {
+        ctx.strokeStyle = `rgba(${Math.round(rnd(150, 200))},${Math.round(rnd(142, 190))},${Math.round(rnd(128, 172))},0.5)`
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        const x = rnd(0, 256), y = rnd(0, 256), r = rnd(1.5, 4)
+        ctx.arc(x, y, r, rnd(0, 6), rnd(3, 6))
+        ctx.stroke()
+      }
+      break
+    }
+    case 'suede': {
+      // 翻毛皮：哑光驼色 + 绒面明暗斑
+      ctx.fillStyle = '#8d6e5a'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 40; i++) {
+        ctx.fillStyle = `rgba(${Math.round(rnd(150, 190))},${Math.round(rnd(118, 150))},${Math.round(rnd(98, 126))},0.1)`
+        ctx.beginPath(); ctx.arc(rnd(0, 256), rnd(0, 256), rnd(14, 46), 0, Math.PI * 2); ctx.fill()
+      }
+      for (let i = 0; i < 3000; i++) {
+        ctx.fillStyle = `rgba(60,42,32,${rnd(0.02, 0.06)})`
+        ctx.fillRect(rnd(0, 256), rnd(0, 256), 1.5, 1.5)
+      }
+      break
+    }
+    case 'cork': {
+      // 软木：暖棕底 + 深浅木栓颗粒
+      ctx.fillStyle = '#c9a878'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 2600; i++) {
+        const dark = Math.random() < 0.55
+        ctx.fillStyle = dark ? `rgba(120,88,52,${rnd(0.15, 0.4)})` : `rgba(240,220,180,${rnd(0.15, 0.4)})`
+        const x = rnd(0, 256), y = rnd(0, 256), s = rnd(1, 3.4)
+        ctx.beginPath(); ctx.ellipse(x, y, s, s * rnd(0.6, 1), rnd(0, 3), 0, Math.PI * 2); ctx.fill()
+      }
+      break
+    }
+    case 'acrylic': {
+      // 亚克力：柔和浅色 + 斜向柔光
+      ctx.fillStyle = '#dfe9ec'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = -256; i < 512; i += 60) {
+        const g3 = ctx.createLinearGradient(i, 0, i + 60, 256)
+        g3.addColorStop(0, 'rgba(255,255,255,0)')
+        g3.addColorStop(0.5, `rgba(255,255,255,${rnd(0.1, 0.2)})`)
+        g3.addColorStop(1, 'rgba(255,255,255,0)')
+        ctx.fillStyle = g3
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 34, 0); ctx.lineTo(i + 290, 256); ctx.lineTo(i + 256, 256); ctx.fill()
       }
       break
     }
@@ -2072,6 +2276,22 @@ const HANDMADE_MODEL_PALETTES = {
   wall_art: { wood: '#8d6b45', accent: '#c7a97f', trim: '#e0cdae' },
   plant_small: { leaf: '#64815f', ceramic: '#b89a7b', soil: '#514637' },
   folding_screen: { wood: '#8a6a48', linen: '#ded2bb', trim: '#cbb492' },
+  bean_bag: { upholstery: '#b7a58f', cushion: '#cfc0ab', accent: '#a8865f', dark: '#3a3630' },
+  corner_shelf: { primary: '#8a6b4b', wood: '#9b7a54', metal: '#5c5c58', ceramic: '#efeee9', accent: '#c9b394' },
+  bunk_bed: { primary: '#b08d65', wood: '#a5845d', mattress: '#f0ece5', metal: '#7c7b76' },
+  makeup_stool: { wood: '#8a6a48', cushion: '#c9b7a1' },
+  wine_rack: { primary: '#6b4a32', wood: '#6b4a32', glass: '#9fb8a8', dark: '#2f2b26', trim: '#c9b394' },
+  round_stool: { wood: '#8a6a48', cushion: '#d0bfa6', metal: '#7f7a72' },
+  bar_counter: { primary: '#7a5a3f', front: '#96765a', top: '#c1a27c', wood: '#6f5843', metal: '#8b8b86' },
+  spice_rack: { wood: '#a5845d', ceramic: '#efeee9', accent: '#c07a5e' },
+  laundry_basket: { linen: '#cbbfa8', trim: '#a9957a', cushion: '#e3d8c6', accent: '#b7a58f' },
+  towel_ladder: { wood: '#8a6a48', linen: '#ded2bb' },
+  standing_desk: { primary: '#c9cbcc', top: '#d8d9d7', metal: '#9aa0a4', dark: '#3a3630' },
+  printer_cabinet: { primary: '#8a6b4b', front: '#a1805a', top: '#bd9b72', wood: '#684c34', dark: '#2f2b26' },
+  floor_vase: { ceramic: '#e6e1d6', trim: '#c9a06a', wood: '#8a6a48' },
+  pendant_lamp: { metal: '#8b8b86', shade: '#d6bd8a', emitter: '#fff3d0' },
+  wall_clock: { wood: '#8a6b4b', ceramic: '#f2efe7', dark: '#2f2b26' },
+  aquarium: { wood: '#6f5843', glass: '#a9c2c6', soil: '#514637', water: '#9dc6cc', leaf: '#64815f', emitter: '#fff3d0' },
 }
 const HANDMADE_DEFAULT_TEXTURES = {
   sofa: 'fabric', coffee_table: 'wood', tv_stand: 'wood', bed: 'fabric',
@@ -2091,6 +2311,11 @@ const HANDMADE_DEFAULT_TEXTURES = {
   daybed: 'fabric', bench_end: 'fabric', sideboard: 'wood',
   round_dining_table: 'wood', kitchen_island: 'marble', l_desk: 'wood',
   wall_art: 'wood', plant_small: 'rattan', folding_screen: 'linen',
+  bean_bag: 'fabric', corner_shelf: 'wood', bunk_bed: 'wood', makeup_stool: 'leather',
+  wine_rack: 'walnut', round_stool: 'wood', bar_counter: 'walnut', spice_rack: 'wood',
+  laundry_basket: 'linen', towel_ladder: 'wood', standing_desk: 'metal',
+  printer_cabinet: 'wood', floor_vase: 'ceramic', pendant_lamp: 'brass',
+  wall_clock: 'wood', aquarium: 'wood',
 }
 const HANDMADE_COLORABLE_PARTS = new Set([
   'primary', 'front', 'top', 'wood', 'upholstery', 'cushion', 'linen',
@@ -2152,6 +2377,14 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
         options.envMapIntensity = 1.5
         options.clearcoat = 1
         options.clearcoatRoughness = 0.05
+      }
+      // 玻璃部件（鱼缸缸体、酒柜酒瓶等）默认带透光，不依赖整体纹理
+      if (role === 'glass') {
+        options.transparent = true
+        options.opacity = 0.38
+        options.roughness = 0.1
+        options.metalness = 0.12
+        options.envMapIntensity = 1.3
       }
       if (texture === 'velvet') {
         options.sheen = 0.9
@@ -2235,6 +2468,43 @@ function makeFurnitureTextureMaterial(texture, colorHex, metalness, roughness) {
       m = 0; r = 0.45; envInt = 0.6
       pbr = { clearcoat: 0.3, clearcoatRoughness: 0.35 }
       break
+    case 'walnut':
+      r = 0.42; envInt = 0.75
+      pbr = { clearcoat: 0.2, clearcoatRoughness: 0.4 }
+      break
+    case 'oak':
+      r = 0.5; envInt = 0.7
+      pbr = { clearcoat: 0.22, clearcoatRoughness: 0.42 }
+      break
+    case 'terrazzo':
+      r = 0.35; envInt = 0.9
+      pbr = { clearcoat: 0.5, clearcoatRoughness: 0.2 }
+      break
+    case 'brick':
+      m = 0; r = 0.88; envInt = 0.5
+      break
+    case 'brass':
+      m = 0.9; r = 0.3; envInt = 1.15
+      pbr = { clearcoat: 0.3, clearcoatRoughness: 0.3 }
+      break
+    case 'chrome':
+      m = 1; r = 0.08; envInt = 1.45
+      break
+    case 'wool':
+      m = 0; r = 0.96; envInt = 0.4
+      pbr = { sheen: 0.8, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff') }
+      break
+    case 'suede':
+      m = 0; r = 0.8; envInt = 0.5
+      pbr = { sheen: 0.55, sheenRoughness: 0.6, sheenColor: new THREE.Color('#ffffff') }
+      break
+    case 'cork':
+      m = 0; r = 0.9; envInt = 0.45
+      break
+    case 'acrylic':
+      m = 0.05; r = 0.1; envInt = 1.25
+      pbr = { clearcoat: 1, clearcoatRoughness: 0.06 }
+      break
   }
   const Ctor = pbr.clearcoat != null || pbr.sheen != null ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
   // 微凹凸：木纹/织物/拉丝/皮革等表面细节（bumpScale 按材质分级）
@@ -2242,6 +2512,8 @@ function makeFurnitureTextureMaterial(texture, colorHex, metalness, roughness) {
   const bumpScale = {
     wood: 0.7, fabric: 0.5, metal: 0.3, marble: 0.35, leather: 0.8, tile: 1.2, concrete: 0.8,
     glass: 0.05, ceramic: 0.14, velvet: 0.45, linen: 0.5, stone: 0.9, bamboo: 0.5,
+    walnut: 0.55, oak: 0.5, terrazzo: 0.3, brick: 1.3, brass: 0.2, chrome: 0.08,
+    wool: 0.6, suede: 0.5, cork: 0.8, acrylic: 0.06,
   }[texture]
   const material = new Ctor({
     map,
