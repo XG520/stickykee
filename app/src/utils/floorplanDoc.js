@@ -61,6 +61,8 @@ export function parseDoc(raw) {
     for (const f of doc.floors) {
       f.bg = f.bg || { dataUrl: '', opacity: 0.6 }
       f.lighting = { ambient: 0.25, dir: 2.2, color: '#ffffff', shadow: true, azimuth: 45, elevation: 55, ...(f.lighting || {}) }
+      if (f.lighting.azimuth == null) f.lighting.azimuth = 45
+      if (f.lighting.elevation == null) f.lighting.elevation = 55
       // 迁移无 IBL 时代的高环境光旧默认（会洗平阴影、无对比度）
       if ((f.lighting.ambient === 2.2 && f.lighting.dir === 3.0)
         || (f.lighting.ambient === 1.0 && f.lighting.dir === 3.4)) {

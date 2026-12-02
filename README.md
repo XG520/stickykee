@@ -179,10 +179,17 @@ location /api/v1/ws {
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
+    # 后端按 Origin 与 Host/X-Forwarded-Host 校验同源（审计 S-06）：
+    # 必须把对外域名透传给后端，否则浏览器 Origin 与上游 Host 不一致，
+    # WebSocket 升级会被 403 拒绝，实时推送/语音通话全断。
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
     proxy_read_timeout 3600s;
 }
 location / {
     proxy_pass http://127.0.0.1:18480;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
 }
 ```
 

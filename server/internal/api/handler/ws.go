@@ -25,10 +25,16 @@ const (
 )
 
 // wsOriginAllowed 校验 WebSocket Upgrade 的 Origin（审计 S-06）。
-// 放行三类来源：APK WebView（null / localhost 壳页）、同源页面（Origin 与
-// Host 一致）、以及同源约定写法 http://localhost。其余来源一律拒绝。
-// 浏览器发起 WS 时会自动携带 Origin；非浏览器客户端（如测试）不带 Origin
-// 头，视为可信。
+// 放行四类来源：APK WebView（null / localhost 壳页）、非浏览器客户端（无 Origin）、
+// 直连同源页面（Origin Host == 请求 Host）、以及经反向代理的同源页面
+// （Origin Host == X-Forwarded-Host）。其余来源一律拒绝。
+//
+// 反代说明：nginx/caddy 默认 proxy_pass 不会透传 Host（上游收到的 Host 变成
+// 127.0.0.1:18480），此时浏览器 Origin 仍是对外域名，直比 r.Host 会被误杀。
+// X-Forwarded-Host 由反代显式写入的对外 Host，只有在反代已配置
+// proxy_set_header Host / X-Forwarded-Host 时才存在；本服务由
+// middleware.RealIP 前置，仅在代理可信时才应依赖该头。多值 X-Forwarded-Host
+// 取第一个，避免链式代理拼接被绕。
 func wsOriginAllowed(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
@@ -44,9 +50,16 @@ func wsOriginAllowed(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	// 同源：Origin 的 scheme://host:port 与请求 Host 完全一致。
-	if r.Host != "" {
-		if host := r.Header.Get("Host"); u.Host == host {
+	// 直连同源：Origin Host 与请求 Host 完全一致。
+	if host := r.Header.Get("Host"); host != "" && u.Host == host {
+		return true
+	}
+	// 反代同源：Origin Host 与对外暴露的 Host 一致。
+	if xfh := r.Header.Get("X-Forwarded-Host"); xfh != "" {
+		if i := strings.IndexByte(xfh, ','); i >= 0 {
+			xfh = xfh[:i]
+		}
+		if u.Host == strings.TrimSpace(xfh) {
 			return true
 		}
 	}
