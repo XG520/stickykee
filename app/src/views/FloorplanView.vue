@@ -8,7 +8,8 @@
     <h1 class="sr-only">户型图</h1>
   <!-- 高度必须是确定值：移动端也要给 h-*（仅 min-h 会让 h-full 百分比链失效，
        画布 holder 塌陷为 0 高 → 缩放控件锚到顶部压住工具条、画布不可见） -->
-  <div class="flex flex-col border border-border rounded-2xl overflow-hidden h-[calc(100dvh-12rem)] min-h-[24rem] lg:h-[calc(100vh-13rem)] lg:min-h-[26rem] bg-background/30"
+  <div class="flex flex-col overflow-hidden h-[calc(100dvh-12rem)] min-h-[24rem] lg:h-[calc(100vh-13rem)] lg:min-h-[26rem]"
+    :class="editMode ? 'border border-border rounded-2xl bg-background/30' : 'border-0 rounded-none bg-transparent'"
     :style="apkLandscape ? { height: 'calc(100dvh - 4.5rem)', minHeight: '14rem' } : null">
     <!-- 工具栏：仅 Web 桌面显示（APK 与窄屏既不能编辑，展示态也不需要保存按钮） -->
     <FloorplanToolbar
@@ -51,7 +52,7 @@
 
           <!-- 左上浮层：楼层切换 + 当前选中对象（点一下跳到右侧属性页） -->
           <div class="absolute top-2 left-2 z-10 flex items-center gap-1.5 max-w-[calc(100%-9.5rem)]">
-            <div class="flex items-center gap-0.5 rounded-full border border-border bg-surface/85 backdrop-blur px-1 py-1 shadow-md">
+            <div class="flex items-center gap-0.5 px-1 py-1" :class="editMode ? 'rounded-full border border-border bg-surface/85 backdrop-blur shadow-md' : ''">
               <span class="material-symbols-outlined text-sm text-muted ml-1.5" aria-hidden="true">layers</span>
               <button
                 v-for="(f, i) in doc.floors" :key="f.id"
@@ -116,10 +117,10 @@
             <span v-else class="text-[11px] font-body text-muted">单击落点 · 端点 / 角度 / 网格自动吸附 · 回车结束</span>
           </div>
 
-          <!-- 房间高亮浮层 -->
+          <!-- 浏览态房间快捷控制入口：保持轻量透明，不遮挡模型 -->
           <button
             v-if="selectedRoom && !editMode"
-            class="absolute bottom-3 left-3 bg-background/90 backdrop-blur-sm border border-border rounded-xl px-4 py-2.5 flex items-center gap-3 shadow-xl hover:border-primary/50 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            class="absolute bottom-3 left-3 rounded-lg px-3 py-2 flex items-center gap-2 text-left text-on-surface/80 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             @click="openRoomDevices"
           >
             <span class="material-symbols-outlined text-primary" aria-hidden="true">meeting_room</span>
@@ -157,20 +158,6 @@
             </button>
           </div>
 
-          <!-- 图例（查看态右下浮层，不再单独占一行高度） -->
-          <div
-            v-if="!editMode"
-            class="hidden lg:flex absolute bottom-3 right-3 z-10 items-center gap-3 rounded-full border border-border bg-surface/85 backdrop-blur px-3 py-1.5 shadow-md"
-          >
-            <span class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-              <span class="w-2.5 h-2.5 rounded-full border border-primary/70 bg-primary/25 shadow-[0_0_6px] shadow-primary/40"></span>开启
-            </span>
-            <span class="flex items-center gap-1.5 text-[11px] font-body text-muted">
-              <span class="w-2.5 h-2.5 rounded-full border border-border bg-surface-alt"></span>关闭
-            </span>
-            <span class="w-px h-3.5 bg-border/70" aria-hidden="true"></span>
-            <span class="text-[11px] font-body text-muted">本层 {{ floor.devices.length }} 台设备</span>
-          </div>
         </div>
 
         <!-- 移动端：底部横向滚动设备胶囊条（按房间分组） -->
@@ -693,7 +680,7 @@
       </button>
 
       <!-- 查看态：设备控制面板 -->
-      <section v-if="!editMode" class="hidden lg:flex w-[21rem] xl:w-[23rem] shrink-0 flex-col border-l border-border min-h-0 bg-background/20">
+      <section v-if="!editMode" class="hidden lg:flex w-[21rem] xl:w-[23rem] shrink-0 flex-col min-h-0">
         <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4">
           <div class="flex items-center justify-between mb-3">
             <div class="min-w-0">

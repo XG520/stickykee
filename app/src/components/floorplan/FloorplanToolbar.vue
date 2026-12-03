@@ -1,11 +1,11 @@
 <!-- 户型图工具栏：2D/3D 切换、编辑开关（仅桌面）、楼层增删、背景图上传、画墙/画房间工具、保存状态。 -->
 <template>
-  <div class="flex items-center gap-1.5 flex-wrap px-3 py-2 border-b border-border bg-background/60 backdrop-blur-sm">
+  <div class="flex items-center gap-1.5 flex-wrap px-3 py-2" :class="editMode ? 'border-b border-border bg-background/60 backdrop-blur-sm' : 'border-0 bg-transparent'">
     <!-- 编辑开关（仅桌面可用；移动端隐藏） -->
     <template v-if="canEdit">
       <button
         class="flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        :class="editMode ? 'bg-primary/15 border-primary/50 text-primary' : 'bg-surface-alt border-border text-muted hover:text-on-surface'"
+        :class="editMode ? 'bg-primary/15 border-primary/50 text-primary' : 'bg-transparent border-transparent text-muted hover:text-on-surface'"
         :aria-pressed="editMode" @click="$emit('toggle-edit')"
       >
         <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ editMode ? 'edit_off' : 'edit' }}</span>

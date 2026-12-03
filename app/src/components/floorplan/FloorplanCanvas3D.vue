@@ -7,7 +7,7 @@
 <template>
   <div ref="holder" data-fp-canvas class="fp-3d w-full h-full relative">
     <!-- 视角 / 出图悬浮工具条（右上） -->
-    <div class="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-lg border border-border bg-surface/90 backdrop-blur px-1 py-1 shadow-md">
+    <div v-if="editMode" class="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-lg border border-border bg-surface/90 backdrop-blur px-1 py-1 shadow-md">
       <button v-for="b in viewBtns" :key="b.kind"
         class="flex items-center justify-center w-7 h-7 rounded-md text-muted hover:bg-primary/10 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         :title="b.title" :aria-label="b.title" :aria-pressed="false"
@@ -2528,7 +2528,8 @@ function disposeMesh(o, bgTex) {
 function clearArch() {
   if (!archGroup) return
   const drop = []
-  archGroup.traverse((o) => { if (o.isMesh) drop.push(o) })
+  // GridHelper 是 LineSegments，不是 Mesh。旧实现只清了 Mesh，导致退出编辑后网格线仍留在场景。
+  archGroup.traverse((o) => { if (o.isMesh || o.isLine || o.isLineSegments || o.isPoints) drop.push(o) })
   for (const o of drop) {
     o.parent.remove(o)
     disposeMesh(o, bgCache.tex)
@@ -3060,7 +3061,7 @@ async function buildArchitecture() {
   clearArch()
   const f = props.floor
 
-  // ---- 地面（始终铺地用于接收阴影；有底图优先，否则程序化木纹） ----
+  // ---- 地面：编辑和预览共用实际地板材质，不再用深色阴影底板 ----
   let bgTex = null
   const bgUrl = f.bg && f.bg.dataUrl ? f.bg.dataUrl : ''
   if (bgUrl) {
@@ -3072,7 +3073,7 @@ async function buildArchitecture() {
     }
   }
   if (gen !== archToken) return
-  // 默认地板铺满画布；用户绘制 floorPoly 后才裁切为自定义形状。
+  // 默认地板铺满画布；用户绘制 floorPoly 后裁切为自定义形状。
   const fp = f.floorPoly && f.floorPoly.length >= 3
     ? f.floorPoly
     : [[0, 0], [props.canvas.w, 0], [props.canvas.w, props.canvas.h], [0, props.canvas.h]]
@@ -3080,15 +3081,28 @@ async function buildArchitecture() {
     const groundMat = makeFloorMaterial(f.floorTexture || 'wood', f.floorColor)
     const shape = new THREE.Shape(fp.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2))))
     const groundGeo = new THREE.ShapeGeometry(shape)
-    scaleShapeUV(groundGeo, FLOOR_TEX_UNIT)   // 纹理按米数平铺
+    scaleShapeUV(groundGeo, FLOOR_TEX_UNIT)
     const ground = new THREE.Mesh(groundGeo, groundMat)
     ground.rotation.x = -Math.PI / 2
     ground.receiveShadow = true
     archGroup.add(ground)
   }
 
+  if (props.editMode) {
+    // 网格参考线：按画布网格吸附间隔（props.canvas.grid）细分
+    const gridSize = Math.max(props.canvas.w, props.canvas.h) * 1.2
+    const gridStep = Number(props.canvas.grid) || 50
+    const gridHelper = new THREE.GridHelper(gridSize, Math.ceil(gridSize / gridStep), 0x5a6a7a, 0x3a4248)
+    gridHelper.userData.floorplanEditGrid = true
+    gridHelper.position.set(0, 0.2, 0)   // 略高于地面基准，避免与 y=0 的几何重叠
+    gridHelper.material.transparent = true
+    gridHelper.material.opacity = 0.6
+    archGroup.add(gridHelper)
+  }
+
   // ---- 房间地板：每个房间多边形独立铺装（房间纹理优先，未设纹理用房间色块纯色） ----
-  for (const r of f.rooms) {
+  // 编辑模式下跳过房间色块地板，避免多种房间颜色干扰绘制；预览模式才铺装。
+  if (!props.editMode) for (const r of f.rooms) {
     const poly = r.poly
     if (!poly || poly.length < 3) continue
     const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2))))
@@ -3488,8 +3502,12 @@ watch(() => props.tool, (t) => {
 // 查看/编辑切换 → 手柄与草稿可见性
 watch(() => props.editMode, (v) => {
   if (!v) clearDraft()
+  if (!v && archGroup) archGroup.traverse((o) => {
+    if (o.userData.floorplanEditGrid) o.visible = false
+  })
   updateRotateHandle()
   updateMoveHandle()
+  scheduleArchRebuild()
 })
 
 // 光照参数变化 → 实时更新灯光（不重建场景）
