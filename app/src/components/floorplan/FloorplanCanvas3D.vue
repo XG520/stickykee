@@ -803,10 +803,12 @@ function scaleBoxUV(geo, len, h, t, unit) {
 // 木地板板宽 ≈8cm、瓷砖格 ≈0.5m，接近真实铺装尺度
 const FLOOR_TEX_UNIT = 240
 
-// ShapeGeometry（地板多边形）UV 归一化：原始顶点坐标 → 按固定米数平铺
-function scaleShapeUV(geo, unit) {
+// 多边形材质 UV 以轮廓局部原点为基准，整体移动时纹理随模型移动。
+function scaleShapeUV(geo, unit, originX = 0, originY = 0) {
   const uv = geo.attributes.uv
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / unit, uv.getY(i) / unit)
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, (uv.getX(i) - originX) / unit, (uv.getY(i) - originY) / unit)
+  }
   uv.needsUpdate = true
 }
 
@@ -1135,6 +1137,64 @@ function proceduralFurnitureTexture(preset) {
 
 // ---- 地板 PBR 材质（酷家乐质感）：clearcoat 模拟木地板漆面 / 大理石瓷砖釉面 ----
 // 纹理图颜色已烘焙，color 用白色相乘保留原色（用户自定义 floorColor 时叠加调色）
+
+// 800×800 地砖：真实大理石/石材纹理（CC0 来自 ambientCG）+ 砖缝线合成。
+// 贴图尺寸 1024，UV 平铺 80cm/块；砖缝线通过 Canvas 在贴图边缘画一条细缝。
+const tile800TextureCache = new Map()   // preset -> CanvasTexture
+const tile800BumpCache = new Map()
+
+// 砖缝线配色（与 5 种底色匹配的缝色）
+const TILE800_GROUT = {
+  tile800white: '#c8c4bc',
+  tile800gray: '#a8acb0',
+  tile800dark: '#2a2c30',
+  tile800beige: '#c0b49e',
+  tile800coffee: '#4a3828',
+}
+
+// 异步加载真实大理石贴图 → Canvas 合成砖缝线 → 返回 CanvasTexture（可重复平铺）
+async function loadTile800Texture(preset) {
+  if (tile800TextureCache.has(preset)) return tile800TextureCache.get(preset)
+  const url = `/textures/floor/${preset}.jpg`
+  const img = await new THREE.TextureLoader().loadAsync(url).catch(() => null)
+  if (!img) return null
+  // 用 Canvas 把贴图缩放到 512，并在边缘画砖缝线（模拟 800×800 地砖的缝）
+  const size = 512
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  const ctx = c.getContext('2d')
+  // 贴图画满（边缘外扩 4px 防止 UV 平铺时露白边）
+  ctx.drawImage(img.image, -4, -4, size + 8, size + 8)
+  // 砖缝线：四边各画 2px 缝
+  const grout = TILE800_GROUT[preset] || '#c8c4bc'
+  ctx.fillStyle = grout
+  ctx.fillRect(0, 0, size, 2)             // 顶边
+  ctx.fillRect(0, size - 2, size, 2)       // 底边
+  ctx.fillRect(0, 0, 2, size)             // 左边
+  ctx.fillRect(size - 2, 0, 2, size)       // 右边
+  // 生成 CanvasTexture（一张图 = 一块 80cm 砖，wrapS/T 重复平铺）
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 8
+  tile800TextureCache.set(preset, tex)
+  // bumpMap：砖缝凹凸（细线）
+  const bc = document.createElement('canvas')
+  bc.width = bc.height = size
+  const bctx = bc.getContext('2d')
+  bctx.fillStyle = '#808080'   // 中性灰（无凹凸）
+  bctx.fillRect(0, 0, size, size)
+  bctx.fillStyle = '#000000'   // 缝为凹（黑）
+  bctx.fillRect(0, 0, size, 2)
+  bctx.fillRect(0, size - 2, size, 2)
+  bctx.fillRect(0, 0, 2, size)
+  bctx.fillRect(size - 2, 0, 2, size)
+  const bump = new THREE.CanvasTexture(bc)
+  bump.wrapS = bump.wrapT = THREE.RepeatWrapping
+  tile800BumpCache.set(preset, bump)
+  return tex
+}
+
 function makeFloorMaterial(preset, colorHex) {
   const userTint = colorHex || '#ffffff'
   const color = new THREE.Color(userTint)
@@ -1204,52 +1264,63 @@ function makeFloorMaterial(preset, colorHex) {
         envMapIntensity: 0.8,
       })
     }
-    // ---- 800×800mm 地砖（5 种底色变体）----
-    // 纹理 tile 内 3×3 块砖 = 240cm/3 = 80cm/砖；粗糙度/clearcoat 按釉面/仿古面区分
+    // ---- 800×800mm 地砖（5 种底色变体，真实大理石贴图 + 砖缝线）----
+    // 贴图在 loadTile800Texture 异步加载（首次进入 3D 预览时触发），
+    // 未加载完成时先回退灰色纯色，加载完成后 buildArchitecture 重建即可看到真实贴图。
     case 'tile800white': {
-      const tex = proceduralFloorTexture('tile800white'); tex.anisotropy = maxAniso
-      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      const tex = tile800TextureCache.get('tile800white')
+      const bump = tile800BumpCache.get('tile800white')
+      if (!tex) return new THREE.MeshStandardMaterial({ color: new THREE.Color('#f2f0ec'), roughness: 0.3 })
+      if (bump) bump.repeat.copy(tex.repeat)
       return new THREE.MeshPhysicalMaterial({
-        color, map: tex, bumpMap: bump, bumpScale: 1.2,
+        color, map: tex, bumpMap: bump || null, bumpScale: 1.2,
         roughness: 0.18, metalness: 0,
         clearcoat: 0.7, clearcoatRoughness: 0.12,
         envMapIntensity: 0.85,
       })
     }
     case 'tile800gray': {
-      const tex = proceduralFloorTexture('tile800gray'); tex.anisotropy = maxAniso
-      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      const tex = tile800TextureCache.get('tile800gray')
+      const bump = tile800BumpCache.get('tile800gray')
+      if (!tex) return new THREE.MeshStandardMaterial({ color: new THREE.Color('#c9cccf'), roughness: 0.2 })
+      if (bump) bump.repeat.copy(tex.repeat)
       return new THREE.MeshPhysicalMaterial({
-        color, map: tex, bumpMap: bump, bumpScale: 1.0,
+        color, map: tex, bumpMap: bump || null, bumpScale: 1.0,
         roughness: 0.12, metalness: 0,
-        clearcoat: 0.85, clearcoatRoughness: 0.08,   // 高抛光
+        clearcoat: 0.85, clearcoatRoughness: 0.08,
         envMapIntensity: 0.95,
       })
     }
     case 'tile800dark': {
-      const tex = proceduralFloorTexture('tile800dark'); tex.anisotropy = maxAniso
-      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      const tex = tile800TextureCache.get('tile800dark')
+      const bump = tile800BumpCache.get('tile800dark')
+      if (!tex) return new THREE.MeshStandardMaterial({ color: new THREE.Color('#5a5e64'), roughness: 0.85 })
+      if (bump) bump.repeat.copy(tex.repeat)
       return new THREE.MeshStandardMaterial({
-        color, map: tex, bumpMap: bump, bumpScale: 2.2,   // 仿古面凹凸更强
+        color, map: tex, bumpMap: bump || null, bumpScale: 2.2,
         roughness: 0.85, metalness: 0,
         envMapIntensity: 0.35,
       })
     }
     case 'tile800beige': {
-      const tex = proceduralFloorTexture('tile800beige'); tex.anisotropy = maxAniso
-      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      const tex = tile800TextureCache.get('tile800beige')
+      const bump = tile800BumpCache.get('tile800beige')
+      if (!tex) return new THREE.MeshStandardMaterial({ color: new THREE.Color('#e8dcc8'), roughness: 0.3 })
+      if (bump) bump.repeat.copy(tex.repeat)
       return new THREE.MeshPhysicalMaterial({
-        color, map: tex, bumpMap: bump, bumpScale: 1.1,
+        color, map: tex, bumpMap: bump || null, bumpScale: 1.1,
         roughness: 0.22, metalness: 0,
         clearcoat: 0.65, clearcoatRoughness: 0.18,
         envMapIntensity: 0.8,
       })
     }
     case 'tile800coffee': {
-      const tex = proceduralFloorTexture('tile800coffee'); tex.anisotropy = maxAniso
-      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      const tex = tile800TextureCache.get('tile800coffee')
+      const bump = tile800BumpCache.get('tile800coffee')
+      if (!tex) return new THREE.MeshStandardMaterial({ color: new THREE.Color('#6e5540'), roughness: 0.4 })
+      if (bump) bump.repeat.copy(tex.repeat)
       return new THREE.MeshPhysicalMaterial({
-        color, map: tex, bumpMap: bump, bumpScale: 1.4,
+        color, map: tex, bumpMap: bump || null, bumpScale: 1.4,
         roughness: 0.35, metalness: 0,
         clearcoat: 0.5, clearcoatRoughness: 0.25,
         envMapIntensity: 0.7,
@@ -3167,6 +3238,27 @@ async function buildArchitecture() {
   clearArch()
   const f = props.floor
 
+  // ---- tile800 真实大理石贴图预加载（异步），加载完成后重建架构层 ----
+  // UV 单位：tile800 每张贴图 = 80cm（一块 800×800 地砖），其余地板仍用 240cm。
+  const floorTex = f.floorTexture || 'wood'
+  const isTile800 = floorTex.startsWith('tile800')
+  if (isTile800 && !tile800TextureCache.has(floorTex)) {
+    loadTile800Texture(floorTex).then((tex) => {
+      if (gen !== archToken) return
+      if (tex) buildArchitecture()   // 加载完成 → 重建（用真实贴图）
+    })
+  }
+  // 房间地板也可能用 tile800，一并预加载
+  for (const r of f.rooms || []) {
+    if (r.floorTexture && r.floorTexture.startsWith('tile800') && !tile800TextureCache.has(r.floorTexture)) {
+      loadTile800Texture(r.floorTexture).then((tex) => {
+        if (gen !== archToken) return
+        if (tex) buildArchitecture()
+      })
+    }
+  }
+  if (gen !== archToken) return
+
   // ---- 地面：编辑和预览共用实际地板材质，不再用深色阴影底板 ----
   let bgTex = null
   const bgUrl = f.bg && f.bg.dataUrl ? f.bg.dataUrl : ''
@@ -3185,13 +3277,14 @@ async function buildArchitecture() {
     : [[0, 0], [props.canvas.w, 0], [props.canvas.w, props.canvas.h], [0, props.canvas.h]]
   if (f.floorEnabled !== false && fp.length >= 3) {
     const groundMat = makeFloorMaterial(f.floorTexture || 'wood', f.floorColor)
-    const shape = new THREE.Shape(fp.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2))))
+    const floorShapePoints = fp.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2)))
+    const shape = new THREE.Shape(floorShapePoints)
     const rawThickness = Number(f.floorThickness)
     const thickness = Number.isFinite(rawThickness) ? Math.max(0.1, Math.min(100, rawThickness)) : 10
     const groundGeo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 1 })
     // 地面顶面保持在 y=0，厚度向下延伸，墙体和室内标高不受影响。
     groundGeo.translate(0, 0, -thickness)
-    scaleShapeUV(groundGeo, FLOOR_TEX_UNIT)
+    scaleShapeUV(groundGeo, isTile800 ? 80 : FLOOR_TEX_UNIT, floorShapePoints[0].x, floorShapePoints[0].y)
     const edgeColor = new THREE.Color(f.floorColor || '#b1a690').multiplyScalar(0.72)
     const edgeMat = new THREE.MeshStandardMaterial({ color: edgeColor, roughness: 0.78, metalness: 0, envMapIntensity: 0.4 })
     const ground = new THREE.Mesh(groundGeo, [groundMat, edgeMat])
@@ -3205,9 +3298,10 @@ async function buildArchitecture() {
   if (!props.editMode) for (const r of f.rooms) {
     const poly = r.poly
     if (!poly || poly.length < 3) continue
-    const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2))))
+    const roomShapePoints = poly.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2)))
+    const shape = new THREE.Shape(roomShapePoints)
     const geo = new THREE.ShapeGeometry(shape)
-    scaleShapeUV(geo, FLOOR_TEX_UNIT)
+    scaleShapeUV(geo, (r.floorTexture || '').startsWith('tile800') ? 80 : FLOOR_TEX_UNIT, roomShapePoints[0].x, roomShapePoints[0].y)
     const mat = r.floorTexture && r.floorTexture !== 'solid'
       ? makeFloorMaterial(r.floorTexture, r.floorColor || '#ffffff')
       : new THREE.MeshStandardMaterial({ color: new THREE.Color(r.floorColor || r.color), roughness: 0.8, metalness: 0, envMapIntensity: 0.5 })
