@@ -433,6 +433,20 @@ export const FURNITURE_CATALOG = [
   { id: 'towel_rack', category: 'bath', name: '毛巾架', icon: 'dry_cleaning', w: 60, d: 12, h: 35, color: '#89847c', model: { obj: '' } },
   { id: 'laundry_basket', category: 'bath', name: '洗衣篮', icon: 'local_laundry_service', w: 50, d: 40, h: 55, color: '#cbbfa8', model: { obj: '' } },
   { id: 'towel_ladder', category: 'bath', name: '毛巾梯', icon: 'dry_cleaning', w: 55, d: 12, h: 160, color: '#a08060', model: { obj: '' } },
+  { id: 'sofa_chesterfield', category: 'living', name: '轻奢拉扣沙发', icon: 'weekend', w: 210, d: 95, h: 82, color: '#725346', model: { obj: '' } },
+  { id: 'chaise_lounge', category: 'living', name: '贵妃椅', icon: 'chair', w: 78, d: 155, h: 82, color: '#9a8776', model: { obj: '' } },
+  { id: 'bed_storage', category: 'bedroom', name: '高箱储物床', icon: 'bed', w: 180, d: 200, h: 62, color: '#d8cfc2', model: { obj: '' } },
+  { id: 'wardrobe_sliding', category: 'bedroom', name: '推拉门衣柜', icon: 'door_sliding', w: 200, d: 60, h: 220, color: '#b6aa99', model: { obj: '' } },
+  { id: 'dining_table_marble', category: 'dining', name: '大理石餐桌', icon: 'table_restaurant', w: 160, d: 90, h: 75, color: '#d8d5cf', model: { obj: '' } },
+  { id: 'dining_table_extendable', category: 'dining', name: '伸缩餐桌', icon: 'table_restaurant', w: 180, d: 90, h: 75, color: '#b0895c', model: { obj: '' } },
+  { id: 'kitchen_cart', category: 'kitchen', name: '厨房推车', icon: 'countertops', w: 90, d: 50, h: 90, color: '#a08060', model: { obj: '' } },
+  { id: 'desk_double', category: 'office', name: '双人书桌', icon: 'desk', w: 180, d: 70, h: 75, color: '#b0895c', model: { obj: '' } },
+  { id: 'bookshelf_ladder', category: 'office', name: '梯形书架', icon: 'shelves', w: 70, d: 40, h: 180, color: '#8b6f52', model: { obj: '' } },
+  { id: 'bathtub_freestanding', category: 'bath', name: '独立浴缸', icon: 'bathtub', w: 85, d: 175, h: 65, color: '#ffffff', model: { obj: '' } },
+  { id: 'mirror_cabinet', category: 'bath', name: '浴室镜柜', icon: 'mirror', w: 80, d: 18, h: 70, color: '#d8d9d7', elev: 120, model: { obj: '' } },
+  { id: 'floor_lamp_arc', category: 'decor', name: '弧形落地灯', icon: 'floor_lamp', w: 110, d: 45, h: 180, color: '#b89b5e', model: { obj: '' } },
+  { id: 'pendant_lamp_globe', category: 'decor', name: '球形吊灯', icon: 'light', w: 42, d: 42, h: 70, color: '#e4d7b5', elev: 200, model: { obj: '' } },
+  { id: 'plant_cactus', category: 'decor', name: '仙人掌', icon: 'potted_plant', w: 45, d: 45, h: 110, color: '#66856a', model: { obj: '' } },
 ]
 
 // 按目录 id 反查模型路径（旧文档家具未存 model 时回填）
