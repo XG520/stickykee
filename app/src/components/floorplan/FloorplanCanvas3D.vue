@@ -130,6 +130,14 @@ function applyRenderBackground(backgroundColor = props.floor.lighting?.backgroun
 
 // 程序化地板纹理（木条拼板：逐板明暗/色相变化 + 木纹 + 错缝，CanvasTexture）
 // 程序化地板纹理（preset：wood 直铺 / herringbone 人字拼 / cementtile 花砖 / terrazzo 水磨石 / carpet 地毯）
+// 颜色微调：hex + 明暗偏移（-100~100），用于地砖批次色差。
+function shadeColor(hex, amt) {
+  const n = parseInt(hex.replace('#', ''), 16)
+  let r = (n >> 16) + amt, g = ((n >> 8) & 0xff) + amt, b = (n & 0xff) + amt
+  r = Math.max(0, Math.min(255, r)); g = Math.max(0, Math.min(255, g)); b = Math.max(0, Math.min(255, b))
+  return `rgb(${r},${g},${b})`
+}
+
 function proceduralFloorTexture(preset = 'wood') {
   const c = document.createElement('canvas')
   c.width = c.height = 512
@@ -199,6 +207,54 @@ function proceduralFloorTexture(preset = 'wood') {
     }
     for (let y = 0; y < 512; y += 6) {
       ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke()
+    }
+  } else if (preset.startsWith('tile800')) {
+    // 800×800mm 地砖：一张 512 纹理 tile 画 3×3=9 块砖 → 每块 512/3 ≈ 170px
+    // 配合 FLOOR_TEX_UNIT=240（覆盖 240cm），每块砖正好 240/3 = 80cm。
+    // 5 种底色变体：爵士白 / 浅灰抛光 / 深灰仿古 / 米黄抛釉 / 咖啡棕
+    const variants = {
+      tile800white:  { base: '#f2f0ec', vein: 'rgba(180,175,168,0.35)', grout: '#c8c4bc', gloss: 0.55 },
+      tile800gray:   { base: '#c9cccf', vein: 'rgba(140,145,150,0.30)', grout: '#a8acb0', gloss: 0.7 },
+      tile800dark:   { base: '#5a5e64', vein: 'rgba(30,32,36,0.40)',   grout: '#3a3d42', gloss: 0.25 },
+      tile800beige:  { base: '#e8dcc8', vein: 'rgba(180,160,130,0.35)',grout: '#c0b49e', gloss: 0.5 },
+      tile800coffee: { base: '#6e5540', vein: 'rgba(80,55,35,0.45)',   grout: '#4a3828', gloss: 0.4 },
+    }
+    const v = variants[preset] || variants.tile800white
+    const T = 512 / 3   // 单块砖像素
+    // 砖缝底色
+    ctx.fillStyle = v.grout
+    ctx.fillRect(0, 0, 512, 512)
+    for (let ty = 0; ty < 3; ty++) {
+      for (let tx = 0; tx < 3; tx++) {
+        const x = tx * T + 2, y = ty * T + 2
+        const w = T - 4
+        // 砖面底色（每块砖微差，模拟批次色差）
+        const shade = rnd(-6, 6)
+        ctx.fillStyle = shadeColor(v.base, shade)
+        ctx.fillRect(x, y, w, w)
+        // 自然石纹（爵士白/浅灰/米黄：淡大理石纹；深灰/咖啡：细颗粒仿古面）
+        if (preset === 'tile800white' || preset === 'tile800beige') {
+          // 大理石纹：2-3 条飘逸曲线
+          for (let i = 0; i < 3; i++) {
+            ctx.strokeStyle = v.vein
+            ctx.lineWidth = rnd(0.8, 1.6)
+            ctx.beginPath()
+            const sx = x + rnd(0, w), sy = y + rnd(0, w)
+            ctx.moveTo(sx, sy)
+            ctx.bezierCurveTo(
+              sx + rnd(-w, w), sy + rnd(-w, w),
+              sx + rnd(-w, w), sy + rnd(-w, w),
+              sx + rnd(-w, w), sy + rnd(-w, w))
+            ctx.stroke()
+          }
+        } else {
+          // 仿古/颗粒面：随机细密点
+          for (let i = 0; i < 120; i++) {
+            ctx.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'
+            ctx.fillRect(x + rnd(0, w), y + rnd(0, w), 1, 1)
+          }
+        }
+      }
     }
   } else {
     const PLANK_H = 64   // 板条高度
