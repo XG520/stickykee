@@ -3090,6 +3090,7 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
     const key = [role, colorHex, texture, customColor ? pickedColor.getHexString() : '', fu.metalness, fu.roughness].join('|')
     let material = materials.get(key)
     if (!material) {
+      const paintTexture = PAINT_TEXTURE_PRESETS.includes(texture)
       const color = new THREE.Color(colorHex)
       if (!(ov && ov.color) && customColor && HANDMADE_COLORABLE_PARTS.has(role)) {
         color.lerp(pickedColor, role === 'wood' || role === 'back' ? 0.42 : 0.78)
@@ -3098,7 +3099,6 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
       if (paintTexture && customColor) color.copy(pickedColor)
       const textured = explicitTexture || (!HANDMADE_TEXTURELESS_PARTS.has(role) && role.indexOf('book') !== 0)
       const metalTexture = METAL_TEXTURE_PRESETS.includes(texture)
-      const paintTexture = PAINT_TEXTURE_PRESETS.includes(texture)
       const defaultMetalness = role === 'metal' ? 0.92 : role === 'glass' ? 0.18
         : metalTexture ? 0.85 : paintTexture ? 0.5 : 0.025
       const defaultRoughness = role === 'metal' ? 0.22 : role === 'glass' ? 0.16
@@ -3665,6 +3665,7 @@ async function buildScene() {
   if (!scene) return
   const gen = ++buildToken
   motionPreview.value = false
+  try {
   clearScene()
   const f = props.floor
   applyLighting()
@@ -3812,6 +3813,13 @@ async function buildScene() {
     scene.add(obj)
     deviceNodes.push({ id: it.dev.id, obj })
   })
+  } finally {
+    // 任何分支（正常完成 / gen 过期返回 / 异常抛出）都必须保证画布恢复可见，
+    // 否则 holder 永久留在 hidden → 用户看到一片空白。
+    if (holder.value && holder.value.style.visibility === 'hidden') {
+      holder.value.style.visibility = ''
+    }
+  }
 }
 
 // CSS2DObject 构造器引用（动态 import 后保存）
@@ -3893,7 +3901,17 @@ onMounted(async () => {
 // （buildScene 末尾会在 gen 未过期时解除隐藏，此处只负责「隐藏」）
 watch(() => [props.floor.id, props.items.length], () => {
   if (!scene) return
-  if (holder.value) holder.value.style.visibility = 'hidden'
+  // 隐藏放在 rAF 里：先让浏览器把 visibility:hidden 应用到下一帧的 paint，
+  // 再由 buildScene 同步 clearScene，避免旧地板 GPU 帧缓存残留一帧。
+  requestAnimationFrame(() => {
+    if (holder.value) holder.value.style.visibility = 'hidden'
+    // 兜底：3 秒后若 buildScene 异常未解除隐藏，强制恢复，避免画布永久空白
+    setTimeout(() => {
+      if (holder.value && holder.value.style.visibility === 'hidden') {
+        holder.value.style.visibility = ''
+      }
+    }, 3000)
+  })
   buildScene()
 })
 

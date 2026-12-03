@@ -31,6 +31,7 @@
         <div class="relative flex-1 min-h-0" @mouseenter="hintVisible = true" @mouseleave="hintVisible = false">
           <!-- 3D 画布：既用于展示也用于编辑（墙/房间/门窗/家具/设备均在 3D 中操作） -->
           <FloorplanCanvas3D
+            v-if="loaded"
             ref="canvas3d"
             :canvas="doc.canvas" :floor="floor" :items="items"
             :light-states="lightStates"
@@ -51,6 +52,13 @@
             @furniture-parts="onFurnitureParts"
             @draft-change="onDraftChange"
           />
+          <!-- 加载占位：文档从后端拉取完成前不挂载 3D 画布，避免默认空地板闪现 -->
+          <div v-else class="absolute inset-0 z-10 flex items-center justify-center bg-surface/40">
+            <div class="flex items-center gap-2 text-sm text-muted">
+              <span class="material-symbols-outlined text-lg animate-spin" aria-hidden="true">sync</span>
+              <span>正在加载户型图…</span>
+            </div>
+          </div>
 
           <!-- 左上浮层：楼层切换 + 当前选中对象（点一下跳到右侧属性页） -->
           <div class="absolute top-2 left-2 z-10 flex items-center gap-1.5 max-w-[calc(100%-9.5rem)]">
@@ -989,7 +997,8 @@ function redo() {
 // ================= 持久化 =================
 const saveState = ref('idle') // idle | saving | saved | error
 let saveTimer = null
-let loaded = false
+// 3D 画布挂载开关：文档拉取完成前显示占位，避免闪现默认空地板
+const loaded = ref(false)
 
 async function loadDoc() {
   try {
@@ -998,12 +1007,12 @@ async function loadDoc() {
     Object.assign(doc, parsed)
     floorIdx.value = 0
   } catch { /* 后端离线：用默认文档 */ }
-  loaded = true
+  loaded.value = true
 }
 
 // 文档任意变化 → 800ms 防抖保存
 watch(doc, () => {
-  if (!loaded) return
+  if (!loaded.value) return
   if (saveTimer) clearTimeout(saveTimer)
   saveState.value = 'saving'
   saveTimer = setTimeout(() => { saveTimer = null; saveNow() }, 800)
