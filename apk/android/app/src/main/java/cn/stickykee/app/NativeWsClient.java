@@ -1,7 +1,6 @@
 package cn.stickykee.app;
 
 import android.util.Log;
-import android.webkit.WebView;
 
 import org.json.JSONObject;
 
@@ -12,6 +11,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
+import okio.ByteString;
 
 /**
  * 原生业务 WebSocket 客户端（OkHttp）。
@@ -91,8 +91,7 @@ public class NativeWsClient {
     public boolean sendBinary(byte[] data) {
         synchronized (lock) {
             if (ws == null) return false;
-            try { return ws.send(okhttp3.RequestBody.create(data, okhttp3.MediaType.parse("application/octet-stream"))); }
-            catch (Exception e) { return false; }
+            try { return ws.send(ByteString.of(data)); } catch (Exception e) { return false; }
         }
     }
 

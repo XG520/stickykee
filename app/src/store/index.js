@@ -894,6 +894,12 @@ if (typeof document !== 'undefined') {
 if (typeof window !== 'undefined') {
   window.__hcWsKeepalive = function () {
     if (!store.ready || store.activeID <= 0) return
+    // 原生通道下 JS 不管连接：原生 OkHttp 自带 pingInterval(20s) + onFailure 自动重连，
+    // 这里只需兜底触发一次全量刷新（原生若因异常断开会自己重连）。
+    if (nativeWsActive) {
+      refreshEntities(store.activeID)
+      return
+    }
     if (ws && ws.readyState === WebSocket.OPEN) {
       try { ws.send(JSON.stringify({ type: 'ping' })) } catch { /* 忽略 */ }
       return
@@ -910,6 +916,27 @@ if (typeof window !== 'undefined') {
     retry = 1
     if (wsTimer) { clearTimeout(wsTimer); wsTimer = null }
     connectWS()
+  }
+
+  // ---- 原生 WS 通道注入点（APK）----
+  // 原生 OkHttp WS 收到文本帧后，经 evaluateJavascript 调本函数注入 JS 统一分发。
+  if (!window.__nativeWsFrame) {
+    window.__nativeWsFrame = function (text) {
+      handleWsMessage(text)
+    }
+  }
+  // 原生连接 open/close 事件：open 时标在线，close 时不做 JS 重连（原生自己重连），
+  // 但回退一次 REST 全量保证实体最新。
+  if (!window.__nativeWsEvent) {
+    window.__nativeWsEvent = function (type) {
+      if (type === 'open') {
+        backendOnline.value = true
+        retry = 1
+        mark('ws:open')
+      } else if (type === 'close') {
+        backendOnline.value = false
+      }
+    }
   }
 }
 
