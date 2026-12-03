@@ -1204,6 +1204,57 @@ function makeFloorMaterial(preset, colorHex) {
         envMapIntensity: 0.8,
       })
     }
+    // ---- 800×800mm 地砖（5 种底色变体）----
+    // 纹理 tile 内 3×3 块砖 = 240cm/3 = 80cm/砖；粗糙度/clearcoat 按釉面/仿古面区分
+    case 'tile800white': {
+      const tex = proceduralFloorTexture('tile800white'); tex.anisotropy = maxAniso
+      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      return new THREE.MeshPhysicalMaterial({
+        color, map: tex, bumpMap: bump, bumpScale: 1.2,
+        roughness: 0.18, metalness: 0,
+        clearcoat: 0.7, clearcoatRoughness: 0.12,
+        envMapIntensity: 0.85,
+      })
+    }
+    case 'tile800gray': {
+      const tex = proceduralFloorTexture('tile800gray'); tex.anisotropy = maxAniso
+      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      return new THREE.MeshPhysicalMaterial({
+        color, map: tex, bumpMap: bump, bumpScale: 1.0,
+        roughness: 0.12, metalness: 0,
+        clearcoat: 0.85, clearcoatRoughness: 0.08,   // 高抛光
+        envMapIntensity: 0.95,
+      })
+    }
+    case 'tile800dark': {
+      const tex = proceduralFloorTexture('tile800dark'); tex.anisotropy = maxAniso
+      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      return new THREE.MeshStandardMaterial({
+        color, map: tex, bumpMap: bump, bumpScale: 2.2,   // 仿古面凹凸更强
+        roughness: 0.85, metalness: 0,
+        envMapIntensity: 0.35,
+      })
+    }
+    case 'tile800beige': {
+      const tex = proceduralFloorTexture('tile800beige'); tex.anisotropy = maxAniso
+      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      return new THREE.MeshPhysicalMaterial({
+        color, map: tex, bumpMap: bump, bumpScale: 1.1,
+        roughness: 0.22, metalness: 0,
+        clearcoat: 0.65, clearcoatRoughness: 0.18,
+        envMapIntensity: 0.8,
+      })
+    }
+    case 'tile800coffee': {
+      const tex = proceduralFloorTexture('tile800coffee'); tex.anisotropy = maxAniso
+      const bump = proceduralBumpTexture('tile', 256); bump.repeat.copy(tex.repeat)
+      return new THREE.MeshPhysicalMaterial({
+        color, map: tex, bumpMap: bump, bumpScale: 1.4,
+        roughness: 0.35, metalness: 0,
+        clearcoat: 0.5, clearcoatRoughness: 0.25,
+        envMapIntensity: 0.7,
+      })
+    }
     case 'terrazzo': {
       const tex = proceduralFloorTexture('terrazzo'); tex.anisotropy = maxAniso
       const bump = proceduralBumpTexture('terrazzo', 512); bump.repeat.copy(tex.repeat)
