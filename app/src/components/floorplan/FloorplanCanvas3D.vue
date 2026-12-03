@@ -2990,6 +2990,17 @@ const HANDMADE_MODEL_PALETTES = {
   pendant_lamp: { metal: '#8b8b86', shade: '#d6bd8a', emitter: '#fff3d0' },
   wall_clock: { wood: '#8a6b4b', ceramic: '#f2efe7', dark: '#2f2b26' },
   aquarium: { wood: '#6f5843', glass: '#a9c2c6', soil: '#514637', water: '#9dc6cc', leaf: '#64815f', emitter: '#fff3d0' },
+  // ---- 家电：白色机身 + 冷调金属件（区别于木质家具的暖配色）----
+  air_conditioner: { primary: '#eef0f1', front: '#f5f6f7', ceramic: '#eef0f1', metal: '#9aa0a4', trim: '#c9cdd0', dark: '#3a3d40', screen: '#7ec8d8' },
+  electric_fan: { metal: '#8d9296', ceramic: '#d8d9d7', dark: '#2c2f31', accent: '#4b5052' },
+  air_purifier: { ceramic: '#f2f3f2', dark: '#2e3234', screen: '#7ec8d8' },
+  humidifier: { ceramic: '#eef0f1', glass: '#a9ccd2', dark: '#333739', water: '#a9cfd4' },
+  clothes_dryer: { primary: '#e7e8e5', front: '#f2f3f0', ceramic: '#e7e8e5', metal: '#898d8c', dark: '#2f3335', screen: '#63aeba', accent: '#c9884e' },
+  water_heater: { ceramic: '#eef0f1', metal: '#9aa0a4', dark: '#3a3d3f', accent: '#c96a3f' },
+  water_purifier: { ceramic: '#f0f1ef', glass: '#a9cdd2', dark: '#33373a', metal: '#8d9296', screen: '#7ec8d8' },
+  electric_kettle: { metal: '#b8bcc0', dark: '#2c2f31', accent: '#c96a3f' },
+  rice_cooker: { ceramic: '#ece9e2', metal: '#b0b4b6', dark: '#2c2f31' },
+  coffee_machine: { dark: '#23262a', front: '#3a3f42', glass: '#8fb9c2', metal: '#c2c6c9', ceramic: '#efeee9', accent: '#c9884e', screen: '#7ec8d8' },
 }
 const HANDMADE_DEFAULT_TEXTURES = {
   sofa: 'fabric', coffee_table: 'wood', tv_stand: 'wood', bed: 'fabric',
@@ -3014,6 +3025,10 @@ const HANDMADE_DEFAULT_TEXTURES = {
   laundry_basket: 'linen', towel_ladder: 'wood', standing_desk: 'metal',
   printer_cabinet: 'wood', floor_vase: 'ceramic', pendant_lamp: 'brass',
   wall_clock: 'wood', aquarium: 'wood',
+  air_conditioner: 'acrylic', electric_fan: 'metal', air_purifier: 'acrylic',
+  humidifier: 'acrylic', clothes_dryer: 'metal', water_heater: 'metal',
+  water_purifier: 'metal', electric_kettle: 'metal', rice_cooker: 'ceramic',
+  coffee_machine: 'metal',
 }
 // 高金属度纹理预设：选中后自动提升 metalness 与反射强度，呈现金属质感
 const METAL_TEXTURE_PRESETS = ['metal', 'stainless', 'chrome', 'brass', 'gold', 'copper', 'blackmetal']
@@ -3093,6 +3108,11 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
         options.sheenRoughness = 0.38
         options.sheenColor = color.clone().multiplyScalar(1.15)
       }
+      // 金属件/金属纹理：清漆层提升镜面反射层次
+      if (role === 'metal' || metalTexture) {
+        options.clearcoat = role === 'metal' ? 0.25 : 0.18
+        options.clearcoatRoughness = 0.3
+      }
       if (role === 'screen' || role === 'emitter') {
         options.color = new THREE.Color(colorHex)
         options.emissive = new THREE.Color(colorHex)
@@ -3104,7 +3124,7 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
         options.sheenRoughness = texture === 'velvet' ? 0.38 : 0.86
         options.sheenColor = color.clone().multiplyScalar(1.12)
       }
-      if (role === 'wood' || role === 'top' || role === 'front') {
+      if ((role === 'wood' || role === 'top' || role === 'front') && !metalTexture) {
         options.clearcoat = texture === 'wood' ? 0.18 : 0.04
         options.clearcoatRoughness = 0.42
       }
