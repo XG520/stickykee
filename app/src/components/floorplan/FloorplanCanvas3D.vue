@@ -1579,7 +1579,10 @@ function applyLighting() {
     ambientLight = new THREE.AmbientLight(0xffffff, 1)
     scene.add(ambientLight)
   }
-  ambientLight.intensity = L.ambient != null ? L.ambient : 1.0
+  // C4D 风格：AmbientLight 只做最低限度的死黑兜底（0.25），
+  // 不再"整体洗白"暗部 → 材质颜色更纯净、明暗层次由主光+半球光+IBL 决定。
+  ambientLight.intensity = L.ambient != null ? L.ambient : 0.25
+  // 环境光色只影响环境光（模拟天光/环境色温），不再染色主光。
   ambientLight.color.set(L.color || '#ffffff')
 
   // 半球光：天光（冷白）+ 地光（暖棕），模拟房间自然反射
@@ -1587,9 +1590,11 @@ function applyLighting() {
     hemiLight = new THREE.HemisphereLight(0xfff4e0, 0x5a4a38, 1)
     scene.add(hemiLight)
   }
+  // 半球光的天光色跟随环境光色（环境色温），地光保持暖棕不动。
   hemiLight.color.set(L.color || '#fff4e0')
-  hemiLight.groundColor.set(L.color || '#5a4a38').lerp(new THREE.Color('#302b2a'), 0.68)
-  hemiLight.intensity = 0.08 + environment * 0.28
+  hemiLight.groundColor.set('#5a4a38').lerp(new THREE.Color('#302b2a'), 0.68)
+  // C4D 风格：半球光承担更多"环境反弹"角色（0.15 + 环境项），替代被调低的 AmbientLight
+  hemiLight.intensity = 0.15 + environment * 0.32
 
   if (!dirLight) {
     dirLight = new THREE.DirectionalLight(0xffffff, 1)
@@ -1610,8 +1615,15 @@ function applyLighting() {
   const horizontal = Math.cos(elevation) * lightDistance
   dirLight.position.set(Math.sin(azimuth) * horizontal, Math.sin(elevation) * lightDistance, Math.cos(azimuth) * horizontal)
   dirLight.target.position.set(0, 0, 0)
-  dirLight.intensity = L.dir != null ? L.dir : 3.4
-  dirLight.color.set(L.color || '#ffffff')
+  // C4D 风格：主光从 3.4 降到 2.2，高光更柔和、亮部不易过曝；
+  // 亮度补偿交给半球光（天光/地光）+ IBL 环境反射，不再靠主光硬打。
+  dirLight.intensity = L.dir != null ? L.dir : 2.2
+  // 主光：70% 纯白 + 30% 环境光色混合。
+  // 既保留白天/黄昏/夜晚的氛围（暖色主光=阳光偏暖），
+  // 又不让材质被严重染色（避免大理石/木纹本色偏色）。
+  const mainLightColor = new THREE.Color('#ffffff')
+  if (L.color) mainLightColor.lerp(new THREE.Color(L.color), 0.3)
+  dirLight.color.copy(mainLightColor)
   dirLight.castShadow = L.shadow !== false
 }
 
