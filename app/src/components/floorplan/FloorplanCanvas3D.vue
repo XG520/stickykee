@@ -1369,6 +1369,19 @@ async function init() {
     motionClock += delta
     updateFurnitureMotion(motionClock)
     controls.update()
+    // 编辑网格跟随视口中心并按网格间距对齐，平移视角时不会露出固定画布边框。
+    if (props.editMode && controls?.target && archGroup) {
+      const editGrid = archGroup.children.find((o) => o.userData.floorplanEditGrid)
+      if (editGrid) {
+        const step = Number(editGrid.userData.floorplanGridStep) || 20
+        const x = Math.round(controls.target.x / step) * step
+        const z = Math.round(controls.target.z / step) * step
+        if (editGrid.position.x !== x || editGrid.position.z !== z) {
+          editGrid.position.x = x
+          editGrid.position.z = z
+        }
+      }
+    }
     renderer.render(scene, camera)
     labelRenderer.render(scene, camera)
     raf = requestAnimationFrame(loop)
@@ -1627,8 +1640,7 @@ function snapCandidates(skipKind = '', skipObj = null) {
 
 // 绘制落点吸附：端点 > 角度（15° 步进）> 网格
 function snapDraftPoint(p, last) {
-  const cw = props.canvas.w, ch = props.canvas.h
-  const x = clampValue(p.x, 0, cw), y = clampValue(p.y, 0, ch)
+  const x = p.x, y = p.y
   const grid = activeGrid()
   // 1) 端点吸附（含首点闭合与已有几何顶点）
   if (snapOn('endpoint')) {
@@ -1653,15 +1665,15 @@ function snapDraftPoint(p, last) {
       if (diff <= (7 * Math.PI) / 180) {
         const snapLen = grid > 0 ? Math.max(grid, Math.round(len / grid) * grid) : len
         return {
-          x: clampValue(last[0] + Math.cos(snapped) * snapLen, 0, cw),
-          y: clampValue(last[1] + Math.sin(snapped) * snapLen, 0, ch),
+          x: last[0] + Math.cos(snapped) * snapLen,
+          y: last[1] + Math.sin(snapped) * snapLen,
           snap: '角度',
         }
       }
     }
   }
   // 3) 网格吸附
-  if (grid > 0) return { x: clampValue(snapValue(x, grid), 0, cw), y: clampValue(snapValue(y, grid), 0, ch), snap: '网格' }
+  if (grid > 0) return { x: snapValue(x, grid), y: snapValue(y, grid), snap: '网格' }
   return { x, y, snap: '' }
 }
 
@@ -1678,18 +1690,6 @@ function snapDragDelta(origin, kind, obj, dx, dy) {
     }
   }
   return best ? [dx + best.ex, dy + best.ey] : [dx, dy]
-}
-
-// 整体拖动时限制位移量，而不是逐点裁到画布边界，避免多边形靠边后被压扁。
-function clampShapeDelta(origin, dx, dy, cw, ch) {
-  if (!origin.length) return [0, 0]
-  const xs = origin.map((q) => q[0]), ys = origin.map((q) => q[1])
-  const minX = Math.min(...xs), maxX = Math.max(...xs)
-  const minY = Math.min(...ys), maxY = Math.max(...ys)
-  const clampAxis = (delta, min, max, size) => max - min <= size
-    ? clampValue(delta, -min, size - max)
-    : delta
-  return [clampAxis(dx, minX, maxX, cw), clampAxis(dy, minY, maxY, ch)]
 }
 
 function planPoint(clientX, clientY) {
@@ -1882,13 +1882,11 @@ function onEditPointerMove(e) {
   if (!p) return
   e.preventDefault()
   const grid = activeGrid()
-  const cw = props.canvas.w, ch = props.canvas.h
   const d = editDrag
   if (d.kind === 'furniture') {
     const fu = d.fu
-    const hw = (fu.w || 60) / 2, hd = (fu.d || 60) / 2
-    const nx = clampValue(snapValue(p.x - d.offX, grid), hw, Math.max(hw, cw - hw))
-    const ny = clampValue(snapValue(p.y - d.offY, grid), hd, Math.max(hd, ch - hd))
+    const nx = snapValue(p.x - d.offX, grid)
+    const ny = snapValue(p.y - d.offY, grid)
     if (nx !== fu.x || ny !== fu.y) markMoved(d)
     fu.x = nx
     fu.y = ny
@@ -1903,8 +1901,8 @@ function onEditPointerMove(e) {
     const rawX = d.axis === 'x' ? p.x - d.startX : 0
     const rawY = d.axis === 'z' ? p.y - d.startY : 0
     const obj = d.target.obj
-    const nx = clampValue(snapValue(d.x0 + rawX, grid), 0, cw)
-    const ny = clampValue(snapValue(d.y0 + rawY, grid), 0, ch)
+    const nx = snapValue(d.x0 + rawX, grid)
+    const ny = snapValue(d.y0 + rawY, grid)
     if (nx !== obj.x || ny !== obj.y) markMoved(d)
     obj.x = nx
     obj.y = ny
@@ -1925,8 +1923,8 @@ function onEditPointerMove(e) {
     const sp = toScene(d.fu.x, d.fu.y)
     showHud(`旋转 ${Math.round(d.fu.rotation)}°`, sp.x, 0, sp.z)
   } else if (d.kind === 'light') {
-    const nx = clampValue(snapValue(p.x - d.offX, grid), 0, cw)
-    const ny = clampValue(snapValue(p.y - d.offY, grid), 0, ch)
+    const nx = snapValue(p.x - d.offX, grid)
+    const ny = snapValue(p.y - d.offY, grid)
     if (nx !== d.light.x || ny !== d.light.y) markMoved(d)
     d.light.x = nx
     d.light.y = ny
@@ -1940,8 +1938,8 @@ function onEditPointerMove(e) {
     const sp = toScene(nx, ny)
     showHud(`X ${Math.round(nx)} · Y ${Math.round(ny)} cm`, sp.x, 0, sp.z)
   } else if (d.kind === 'device') {
-    const nx = clampValue(snapValue(p.x - d.offX, grid), 0, cw)
-    const ny = clampValue(snapValue(p.y - d.offY, grid), 0, ch)
+    const nx = snapValue(p.x - d.offX, grid)
+    const ny = snapValue(p.y - d.offY, grid)
     if (nx !== d.dev.x || ny !== d.dev.y) markMoved(d)
     d.dev.x = nx
     d.dev.y = ny
@@ -1957,7 +1955,7 @@ function onEditPointerMove(e) {
     const rawDx = p.x - d.startX, rawDy = p.y - d.startY
     // 先按网格取整，再尝试把顶点吸附到其他墙/房间/地板的端点上
     const [snapDx, snapDy] = snapDragDelta(d.origin, d.kind, d.obj, snapValue(rawDx, grid), snapValue(rawDy, grid))
-    const [dx, dy] = clampShapeDelta(d.origin, snapDx, snapDy, cw, ch)
+    const [dx, dy] = [snapDx, snapDy]
     if (dx || dy) markMoved(d)
     d.obj[d.key] = d.origin.map((q) => [q[0] + dx, q[1] + dy])
     updateSelectionDims()
@@ -3108,11 +3106,13 @@ async function buildArchitecture() {
   }
 
   if (props.editMode) {
-    // 网格参考线：按画布网格吸附间隔（props.canvas.grid）细分
-    const gridSize = Math.max(props.canvas.w, props.canvas.h) * 1.2
+    // 大尺寸网格并随视口移动，提供近似无限画布的编辑空间。
+    const gridSize = Math.max(10000, Math.max(props.canvas.w, props.canvas.h) * 4)
     const gridStep = Number(props.canvas.grid) || 50
-    const gridHelper = new THREE.GridHelper(gridSize, Math.ceil(gridSize / gridStep), 0x5a6a7a, 0x3a4248)
+    const gridSegments = Math.max(1, Math.min(10000, Math.ceil(gridSize / gridStep)))
+    const gridHelper = new THREE.GridHelper(gridSize, gridSegments, 0x5a6a7a, 0x3a4248)
     gridHelper.userData.floorplanEditGrid = true
+    gridHelper.userData.floorplanGridStep = gridStep
     gridHelper.position.set(0, 0.2, 0)   // 略高于地面基准，避免与 y=0 的几何重叠
     gridHelper.material.transparent = true
     gridHelper.material.opacity = 0.6

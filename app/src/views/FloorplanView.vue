@@ -1411,8 +1411,8 @@ function onPaletteUp(e) {
   const p = canvas3d.value.clientToPlan(e.clientX, e.clientY)
   if (!p) return
   const grid = doc.canvas.grid || 20
-  const x = clamp(snap(p.x, grid), 20, doc.canvas.w - 20)
-  const y = clamp(snap(p.y, grid), 20, doc.canvas.h - 20)
+  const x = snap(p.x, grid)
+  const y = snap(p.y, grid)
   // 同一设备不重复放置
   const devId = drag.reg.device && drag.reg.device.id ? String(drag.reg.device.id) : ''
   if (devId && floor.value.devices.some((d) => d.deviceId === devId)) {
@@ -1672,8 +1672,8 @@ function onFurniturePaletteUp(e) {
   const p = canvas3d.value.clientToPlan(e.clientX, e.clientY)
   if (!p) return
   const grid = doc.canvas.grid || 20
-  const x = clamp(snap(p.x, grid), 20, doc.canvas.w - 20)
-  const y = clamp(snap(p.y, grid), 20, doc.canvas.h - 20)
+  const x = snap(p.x, grid)
+  const y = snap(p.y, grid)
   const fu = furnitureFromCatalog(drag.item, x, y)
   clearSelection()
   floor.value.furniture.push(fu)
@@ -1830,8 +1830,8 @@ function duplicateSelection() {
     const light = selectedLight.value
     const clone = JSON.parse(JSON.stringify(light))
     clone.id = uid('light')
-    clone.x = clamp(light.x + 28, 18, doc.canvas.w - 18)
-    clone.y = clamp(light.y + 28, 18, doc.canvas.h - 18)
+    clone.x = light.x + 28
+    clone.y = light.y + 28
     pushHistory()
     floor.value.lights.push(clone)
     clearSelection()
@@ -1842,8 +1842,8 @@ function duplicateSelection() {
     const fu = selectedFurniture.value
     const clone = JSON.parse(JSON.stringify(fu))
     clone.id = uid('fu')
-    clone.x = clamp(fu.x + 28, 0, doc.canvas.w)
-    clone.y = clamp(fu.y + 28, 0, doc.canvas.h)
+    clone.x = fu.x + 28
+    clone.y = fu.y + 28
     pushHistory()
     floor.value.furniture.push(clone)
     clearSelection()
@@ -1853,7 +1853,7 @@ function duplicateSelection() {
   if (selectedWall.value) {
     const w = selectedWall.value
     pushHistory()
-    const clone = { id: uid('w'), pts: w.pts.map((p) => [clamp(p[0] + 28, 0, doc.canvas.w), clamp(p[1] + 28, 0, doc.canvas.h)]), h: w.h, t: w.t }
+    const clone = { id: uid('w'), pts: w.pts.map((p) => [p[0] + 28, p[1] + 28]), h: w.h, t: w.t }
     floor.value.walls.push(clone)
     clearSelection()
     selectedWallId.value = clone.id
@@ -1916,8 +1916,8 @@ function duplicateMulti() {
   const cloneAt = (o, type) => {
     const c = JSON.parse(JSON.stringify(o))
     c.id = uid(type)
-    c.x = clamp(o.x + 28, 0, doc.canvas.w)
-    c.y = clamp(o.y + 28, 0, doc.canvas.h)
+    c.x = o.x + 28
+    c.y = o.y + 28
     return c
   }
   for (const d of floor.value.devices.filter((x) => keys.has(`device:${x.id}`))) {
@@ -1928,11 +1928,10 @@ function duplicateMulti() {
   }
   for (const light of floor.value.lights.filter((x) => keys.has(`light:${x.id}`))) {
     const c = cloneAt(light, 'light')
-    c.x = clamp(c.x, 18, doc.canvas.w - 18); c.y = clamp(c.y, 18, doc.canvas.h - 18)
     floor.value.lights.push(c); nk.push(`light:${c.id}`)
   }
   for (const w of floor.value.walls.filter((x) => keys.has(`wall:${x.id}`))) {
-    const c = { id: uid('w'), pts: w.pts.map((p) => [clamp(p[0] + 28, 0, doc.canvas.w), clamp(p[1] + 28, 0, doc.canvas.h)]), h: w.h, t: w.t }
+    const c = { id: uid('w'), pts: w.pts.map((p) => [p[0] + 28, p[1] + 28]), h: w.h, t: w.t }
     floor.value.walls.push(c); nk.push(`wall:${c.id}`)
   }
   multiKeys.value = nk
@@ -1968,18 +1967,9 @@ function ctxFitView() { closeContextMenu(); canvas3d.value?.zoomToFit?.() }
 function ctxUndo() { closeContextMenu(); undo() }
 function ctxRedo() { closeContextMenu(); redo() }
 
-// 方向键微调选中对象（默认 1cm，Shift 10cm）；墙/房间/地板整体平移顶点
-function constrainPolygonDelta(pts, dx, dy, width, height) {
-  if (!pts.length) return [0, 0]
-  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
-  const minX = Math.min(...xs), maxX = Math.max(...xs)
-  const minY = Math.min(...ys), maxY = Math.max(...ys)
-  const fit = (delta, min, max, size) => max - min <= size ? clamp(delta, -min, size - max) : delta
-  return [fit(dx, minX, maxX, width), fit(dy, minY, maxY, height)]
-}
+// 方向键微调选中对象（默认 1cm，Shift 10cm）；场景坐标不受画布尺寸限制
 function nudgeSelection(dx, dy) {
   const f = floor.value
-  const cw = doc.canvas.w, ch = doc.canvas.h
   let target = null
   if (selectedFurniture.value) target = { obj: selectedFurniture.value }
   else if (selectedLight.value) target = { obj: selectedLight.value }
@@ -1992,13 +1982,12 @@ function nudgeSelection(dx, dy) {
   if (!target) return
   pushHistory()
   if (!target.ptsKey) {
-    target.obj.x = clamp(target.obj.x + dx, 0, cw)
-    target.obj.y = clamp(target.obj.y + dy, 0, ch)
+    target.obj.x += dx
+    target.obj.y += dy
     return
   }
   const pts = target.obj[target.ptsKey] || []
-  const [moveX, moveY] = constrainPolygonDelta(pts, dx, dy, cw, ch)
-  target.obj[target.ptsKey] = pts.map((q) => [q[0] + moveX, q[1] + moveY])
+  target.obj[target.ptsKey] = pts.map((q) => [q[0] + dx, q[1] + dy])
 }
 
 // ================= 全局键盘快捷键 =================
