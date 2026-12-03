@@ -1680,6 +1680,18 @@ function snapDragDelta(origin, kind, obj, dx, dy) {
   return best ? [dx + best.ex, dy + best.ey] : [dx, dy]
 }
 
+// 整体拖动时限制位移量，而不是逐点裁到画布边界，避免多边形靠边后被压扁。
+function clampShapeDelta(origin, dx, dy, cw, ch) {
+  if (!origin.length) return [0, 0]
+  const xs = origin.map((q) => q[0]), ys = origin.map((q) => q[1])
+  const minX = Math.min(...xs), maxX = Math.max(...xs)
+  const minY = Math.min(...ys), maxY = Math.max(...ys)
+  const clampAxis = (delta, min, max, size) => max - min <= size
+    ? clampValue(delta, -min, size - max)
+    : delta
+  return [clampAxis(dx, minX, maxX, cw), clampAxis(dy, minY, maxY, ch)]
+}
+
 function planPoint(clientX, clientY) {
   if (!renderer || !camera || !THREE || !floorPlane) return null
   const rect = renderer.domElement.getBoundingClientRect()
@@ -1944,9 +1956,10 @@ function onEditPointerMove(e) {
   } else if (d.kind === 'wall' || d.kind === 'room' || d.kind === 'floor') {
     const rawDx = p.x - d.startX, rawDy = p.y - d.startY
     // 先按网格取整，再尝试把顶点吸附到其他墙/房间/地板的端点上
-    const [dx, dy] = snapDragDelta(d.origin, d.kind, d.obj, snapValue(rawDx, grid), snapValue(rawDy, grid))
+    const [snapDx, snapDy] = snapDragDelta(d.origin, d.kind, d.obj, snapValue(rawDx, grid), snapValue(rawDy, grid))
+    const [dx, dy] = clampShapeDelta(d.origin, snapDx, snapDy, cw, ch)
     if (dx || dy) markMoved(d)
-    d.obj[d.key] = d.origin.map((q) => [clampValue(q[0] + dx, 0, cw), clampValue(q[1] + dy, 0, ch)])
+    d.obj[d.key] = d.origin.map((q) => [q[0] + dx, q[1] + dy])
     updateSelectionDims()
     const c = d.origin.length
       ? [d.origin.reduce((s, q) => s + q[0], 0) / d.origin.length, d.origin.reduce((s, q) => s + q[1], 0) / d.origin.length]
@@ -3077,12 +3090,18 @@ async function buildArchitecture() {
   const fp = f.floorPoly && f.floorPoly.length >= 3
     ? f.floorPoly
     : [[0, 0], [props.canvas.w, 0], [props.canvas.w, props.canvas.h], [0, props.canvas.h]]
-  if (fp.length >= 3) {
+  if (f.floorEnabled !== false && fp.length >= 3) {
     const groundMat = makeFloorMaterial(f.floorTexture || 'wood', f.floorColor)
     const shape = new THREE.Shape(fp.map((p) => new THREE.Vector2(p[0] - props.canvas.w / 2, -(p[1] - props.canvas.h / 2))))
-    const groundGeo = new THREE.ShapeGeometry(shape)
+    const rawThickness = Number(f.floorThickness)
+    const thickness = Number.isFinite(rawThickness) ? Math.max(0.1, Math.min(100, rawThickness)) : 10
+    const groundGeo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 1 })
+    // 地面顶面保持在 y=0，厚度向下延伸，墙体和室内标高不受影响。
+    groundGeo.translate(0, 0, -thickness)
     scaleShapeUV(groundGeo, FLOOR_TEX_UNIT)
-    const ground = new THREE.Mesh(groundGeo, groundMat)
+    const edgeColor = new THREE.Color(f.floorColor || '#b1a690').multiplyScalar(0.72)
+    const edgeMat = new THREE.MeshStandardMaterial({ color: edgeColor, roughness: 0.78, metalness: 0, envMapIntensity: 0.4 })
+    const ground = new THREE.Mesh(groundGeo, [groundMat, edgeMat])
     ground.rotation.x = -Math.PI / 2
     ground.receiveShadow = true
     archGroup.add(ground)
@@ -3464,7 +3483,7 @@ onMounted(async () => {
 watch(() => [props.floor.id, props.items.length], () => { if (scene) buildScene() })
 
 // 墙体 / 门窗洞口 / 房间 / 地板（形状/颜色/材质）变化 → 防抖只重建架构层（编辑态 3D 实时预览）
-watch(() => [props.floor.walls, props.floor.openings, props.floor.rooms, props.floor.floorPoly, props.floor.floorColor, props.floor.floorTexture, props.floor.wallColor, props.floor.wallTexture, props.floor.wallOpacity], scheduleArchRebuild, { deep: true })
+watch(() => [props.floor.walls, props.floor.openings, props.floor.rooms, props.floor.floorPoly, props.floor.floorEnabled, props.floor.floorThickness, props.floor.floorColor, props.floor.floorTexture, props.floor.wallColor, props.floor.wallTexture, props.floor.wallOpacity], scheduleArchRebuild, { deep: true })
 
 // 背景底图（图片/透明度）变化 → 重建架构层，纹理走缓存不重新 decode
 watch(() => props.floor.bg, scheduleArchRebuild, { deep: true })

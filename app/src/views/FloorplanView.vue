@@ -551,12 +551,22 @@
                 <input v-model="floor.floorColor" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="地板颜色" />
                 <UiSelect v-model="floor.floorTexture" :options="floorTextureOptions" class="flex-1 min-w-0" aria-label="地板纹理" />
               </div>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">厚度</span>
+                <input v-model.number.lazy="floor.floorThickness" type="number" min="0.1" max="100" step="0.1"
+                  class="w-20 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="地板厚度，单位厘米" @change="normalizeFloorThickness" />
+                <span class="text-[10px] text-faint">cm，向下延伸</span>
+              </label>
               <div class="flex items-center gap-1 pl-[3.25rem]">
-                <button type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-[11px] font-body text-muted hover:text-primary hover:border-primary/40 transition-colors" title="重新绘制地板轮廓" @click="tool = 'floor'">
-                  <span class="material-symbols-outlined text-sm" aria-hidden="true">draw</span>重画地面
+                <button type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-[11px] font-body text-muted hover:text-primary hover:border-primary/40 transition-colors" :title="floor.floorEnabled === false ? '绘制地板轮廓' : '重新绘制地板轮廓'" @click="tool = 'floor'">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">draw</span>{{ floor.floorPoly ? '重画轮廓' : '绘制轮廓' }}
                 </button>
-                <button v-if="floor.floorPoly" type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-[11px] font-body text-muted hover:text-error hover:border-error/40 transition-colors" title="删除地板" @click="floor.floorPoly = null; selectedFloorId = ''">
-                  <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>删除
+                <button v-if="floor.floorEnabled !== false" type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-[11px] font-body text-muted hover:text-error hover:border-error/40 transition-colors" title="删除地板" @click="deleteFloor">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>删除地板
+                </button>
+                <button v-else type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-alt text-[11px] font-body text-muted hover:text-primary hover:border-primary/40 transition-colors" title="恢复整个画布地板" @click="restoreFloor">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">restore</span>恢复地板
                 </button>
               </div>
               <div v-if="floor.floorPoly && floor.floorPoly.length >= 3" class="flex items-center gap-1.5 text-[11px] font-body text-muted pt-1">
@@ -1339,9 +1349,30 @@ function onFloorDone(poly) {
   pushHistory()
   clearSelection()
   floor.value.floorPoly = poly
+  floor.value.floorEnabled = true
   selectedFloorId.value = floor.value.id
   tool.value = ''
-  toast('地板轮廓已设置，可在编辑栏调整材质')
+  toast('地板轮廓已设置，可调整材质与厚度')
+}
+function deleteFloor() {
+  if (floor.value.floorEnabled === false) return
+  pushHistory()
+  floor.value.floorEnabled = false
+  floor.value.floorPoly = null
+  selectedFloorId.value = ''
+  tool.value = ''
+  toast('地板已删除，可撤销或重新绘制')
+}
+function normalizeFloorThickness() {
+  const value = Number(floor.value.floorThickness)
+  floor.value.floorThickness = clamp(Number.isFinite(value) ? value : 10, 0.1, 100)
+}
+function restoreFloor() {
+  if (floor.value.floorEnabled !== false) return
+  pushHistory()
+  floor.value.floorEnabled = true
+  selectedFloorId.value = ''
+  toast('已恢复整块地板')
 }
 function onOpeningPlace({ wallId, offset, kind }) {
   const spec = OPENING_CHOICES.find((o) => o.kind === kind) || { kind, name: '门', width: 90, height: 200 }
@@ -1705,10 +1736,7 @@ function deleteSelectedRoom() {
 }
 // 删除自定义地板轮廓
 function deleteSelectedFloorShape() {
-  if (!floor.value.floorPoly) { selectedFloorId.value = ''; return }
-  pushHistory()
-  floor.value.floorPoly = null
-  selectedFloorId.value = ''
+  deleteFloor()
 }
 
 // 从已画墙自动生成房间轮廓：提取所有墙段端点，计算凸包作为房间多边形
@@ -1873,7 +1901,10 @@ function deleteMulti() {
   })
   floor.value.openings = floor.value.openings.filter((o) => !deadWalls.has(o.wallId))
   floor.value.rooms = floor.value.rooms.filter((r) => !keys.has(`room:${r.id}`))
-  if (keys.has(`floor:${floor.value.id}`)) floor.value.floorPoly = null
+  if (keys.has(`floor:${floor.value.id}`)) {
+    floor.value.floorPoly = null
+    floor.value.floorEnabled = false
+  }
   multiKeys.value = []
 }
 // 批量复制（设备/家具/墙），选中所有副本
@@ -1938,6 +1969,14 @@ function ctxUndo() { closeContextMenu(); undo() }
 function ctxRedo() { closeContextMenu(); redo() }
 
 // 方向键微调选中对象（默认 1cm，Shift 10cm）；墙/房间/地板整体平移顶点
+function constrainPolygonDelta(pts, dx, dy, width, height) {
+  if (!pts.length) return [0, 0]
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
+  const minX = Math.min(...xs), maxX = Math.max(...xs)
+  const minY = Math.min(...ys), maxY = Math.max(...ys)
+  const fit = (delta, min, max, size) => max - min <= size ? clamp(delta, -min, size - max) : delta
+  return [fit(dx, minX, maxX, width), fit(dy, minY, maxY, height)]
+}
 function nudgeSelection(dx, dy) {
   const f = floor.value
   const cw = doc.canvas.w, ch = doc.canvas.h
@@ -1958,7 +1997,8 @@ function nudgeSelection(dx, dy) {
     return
   }
   const pts = target.obj[target.ptsKey] || []
-  target.obj[target.ptsKey] = pts.map((q) => [clamp(q[0] + dx, 0, cw), clamp(q[1] + dy, 0, ch)])
+  const [moveX, moveY] = constrainPolygonDelta(pts, dx, dy, cw, ch)
+  target.obj[target.ptsKey] = pts.map((q) => [q[0] + moveX, q[1] + moveY])
 }
 
 // ================= 全局键盘快捷键 =================

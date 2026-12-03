@@ -65,7 +65,7 @@ export const LEGACY_FURNITURE_MODEL_CATALOG_IDS = Object.freeze({
 
 export function defaultFloor(name = '一层') {
   // IBL 环境光照提供环境填充，直射光只需塑造阴影立体感
-  return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lights: [], lighting: { ambient: 0.25, dir: 2.2, environment: 0.55, backgroundColor: '#cbc8be', color: '#ffffff', shadow: true, azimuth: 45, elevation: 55 }, floorPoly: null, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint', wallOpacity: 0.34 }
+  return { id: uid('f'), name, bg: { dataUrl: '', opacity: 0.6 }, walls: [], openings: [], furniture: [], rooms: [], devices: [], lights: [], lighting: { ambient: 0.25, dir: 2.2, environment: 0.55, backgroundColor: '#cbc8be', color: '#ffffff', shadow: true, azimuth: 45, elevation: 55 }, floorPoly: null, floorEnabled: true, floorThickness: 10, floorColor: '', floorTexture: 'wood', wallColor: '', wallTexture: 'paint', wallOpacity: 0.34 }
 }
 
 export function defaultDoc() {
@@ -100,6 +100,10 @@ export function parseDoc(raw) {
       f.wallOpacity = clamp(Number(f.wallOpacity), 0.08, 1)
       // 地板多边形：null = 用整个画布；数组 = 自定义形状
       if (f.floorPoly === undefined) f.floorPoly = null
+      if (f.floorEnabled == null) f.floorEnabled = true
+      else f.floorEnabled = f.floorEnabled !== false
+      if (f.floorThickness == null || !Number.isFinite(Number(f.floorThickness))) f.floorThickness = 10
+      f.floorThickness = clamp(Number(f.floorThickness), 0.1, 100)
       if (f.floorColor == null) f.floorColor = ''
       if (f.floorTexture == null) f.floorTexture = 'wood'
       else if (f.floorTexture === '') f.floorTexture = 'solid'
