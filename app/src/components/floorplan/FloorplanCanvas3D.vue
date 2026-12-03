@@ -1126,6 +1126,63 @@ function proceduralFurnitureTexture(preset) {
       }
       break
     }
+    case 'stainless': {
+      // 拉丝不锈钢：冷亮银底 + 横向渐变 + 细密竖向拉丝
+      const gS = ctx.createLinearGradient(0, 0, 256, 0)
+      gS.addColorStop(0, '#c7ccd2'); gS.addColorStop(0.5, '#e8ecef'); gS.addColorStop(1, '#c2c8cf')
+      ctx.fillStyle = gS; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 1400; i++) {
+        const g = Math.random() < 0.5 ? 255 : 90
+        ctx.fillStyle = `rgba(${g},${g},${g},${rnd(0.02, 0.07)})`
+        ctx.fillRect(rnd(0, 256), 0, rnd(0.4, 1.2), 256)
+      }
+      break
+    }
+    case 'copper': {
+      // 铜：暖铜底 + 冷暖渐变 + 横向细拉丝 + 氧化斑点
+      ctx.fillStyle = '#b0714a'; ctx.fillRect(0, 0, 256, 256)
+      const gC = ctx.createLinearGradient(0, 0, 0, 256)
+      gC.addColorStop(0, 'rgba(255,196,140,0.3)')
+      gC.addColorStop(0.55, 'rgba(120,58,28,0.22)')
+      gC.addColorStop(1, 'rgba(255,206,150,0.22)')
+      ctx.fillStyle = gC; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 900; i++) {
+        ctx.fillStyle = `rgba(255,226,180,${rnd(0.03, 0.1)})`
+        ctx.fillRect(0, rnd(0, 256), 256, rnd(0.4, 1.2))
+      }
+      for (let i = 0; i < 26; i++) {
+        ctx.fillStyle = `rgba(96,52,26,${rnd(0.06, 0.16)})`
+        ctx.beginPath(); ctx.arc(rnd(0, 256), rnd(0, 256), rnd(4, 16), 0, Math.PI * 2); ctx.fill()
+      }
+      break
+    }
+    case 'gold': {
+      // 金色：金底 + 高光渐变 + 细拉丝
+      const gG = ctx.createLinearGradient(0, 0, 256, 256)
+      gG.addColorStop(0, '#d9b25f'); gG.addColorStop(0.45, '#f0d489')
+      gG.addColorStop(0.7, '#c99b45'); gG.addColorStop(1, '#e8c878')
+      ctx.fillStyle = gG; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 1100; i++) {
+        const light = Math.random() < 0.6
+        ctx.fillStyle = light ? `rgba(255,244,200,${rnd(0.03, 0.12)})` : `rgba(150,108,40,${rnd(0.03, 0.1)})`
+        ctx.fillRect(rnd(0, 256), 0, rnd(0.4, 1.2), 256)
+      }
+      break
+    }
+    case 'blackmetal': {
+      // 哑光黑金属：炭黑底 + 细腻颗粒 + 微弱竖向拉丝
+      ctx.fillStyle = '#26282b'; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 3200; i++) {
+        const g = Math.random() < 0.5 ? 40 : 90
+        ctx.fillStyle = `rgba(${g},${g},${g},${rnd(0.03, 0.08)})`
+        ctx.fillRect(rnd(0, 256), rnd(0, 256), 1.6, 1.6)
+      }
+      for (let i = 0; i < 500; i++) {
+        ctx.fillStyle = `rgba(255,255,255,${rnd(0.01, 0.04)})`
+        ctx.fillRect(rnd(0, 256), 0, rnd(0.4, 1), 256)
+      }
+      break
+    }
     default:
       return null
   }
@@ -2958,6 +3015,8 @@ const HANDMADE_DEFAULT_TEXTURES = {
   printer_cabinet: 'wood', floor_vase: 'ceramic', pendant_lamp: 'brass',
   wall_clock: 'wood', aquarium: 'wood',
 }
+// 高金属度纹理预设：选中后自动提升 metalness 与反射强度，呈现金属质感
+const METAL_TEXTURE_PRESETS = ['metal', 'stainless', 'chrome', 'brass', 'gold', 'copper', 'blackmetal']
 const HANDMADE_COLORABLE_PARTS = new Set([
   'primary', 'front', 'top', 'wood', 'upholstery', 'cushion', 'linen',
   'mattress', 'accent', 'ceramic', 'back', 'leaf', 'shade', 'rug', 'emitter',
@@ -2995,13 +3054,15 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
         color.lerp(pickedColor, role === 'wood' || role === 'back' ? 0.42 : 0.78)
       }
       const textured = explicitTexture || (!HANDMADE_TEXTURELESS_PARTS.has(role) && role.indexOf('book') !== 0)
-      const defaultMetalness = role === 'metal' ? 0.78 : role === 'glass' ? 0.18 : 0.025
-      const defaultRoughness = role === 'metal' ? 0.34 : role === 'glass' ? 0.16
+      const metalTexture = METAL_TEXTURE_PRESETS.includes(texture)
+      const defaultMetalness = role === 'metal' ? 0.92 : role === 'glass' ? 0.18 : metalTexture ? 0.85 : 0.025
+      const defaultRoughness = role === 'metal' ? 0.22 : role === 'glass' ? 0.16
         : role === 'ceramic' ? 0.24 : role === 'upholstery' || role === 'cushion' || role === 'linen' ? 0.9
-          : texture === 'marble' ? 0.25 : texture === 'wood' ? 0.52 : 0.72
+          : texture === 'marble' ? 0.25 : texture === 'wood' ? 0.52 : metalTexture ? 0.3 : 0.72
       const metalness = role === 'metal' ? Math.max(defaultMetalness, fu.metalness || 0) : (fu.metalness !== 0.05 ? fu.metalness : defaultMetalness)
       const roughness = fu.roughness !== 0.7 ? fu.roughness : defaultRoughness
       const physical = role === 'upholstery' || role === 'cushion' || role === 'linen'
+        || role === 'metal' || metalTexture
         || texture === 'leather' || texture === 'marble' || texture === 'velvet' || texture === 'glass'
       const Ctor = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
       const options = {
@@ -3009,7 +3070,7 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
         map: textured ? map : null,
         bumpMap: textured ? bump : null,
         bumpScale: textured ? 0.18 : 0,
-        metalness, roughness, envMapIntensity: role === 'metal' ? 1 : 0.65,
+        metalness, roughness, envMapIntensity: role === 'metal' || metalTexture ? 1.2 : 0.65,
       }
       if (texture === 'glass') {
         options.transparent = true
@@ -3146,6 +3207,21 @@ function makeFurnitureTextureMaterial(texture, colorHex, metalness, roughness) {
       m = 0.05; r = 0.1; envInt = 1.25
       pbr = { clearcoat: 1, clearcoatRoughness: 0.06 }
       break
+    case 'stainless':
+      m = 0.95; r = 0.26; envInt = 1.2
+      pbr = { clearcoat: 0.25, clearcoatRoughness: 0.3 }
+      break
+    case 'copper':
+      m = 0.92; r = 0.32; envInt = 1.1
+      pbr = { clearcoat: 0.2, clearcoatRoughness: 0.3 }
+      break
+    case 'gold':
+      m = 0.95; r = 0.26; envInt = 1.3
+      pbr = { clearcoat: 0.3, clearcoatRoughness: 0.25 }
+      break
+    case 'blackmetal':
+      m = 0.85; r = 0.55; envInt = 0.85
+      break
   }
   const Ctor = pbr.clearcoat != null || pbr.sheen != null ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
   // 微凹凸：木纹/织物/拉丝/皮革等表面细节（bumpScale 按材质分级）
@@ -3155,6 +3231,7 @@ function makeFurnitureTextureMaterial(texture, colorHex, metalness, roughness) {
     glass: 0.05, ceramic: 0.14, velvet: 0.45, linen: 0.5, stone: 0.9, bamboo: 0.5,
     walnut: 0.55, oak: 0.5, terrazzo: 0.3, brick: 1.3, brass: 0.2, chrome: 0.08,
     wool: 0.6, suede: 0.5, cork: 0.8, acrylic: 0.06,
+    stainless: 0.25, copper: 0.25, gold: 0.2, blackmetal: 0.3,
   }[texture]
   const material = new Ctor({
     map,
