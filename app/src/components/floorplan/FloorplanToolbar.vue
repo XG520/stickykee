@@ -56,6 +56,28 @@
         >
           <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
         </button>
+
+        <!-- 导入 / 导出：整图导出为 JSON；导入整图或选区片段 -->
+        <button
+          class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-surface-alt text-xs font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          title="导出当前整图为 JSON 文件" @click="$emit('export-doc')"
+        >
+          <span class="material-symbols-outlined text-sm" aria-hidden="true">download</span>导出
+        </button>
+        <button
+          class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-surface-alt text-xs font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          title="从 JSON 文件导入整图或选中片段" @click="pickImport"
+        >
+          <span class="material-symbols-outlined text-sm" aria-hidden="true">upload</span>导入
+        </button>
+        <button
+          v-if="hasSelection"
+          class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-surface-alt text-xs font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          title="把选中的对象导出为片段（可再导入其它户型）" @click="$emit('export-selection')"
+        >
+          <span class="material-symbols-outlined text-sm" aria-hidden="true">move_selection_up</span>导出选区
+        </button>
+        <input ref="importInput" type="file" accept=".json,application/json" class="hidden" @change="onImportFile" aria-hidden="true" />
       </template>
     </template>
 
@@ -93,8 +115,18 @@ const props = defineProps({
   floorCount: { type: Number, default: 1 },
   canUndo: { type: Boolean, default: false },
   canRedo: { type: Boolean, default: false },
+  hasSelection: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:tool', 'toggle-edit', 'add-floor', 'del-floor', 'bg-upload', 'save', 'undo', 'redo'])
+const emit = defineEmits(['update:tool', 'toggle-edit', 'add-floor', 'del-floor', 'bg-upload', 'save', 'undo', 'redo', 'export-doc', 'import-doc', 'export-selection'])
+
+// ---- 导入：触发文件选择，读取到的文件交给父组件处理 ----
+const importInput = ref(null)
+function pickImport() { importInput.value && importInput.value.click() }
+function onImportFile(e) {
+  const file = e.target.files && e.target.files[0]
+  e.target.value = ''
+  if (file) emit('import-doc', file)
+}
 
 const tools = [
   { key: 'wall', label: '画墙', icon: 'draw', hint: '单击落点，回车或「完成」结束' },

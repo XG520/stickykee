@@ -420,6 +420,7 @@ export const TEXTURE_PRESETS = [
   { key: 'copper', name: '铜' },
   { key: 'gold', name: '金色' },
   { key: 'blackmetal', name: '哑光黑金属' },
+  { key: 'carpaint', name: '汽车漆面' },
   { key: 'marble', name: '大理石' },
   { key: 'leather', name: '皮革' },
   { key: 'rattan', name: '藤编' },
@@ -533,6 +534,106 @@ export function furnitureFromCatalog(item, x, y) {
     elev: Number(item.elev) || 0, parts: {},
     model: item.model || null,
   }
+}
+
+// ---- 户型图导入 / 导出（整图与选区两套） ----
+// 导出整图：画布设置 + 全部楼层（含家具/墙/房间/灯光等完整字段）。
+export function exportFloorplanDoc(doc) {
+  return {
+    kind: 'stickykee.floorplan',
+    version: 1,
+    exportedAt: Date.now(),
+    canvas: doc.canvas,
+    floors: doc.floors,
+  }
+}
+
+// 导出选区（小模型片段）：只导出当前楼层被选中的对象；
+// 相对坐标锚定到选区包围盒中心，导入时按锚点落位，避免位置跳变。
+// keys: ['furniture:<id>' | 'wall:<id>' | 'light:<id>' | 'room:<id>' | 'device:<id>']
+export function exportFloorplanSelection(floor, keys) {
+  const keySet = new Set(keys || [])
+  const pick = (list, prefix) => (list || []).filter((o) => keySet.has(`${prefix}:${o.id}`))
+  const furniture = pick(floor.furniture, 'furniture').map((o) => ({ ...o }))
+  const walls = pick(floor.walls, 'wall').map((o) => ({ ...o }))
+  const lights = pick(floor.lights, 'light').map((o) => ({ ...o }))
+  const devices = pick(floor.devices, 'device').map((o) => ({ ...o }))
+
+  // 计算包围盒中心作为锚点（画布坐标），用于导入时的相对偏移
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const f of furniture) { minX = Math.min(minX, f.x); maxX = Math.max(maxX, f.x); minY = Math.min(minY, f.y); maxY = Math.max(maxY, f.y) }
+  for (const l of lights) { minX = Math.min(minX, l.x); maxX = Math.max(maxX, l.x); minY = Math.min(minY, l.y); maxY = Math.max(maxY, l.y) }
+  for (const d of devices) { minX = Math.min(minX, d.x); maxX = Math.max(maxX, d.x); minY = Math.min(minY, d.y); maxY = Math.max(maxY, d.y) }
+  for (const w of walls) for (const p of (w.pts || [])) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]) }
+  const anchor = Number.isFinite(minX) ? { x: (minX + maxX) / 2, y: (minY + maxY) / 2 } : { x: 0, y: 0 }
+
+  return {
+    kind: 'stickykee.floorplan-selection',
+    version: 1,
+    exportedAt: Date.now(),
+    anchor,
+    floor: {
+      name: floor.name || '',
+      furniture, walls, lights, devices,
+    },
+  }
+}
+
+// 校验并解析导入的 JSON 文本；不合法返回 null。
+export function parseFloorplanImport(text) {
+  try {
+    const data = JSON.parse(text)
+    if (!data || typeof data !== 'object') return null
+    if (data.kind === 'stickykee.floorplan' && Array.isArray(data.floors)) return data
+    if (data.kind === 'stickykee.floorplan-selection' && data.floor && Array.isArray(data.floor.furniture)) return data
+    // 兼容：直接是旧的整图结构（有 floors 数组）
+    if (Array.isArray(data.floors) && data.canvas) return data
+    return null
+  } catch {
+    return null
+  }
+}
+
+// 将导入的选区对象按锚点偏移后落到目标楼层；为每个对象分配新 id，
+// 并把墙体关联的门窗洞口一并复制（保持墙面结构完整）。
+// target: 目标 floor 对象；pos: 落点画布坐标。
+export function importFloorplanSelection(floor, selection, pos) {
+  const deltaX = (pos?.x || 0) - (selection.anchor?.x || 0)
+  const deltaY = (pos?.y || 0) - (selection.anchor?.y || 0)
+  const placed = { furniture: [], walls: [], lights: [], devices: [] }
+
+  for (const fu of selection.floor.furniture || []) {
+    const c = JSON.parse(JSON.stringify(fu))
+    c.id = uid('fr'); c.x = (fu.x || 0) + deltaX; c.y = (fu.y || 0) + deltaY
+    floor.furniture.push(c); placed.furniture.push(c)
+  }
+  const wallIdMap = new Map()
+  for (const w of selection.floor.walls || []) {
+    const c = JSON.parse(JSON.stringify(w))
+    c.id = uid('w')
+    wallIdMap.set(w.id, c.id)
+    c.pts = (w.pts || []).map((p) => [p[0] + deltaX, p[1] + deltaY])
+    floor.walls.push(c); placed.walls.push(c)
+  }
+  // 连带洞口：按 wallId 重映射到新墙体
+  for (const o of (selection.floor.openings || [])) {
+    const newWallId = wallIdMap.get(o.wallId)
+    if (!newWallId) continue
+    const c = JSON.parse(JSON.stringify(o))
+    c.id = uid('o'); c.wallId = newWallId
+    floor.openings.push(c)
+  }
+  for (const l of selection.floor.lights || []) {
+    const c = JSON.parse(JSON.stringify(l))
+    c.id = uid('light'); c.x = (l.x || 0) + deltaX; c.y = (l.y || 0) + deltaY
+    floor.lights.push(c); placed.lights.push(c)
+  }
+  for (const d of selection.floor.devices || []) {
+    const c = JSON.parse(JSON.stringify(d))
+    c.id = uid('d'); c.x = (d.x || 0) + deltaX; c.y = (d.y || 0) + deltaY
+    floor.devices.push(c); placed.devices.push(c)
+  }
+  return placed
 }
 
 // ---- 墙体端点吸附（Sweet Home 3D 级别画墙辅助） ----

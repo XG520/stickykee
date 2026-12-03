@@ -1183,6 +1183,30 @@ function proceduralFurnitureTexture(preset) {
       }
       break
     }
+    case 'carpaint': {
+      // 汽车漆面：中性低饱和底漆（由材质 color 相乘染色，支持任意漆色）
+      // + 铝粉细粒 + 清漆斜向高光带
+      ctx.fillStyle = '#d9d7d3'; ctx.fillRect(0, 0, 256, 256)
+      const gP = ctx.createLinearGradient(0, 0, 0, 256)
+      gP.addColorStop(0, 'rgba(255,255,255,0.25)')
+      gP.addColorStop(0.5, 'rgba(40,40,40,0.16)')
+      gP.addColorStop(1, 'rgba(255,255,255,0.18)')
+      ctx.fillStyle = gP; ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 4200; i++) {
+        const light = Math.random() < 0.5
+        ctx.fillStyle = light ? `rgba(255,255,255,${rnd(0.05, 0.16)})` : `rgba(30,30,30,${rnd(0.05, 0.16)})`
+        ctx.fillRect(rnd(0, 256), rnd(0, 256), rnd(0.6, 1.6), rnd(0.6, 1.6))
+      }
+      for (let i = -256; i < 512; i += 90) {
+        const gs = ctx.createLinearGradient(i, 0, i + 90, 256)
+        gs.addColorStop(0, 'rgba(255,255,255,0)')
+        gs.addColorStop(0.5, `rgba(255,255,255,${rnd(0.05, 0.12)})`)
+        gs.addColorStop(1, 'rgba(255,255,255,0)')
+        ctx.fillStyle = gs
+        ctx.fillRect(i, 0, 90, 256)
+      }
+      break
+    }
     default:
       return null
   }
@@ -3032,6 +3056,8 @@ const HANDMADE_DEFAULT_TEXTURES = {
 }
 // 高金属度纹理预设：选中后自动提升 metalness 与反射强度，呈现金属质感
 const METAL_TEXTURE_PRESETS = ['metal', 'stainless', 'chrome', 'brass', 'gold', 'copper', 'blackmetal']
+// 漆面纹理预设：完整清漆层高光泽（汽车漆面效果）
+const PAINT_TEXTURE_PRESETS = ['carpaint']
 const HANDMADE_COLORABLE_PARTS = new Set([
   'primary', 'front', 'top', 'wood', 'upholstery', 'cushion', 'linen',
   'mattress', 'accent', 'ceramic', 'back', 'leaf', 'shade', 'rug', 'emitter',
@@ -3068,16 +3094,21 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
       if (!(ov && ov.color) && customColor && HANDMADE_COLORABLE_PARTS.has(role)) {
         color.lerp(pickedColor, role === 'wood' || role === 'back' ? 0.42 : 0.78)
       }
+      // 汽车漆面：用户漆色直接作为底漆主色，不与部位默认色混合（避免漆色发脏）
+      if (paintTexture && customColor) color.copy(pickedColor)
       const textured = explicitTexture || (!HANDMADE_TEXTURELESS_PARTS.has(role) && role.indexOf('book') !== 0)
       const metalTexture = METAL_TEXTURE_PRESETS.includes(texture)
-      const defaultMetalness = role === 'metal' ? 0.92 : role === 'glass' ? 0.18 : metalTexture ? 0.85 : 0.025
+      const paintTexture = PAINT_TEXTURE_PRESETS.includes(texture)
+      const defaultMetalness = role === 'metal' ? 0.92 : role === 'glass' ? 0.18
+        : metalTexture ? 0.85 : paintTexture ? 0.5 : 0.025
       const defaultRoughness = role === 'metal' ? 0.22 : role === 'glass' ? 0.16
         : role === 'ceramic' ? 0.24 : role === 'upholstery' || role === 'cushion' || role === 'linen' ? 0.9
-          : texture === 'marble' ? 0.25 : texture === 'wood' ? 0.52 : metalTexture ? 0.3 : 0.72
+          : texture === 'marble' ? 0.25 : texture === 'wood' ? 0.52
+            : metalTexture ? 0.3 : paintTexture ? 0.32 : 0.72
       const metalness = role === 'metal' ? Math.max(defaultMetalness, fu.metalness || 0) : (fu.metalness !== 0.05 ? fu.metalness : defaultMetalness)
       const roughness = fu.roughness !== 0.7 ? fu.roughness : defaultRoughness
       const physical = role === 'upholstery' || role === 'cushion' || role === 'linen'
-        || role === 'metal' || metalTexture
+        || role === 'metal' || metalTexture || paintTexture
         || texture === 'leather' || texture === 'marble' || texture === 'velvet' || texture === 'glass'
       const Ctor = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
       const options = {
@@ -3085,7 +3116,7 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
         map: textured ? map : null,
         bumpMap: textured ? bump : null,
         bumpScale: textured ? 0.18 : 0,
-        metalness, roughness, envMapIntensity: role === 'metal' || metalTexture ? 1.2 : 0.65,
+        metalness, roughness, envMapIntensity: role === 'metal' || metalTexture ? 1.2 : paintTexture ? 1.3 : 0.65,
       }
       if (texture === 'glass') {
         options.transparent = true
@@ -3112,6 +3143,10 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
       if (role === 'metal' || metalTexture) {
         options.clearcoat = role === 'metal' ? 0.25 : 0.18
         options.clearcoatRoughness = 0.3
+      } else if (paintTexture) {
+        // 汽车漆面：完整清漆层，高光泽镜面
+        options.clearcoat = 1
+        options.clearcoatRoughness = 0.06
       }
       if (role === 'screen' || role === 'emitter') {
         options.color = new THREE.Color(colorHex)
@@ -3124,7 +3159,7 @@ function applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides = {}) {
         options.sheenRoughness = texture === 'velvet' ? 0.38 : 0.86
         options.sheenColor = color.clone().multiplyScalar(1.12)
       }
-      if ((role === 'wood' || role === 'top' || role === 'front') && !metalTexture) {
+      if ((role === 'wood' || role === 'top' || role === 'front') && !metalTexture && !paintTexture) {
         options.clearcoat = texture === 'wood' ? 0.18 : 0.04
         options.clearcoatRoughness = 0.42
       }
@@ -3242,6 +3277,11 @@ function makeFurnitureTextureMaterial(texture, colorHex, metalness, roughness) {
     case 'blackmetal':
       m = 0.85; r = 0.55; envInt = 0.85
       break
+    case 'carpaint':
+      // 汽车漆面：底漆中金属度 + 完整清漆层高光泽
+      m = 0.55; r = 0.32; envInt = 1.3
+      pbr = { clearcoat: 1, clearcoatRoughness: 0.06 }
+      break
   }
   const Ctor = pbr.clearcoat != null || pbr.sheen != null ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial
   // 微凹凸：木纹/织物/拉丝/皮革等表面细节（bumpScale 按材质分级）
@@ -3251,7 +3291,7 @@ function makeFurnitureTextureMaterial(texture, colorHex, metalness, roughness) {
     glass: 0.05, ceramic: 0.14, velvet: 0.45, linen: 0.5, stone: 0.9, bamboo: 0.5,
     walnut: 0.55, oak: 0.5, terrazzo: 0.3, brick: 1.3, brass: 0.2, chrome: 0.08,
     wool: 0.6, suede: 0.5, cork: 0.8, acrylic: 0.06,
-    stainless: 0.25, copper: 0.25, gold: 0.2, blackmetal: 0.3,
+    stainless: 0.25, copper: 0.25, gold: 0.2, blackmetal: 0.3, carpaint: 0.12,
   }[texture]
   const material = new Ctor({
     map,
@@ -3632,7 +3672,11 @@ async function buildScene() {
 
   // 建筑结构（地面/房间/墙/门窗）
   await buildArchitecture()
-  if (gen !== buildToken) return
+  // gen 已过期：本代结果被丢弃，解除画布隐藏（由更新的代际负责重建内容）
+  if (gen !== buildToken) {
+    if (holder.value) holder.value.style.visibility = ''
+    return
+  }
   syncPlacedLights()
 
   // ---- 家具：目录开源 glTF 优先，保留自定义 OBJ/glTF 与手作几何回退 ----
@@ -3661,7 +3705,7 @@ async function buildScene() {
     const modelToLoad = hasCustomModel ? fu.model : (catalogAsset?.gltf ? catalogAsset : null)
     if (furnitureModelPath(modelToLoad)) {
       const raw = await loadFurnitureModel(modelToLoad).catch(() => null)
-      if (gen !== buildToken) { disposeObject(raw); return }
+      if (gen !== buildToken) { disposeObject(raw); if (holder.value) holder.value.style.visibility = ''; return }
       if (raw) {
         // 按编辑器尺寸归一化三个轴并落地居中，确保不同来源的模型不会以原始单位
         // 或轴向差异撑满画布；包装 Group 单独承载旋转，避免偏心旋转。
@@ -3734,6 +3778,9 @@ async function buildScene() {
   updateRotateHandle()
   updateMoveHandle()
   updateSelectionHighlight()
+
+  // 楼层切换触发的重建已完成（gen 未过期）：解除画布隐藏，避免空窗帧闪现旧地板
+  if (holder.value && holder.value.style.visibility === 'hidden') holder.value.style.visibility = ''
 
   // ---- 设备图标：CSS2DObject + 迷你 Vue app ----
   const sorted = [...props.items].sort((a, b) => a.dev.y - b.dev.y)
@@ -3840,8 +3887,15 @@ onMounted(async () => {
   await init()
 })
 
-// 楼层/设备变化 → 重建场景内容
-watch(() => [props.floor.id, props.items.length], () => { if (scene) buildScene() })
+// 楼层/设备变化 → 重建场景内容。
+// 楼层切换时先隐藏画布，等新场景（含地板）异步构建完成再显示，
+// 避免 clearScene 与 await buildArchitecture 之间的空窗帧闪现旧地板。
+// （buildScene 末尾会在 gen 未过期时解除隐藏，此处只负责「隐藏」）
+watch(() => [props.floor.id, props.items.length], () => {
+  if (!scene) return
+  if (holder.value) holder.value.style.visibility = 'hidden'
+  buildScene()
+})
 
 // 墙体 / 门窗洞口 / 房间 / 地板（形状/颜色/材质）变化 → 防抖只重建架构层（编辑态 3D 实时预览）
 watch(() => [props.floor.walls, props.floor.openings, props.floor.rooms, props.floor.floorPoly, props.floor.floorEnabled, props.floor.floorThickness, props.floor.floorColor, props.floor.floorTexture, props.floor.wallColor, props.floor.wallTexture, props.floor.wallOpacity], scheduleArchRebuild, { deep: true })

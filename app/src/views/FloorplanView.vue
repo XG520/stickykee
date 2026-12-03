@@ -18,8 +18,10 @@
       :tool="tool" @update:tool="setTool"
       :save-state="saveState" :floor-count="doc.floors.length"
       :can-undo="canUndo" :can-redo="canRedo"
+      :has-selection="multiKeys.length > 0 || Boolean(selectedFurnitureId)"
       @add-floor="addFloor" @del-floor="delFloor" @bg-upload="onBgUpload" @save="saveNow"
       @undo="undo" @redo="redo"
+      @export-doc="exportDocJson" @import-doc="importDocFile" @export-selection="exportSelectionJson"
     />
 
     <!-- 楼层切换、绘制参数与选中项属性：楼层条叠在画布左上，其余收进右侧检查器 -->
@@ -847,7 +849,7 @@ import api from '@/api'
 import { store, entityStates, entityList, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { isOn, iconFor, domainGlyph, attr, numVal } from '@/utils/entities'
-import { parseDoc, defaultFloor, placementFromDevice, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, LIGHT_TYPE_PRESETS, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS } from '@/utils/floorplanDoc'
+import { parseDoc, defaultFloor, placementFromDevice, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, LIGHT_TYPE_PRESETS, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS, exportFloorplanDoc, exportFloorplanSelection, parseFloorplanImport, importFloorplanSelection } from '@/utils/floorplanDoc'
 import { toast } from '@/utils/browserCommands'
 
 // ================= 文档 =================
@@ -1882,6 +1884,72 @@ function delFloor() {
   floorIdx.value = Math.min(floorIdx.value, doc.floors.length - 1)
 }
 function onBgUpload(dataUrl) { pushHistory(); floor.value.bg.dataUrl = dataUrl }
+
+// ================= 导入 / 导出 =================
+// 浏览器触发 JSON 下载
+function downloadJson(obj, filename) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+// 导出整图
+function exportDocJson() {
+  const data = exportFloorplanDoc(doc)
+  downloadJson(data, `floorplan-${new Date().toISOString().slice(0, 10)}.json`)
+  toast('已导出整图 JSON')
+}
+
+// 导出选区（当前选中的家具/墙/灯光/设备，作为可复用片段）
+function exportSelectionJson() {
+  const keys = multiKeys.value.length >= 2
+    ? multiKeys.value.slice()
+    : selectedFurnitureId.value ? [`furniture:${selectedFurnitureId.value}`]
+    : selectedWallId.value ? [`wall:${selectedWallId.value}`]
+    : selectedLightId.value ? [`light:${selectedLightId.value}`]
+    : []
+  if (!keys.length) { toast('请先选中要导出的对象'); return }
+  const data = exportFloorplanSelection(floor.value, keys)
+  const count = (data.floor.furniture.length + data.floor.walls.length + data.floor.lights.length + data.floor.devices.length)
+  if (!count) { toast('选区中没有可导出的对象'); return }
+  downloadJson(data, `floorplan-selection-${new Date().toISOString().slice(0, 10)}.json`)
+  toast(`已导出 ${count} 个对象片段`)
+}
+
+// 导入文件：整图替换当前文档；选区片段追加到当前楼层
+async function importDocFile(file) {
+  let text = ''
+  try { text = await file.text() } catch { toast('读取文件失败'); return }
+  const data = parseFloorplanImport(text)
+  if (!data) { toast('文件不是有效的户型图 JSON'); return }
+
+  // 整图：整体替换（画布 + 全部楼层）
+  if (data.kind === 'stickykee.floorplan' || (Array.isArray(data.floors) && data.canvas)) {
+    if (!window.confirm('导入整图将覆盖当前户型，确认继续？')) return
+    pushHistory()
+    if (data.canvas) doc.canvas = data.canvas
+    if (Array.isArray(data.floors) && data.floors.length) {
+      doc.floors = data.floors
+      floorIdx.value = 0
+    }
+    toast('整图导入完成')
+    return
+  }
+
+  // 选区片段：追加到当前楼层，落点取画布中心
+  pushHistory()
+  const pos = { x: doc.canvas.w / 2, y: doc.canvas.h / 2 }
+  const placed = importFloorplanSelection(floor.value, data, pos)
+  const count = placed.furniture.length + placed.walls.length + placed.lights.length + placed.devices.length
+  if (!count) { toast('片段中没有可导入的对象'); return }
+  toast(`已导入 ${count} 个对象`)
+}
 
 // ================= 编辑：统一删除 / 清除选择 / 复制 =================
 function deleteCurrentSelection() {
