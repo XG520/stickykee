@@ -636,12 +636,89 @@ export function requestEntityRefresh(delay = 350) {
 let ws = null
 let wsTimer = null
 let retry = 1
+// 原生 WS 通道标记：APK 环境下 connectWS 走原生 OkHttp（后台不冻结），此时 JS 不再建 WebSocket。
+// 原生收到的帧经 window.__nativeWsFrame 注入，复用 handleWsMessage 分发。
+let nativeWsActive = false
 
 // 语音通话二进制上行：voice.js 经此把 Opus 帧写进与信令同一条 WS 连接（8080 中继）。
 export function wsSendBinary(bytes) {
+  // 原生通道优先：APK 下经原生桥发二进制（base64），不走 JS WebSocket。
+  if (nativeWsActive && window.StickyKeeNative && window.StickyKeeNative.sendNativeWsBinary) {
+    try { window.StickyKeeNative.sendNativeWsBinary(bytesToBase64(bytes)); return } catch { /* 回退 JS */ }
+  }
   if (ws && ws.readyState === WebSocket.OPEN) {
     try { ws.send(bytes) } catch { /* 忽略 */ }
   }
+}
+
+// Uint8Array → base64（原生桥二进制上行用）。
+function bytesToBase64(bytes) {
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk))
+  }
+  return btoa(bin)
+}
+
+// 统一消息分发：JS WebSocket 与原生 WS 通道共用。text 为一帧 JSON 字符串。
+function handleWsMessage(text) {
+  lastMsgAt = Date.now()
+  let m
+  try { m = JSON.parse(text) } catch { return }
+  count('ws:msg')
+  if (m.type === 'pong') return
+  if (m.type === 'state') {
+    const list = m.data || []
+    count('ws:entities', list.length)
+    const first = !snapSeen
+    if (first) {
+      snapSeen = true
+      mark('ws:firstSnapshot')
+      measure('boot:firstSnapshot', 'boot:js')
+      autoReportOnce()
+    }
+    applyStates(list, { replace: first }).then(() => persistSoon(first))
+    if (typeof m.seq === 'number') {
+      if (lastSeq > 0 && m.seq > lastSeq + 1) {
+        count('ws:gaps')
+        refreshEntities(store.activeID)
+      }
+      lastSeq = m.seq
+    }
+  }
+  else if (m.type === 'cmd') dispatchCommand(m.cmd, m.data)
+  else if (m.type === 'notify_apk') {
+    const ownDevice = getDeviceId()
+    if (!m.device_id || m.device_id === ownDevice) {
+      notifyFromHA(m.title || 'HA 通知', m.message || '')
+    }
+  }
+  else if (m.type === 'im') {
+    refreshIm().then(notifyNewIm).catch(() => {})
+    if ((!imOpen.value || document.hidden) && !window.StickyKeeNative) playImBeep()
+  }
+  else if (m.type === 'prefs') {
+    const keys = Array.isArray(m.keys) ? m.keys : (m.key ? [m.key] : [])
+    const isLayout = (k) => k === 'dashboard' ||
+      (k.startsWith('dashboard_apk') && !k.startsWith('dashboard_apk_cols'))
+    const ownKey = isApk ? layoutKeyFor(getDeviceId()) : null
+    const hit = keys.some((k) => isLayout(k) &&
+      (isApk ? (k === 'dashboard_apk' || k === ownKey || k === ownKey + '_landscape') : k === 'dashboard'))
+    if (keys.length === 0 || hit) dashboardRev.value++
+  }
+  else if (m.type === 'brand') { loadSiteName(); loadSiteIcon() }
+  else if (m.type === 'reload') {
+    refreshHATokenStatus()
+    if (m.reason === 'avatar') { refreshUserProfiles(); return }
+    if (m.reason === 'finance_perm') loadMe()
+    if (ws) { try { ws.close() } catch {} }
+    ws = null
+    retry = 1
+    connectWS()
+  }
+  else if (m.type === 'instances') loadInstances()
+  else if (m.type === 'call') import('@/utils/call').then((c) => c.handleCallEvent(m))
 }
 let snapSeen = false // 是否已收到过首帧全量快照（用于记录首屏耗时并自动打印基准）
 let lastSeq = 0      // 增量流序号水位：后端按窗口合并推送并自增 seq，跳号即说明中间丢了帧
@@ -658,14 +735,34 @@ let lastMsgAt = 0           // 最后收到消息的时间戳
 function stopHeartbeat() {
   if (hbTimer) { clearInterval(hbTimer); hbTimer = null }
 }
+
+// 强制重连：半开连接上 ws.close() 不会及时触发 onclose（浏览器要等 TCP ~75s 超时才回调），
+// 现有重连全靠 onclose 调度 → 半开时永远等不到。探测确认连接已死时，直接放弃旧 socket：
+// 置空 ws、摘掉其回调（避免它迟到的 onclose 误操作新连接）、清掉退避定时器并立即按退避策略重连。
+// 旧 socket 交由浏览器自行超时回收，不再阻塞业务通道恢复。
+function forceReconnect() {
+  const old = ws
+  ws = null
+  stopHeartbeat()
+  if (old) {
+    try { old.onclose = null; old.onerror = null; old.close() } catch {}
+  }
+  if (wsTimer) { clearTimeout(wsTimer); wsTimer = null }
+  const delay = Math.min(2 * retry, 20) * 1000
+  retry = Math.min(retry * 2, 10)
+  wsTimer = setTimeout(() => {
+    wsTimer = null
+    if (store.ready && store.activeID > 0) connectWS()
+  }, delay)
+}
+
 function startHeartbeat() {
   stopHeartbeat()
   lastMsgAt = Date.now()
   hbTimer = setInterval(() => {
     // 超时探测：40s 内没有任何消息（含 pong 或业务数据）→ 连接已死
     if (Date.now() - lastMsgAt > HB_TIMEOUT) {
-      stopHeartbeat()
-      try { ws && ws.close() } catch {}
+      forceReconnect()
       return
     }
     // 发 JSON ping：计入运营商 NAT 活跃流量
@@ -676,15 +773,15 @@ function startHeartbeat() {
 }
 
 // 探测活存：用于 visibilitychange 回到前台时快速确认连接是否真的通。
-// 发一次 ping，3s 内没收到任何消息就强制 close 触发重连。
+// 发一次 ping，3s 内没收到任何消息就判定连接已死 → forceReconnect（不等 onclose）。
 function probeLivenessThen() {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false
   const before = lastMsgAt
-  try { ws.send(JSON.stringify({ type: 'ping' })) } catch { try { ws.close() } catch {} return false }
+  try { ws.send(JSON.stringify({ type: 'ping' })) } catch { forceReconnect(); return false }
   const guard = setTimeout(() => {
     if (lastMsgAt === before) {
       // 3s 内 lastMsgAt 没更新 → 连接已死
-      try { ws && ws.close() } catch {}
+      forceReconnect()
     }
   }, 3000)
   ws.addEventListener('message', () => clearTimeout(guard), { once: true })
@@ -702,6 +799,22 @@ function connectWS() {
   if (wsTimer) { clearTimeout(wsTimer); wsTimer = null }
   lastSeq = 0 // 新连接会收到带 seq 的全量快照，水位从头开始
   mark('ws:connect')
+
+  // ---- 原生 WS 通道（APK）：连接跑在原生 OkHttp 线程池，不受 WebView 冻结影响 ----
+  // 原生收到的帧经 window.__nativeWsFrame 注入 JS，复用 handleWsMessage 分发；
+  // open/close 事件经 window.__nativeWsEvent 注入。JS 侧不建 WebSocket、不管心跳/重连
+  // （原生 OkHttp 自带 pingInterval + onFailure 自动重连）。
+  const native = window.StickyKeeNative
+  if (native && typeof native.startNativeWs === 'function') {
+    nativeWsActive = true
+    backendOnline.value = true // 原生连接开着就算在线（首帧 state 到达后会刷新实体）
+    mark('ws:open')
+    measure('boot:wsOpen', 'boot:js')
+    try { native.startNativeWs(wsUrl(store.activeID, getDeviceId())) } catch { /* 回退 JS */ }
+    return
+  }
+  nativeWsActive = false
+
   // 用局部变量持有本次连接：旧连接的 onclose/onerror 是异步回调，
   // 可能晚于新连接建立才触发，只能凭身份判断，不能直接操作全局 ws。
   const sock = new WebSocket(wsUrl(store.activeID, getDeviceId()))
@@ -717,95 +830,12 @@ function connectWS() {
   }
   sock.onmessage = (ev) => {
     if (ws !== sock) return // 已被新连接取代的旧连接：丢弃其残留消息
-    lastMsgAt = Date.now() // 任何消息（含 pong、语音帧）都续期活存
     // 语音中继帧（二进制）：直进语音管线，不按 JSON 解析
     if (ev.data instanceof ArrayBuffer) {
       import('@/utils/voice').then((v) => v.feedVoiceRaw(ev.data)).catch(() => {})
       return
     }
-    try {
-      const m = JSON.parse(ev.data)
-      count('ws:msg')
-      if (m.type === 'pong') return // 心跳应答，上面已续期时间戳
-      if (m.type === 'state') {
-        const list = m.data || []
-        count('ws:entities', list.length)
-        const first = !snapSeen
-        if (first) {
-          snapSeen = true
-          mark('ws:firstSnapshot')
-          measure('boot:firstSnapshot', 'boot:js')
-          autoReportOnce()
-        }
-        // 首帧是权威全量：整批替换（清掉缓存里多出来的实体），写完再落盘一份新快照
-        applyStates(list, { replace: first }).then(() => persistSoon(first))
-        // 序号水位：只认「往前跳」的缺口（重复/更旧的序号会出现在补拉之后），
-        // 一旦跳号说明 Hub 缓冲溢出丢帧，回退一次 REST 全量补齐。
-        if (typeof m.seq === 'number') {
-          if (lastSeq > 0 && m.seq > lastSeq + 1) {
-            count('ws:gaps')
-            refreshEntities(store.activeID)
-          }
-          lastSeq = m.seq
-        }
-      }
-      else if (m.type === 'cmd') dispatchCommand(m.cmd, m.data)
-      // HA mobile_app 通知：HA 侧调用 notify.mobile_app_<device> 服务后 fire mobile_app.notify
-      // 事件 → 后端经 hub 定向推给对应设备（或 device_id 为空时广播给全用户）。
-      // 仅在 device_id 匹配本机 或 device_id 为空（广播）时处理，避免其它手机的通知被误弹。
-      else if (m.type === 'notify_apk') {
-        const ownDevice = getDeviceId()
-        if (!m.device_id || m.device_id === ownDevice) {
-          notifyFromHA(m.title || 'HA 通知', m.message || '')
-        }
-      }
-      else if (m.type === 'im') {
-        refreshIm().then(notifyNewIm).catch(() => {})
-        // 提示音立即播放（不等 refreshIm 完毕，延迟越小体验越好）。
-        // APK 不播 WebAudio 提示音（走媒体音量）：原生通知自带系统提示音（通知音量流）。
-        if ((!imOpen.value || document.hidden) && !window.StickyKeeNative) playImBeep()
-      }
-      // 仪表盘变更：本人在其它设备保存/接受分享后热刷新（HomeView 监听此版本号重载布局）。
-      // keys 为受影响的布局键数组（dashboard=Web 端 / dashboard_apk=手机端全局回退 /
-      // dashboard_apk_<deviceId>=按设备隔离）。按本端身份过滤：网页端只响应自身的
-      // dashboard；手机端只响应回退键 dashboard_apk 与本机键 dashboard_apk_<本机 id>，
-      // 其它手机的按键变更与本机无关（避免网页端代管保存 A 机布局时 B 机被无谓刷新打断）。
-      // dashboard_apk_cols_* 列数键不在此列（非布局重载）。
-      // 无 keys 的旧形式按 dashboard 处理（兼容旧版服务端）。
-      else if (m.type === 'prefs') {
-        const keys = Array.isArray(m.keys) ? m.keys : (m.key ? [m.key] : [])
-        const isLayout = (k) => k === 'dashboard' ||
-          (k.startsWith('dashboard_apk') && !k.startsWith('dashboard_apk_cols'))
-        const ownKey = isApk ? layoutKeyFor(getDeviceId()) : null
-        // 本机键含横屏独立布局键（ownKey + '_landscape'）：横竖屏布局任一变更都要热刷新
-        const hit = keys.some((k) => isLayout(k) &&
-          (isApk ? (k === 'dashboard_apk' || k === ownKey || k === ownKey + '_landscape') : k === 'dashboard'))
-        if (keys.length === 0 || hit) dashboardRev.value++
-      }
-      // 品牌设置变更（系统名称/英文名/图标）：任一端的管理员保存后，
-      // 后端广播全部在线端即时热刷新，无需杀 APP 重进。siteName ref 变化
-      // 会联动顶栏/浏览器标签标题（router 里 watch siteName 更新 document.title）。
-      else if (m.type === 'brand') { loadSiteName(); loadSiteIcon() }
-      // 配置级变更（HA token 写入/更新）：本用户任一端修改后，其余端立即重连 WS——
-      // 后端已按新 token 重建 HA 连接，重连即获得全量快照，无需杀进程重进。
-      else if (m.type === 'reload') {
-        refreshHATokenStatus()
-        // 头像 / 地图关联实体变更：只需刷新用户资料，不重建数据通道
-        if (m.reason === 'avatar') { refreshUserProfiles(); return }
-        // 记账权限变更：重新拉取登录态，前端立即隐藏/显示记账入口
-        if (m.reason === 'finance_perm') loadMe()
-        if (ws) { try { ws.close() } catch {} }
-        ws = null
-        retry = 1
-        connectWS()
-      }
-      // 实例增删改/切换：重拉实例列表与 active，并按新 active 重建数据通道。
-      else if (m.type === 'instances') {
-        loadInstances()
-      }
-      // 通话信令：动态 import 避免 store ↔ call 模块循环依赖
-      else if (m.type === 'call') import('@/utils/call').then((c) => c.handleCallEvent(m))
-    } catch { /* 忽略坏帧 */ }
+    handleWsMessage(ev.data)
   }
   sock.onclose = () => {
     // 旧连接的 onclose 常晚于新连接建立：此时不能再动全局状态，
@@ -827,10 +857,22 @@ function connectWS() {
 // 回到前台立即恢复/探测连接：后台被冻结期间 WS 可能已断，
 // visibilitychange 时：ws 不存在 → 直接重连；ws 存在 → 3s 探测活存，
 // 探测失败则强制 close 触发 onclose 的指数退避重连。
+// 另：无论探测结果如何，无条件做一次 REST 权威全量拉取——
+// APK 切后台被系统冻结/运营商 NAT 掐断后，连接常呈"半开"态（readyState 仍 OPEN、
+// ping 还能收到 pong），探测会误判为活着，但此后 state_changed 增量帧再也收不到，
+// 表现为"切后台回来地图/卡片停在旧状态，重启 app 才刷新"。后端 StateStore 始终是
+// 对的（重启读它就对），REST 全量拉取即"重启就对"的等价轻量操作，保证前台瞬间与后端对齐。
+let foregroundRefreshTimer = null
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return
     if (!store.ready || store.activeID <= 0) return
+    // 节流：避免 1s 内多次切回触发重复全量
+    if (foregroundRefreshTimer) { clearTimeout(foregroundRefreshTimer); foregroundRefreshTimer = null }
+    foregroundRefreshTimer = setTimeout(() => {
+      foregroundRefreshTimer = null
+      refreshEntities(store.activeID)
+    }, 300)
     if (ws && ws.readyState === WebSocket.OPEN) {
       probeLivenessThen()
       return

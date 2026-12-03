@@ -1821,6 +1821,76 @@ public class NativeBridge {
         }
     }
 
+    // ==================== 原生业务 WebSocket（后台不被冻结） ====================
+    // JS WebSocket 跑在 WebView 里，切后台 pauseTimers 冻结 JS → 心跳/重连停摆 →
+    // 运营商 NAT 掐断 → 回前台半开死连接。原生 OkHttp WS 跑在独立线程池，不受冻结影响。
+    // JS 侧在 APK 环境下调用 startNativeWs(url) 让原生接管连接，收到的帧经
+    // window.__nativeWsFrame 注入 JS 统一分发；发文本帧用 sendNativeWs(text)，
+    // 二进制（语音 Opus）用 sendNativeWsBinary(base64)。
+
+    /** 共享调度器：原生 WS 重连退避用（单线程守护线程）。 */
+    private static final ScheduledExecutorService wsScheduler =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "native-ws");
+                t.setDaemon(true);
+                return t;
+            });
+
+    static ScheduledExecutorService scheduler() { return wsScheduler; }
+
+    /** 启动原生 WS（幂等：重复调用会断开旧连接重连）。由 JS 侧 connectWS 在 APK 环境调用。 */
+    @JavascriptInterface
+    public void startNativeWs(final String url) {
+        NativeWsClient.get().start(url);
+    }
+
+    /** 停止原生 WS（登出/主动断开），不再自动重连。 */
+    @JavascriptInterface
+    public void stopNativeWs() {
+        NativeWsClient.get().stop();
+    }
+
+    /** 发文本帧（应用层 ping、信令）。 */
+    @JavascriptInterface
+    public boolean sendNativeWs(final String text) {
+        return NativeWsClient.get().send(text);
+    }
+
+    /** 发二进制帧（base64 编码的语音 Opus）。返回是否发送成功。 */
+    @JavascriptInterface
+    public boolean sendNativeWsBinary(final String base64) {
+        try {
+            byte[] data = Base64.decode(base64, Base64.NO_WRAP);
+            return NativeWsClient.get().sendBinary(data);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 原生 WS 收到一帧文本：注入 WebView 的 window.__nativeWsFrame。 */
+    static void dispatchNativeWsFrame(final String text) {
+        final NativeBridge b = activeBridge;
+        if (b == null || b.webView == null) return;
+        final WebView wv = b.webView;
+        final String js = "window.__nativeWsFrame&&window.__nativeWsFrame("
+                + JSONObject.quote(text == null ? "" : text) + ")";
+        b.activity.runOnUiThread(() -> {
+            try { wv.evaluateJavascript(js, null); } catch (Exception ignored) {}
+        });
+    }
+
+    /** 原生 WS 连接事件（open/close）：注入 window.__nativeWsEvent。 */
+    static void dispatchNativeWsEvent(final String type, final String data) {
+        final NativeBridge b = activeBridge;
+        if (b == null || b.webView == null) return;
+        final WebView wv = b.webView;
+        final String js = "window.__nativeWsEvent&&window.__nativeWsEvent("
+                + JSONObject.quote(type == null ? "" : type) + ")";
+        b.activity.runOnUiThread(() -> {
+            try { wv.evaluateJavascript(js, null); } catch (Exception ignored) {}
+        });
+    }
+
     /**
      * 下载最新 APK 并自动拉起系统安装器。
      * 进度经 window 事件 stickykee-apk 回传：{req, phase:'progress'|'done'|'error', pct, path, message}。
