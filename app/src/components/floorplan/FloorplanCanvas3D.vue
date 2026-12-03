@@ -3426,11 +3426,50 @@ async function buildArchitecture() {
     const T = Math.max(4, (wall.t || 0.12) * 100)
     const wallOpenings = (f.openings || []).filter((o) => o.wallId === wall.id)
 
+    // 计算折线顶点处相邻两段的夹角，用于决定该端点的延长量。
+    // 直角 (90°)：延长 T/2（自然搭接）；锐角 (<90°)：缩短延长避免外侧突出耳朵；
+    // 直线 (180°)：不延长（同方向墙自然连续）。
+    // 返回值：每个顶点索引 i 对应的延长量（两端共用，因为该顶点处两段都用同一个值）。
+    const vertexExtend = (idx) => {
+      if (idx <= 0 || idx >= pts.length - 1) return T / 2   // 端点（首/末）：默认延长
+      const a = pts[idx - 1], v = pts[idx], b = pts[idx + 1]
+      const u1x = v[0] - a[0], u1y = v[1] - a[1]
+      const u2x = b[0] - v[0], u2y = b[1] - v[1]
+      const l1 = Math.hypot(u1x, u1y), l2 = Math.hypot(u2x, u2y)
+      if (l1 < 1e-6 || l2 < 1e-6) return T / 2
+      const cosA = (u1x * u2x + u1y * u2y) / (l1 * l2)
+      const angleDeg = Math.acos(Math.max(-1, Math.min(1, cosA))) * 180 / Math.PI
+      // angleDeg: 内角（相邻两段的夹角）。90°=直角，180°=直线，<90°=锐角
+      if (angleDeg >= 150) return 0                          // 近似直线：不延长
+      if (angleDeg >= 70 && angleDeg <= 110) return T / 2     // 直角：标准延长
+      // 斜角：按比例缩减延长量（越接近直线越短，越接近锐角越短）
+      // 公式：延长 = T/2 * sin(内角)，保证外角不突出
+      const rad = angleDeg * Math.PI / 180
+      return (T / 2) * Math.sin(rad)
+    }
+
+    // 判断点 p 是否是折线上的原始顶点（允许延长）还是洞口切开点（不允许延长）。
+    // 通过距离容差匹配：p 与 pts[idx] 距离 < 0.5 视为顶点。
+    const nearestVertexIdx = (p) => {
+      let best = -1, bestD = 0.5
+      for (let i = 0; i < pts.length; i++) {
+        const d = Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])
+        if (d < bestD) { bestD = d; best = i }
+      }
+      return best
+    }
+
     // 主墙（全高，洞口处断开）+ 墙根踢脚线（凸出墙两侧）
     for (const sub of wallVisibleSegments(pts, wallOpenings)) {
       for (let i = 0; i < sub.length - 1; i++) {
-        addBox(sub[i], sub[i + 1], 0, H, wallMat, T)
-        addBox(sub[i], sub[i + 1], 0, SKIRT_H, skirtMat, T + 2)
+        const p0 = sub[i], p1 = sub[i + 1]
+        // 端点延长量：仅当该端点是折线原始顶点时才延长；洞口切开点不延长。
+        const v0 = nearestVertexIdx(p0)
+        const v1 = nearestVertexIdx(p1)
+        const es = v0 >= 0 ? vertexExtend(v0) : 0   // 起点延长量
+        const ee = v1 >= 0 ? vertexExtend(v1) : 0   // 终点延长量
+        addBox(p0, p1, 0, H, wallMat, T, es, ee)
+        addBox(p0, p1, 0, SKIRT_H, skirtMat, T + 2, es, ee)
       }
     }
 
