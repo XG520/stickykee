@@ -1637,6 +1637,9 @@ function normalizeOpening() {
   o.width = Math.round(clamp(Number(o.width) || (o.kind === 'window' ? 120 : 90), 30, Math.max(30, total)))
   o.height = Math.round(clamp(Number(o.height) || (o.kind === 'window' ? 130 : 200), 60, 320))
   o.offset = Math.round(clamp(Number(o.offset) || 0, 0, Math.max(0, total - o.width)))
+  o.open = clamp(Number(o.open) || 0, 0, 1)
+  o.swing = o.swing === 'right' ? 'right' : 'left'
+  o.flip = o.flip === -1 ? -1 : 1
 }
 function deleteSelectedOpening() {
   const o = selectedOpening.value
@@ -1822,6 +1825,9 @@ function onOpeningPlace({ wallId, offset, kind }) {
     id: uid('o'), wallId, offset,
     width: spec.width, height: spec.height,
     kind, style, name: spec.name,
+    open: 0, swing: 'left', flip: 1,
+    panelTexture: spec.texture || (kind === 'door' ? 'wood' : 'aluminum'),
+    panelColor: '', frameColor: '', glassColor: '',
   }
   floor.value.openings.push(opening)
   // 放完即选中，可直接在属性面板改类型/样式/尺寸或拖动
@@ -1842,6 +1848,8 @@ function setOpeningStyle(style) {
   o.name = spec.name
   o.width = spec.width
   o.height = spec.height
+  o.panelTexture = spec.texture || (o.kind === 'door' ? 'wood' : 'aluminum')
+  o.panelColor = ''
   normalizeOpening()
 }
 
