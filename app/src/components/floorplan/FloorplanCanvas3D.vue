@@ -6,6 +6,17 @@
      - 设备图标：CSS2DRenderer 叠 DOM（DeviceIconRenderer 原样可用） -->
 <template>
   <div ref="holder" data-fp-canvas class="fp-3d w-full h-full relative">
+    <!-- CAD 风格方位罗盘（编辑态左上角）：随视角旋转实时指示 X/Z 方向 -->
+    <div v-if="editMode" class="absolute top-2 left-2 z-20 pointer-events-none select-none" aria-hidden="true" title="视角方位">
+      <svg viewBox="-30 -30 60 60" class="w-14 h-14 drop-shadow-sm">
+        <circle cx="0" cy="0" r="26" fill="rgba(20,24,28,0.28)" stroke="rgba(148,163,184,0.35)" stroke-width="1" />
+        <line v-for="a in compassAxes" :key="a.label" x1="0" y1="0" :x2="a.x" :y2="a.y"
+          :stroke="a.color" stroke-width="1.8" stroke-linecap="round" />
+        <text v-for="a in compassAxes" :key="a.label + 't'" :x="a.lx" :y="a.ly" :fill="a.color"
+          font-size="8" font-weight="700" text-anchor="middle" dominant-baseline="middle">{{ a.label }}</text>
+        <circle cx="0" cy="0" r="1.6" fill="#cbd5e1" />
+      </svg>
+    </div>
     <!-- 视角 / 出图悬浮工具条（右上） -->
     <div v-if="editMode" class="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-lg border border-border bg-surface/90 backdrop-blur px-1 py-1 shadow-md">
       <button v-for="b in viewBtns" :key="b.kind"
@@ -24,16 +35,6 @@
         @click="motionPreview = !motionPreview">
         <span class="material-symbols-outlined text-lg" aria-hidden="true">{{ motionPreview ? 'pause' : 'play_arrow' }}</span>
       </button>
-    </div>
-
-    <!-- 浏览态：坐标系 0 点固定在窗口正中（屏幕空间参考，不拦截操作） -->
-    <div v-if="!editMode" class="absolute inset-0 z-[5] flex items-center justify-center pointer-events-none select-none" aria-hidden="true">
-      <div class="relative flex items-center justify-center opacity-70">
-        <span class="absolute w-8 h-px bg-[#e5484d]"></span>
-        <span class="absolute h-8 w-px bg-[#3b82f6]"></span>
-        <span class="absolute w-1.5 h-1.5 rounded-full bg-white" style="box-shadow:0 0 4px rgba(0,0,0,.8)"></span>
-        <span class="absolute top-5 left-1/2 -translate-x-1/2 font-mono text-[10px] text-white/90" style="text-shadow:0 1px 2px rgba(0,0,0,.85)">0,0,0</span>
-      </div>
     </div>
   </div>
 </template>
@@ -57,6 +58,8 @@ const props = defineProps({
   selectedLightId: { type: String, default: '' },
   selectedDeviceId: { type: String, default: '' },
   selectedOpeningId: { type: String, default: '' },
+  // 多选键集合（≥2 时整体拖动）
+  multiKeys: { type: Array, default: () => [] },
   // 吸附开关：端点 / 角度（由父组件浮层控制）
   snaps: { type: Object, default: () => ({ endpoint: true, angle: true }) },
 })
@@ -70,6 +73,11 @@ const emit = defineEmits([
 ])
 
 const holder = ref(null)
+// CAD 风格罗盘：把世界 +X / +Z 投影到屏幕，随相机旋转实时更新
+const compassAxes = ref([
+  { label: 'X', color: '#e5484d', x: 17, y: 0, lx: 23, ly: 0 },
+  { label: 'Z', color: '#3b82f6', x: 0, y: 17, lx: 0, ly: 23 },
+])
 const motionPreview = ref(false)
 const hasAnimatedFurniture = computed(() => (props.floor.furniture || []).some((fu) => fu.animation && fu.animation !== 'none'))
 watch(hasAnimatedFurniture, (hasMotion) => { if (!hasMotion) motionPreview.value = false })
@@ -96,6 +104,7 @@ let openingHighlight = null // 选中门窗的高亮线框
 let gridLines = null        // 编辑网格（网格吸附开启时显示）
 let worldAxes = null        // 世界坐标原点指示（编辑态：0,0,0 与 X/Z 轴，可拖动改位置）
 let originPick = null       // 原点拖动拾取球（透明，仅编辑态可拖）
+let modelRotateRing = null  // 整体旋转手柄（编辑态未选中对象时显示的环形轨道）
 const worldAxesLabels = []  // 原点坐标 / 轴标签的 CSS2D 元素，卸载时需移除
 let archTimer = null        // 墙/门/窗/房间变化 → 防抖重建架构层
 let archToken = 0           // 架构重建代际，丢弃过期的底图异步加载
@@ -1485,6 +1494,7 @@ function setViewPreset(kind) {
     controls.target.set(0, 0, 0)
     fitCamera()
     controls.update()
+    updateCompass()
     return
   }
   if (kind === 'top') {
@@ -1500,6 +1510,29 @@ function setViewPreset(kind) {
   }
   controls.target.copy(target)
   controls.update()
+  updateCompass()
+}
+
+// 罗盘：把世界 X/Z 轴投影到相机屏幕空间，得到屏幕方向与透视缩短长度
+function updateCompass() {
+  if (!camera || !THREE) return
+  camera.updateMatrixWorld()
+  const inv = camera.matrixWorld.clone().invert()   // 不依赖渲染帧的 matrixWorldInverse，避免慢一帧
+  const dir = (x, z) => {
+    const v = new THREE.Vector3(x, 0, z).transformDirection(inv)   // 已归一化
+    const mag = Math.min(1, Math.hypot(v.x, v.y))                  // 俯视=1，侧视→0
+    const len = 5 + 17 * mag
+    const ang = Math.atan2(-v.y, v.x)                              // 屏幕 y 向下
+    const px = Math.cos(ang) * len
+    const py = Math.sin(ang) * len
+    return { x: px, y: py, lx: px * 1.32, ly: py * 1.32 }
+  }
+  const ex = dir(1, 0)
+  const ez = dir(0, 1)
+  compassAxes.value = [
+    { label: 'X', color: '#e5484d', ...ex },
+    { label: 'Z', color: '#3b82f6', ...ez },
+  ]
 }
 
 // ---- 渲染出图：临时提升绘图缓冲分辨率渲染一帧 → PNG 下载（仅 WebGL 画面，不含 DOM 设备图标） ----
@@ -1618,6 +1651,7 @@ async function init() {
   controls.minDistance = 80
   controls.maxDistance = Math.max(props.canvas.w, props.canvas.h) * 3
   controls.enableDamping = true
+  controls.addEventListener('change', updateCompass)   // 视角旋转/缩放时同步方位罗盘
 
   // 编辑交互：监听挂在 holder 的 capture 阶段（先于画布上的 OrbitControls），
   // 命中可编辑对象时 stopPropagation 并临时关闭 controls，避免拖拽同时旋转视角。
@@ -1648,6 +1682,9 @@ async function init() {
   updateGrid()
   ensureWorldAxes()
   updateWorldAxes()
+  updateCompass()
+  ensureModelRotateRing()
+  updateModelRotateRing()
 
   buildScene()
 
@@ -2026,6 +2063,99 @@ function disposeWorldAxes() {
   originPick = null
 }
 
+// ---------- 整体旋转手柄（C4D 式环形轨道，未选中对象时出现） ----------
+function floorDocBounds() {
+  const f = props.floor
+  const xs = [], ys = []
+  const eat = (p) => { xs.push(p[0]); ys.push(p[1]) }
+  for (const w of f.walls || []) for (const p of w.pts || []) eat(p)
+  for (const r of f.rooms || []) for (const p of r.poly || []) eat(p)
+  for (const p of f.floorPoly || []) eat(p)
+  for (const o of f.furniture || []) { xs.push(o.x); ys.push(o.y) }
+  for (const o of f.lights || []) { xs.push(o.x); ys.push(o.y) }
+  for (const o of f.devices || []) { xs.push(o.x); ys.push(o.y) }
+  if (!xs.length) return null
+  const minX = Math.min(...xs), maxX = Math.max(...xs)
+  const minY = Math.min(...ys), maxY = Math.max(...ys)
+  return { minX, minY, maxX, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 }
+}
+
+function ensureModelRotateRing() {
+  if (modelRotateRing || !THREE || !scene) return
+  modelRotateRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.985, 1, 96),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthTest: false, toneMapped: false }),
+  )
+  modelRotateRing.rotation.x = -Math.PI / 2
+  modelRotateRing.renderOrder = 997
+  modelRotateRing.visible = false
+  scene.add(modelRotateRing)
+}
+
+function updateModelRotateRing() {
+  if (!modelRotateRing) return
+  const hasSel = Boolean(props.selectedFurnitureId || props.selectedWallId || props.selectedFloorId
+    || props.selectedRoomId || props.selectedLightId || props.selectedOpeningId || props.multiKeys.length)
+  const b = floorDocBounds()
+  modelRotateRing.visible = Boolean(props.editMode && !props.tool && !hasSel && b)
+  if (!modelRotateRing.visible) return
+  const sp = toScene(b.cx, b.cy)
+  const r = Math.max(90, Math.hypot(b.maxX - b.minX, b.maxY - b.minY) / 2 + 26)
+  modelRotateRing.position.set(sp.x, 2, sp.z)
+  modelRotateRing.scale.set(r, r, 1)
+}
+
+function disposeModelRotateRing() {
+  if (!modelRotateRing) return
+  if (modelRotateRing.parent) modelRotateRing.parent.remove(modelRotateRing)
+  modelRotateRing.geometry.dispose()
+  modelRotateRing.material.dispose()
+  modelRotateRing = null
+}
+
+// 旋转快照：记录整层几何原始坐标，拖动按绝对角度重算，避免累计误差
+function modelRotateSnapshot(cx, cy) {
+  const f = props.floor
+  return {
+    cx, cy,
+    walls: (f.walls || []).map((w) => ({ o: w, pts: (w.pts || []).map((p) => [p[0], p[1]]) })),
+    rooms: (f.rooms || []).map((r) => ({ o: r, pts: (r.poly || []).map((p) => [p[0], p[1]]) })),
+    floorPoly: f.floorPoly ? f.floorPoly.map((p) => [p[0], p[1]]) : null,
+    furniture: (f.furniture || []).map((o) => ({ o, x: o.x, y: o.y, rot: Number(o.rotation) || 0 })),
+    lights: (f.lights || []).map((o) => ({ o, x: o.x, y: o.y, rot: Number(o.rotation) || 0 })),
+    devices: (f.devices || []).map((o) => ({ o, x: o.x, y: o.y })),
+  }
+}
+
+function applyModelRotation(snap, deg) {
+  const rad = (deg * Math.PI) / 180
+  const cos = Math.cos(rad), sin = Math.sin(rad)
+  const rot = (x, y) => [
+    Math.round(snap.cx + (x - snap.cx) * cos - (y - snap.cy) * sin),
+    Math.round(snap.cy + (x - snap.cx) * sin + (y - snap.cy) * cos),
+  ]
+  for (const it of snap.walls) it.o.pts = it.pts.map((p) => rot(p[0], p[1]))
+  for (const it of snap.rooms) it.o.poly = it.pts.map((p) => rot(p[0], p[1]))
+  if (snap.floorPoly) props.floor.floorPoly = snap.floorPoly.map((p) => rot(p[0], p[1]))
+  for (const it of snap.furniture) {
+    const [x, y] = rot(it.x, it.y)
+    it.o.x = x; it.o.y = y
+    it.o.rotation = Math.round((((it.rot + deg) % 360) + 360) % 360)
+    syncEditablePosition('furniture', it.o)
+  }
+  for (const it of snap.lights) {
+    const [x, y] = rot(it.x, it.y)
+    it.o.x = x; it.o.y = y
+    if (it.o.rotation != null) it.o.rotation = Math.round((((it.rot + deg) % 360) + 360) % 360)
+    syncEditablePosition('light', it.o)
+  }
+  for (const it of snap.devices) {
+    const [x, y] = rot(it.x, it.y)
+    it.o.x = x; it.o.y = y
+    syncEditablePosition('device', it.o)
+  }
+}
+
 // 可吸附点：既有墙端点 / 房间顶点 / 地板顶点（可跳过自身，供拖拽吸附）
 function snapCandidates(skipKind = '', skipObj = null) {
   const out = []
@@ -2158,6 +2288,10 @@ function raycastEditable(clientX, clientY) {
   if (props.editMode && originPick && originPick.parent?.visible) {
     if (ray.intersectObject(originPick, false).length) return { type: 'origin' }
   }
+  // 整体旋转手柄：环形轨道（未选中对象时出现）
+  if (props.editMode && modelRotateRing && modelRotateRing.visible) {
+    if (ray.intersectObject(modelRotateRing, false).length) return { type: 'model-rotate' }
+  }
   // 门窗拾取优先于墙体：点洞口即选中门窗
   if (openingPickGroup && openingPickGroup.children.length) {
     const oHits = ray.intersectObjects(openingPickGroup.children, false)
@@ -2283,7 +2417,48 @@ function wallLength(pts) {
 }
 
 // ---------- 拖拽 ----------
+// 多选整组拖动：收集每个选中对象的原始位置，拖动时统一平移
+function collectGroupItems(keys) {
+  const f = props.floor
+  const items = []
+  for (const k of keys) {
+    const [t, id] = String(k).split(':')
+    if (t === 'furniture') {
+      const o = (f.furniture || []).find((x) => x.id === id)
+      if (o) items.push({ t, o, x: o.x, y: o.y })
+    } else if (t === 'light') {
+      const o = (f.lights || []).find((x) => x.id === id)
+      if (o) items.push({ t, o, x: o.x, y: o.y })
+    } else if (t === 'device') {
+      const o = (f.devices || []).find((x) => x.id === id)
+      if (o) items.push({ t, o, x: o.x, y: o.y })
+    } else if (t === 'wall') {
+      const o = (f.walls || []).find((x) => x.id === id)
+      if (o) items.push({ t, o, pts: (o.pts || []).map((p) => [p[0], p[1]]) })
+    } else if (t === 'room') {
+      const o = (f.rooms || []).find((x) => x.id === id)
+      if (o) items.push({ t, o, pts: (o.poly || []).map((p) => [p[0], p[1]]) })
+    } else if (t === 'floor') {
+      if (f.floorPoly) items.push({ t, pts: f.floorPoly.map((p) => [p[0], p[1]]) })
+    } else if (t === 'opening') {
+      const o = (f.openings || []).find((x) => x.id === id)
+      const w = o ? (f.walls || []).find((x) => x.id === o.wallId) : null
+      if (o && w) items.push({ t, o, wall: w, offset: o.offset || 0 })
+    }
+  }
+  return items
+}
+
 function startEditDrag(hit, p) {
+  // 命中多选中的任一对象 → 整组拖动（不必逐个搬）
+  const hitKey = pickKey(hit)
+  if (props.multiKeys.length >= 2 && props.multiKeys.includes(hitKey)) {
+    const items = collectGroupItems(props.multiKeys)
+    if (items.length) {
+      editDrag = { kind: 'group', items, startX: p.x, startY: p.y, moved: false }
+      return true
+    }
+  }
   if (!hit || !p) return false
   if (hit.type === 'furniture') {
     const fu = hit.node.fu
@@ -2318,6 +2493,14 @@ function startEditDrag(hit, p) {
   } else if (hit.type === 'origin') {
     const o = props.canvas.origin || { x: 0, y: 0 }
     editDrag = { kind: 'origin', x0: o.x, y0: o.y, startX: p.x, startY: p.y, moved: false }
+  } else if (hit.type === 'model-rotate') {
+    const b = floorDocBounds()
+    if (b) {
+      editDrag = {
+        kind: 'model-rotate', snap: modelRotateSnapshot(b.cx, b.cy),
+        startAngle: Math.atan2(p.y - b.cy, p.x - b.cx), moved: false,
+      }
+    }
   } else if (hit.type === 'wall' || hit.type === 'room' || hit.type === 'floor') {
     const obj = hit.type === 'wall' ? hit.wall : hit.type === 'room' ? hit.room : hit.floor
     const key = hit.type === 'wall' ? 'pts' : hit.type === 'room' ? 'poly' : 'floorPoly'
@@ -2343,7 +2526,34 @@ function onEditPointerMove(e) {
   if (!p) return
   e.preventDefault()
   const d = editDrag
-  if (d.kind === 'furniture') {
+  if (d.kind === 'group') {
+    const dx = snapCoord(p.x - d.startX)
+    const dy = snapCoord(p.y - d.startY)
+    if (dx || dy) markMoved(d)
+    for (const it of d.items) {
+      if (it.t === 'furniture' || it.t === 'light' || it.t === 'device') {
+        it.o.x = it.x + dx
+        it.o.y = it.y + dy
+        syncEditablePosition(it.t, it.o)
+      } else if (it.t === 'opening') {
+        // 门窗沿墙方向跟随位移
+        const pts = it.wall.pts || []
+        const a = pts[0], b = pts[pts.length - 1]
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+        const along = (dx * (b[0] - a[0]) + dy * (b[1] - a[1])) / len
+        it.o.offset = Math.round(clampValue(it.offset + along, 0, Math.max(0, wallLength(pts) - (it.o.width || 0))))
+      } else if (it.t === 'floor') {
+        props.floor.floorPoly = it.pts.map((q) => [q[0] + dx, q[1] + dy])
+      } else {
+        const key = it.t === 'wall' ? 'pts' : 'poly'
+        it.o[key] = it.pts.map((q) => [q[0] + dx, q[1] + dy])
+      }
+    }
+    updateSelectionDims()
+    updateMoveHandle()
+    const sp = toScene(p.x, p.y)
+    showHud(`移动 ΔX ${(dx / 100).toFixed(2)} · ΔY ${(dy / 100).toFixed(2)} m · ${d.items.length} 个对象`, sp.x, 0, sp.z, 30)
+  } else if (d.kind === 'furniture') {
     const fu = d.fu
     const nx = snapCoord(p.x - d.offX)
     const ny = snapCoord(p.y - d.offY)
@@ -2411,6 +2621,17 @@ function onEditPointerMove(e) {
     updateMoveHandle()
     const sp = toScene(nx, ny)
     showHud(`X ${Math.round(nx)} · Y ${Math.round(ny)} cm`, sp.x, 0, sp.z)
+  } else if (d.kind === 'model-rotate') {
+    const a = Math.atan2(p.y - d.snap.cy, p.x - d.snap.cx)
+    const raw = ((a - d.startAngle) * 180) / Math.PI
+    const snapAngle = snapOn('angle')
+    const deg = snapAngle ? Math.round(raw / 15) * 15 : Math.round(raw)
+    if (deg !== 0) markMoved(d)
+    applyModelRotation(d.snap, deg)
+    updateSelectionDims()
+    updateMoveHandle()
+    const sp = toScene(p.x, p.y)
+    showHud(`整体旋转 ${deg}°${snapAngle ? ' · 15° 吸附' : ''} · 松手完成`, sp.x, 0, sp.z, 30)
   } else if (d.kind === 'origin') {
     const nx = clampValue(snapCoord(d.x0 + (p.x - d.startX)), 0, props.canvas.w)
     const ny = clampValue(snapCoord(d.y0 + (p.y - d.startY)), 0, props.canvas.h)
@@ -2455,7 +2676,9 @@ function onEditPointerUp() {
   editDrag = null
   if (controls) controls.enabled = true
   if (!d) return
-  if (d.kind === 'furniture') {
+  if (d.kind === 'group') {
+    updateSelectionDims()
+  } else if (d.kind === 'furniture') {
     if (d.moved) emit('furniture-moved', d.fu)
     else emit('furniture-click', d.fu)
   } else if (d.kind === 'rotate') {
@@ -2470,6 +2693,8 @@ function onEditPointerUp() {
   } else if (d.kind === 'light') {
     if (d.moved) emit('light-moved', d.light)
     else emit('light-click', d.light)
+  } else if (d.kind === 'model-rotate') {
+    updateModelRotateRing()
   } else if (d.kind === 'origin') {
     updateWorldAxes()
   } else if (d.kind === 'opening') {
@@ -3113,6 +3338,7 @@ function clearScene() {
   if (gridLines) gridLines.visible = false
   // 原点坐标轴含 CSS2D 标签，直接销毁，buildScene 末尾会重新创建
   disposeWorldAxes()
+  disposeModelRotateRing()
   if (hudLabel) {
     if (hudLabel.obj.parent) hudLabel.obj.parent.remove(hudLabel.obj)
     if (hudLabel.el?.parentNode) hudLabel.el.parentNode.removeChild(hudLabel.el)
@@ -3780,6 +4006,37 @@ async function buildArchitecture() {
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x333a44, roughness: 0.32, metalness: 0.72, envMapIntensity: 1.0 })   // 防盗门/五金
   const trackMat = new THREE.MeshStandardMaterial({ color: 0xa7afb8, roughness: 0.42, metalness: 0.6, envMapIntensity: 0.9 })    // 推拉/吊轨轨道
   const doorTrimMat = new THREE.MeshStandardMaterial({ color: 0x6a4f35, roughness: 0.52, metalness: 0.05, envMapIntensity: 0.6 }) // 门板线脚/深色木饰
+
+  // 每个门窗洞口可独立设置门扇材质/颜色、框色与玻璃色
+  function openingMaterials(o) {
+    const tex = o.panelTexture || (o.kind === 'door' ? (o.style === 'security' ? 'metal' : o.style === 'sliding' ? 'glass' : 'wood') : 'aluminum')
+    const tint = o.panelColor || ''
+    let glass = glassMat
+    if (o.glassColor) {
+      glass = glassMat.clone()
+      glass.color = new THREE.Color(o.glassColor)
+    }
+    let leaf
+    if (tex === 'glass') {
+      leaf = glass
+    } else if (tex === 'metal') {
+      leaf = new THREE.MeshStandardMaterial({ color: tint || 0x333a44, roughness: 0.35, metalness: 0.7, envMapIntensity: 1 })
+    } else if (tex === 'white' || tex === 'black') {
+      leaf = new THREE.MeshStandardMaterial({ color: tint || (tex === 'white' ? 0xf2efe9 : 0x2b2b2e), roughness: 0.52, metalness: 0.06, envMapIntensity: 0.6 })
+    } else {
+      leaf = new THREE.MeshPhysicalMaterial({
+        map: doorTex, bumpMap: doorBump, bumpScale: 0.5,
+        color: tint || (tex === 'walnut' ? 0x6b4a2f : 0x9a7b52),
+        roughness: 0.45, metalness: 0.05, clearcoat: 0.3, envMapIntensity: 0.75,
+      })
+    }
+    const frameColor = o.frameColor || (o.kind === 'door'
+      ? (tex === 'metal' ? 0x333a44 : tex === 'white' ? 0xe8e4dc : tex === 'black' ? 0x2b2b2e : 0x9a7b52)
+      : 0x878c93)
+    const frame = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.45, metalness: o.kind === 'window' ? 0.6 : 0.1, envMapIntensity: 0.8 })
+    const trim = new THREE.MeshStandardMaterial({ color: new THREE.Color(frameColor).multiplyScalar(0.72), roughness: 0.52, metalness: 0.05, envMapIntensity: 0.6 })
+    return { leaf, frame, trim, glass }
+  }
   const skirtMat = new THREE.MeshStandardMaterial({ color: 0x6e6258, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.6 })   // 踢脚线
   const SKIRT_H = 8.7   // 踢脚线高（≈8.7cm，1 单位 = 1cm）
 
@@ -3915,18 +4172,39 @@ async function buildArchitecture() {
         archGroup.add(m)
         return m
       }
-      // 玻璃扇：玻璃 + 四边框（推拉门/窗共用）
-      const addGlassLeaf = (width, h0, h1, depth, offset, along) => {
-        addPanel(width - 6, h0 + 4, h1 - 4, depth * 0.55, glassMat, offset, along)
-        addPanel(width, h0, h0 + 4, depth, frameMat, offset, along)
-        addPanel(width, h1 - 4, h1, depth, frameMat, offset, along)
-        addPanel(4, h0, h1, depth, frameMat, offset, along - width / 2 + 2)
-        addPanel(4, h0, h1, depth, frameMat, offset, along + width / 2 - 2)
+      // 玻璃扇：玻璃 + 四边框（推拉门/窗共用，可指定玻璃与框材质）
+      const addGlassLeaf = (width, h0, h1, depth, offset, along, gm = glassMat, fm = frameMat) => {
+        addPanel(width - 6, h0 + 4, h1 - 4, depth * 0.55, gm, offset, along)
+        addPanel(width, h0, h0 + 4, depth, fm, offset, along)
+        addPanel(width, h1 - 4, h1, depth, fm, offset, along)
+        addPanel(4, h0, h1, depth, fm, offset, along - width / 2 + 2)
+        addPanel(4, h0, h1, depth, fm, offset, along + width / 2 - 2)
+      }
+      // 开闭参数：open 0~1；swing 合页左右；flip 内外开
+      const open = Math.max(0, Math.min(1, Number(o.open) || 0))
+      const swingRight = o.swing === 'right'
+      const flip = o.flip === -1 ? -1 : 1
+      // 以合页为轴的扇组：局部 x 沿墙、z 沿法线；开门时整扇旋转（angle 由开度/方向决定）
+      const makeSwingLeaf = (hingeAlong, angle) => {
+        const g = new THREE.Group()
+        g.position.set(C.x + ux * hingeAlong, 0, C.z + uz * hingeAlong)
+        g.rotation.y = dirAng + angle
+        archGroup.add(g)
+        const place = (width, h0, h1, depth, mat, offset = 0, along = 0) => {
+          if (h1 <= h0 || width < 1) return
+          const m = new THREE.Mesh(new THREE.BoxGeometry(width, h1 - h0, depth), mat)
+          m.position.set(along, (h0 + h1) / 2, offset)
+          m.castShadow = true
+          m.receiveShadow = true
+          g.add(m)
+        }
+        place.group = g
+        return place
       }
 
       if (o.kind === 'door') {
         const doorH = Math.min(H, o.height || 200)
-        const frameM = style === 'security' ? metalMat : doorMat
+        const { leaf: leafMat, frame: frameM, trim: trimM, glass: glassM } = openingMaterials(o)
         // 门套：左右门柱 + 门头（略厚于门扇），底部门槛石
         addPost(p0, 0, doorH, frameM, 3.5, dirAng, T + 1)
         addPost(p1, 0, doorH, frameM, 3.5, dirAng, T + 1)
@@ -3934,91 +4212,81 @@ async function buildArchitecture() {
         addBox(p0, p1, doorH, H, wallMat, T, 0, 0)   // 门楣
         addPanel(len + 8, 0, 2.5, T + 10, trackMat, 0)   // 门槛石
 
-        // 通用五金：合页 / 执手锁
-        const addHinge = (along, y) => {
-          addPanel(2.6, y - 4, y + 4, 3, metalMat, T * 0.2, along)
-          addPanel(1.6, y - 1.6, y + 1.6, 3.6, metalMat, T * 0.2, along)
-        }
-        const addLever = (along, dir = 1) => {
-          const off = T * 0.35 / 2 + 1.3
-          addPanel(4, 92, 102, 2.6, metalMat, off, along)                // 执手底座
-          addPanel(12, 95, 99, 2.6, metalMat, off, along + dir * 6)      // 执手横杆
-          addPanel(2, 84, 89, 2, metalMat, off, along)                   // 锁孔
-        }
-        // 门板线脚：深色边框 + 凸起芯板
-        const addRaisedPanel = (width, h0, h1, along = 0) => {
-          if (h1 - h0 < 12) return
-          addPanel(width, h0, h1, T * 0.35 + 1.6, doorTrimMat, 0, along)
-          addPanel(Math.max(6, width - 8), h0 + 4, h1 - 4, T * 0.35 + 3.6, doorMat, 0, along)
+        // 在指定 place 函数里画一扇门（门板 + 线脚/加强筋 + 执手锁 + 合页），随扇组整体旋转
+        const paintLeaf = (place, width, center, height, handleSide, security = false) => {
+          const depth = security ? T * 0.5 : T * 0.35
+          place(width, 2, height - 1, depth, leafMat, 0, center)
+          if (security) {
+            place(width - 14, 8, 30, depth + 2.5, trackMat, 0, center)      // 防踢板
+            place(width - 12, 62, 68, depth + 2, trackMat, 0, center)       // 加强筋
+            place(width - 12, 124, 130, depth + 2, trackMat, 0, center)
+            place(width - 20, 76, 116, depth + 1.5, trimM, 0, center)       // 中部装钣
+          } else {
+            for (const [y0, y1] of [[height * 0.52, height * 0.82], [height * 0.12, height * 0.42]]) {
+              place(width - 24, y0, y1, depth + 1.6, trimM, 0, center)
+              place(Math.max(6, width - 32), y0 + 4, y1 - 4, depth + 3.6, leafMat, 0, center)
+            }
+          }
+          const off = depth / 2 + 1.3
+          const handleAlong = center + handleSide * (width / 2 - 12)
+          place(4, 92, 102, 2.6, metalMat, off, handleAlong)               // 执手底座
+          place(12, 95, 99, 2.6, metalMat, off, handleAlong - handleSide * 6) // 执手横杆
+          place(2, 84, 89, 2, metalMat, off, handleAlong)                  // 锁孔
+          const hingeAlong = center - handleSide * (width / 2 - 5)
+          for (const y of [height * 0.18, height * 0.5, height * 0.82]) {
+            place(2.6, y - 4, y + 4, 3, metalMat, T * 0.2, hingeAlong)
+            place(1.6, y - 1.6, y + 1.6, 3.6, metalMat, T * 0.2, hingeAlong)
+          }
         }
 
         if (style === 'double') {
-          const leaf = len / 2 - 2
-          addPanel(leaf, 2, doorH - 1, T * 0.35, doorMat, 0, -leaf / 2 - 1)
-          addPanel(leaf, 2, doorH - 1, T * 0.35, doorMat, 0, leaf / 2 + 1)
-          addRaisedPanel(leaf - 16, doorH * 0.52, doorH * 0.82, -leaf / 2 - 1)
-          addRaisedPanel(leaf - 16, doorH * 0.52, doorH * 0.82, leaf / 2 + 1)
-          addRaisedPanel(leaf - 16, doorH * 0.14, doorH * 0.4, -leaf / 2 - 1)
-          addRaisedPanel(leaf - 16, doorH * 0.14, doorH * 0.4, leaf / 2 + 1)
-          addPanel(4, 0, doorH, T * 0.4, doorTrimMat, 0, 0)              // 中缝盖板
-          addLever(-8, 1)
-          addLever(8, -1)
-          addHinge(-len / 2 + 5, doorH * 0.2)
-          addHinge(-len / 2 + 5, doorH * 0.8)
-          addHinge(len / 2 - 5, doorH * 0.2)
-          addHinge(len / 2 - 5, doorH * 0.8)
+          const leafW = len / 2 - 1
+          const angle = open * (Math.PI / 2) * flip
+          // 左扇合页在左端、右扇合页在右端，对开
+          paintLeaf(makeSwingLeaf(-len / 2, -angle), leafW, leafW / 2, doorH, 1)
+          paintLeaf(makeSwingLeaf(len / 2, angle), leafW, -leafW / 2, doorH, -1)
         } else if (style === 'sliding') {
-          addGlassLeaf(len / 2 + 2, 2, doorH - 2, T * 0.32, -T * 0.2, -len / 4 + 1)
-          addGlassLeaf(len / 2 + 2, 2, doorH - 2, T * 0.32, T * 0.2, len / 4 - 1)
+          const slide = open * len * 0.8 * (swingRight ? 1 : -1)
+          addGlassLeaf(len / 2 + 2, 2, doorH - 2, T * 0.32, T * 0.2, len / 4 - 1, glassM, frameM)                 // 后扇固定
+          addGlassLeaf(len / 2 + 2, 2, doorH - 2, T * 0.32, -T * 0.2, -len / 4 + 1 + slide, glassM, frameM)   // 前扇滑动
           addPanel(len + 8, doorH, doorH + 7, T + 6, trackMat, 0)   // 上轨
           addPanel(len + 6, 0, 2, T + 6, trackMat, 0)               // 下轨
-          addPanel(3, 42, 118, 3, metalMat, -T * 0.2 - 2.5, -6)     // 前后扇竖拉手
+          addPanel(3, 42, 118, 3, metalMat, -T * 0.2 - 2.5, -6 + slide)
           addPanel(3, 42, 118, 3, metalMat, T * 0.2 + 2.5, 6)
         } else if (style === 'hanging') {
+          const slide = open * len * 0.9 * (swingRight ? 1 : -1)
           const L = len - 4
-          addPanel(L, 8, doorH - 2, T * 0.35, doorMat, T * 0.55)
-          addPanel(L, 12, 22, T * 0.35 + 3, doorTrimMat, T * 0.55)              // 下横档
-          addPanel(L, doorH - 20, doorH - 10, T * 0.35 + 3, doorTrimMat, T * 0.55) // 上横档
+          addPanel(L, 8, doorH - 2, T * 0.35, leafMat, T * 0.55, slide)
+          addPanel(L, 12, 22, T * 0.35 + 3, trimM, T * 0.55, slide)              // 下横档
+          addPanel(L, doorH - 20, doorH - 10, T * 0.35 + 3, trimM, T * 0.55, slide) // 上横档
           // 谷仓门式 X 斜撑（绕门法线旋转）
           const diag = Math.hypot(L - 12, doorH - 40)
           for (const s of [-1, 1]) {
-            const brace = new THREE.Mesh(new THREE.BoxGeometry(diag, 6, T * 0.35 + 3), doorTrimMat)
-            brace.position.set(C.x + nx * (T * 0.55), (doorH + 4) / 2, C.z + nz * (T * 0.55))
+            const brace = new THREE.Mesh(new THREE.BoxGeometry(diag, 6, T * 0.35 + 3), trimM)
+            brace.position.set(C.x + ux * slide + nx * (T * 0.55), (doorH + 4) / 2, C.z + uz * slide + nz * (T * 0.55))
             brace.rotation.y = dirAng
             brace.rotateZ(s * Math.atan2(doorH - 40, L - 12))
             brace.castShadow = true
             archGroup.add(brace)
           }
-          addPanel(len + 14, doorH + 1, doorH + 9, 8, trackMat, T * 0.55)       // 吊轨
-          for (const s of [-1, 1]) addPanel(7, doorH + 1, doorH + 8, 5, metalMat, T * 0.55, s * (L / 2 - 10))   // 吊轮挂件
-          addPanel(3, 46, 116, 3, metalMat, T * 0.55 + 3, L / 2 - 8)            // 竖向拉手
-        } else if (style === 'security') {
-          addPanel(len - 4, 2, doorH - 2, T * 0.5, metalMat, 0)
-          addPanel(len - 14, 8, 30, T * 0.5 + 2.5, trackMat, 0)      // 防踢板
-          addPanel(len - 12, 62, 68, T * 0.5 + 2, trackMat, 0)       // 加强筋
-          addPanel(len - 12, 124, 130, T * 0.5 + 2, trackMat, 0)
-          addPanel(len - 20, 76, 116, T * 0.5 + 1.5, doorTrimMat, 0)  // 中部装钣
-          addLever(len / 2 - 12, -1)
-          addHinge(-len / 2 + 6, doorH * 0.2)
-          addHinge(-len / 2 + 6, doorH * 0.5)
-          addHinge(-len / 2 + 6, doorH * 0.8)
-          // 猫眼
-          const eye = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 3, 12), metalMat)
-          eye.position.set(C.x + nx * (T * 0.5 / 2 + 2), doorH - 42, C.z + nz * (T * 0.5 / 2 + 2))
-          eye.rotation.y = dirAng
-          eye.rotateX(Math.PI / 2)
-          archGroup.add(eye)
+          addPanel(len + 14, doorH + 1, doorH + 9, 8, trackMat, T * 0.55)       // 吊轨（固定）
+          for (const s of [-1, 1]) addPanel(7, doorH + 1, doorH + 8, 5, metalMat, T * 0.55, s * (L / 2 - 10) + slide)   // 吊轮挂件
+          addPanel(3, 46, 116, 3, metalMat, T * 0.55 + 3, L / 2 - 8 + slide)    // 竖向拉手
         } else {
-          // 单开门：门板 + 上下两块凸起线脚 + 执手 + 三只合页
-          addPanel(len, 2, doorH - 1, T * 0.35, doorMat, 0)
-          addRaisedPanel(len - 24, doorH * 0.52, doorH * 0.82)
-          addRaisedPanel(len - 24, doorH * 0.12, doorH * 0.42)
-          addLever(len / 2 - 12, -1)
-          addHinge(-len / 2 + 5, doorH * 0.18)
-          addHinge(-len / 2 + 5, doorH * 0.5)
-          addHinge(-len / 2 + 5, doorH * 0.82)
+          // 单开门 / 防盗门：合页可选左右，内外开由 flip 决定，开度 0~90°
+          const angle = open * (Math.PI / 2) * flip * (swingRight ? 1 : -1)
+          const place = makeSwingLeaf(swingRight ? len / 2 : -len / 2, angle)
+          paintLeaf(place, len, swingRight ? -len / 2 : len / 2, doorH, swingRight ? -1 : 1, style === 'security')
+          if (style === 'security') {
+            // 猫眼（在扇组内，随门扇一起转动）
+            const eye = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 3, 12), metalMat)
+            eye.position.set(swingRight ? -len / 2 : len / 2, doorH - 42, T * 0.5 / 2 + 2)
+            eye.rotation.x = Math.PI / 2
+            place.group.add(eye)
+          }
         }
       } else {
+        const { frame: frameM, glass: glassM } = openingMaterials(o)
         const winH = o.height || 130
         const floorLevel = style === 'floor'
         const bay = style === 'bay'
@@ -4030,17 +4298,17 @@ async function buildArchitecture() {
         addBox(p0, p1, top, H, wallMat, T, 0, 0)     // 窗楣
 
         if (bay) {
-          // 飘窗：外挑窗台板/顶板 + 正面玻璃 + 两侧玻璃
+          // 飘窗：外挑窗台板/顶板 + 正面玻璃 + 两侧玻璃（固定扇）
           const depth = 32
-          addPanel(len + 8, sill - 2, sill + 4, depth + T + 6, frameMat, depth / 2)
-          addPanel(len + 8, top - 4, top + 2, depth + T + 6, frameMat, depth / 2)
-          addPanel(len, sill + 4, top - 4, T * 0.3, glassMat, depth)
-          addPanel(len + 6, sill, sill + 4, T * 0.5, frameMat, depth)
-          addPanel(len + 6, top - 4, top, T * 0.5, frameMat, depth)
-          addPanel(5, sill, top, T * 0.5, frameMat, depth, -len / 2)
-          addPanel(5, sill, top, T * 0.5, frameMat, depth, len / 2)
+          addPanel(len + 8, sill - 2, sill + 4, depth + T + 6, frameM, depth / 2)
+          addPanel(len + 8, top - 4, top + 2, depth + T + 6, frameM, depth / 2)
+          addPanel(len, sill + 4, top - 4, T * 0.3, glassM, depth)
+          addPanel(len + 6, sill, sill + 4, T * 0.5, frameM, depth)
+          addPanel(len + 6, top - 4, top, T * 0.5, frameM, depth)
+          addPanel(5, sill, top, T * 0.5, frameM, depth, -len / 2)
+          addPanel(5, sill, top, T * 0.5, frameM, depth, len / 2)
           for (const s of [-1, 1]) {
-            const g = new THREE.Mesh(new THREE.BoxGeometry(depth, top - sill - 6, T * 0.3), glassMat)
+            const g = new THREE.Mesh(new THREE.BoxGeometry(depth, top - sill - 6, T * 0.3), glassM)
             g.position.set(
               C.x + ux * (s * len / 2) + nx * (depth / 2),
               (sill + top) / 2,
@@ -4050,28 +4318,43 @@ async function buildArchitecture() {
             archGroup.add(g)
           }
         } else if (style === 'sliding') {
-          addGlassLeaf(len / 2 + 2, sill, top, T * 0.3, -T * 0.18, -len / 4 + 1)
-          addGlassLeaf(len / 2 + 2, sill, top, T * 0.3, T * 0.18, len / 4 - 1)
+          const slide = open * len * 0.45 * (swingRight ? 1 : -1)
+          addGlassLeaf(len / 2 + 2, sill, top, T * 0.3, T * 0.18, len / 4 - 1, glassM, frameM)                 // 固定扇
+          addGlassLeaf(len / 2 + 2, sill, top, T * 0.3, -T * 0.18, -len / 4 + 1 + slide, glassM, frameM)   // 活动扇
           addPanel(len + 4, top - 4, top, T + 4, trackMat, 0)
         } else if (style === 'fixed') {
-          addPanel(len, sill + 3, top - 3, T * 0.3, glassMat, 0)
-          addPanel(len, sill, sill + 3, T, frameMat, 0)
-          addPanel(len, top - 3, top, T, frameMat, 0)
-          addPanel(4, sill, top, T, frameMat, 0, -len / 2 + 2)
-          addPanel(4, sill, top, T, frameMat, 0, len / 2 - 2)
-        } else {
-          // 平开窗 / 落地窗：整面玻璃 + 框 + 分格竖梃（落地窗整面到地）
-          addPanel(len, sill + 2, top - 2, T * 0.3, glassMat, 0)
-          addPost(p0, sill, top, frameMat, 3, dirAng, T)
-          addPost(p1, sill, top, frameMat, 3, dirAng, T)
-          addPanel(len, sill, sill + 3, T, frameMat, 0)
-          addPanel(len, top - 3, top, T, frameMat, 0)
-          const div = floorLevel ? Math.max(2, Math.round(len / 100)) : 1
+          addPanel(len, sill + 3, top - 3, T * 0.3, glassM, 0)
+          addPanel(len, sill, sill + 3, T, frameM, 0)
+          addPanel(len, top - 3, top, T, frameM, 0)
+          addPanel(4, sill, top, T, frameM, 0, -len / 2 + 2)
+          addPanel(4, sill, top, T, frameM, 0, len / 2 - 2)
+        } else if (floorLevel) {
+          // 落地窗：整面玻璃 + 分格竖梃（固定扇，不可开）
+          addPanel(len, sill + 2, top - 2, T * 0.3, glassM, 0)
+          addPost(p0, sill, top, frameM, 3, dirAng, T)
+          addPost(p1, sill, top, frameM, 3, dirAng, T)
+          addPanel(len, sill, sill + 3, T, frameM, 0)
+          addPanel(len, top - 3, top, T, frameM, 0)
+          const div = Math.max(2, Math.round(len / 100))
           for (let i = 1; i < div; i++) {
             const pm = pointAlong(pts, (o.offset || 0) + (w * i) / div)
-            addPost(pm, sill, top, frameMat, 3, dirAng, T)
+            addPost(pm, sill, top, frameM, 3, dirAng, T)
           }
-          if (!floorLevel) addPanel(len, (sill + top) / 2 - 1.5, (sill + top) / 2 + 1.5, T * 0.5, frameMat, 0)
+        } else {
+          // 平开窗：外框固定，内扇可绕合页打开（开度 0~60°，方向由 swing/flip 决定）
+          addPost(p0, sill, top, frameM, 3, dirAng, T)
+          addPost(p1, sill, top, frameM, 3, dirAng, T)
+          addPanel(len, sill, sill + 3, T, frameM, 0)
+          addPanel(len, top - 3, top, T, frameM, 0)
+          const angle = open * (Math.PI / 3) * flip * (swingRight ? 1 : -1)
+          const place = makeSwingLeaf(swingRight ? len / 2 : -len / 2, angle)
+          const center = swingRight ? -len / 2 : len / 2
+          place(len - 6, sill + 4, top - 4, T * 0.3, glassM, 0, center)
+          place(len - 6, sill + 2, sill + 5, T * 0.4, frameM, 0, center)
+          place(len - 6, top - 5, top - 2, T * 0.4, frameM, 0, center)
+          place(4, sill + 2, top - 2, T * 0.4, frameM, 0, center - len / 2 + 5)
+          place(4, sill + 2, top - 2, T * 0.4, frameM, 0, center + len / 2 - 5)
+          place(len - 6, (sill + top) / 2 - 1.5, (sill + top) / 2 + 1.5, T * 0.4, frameM, 0, center)
         }
       }
       // 透明拾取盒：洞口位置整墙高、略厚，方便鼠标点选与拖动门窗
@@ -4212,6 +4495,9 @@ async function buildScene() {
   updateGrid()
   ensureWorldAxes()
   updateWorldAxes()
+  updateCompass()
+  ensureModelRotateRing()
+  updateModelRotateRing()
 
   // 楼层切换触发的重建已完成（gen 未过期）：解除画布隐藏，避免空窗帧闪现旧地板
   if (holder.value && holder.value.style.visibility === 'hidden') holder.value.style.visibility = ''
@@ -4262,14 +4548,18 @@ function css2dRef() { return CSS2DObjectCtor }
 // 家具增删/尺寸变化 → 防抖全量重建（避免拖拽/滑动期间频繁重载模型）
 function scheduleRebuild() {
   if (rebuildTimer) return
-  rebuildTimer = setTimeout(() => { rebuildTimer = null; if (scene) buildScene() }, 160)
+  rebuildTimer = setTimeout(() => { rebuildTimer = null; if (scene) { buildScene(); updateModelRotateRing() } }, 160)
 }
 
 // 墙/门/窗/房间变化 → 防抖只重建架构层（不触碰家具模型与设备图标）
 // 拖动门窗时缩短防抖间隔，让洞口跟随更跟手
 function scheduleArchRebuild() {
   if (archTimer) return
-  archTimer = setTimeout(() => { archTimer = null; buildArchitecture() }, editDrag?.kind === 'opening' ? 60 : 120)
+  archTimer = setTimeout(() => {
+    archTimer = null
+    buildArchitecture()
+    if (editDrag?.kind !== 'model-rotate') updateModelRotateRing()
+  }, editDrag?.kind === 'opening' ? 60 : 120)
 }
 
 // 把每件家具的可用部位回传编辑面板（手作模型按部件角色，外部模型按网格名）
@@ -4414,6 +4704,12 @@ watch(() => `${props.canvas.w}|${props.canvas.h}|${props.canvas.grid}|${props.fl
 })
 // 坐标系原点（数字输入或拖动）变化 → 同步三轴位置
 watch(() => props.canvas.origin, () => { if (scene) updateWorldAxes() }, { deep: true })
+// 整体旋转手柄：选中对象/切换工具/多选时更新显隐与半径
+watch(() => [props.editMode, props.tool, props.floor.id, props.multiKeys.length,
+  props.selectedFurnitureId, props.selectedWallId, props.selectedFloorId,
+  props.selectedRoomId, props.selectedLightId, props.selectedOpeningId], () => {
+  if (scene) updateModelRotateRing()
+})
 
 // 光照参数变化 → 实时更新灯光（不重建场景）
 watch(() => props.floor.lighting, () => { if (scene) applyLighting() }, { deep: true })
@@ -4440,6 +4736,7 @@ onBeforeUnmount(() => {
     openingPickGroup = null
   }
   disposeWorldAxes()
+  disposeModelRotateRing()
   if (lightGlowTexture) { lightGlowTexture.dispose(); lightGlowTexture = null }
   for (const texture of new Set([...furnitureTextureCache.values(), ...furnitureBumpCache.values()])) texture?.dispose()
   furnitureTextureCache.clear()

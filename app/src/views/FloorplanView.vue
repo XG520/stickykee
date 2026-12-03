@@ -49,6 +49,7 @@
             :selected-light-id="selectedLightId" :selected-device-id="selectedId"
             :selected-opening-id="selectedOpeningId"
             :snaps="snaps"
+            :multi-keys="multiKeys"
             @device-click="onDeviceClick" @device-moved="onDeviceMoved"
             @room-click="onRoomClick" @blank-click="onBlankClick"
             @wall-done="onWallDone" @room-done="onRoomDone" @floor-done="onFloorDone" @opening-place="onOpeningPlace"
@@ -71,7 +72,8 @@
           </div>
 
           <!-- 左上浮层：楼层切换 + 当前选中对象（点一下跳到右侧属性页） -->
-          <div class="absolute top-2 left-2 z-10 flex items-center gap-1.5 max-w-[calc(100%-9.5rem)]">
+          <div class="absolute top-2 z-10 flex items-center gap-1.5 max-w-[calc(100%-9.5rem)]"
+            :class="editMode ? 'left-[4.75rem]' : 'left-2'">
             <div class="flex items-center gap-0.5 px-1 py-1" :class="editMode ? 'rounded-full border border-border bg-surface/85 backdrop-blur shadow-md' : ''">
               <span class="material-symbols-outlined text-sm text-muted ml-1.5" aria-hidden="true">layers</span>
               <button
@@ -95,7 +97,7 @@
           <!-- 绘制参数与实时尺寸：墙/房间/地板工具激活时叠在楼层条下方 -->
           <div
             v-if="editMode && (tool === 'wall' || tool === 'room' || tool === 'floor' || tool === 'door' || tool === 'window')"
-            class="absolute top-14 left-2 z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-border bg-surface/90 backdrop-blur px-3 py-1.5 shadow-md max-w-[calc(100%-1rem)]"
+            class="absolute top-[4.75rem] left-2 z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-border bg-surface/90 backdrop-blur px-3 py-1.5 shadow-md max-w-[calc(100%-1rem)]"
           >
             <template v-if="tool === 'wall'">
               <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
@@ -208,6 +210,29 @@
               :aria-pressed="snaps[s.key]" :title="s.title" @click="snaps[s.key] = !snaps[s.key]"
             >
               <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ s.icon }}</span>{{ s.name }}
+            </button>
+            <span class="w-px h-4 bg-border/70 mx-0.5" aria-hidden="true"></span>
+            <button
+              type="button"
+              class="flex items-center justify-center w-6 h-6 rounded-full text-muted hover:bg-primary/10 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              title="模型居中：把整层模型平移到画布正中" aria-label="模型居中" @click="centerModel"
+            >
+              <span class="material-symbols-outlined text-sm" aria-hidden="true">center_focus_strong</span>
+            </button>
+            <span class="w-px h-4 bg-border/70 mx-0.5" aria-hidden="true"></span>
+            <button
+              type="button"
+              class="flex items-center justify-center w-6 h-6 rounded-full text-muted hover:bg-primary/10 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              title="逆时针旋转模型 90°" aria-label="逆时针旋转模型 90 度" @click="rotateModel(-90)"
+            >
+              <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_90_degrees_ccw</span>
+            </button>
+            <button
+              type="button"
+              class="flex items-center justify-center w-6 h-6 rounded-full text-muted hover:bg-primary/10 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              title="顺时针旋转模型 90°" aria-label="顺时针旋转模型 90 度" @click="rotateModel(90)"
+            >
+              <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_90_degrees_cw</span>
             </button>
           </div>
 
@@ -531,6 +556,69 @@
                   @click="setOpeningStyle(s.style)"
                 >{{ s.name }}</button>
               </div>
+              <div v-if="selectedOpeningMotion !== 'fixed'" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">开度</span>
+                <input v-model.number="selectedOpening.open" type="range" min="0" max="1" step="0.01"
+                  class="flex-1 min-w-0 accent-primary cursor-pointer"
+                  :aria-label="'门窗开度 ' + Math.round((selectedOpening.open || 0) * 100) + '%'"
+                  @change="normalizeOpening" />
+                <span class="w-11 shrink-0 text-right tabular-nums text-on-surface">{{ selectedOpeningState }}</span>
+              </div>
+              <div v-else class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">状态</span>
+                <span class="text-[10px] text-faint">固定样式，不可开合</span>
+              </div>
+              <div v-if="selectedOpeningMotion === 'swing' && selectedOpening.style !== 'double'" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">合页</span>
+                <button v-for="side in [{ value: 'left', name: '左合页' }, { value: 'right', name: '右合页' }]" :key="side.value" type="button"
+                  class="rounded-lg border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  :class="selectedOpening.swing === side.value ? 'border-primary/50 bg-primary/15 text-primary' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
+                  :aria-pressed="selectedOpening.swing === side.value" @click="selectedOpening.swing = side.value">{{ side.name }}</button>
+              </div>
+              <div v-if="selectedOpeningMotion === 'swing'" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">方向</span>
+                <button v-for="side in [{ value: 1, name: '内开' }, { value: -1, name: '外开' }]" :key="side.value" type="button"
+                  class="rounded-lg border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  :class="selectedOpening.flip === side.value ? 'border-primary/50 bg-primary/15 text-primary' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
+                  :aria-pressed="selectedOpening.flip === side.value" @click="selectedOpening.flip = side.value">{{ side.name }}</button>
+              </div>
+              <div v-if="selectedOpeningMotion === 'slide'" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">方向</span>
+                <button v-for="side in [{ value: 'left', name: '向左滑' }, { value: 'right', name: '向右滑' }]" :key="side.value" type="button"
+                  class="rounded-lg border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  :class="selectedOpening.swing === side.value ? 'border-primary/50 bg-primary/15 text-primary' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
+                  :aria-pressed="selectedOpening.swing === side.value" @click="selectedOpening.swing = side.value">{{ side.name }}</button>
+              </div>
+              <div class="mt-3 pt-3 border-t border-border/60 space-y-1.5">
+                <label v-if="selectedOpening.kind === 'door' && selectedOpening.style !== 'sliding'" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">门扇</span>
+                  <UiSelect v-model="selectedOpening.panelTexture" :options="openingPanelTextureOptions" class="flex-1 min-w-0" aria-label="门扇材质" />
+                </label>
+                <div v-if="selectedOpening.kind === 'door' && selectedOpening.style !== 'sliding' && selectedOpening.panelTexture !== 'glass'" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">门扇色</span>
+                  <input :value="openingPanelColor(selectedOpening)" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="门扇颜色"
+                    @input="selectedOpening.panelColor = $event.target.value" />
+                  <button type="button" class="ml-auto flex items-center gap-1 text-[10px] text-faint hover:text-on-surface" title="恢复材质默认色" @click="selectedOpening.panelColor = ''">
+                    <span class="material-symbols-outlined text-sm" aria-hidden="true">restart_alt</span>默认色
+                  </button>
+                </div>
+                <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">{{ selectedOpening.kind === 'door' ? '门框色' : '窗框色' }}</span>
+                  <input :value="openingFrameColor(selectedOpening)" type="color" class="w-7 h-6 rounded cursor-pointer" :aria-label="selectedOpening.kind === 'door' ? '门框颜色' : '窗框颜色'"
+                    @input="selectedOpening.frameColor = $event.target.value" />
+                  <button type="button" class="ml-auto flex items-center gap-1 text-[10px] text-faint hover:text-on-surface" title="恢复默认框色" @click="selectedOpening.frameColor = ''">
+                    <span class="material-symbols-outlined text-sm" aria-hidden="true">restart_alt</span>默认色
+                  </button>
+                </div>
+                <div v-if="selectedOpening.kind === 'window' || selectedOpening.style === 'sliding' || selectedOpening.panelTexture === 'glass'" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="w-11 shrink-0">玻璃色</span>
+                  <input :value="selectedOpening.glassColor || '#cfeaff'" type="color" class="w-7 h-6 rounded cursor-pointer" aria-label="玻璃颜色"
+                    @input="selectedOpening.glassColor = $event.target.value" />
+                  <button type="button" class="ml-auto flex items-center gap-1 text-[10px] text-faint hover:text-on-surface" title="恢复默认玻璃色" @click="selectedOpening.glassColor = ''">
+                    <span class="material-symbols-outlined text-sm" aria-hidden="true">restart_alt</span>默认色
+                  </button>
+                </div>
+              </div>
               <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
                 <span class="w-11 shrink-0">宽</span>
                 <input v-model.number="selectedOpening.width" type="number" min="30" :max="Math.max(30, selectedOpeningWallLen)" step="5"
@@ -743,6 +831,37 @@
               </label>
             </div>
             <div class="flex flex-wrap items-center gap-2 mt-1">
+            </div>
+            <div class="flex flex-wrap items-center gap-2 mt-2">
+              <span class="text-[11px] font-body text-muted">模型方向</span>
+              <button
+                type="button"
+                class="flex items-center gap-1 rounded-lg border border-border bg-surface-alt px-2 py-1 text-[11px] font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                title="逆时针旋转整层模型 90°" @click="rotateModel(-90)">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_90_degrees_ccw</span>逆时针 90°
+              </button>
+              <button
+                type="button"
+                class="flex items-center gap-1 rounded-lg border border-border bg-surface-alt px-2 py-1 text-[11px] font-body text-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                title="顺时针旋转整层模型 90°" @click="rotateModel(90)">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_90_degrees_cw</span>顺时针 90°
+              </button>
+              <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+                <span>角度</span>
+                <input
+                  v-model.number="modelAngle" type="number" min="-180" max="180" step="15"
+                  class="w-14 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="模型旋转角度（度），正数顺时针" @keydown.enter.prevent="rotateModel(modelAngle)" />
+                <span class="text-[10px] text-faint">°</span>
+              </label>
+              <button
+                type="button"
+                class="flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-body font-medium text-primary hover:bg-primary/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                title="按输入角度旋转整层模型（围绕模型中心）" @click="rotateModel(modelAngle)">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">rotate_right</span>旋转
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 mt-1">
               <span class="text-[11px] font-body text-muted">坐标系 0 点</span>
               <label class="flex items-center gap-1 text-[11px] font-body text-muted">
                 <span class="text-[10px] text-faint">X</span>
@@ -759,6 +878,12 @@
                   aria-label="坐标系原点 Y（厘米）" />
               </label>
               <span class="text-[10px] text-faint">cm · 编辑态可直接拖动三轴</span>
+              <button
+                type="button"
+                class="ml-auto flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-body font-medium text-primary hover:bg-primary/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                title="把当前楼层所有对象（墙/房间/地板/家具/灯光/设备）整体平移到画布正中" @click="centerModel">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">center_focus_strong</span>模型居中
+              </button>
             </div>
           </details>
         </div>
@@ -1457,6 +1582,35 @@ const OPENING_KINDS = [
   { value: 'door', name: '门', icon: 'door_front' },
   { value: 'window', name: '窗', icon: 'window' },
 ]
+const openingPanelTextureOptions = [
+  { value: 'wood', label: '原木' },
+  { value: 'walnut', label: '胡桃木' },
+  { value: 'white', label: '白色烤漆' },
+  { value: 'black', label: '黑色烤漆' },
+  { value: 'metal', label: '金属' },
+  { value: 'glass', label: '玻璃' },
+]
+const selectedOpeningMotion = computed(() => {
+  const style = selectedOpening.value?.style
+  if (['single', 'double', 'security', 'casement'].includes(style)) return 'swing'
+  if (['sliding', 'hanging'].includes(style)) return 'slide'
+  return 'fixed'
+})
+const selectedOpeningState = computed(() => {
+  const open = clamp(Number(selectedOpening.value?.open) || 0, 0, 1)
+  if (open === 0) return '已关闭'
+  if (open === 1) return '已全开'
+  return `${Math.round(open * 100)}%`
+})
+function openingPanelColor(o) {
+  if (o.panelColor) return o.panelColor
+  return { wood: '#9a7b52', walnut: '#6b4a2f', white: '#f2efe9', black: '#2b2b2e', metal: '#333a44', glass: '#cfeaff' }[o.panelTexture] || '#9a7b52'
+}
+function openingFrameColor(o) {
+  if (o.frameColor) return o.frameColor
+  if (o.kind === 'window') return '#878c93'
+  return { metal: '#333a44', white: '#e8e4dc', black: '#2b2b2e' }[o.panelTexture] || '#9a7b52'
+}
 function setOpeningKind(kind) {
   const o = selectedOpening.value
   if (!o || o.kind === kind) return
@@ -1468,6 +1622,11 @@ function setOpeningKind(kind) {
   o.name = spec.name
   o.width = spec.width
   o.height = spec.height
+  o.open = 0
+  o.panelTexture = spec.texture || (kind === 'door' ? 'wood' : 'aluminum')
+  o.panelColor = ''
+  o.frameColor = ''
+  o.glassColor = ''
   normalizeOpening()
 }
 // 约束洞口尺寸到墙体范围（宽度不能超过墙长，离墙不超过 墙长-宽）
@@ -2454,6 +2613,12 @@ function ctxRedo() { closeContextMenu(); redo() }
 // 方向键微调选中对象（默认 1cm，Shift 10cm）；场景坐标不受画布尺寸限制
 function nudgeSelection(dx, dy) {
   const f = floor.value
+  // 多选：整组一起微调
+  if (multiKeys.value.length >= 2) {
+    pushHistory()
+    translateKeys(multiKeys.value, dx, dy)
+    return
+  }
   let target = null
   if (selectedFurniture.value) target = { obj: selectedFurniture.value }
   else if (selectedLight.value) target = { obj: selectedLight.value }
@@ -2472,6 +2637,94 @@ function nudgeSelection(dx, dy) {
   }
   const pts = target.obj[target.ptsKey] || []
   target.obj[target.ptsKey] = pts.map((q) => [q[0] + dx, q[1] + dy])
+}
+
+// 按对象键集合整体平移（墙/房间/地板平移顶点，家具/灯光/设备平移坐标）
+function translateKeys(keys, dx, dy) {
+  const f = floor.value
+  for (const k of keys) {
+    const [t, id] = String(k).split(':')
+    if (t === 'furniture') { const o = f.furniture.find((x) => x.id === id); if (o) { o.x += dx; o.y += dy } }
+    else if (t === 'light') { const o = f.lights.find((x) => x.id === id); if (o) { o.x += dx; o.y += dy } }
+    else if (t === 'device') { const o = f.devices.find((x) => x.id === id); if (o) { o.x += dx; o.y += dy } }
+    else if (t === 'wall') { const o = f.walls.find((x) => x.id === id); if (o) o.pts = (o.pts || []).map((q) => [q[0] + dx, q[1] + dy]) }
+    else if (t === 'room') { const o = f.rooms.find((x) => x.id === id); if (o) o.poly = (o.poly || []).map((q) => [q[0] + dx, q[1] + dy]) }
+    else if (t === 'floor') { if (f.floorPoly) f.floorPoly = f.floorPoly.map((q) => [q[0] + dx, q[1] + dy]) }
+  }
+}
+
+// 当前楼层所有几何的包围盒（居中计算用）
+function floorBounds() {
+  const f = floor.value
+  const xs = [], ys = []
+  const eat = (p) => { xs.push(p[0]); ys.push(p[1]) }
+  for (const w of f.walls || []) for (const p of w.pts || []) eat(p)
+  for (const r of f.rooms || []) for (const p of r.poly || []) eat(p)
+  for (const p of f.floorPoly || []) eat(p)
+  for (const o of f.furniture || []) { xs.push(o.x); ys.push(o.y) }
+  for (const o of f.lights || []) { xs.push(o.x); ys.push(o.y) }
+  for (const o of f.devices || []) { xs.push(o.x); ys.push(o.y) }
+  if (!xs.length) return null
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }
+}
+
+// 模型方向：自定义旋转角度（正数顺时针，单位度）
+const modelAngle = ref(0)
+
+// 围绕模型包围盒中心旋转整层几何（墙/房间/地板/家具/灯光/设备），门窗随墙保持挂接
+function rotateModel(deg) {
+  const angle = Number(deg) || 0
+  if (!angle) return
+  const b = floorBounds()
+  if (!b) { toast('当前楼层没有可旋转的对象'); return }
+  const cx = (b.minX + b.maxX) / 2
+  const cy = (b.minY + b.maxY) / 2
+  const rad = (angle * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const rot = (x, y) => {
+    const dx = x - cx
+    const dy = y - cy
+    return [Math.round(cx + dx * cos - dy * sin), Math.round(cy + dx * sin + dy * cos)]
+  }
+  pushHistory()
+  const f = floor.value
+  for (const w of f.walls || []) w.pts = (w.pts || []).map((q) => rot(q[0], q[1]))
+  for (const r of f.rooms || []) r.poly = (r.poly || []).map((q) => rot(q[0], q[1]))
+  if (f.floorPoly) f.floorPoly = f.floorPoly.map((q) => rot(q[0], q[1]))
+  for (const o of f.furniture || []) {
+    const [x, y] = rot(o.x, o.y)
+    o.x = x; o.y = y
+    o.rotation = Math.round((((Number(o.rotation) || 0) + angle) % 360 + 360) % 360)
+  }
+  for (const o of f.lights || []) {
+    const [x, y] = rot(o.x, o.y)
+    o.x = x; o.y = y
+    if (o.rotation != null) o.rotation = Math.round((((Number(o.rotation) || 0) + angle) % 360 + 360) % 360)
+  }
+  for (const o of f.devices || []) {
+    const [x, y] = rot(o.x, o.y)
+    o.x = x; o.y = y
+  }
+  toast(`模型已旋转 ${angle}°`)
+}
+
+// 把整层模型（墙/房间/地板/家具/灯光/设备）整体平移到画布正中
+function centerModel() {
+  const b = floorBounds()
+  if (!b) { toast('当前楼层没有可居中的对象'); return }
+  const dx = Math.round(doc.canvas.w / 2 - (b.minX + b.maxX) / 2)
+  const dy = Math.round(doc.canvas.h / 2 - (b.minY + b.maxY) / 2)
+  if (!dx && !dy) { toast('模型已在画布正中'); return }
+  pushHistory()
+  const f = floor.value
+  for (const w of f.walls || []) w.pts = (w.pts || []).map((q) => [q[0] + dx, q[1] + dy])
+  for (const r of f.rooms || []) r.poly = (r.poly || []).map((q) => [q[0] + dx, q[1] + dy])
+  if (f.floorPoly) f.floorPoly = f.floorPoly.map((q) => [q[0] + dx, q[1] + dy])
+  for (const o of f.furniture || []) { o.x += dx; o.y += dy }
+  for (const o of f.lights || []) { o.x += dx; o.y += dy }
+  for (const o of f.devices || []) { o.x += dx; o.y += dy }
+  toast('模型已居中')
 }
 
 // ================= 全局键盘快捷键 =================

@@ -5,7 +5,8 @@
 //   floors: [{
 //     id, name, bg: {dataUrl, opacity}, lights: [{id,name,type,x,y,color,intensity,range,height,length,rotation,entityId,enabled}], wallOpacity,
 //     walls: [{id, pts, h, t}],                       // h 墙高(米) t 墙厚(米)
-//     openings: [{id, wallId, offset, width, height, kind: door|window, name}],  // 门窗洞口
+//     openings: [{id, wallId, offset, width, height, kind: door|window, style, name,
+//                 open, swing, flip, panelTexture, panelColor, frameColor, glassColor}],  // 门窗洞口
 //     furniture: [{id, catalogId, category, name, x, y, w, d, h, rotation, icon, color, texture, animation, model, elev, parts}],
 //       // 普通家具；animation 为 3D 预览动作；elev 为离地高度（厘米）；parts 为分部位材质覆盖 { 部位: {texture, color} }
 //     rooms: [{id, name, area, poly, color}],
@@ -142,6 +143,14 @@ export function parseDoc(raw) {
         if (o.offset == null) o.offset = 0
         const spec = openingSpec(o.kind, o.style)
         o.name = o.name || spec.name
+        // 开闭状态（0 关 ~ 1 全开）、合页方向与内外开；材质可独立设置
+        o.open = clamp(Number(o.open) || 0, 0, 1)
+        o.swing = o.swing === 'right' ? 'right' : 'left'
+        o.flip = o.flip === -1 ? -1 : 1
+        o.panelTexture = o.panelTexture || spec.texture || (o.kind === 'door' ? 'wood' : 'aluminum')
+        o.panelColor = o.panelColor || ''
+        o.frameColor = o.frameColor || ''
+        o.glassColor = o.glassColor || ''
       }
       // 家具字段归一化
       for (const fu of f.furniture) {
@@ -280,18 +289,18 @@ export const ICON_CHOICES = [
 // 每种样式带默认宽高，放置时按当前选中的样式落洞口；已有门窗可在属性面板里切换样式。
 export const OPENING_STYLES = {
   door: [
-    { style: 'single', name: '单开门', icon: 'door_front', width: 90, height: 200 },
-    { style: 'double', name: '双开门', icon: 'door_sliding', width: 160, height: 210 },
-    { style: 'sliding', name: '推拉门', icon: 'door_sliding', width: 180, height: 220 },
-    { style: 'hanging', name: '吊轨门', icon: 'door_sliding', width: 120, height: 220 },
-    { style: 'security', name: '防盗门', icon: 'door_front', width: 100, height: 210 },
+    { style: 'single', name: '单开门', icon: 'door_front', width: 90, height: 200, texture: 'wood' },
+    { style: 'double', name: '双开门', icon: 'door_sliding', width: 160, height: 210, texture: 'wood' },
+    { style: 'sliding', name: '推拉门', icon: 'door_sliding', width: 180, height: 220, texture: 'glass' },
+    { style: 'hanging', name: '吊轨门', icon: 'door_sliding', width: 120, height: 220, texture: 'wood' },
+    { style: 'security', name: '防盗门', icon: 'door_front', width: 100, height: 210, texture: 'metal' },
   ],
   window: [
-    { style: 'casement', name: '平开窗', icon: 'window', width: 120, height: 130 },
-    { style: 'floor', name: '落地窗', icon: 'window', width: 200, height: 260 },
-    { style: 'bay', name: '飘窗', icon: 'window', width: 180, height: 150 },
-    { style: 'sliding', name: '推拉窗', icon: 'window', width: 150, height: 140 },
-    { style: 'fixed', name: '固定窗', icon: 'window', width: 160, height: 160 },
+    { style: 'casement', name: '平开窗', icon: 'window', width: 120, height: 130, texture: 'aluminum' },
+    { style: 'floor', name: '落地窗', icon: 'window', width: 200, height: 260, texture: 'aluminum' },
+    { style: 'bay', name: '飘窗', icon: 'window', width: 180, height: 150, texture: 'aluminum' },
+    { style: 'sliding', name: '推拉窗', icon: 'window', width: 150, height: 140, texture: 'aluminum' },
+    { style: 'fixed', name: '固定窗', icon: 'window', width: 160, height: 160, texture: 'aluminum' },
   ],
 }
 // 按 kind + style 取规格；找不到时回退到该类型第一种样式
