@@ -1053,6 +1053,140 @@ export function buildFloorplanFurniture(THREE, catalogId, w, h, d) {
       R(Math.max(0.8, d * 0.03), h * 0.78, w * 0.7, w * 0.46, foot + h * 0.48, 0, 'glass')
       break
     }
+    case 'air_conditioner': {
+      // 壁挂空调：白色机身 + 正面下翻导风板 + 格栅 + 显示屏 + 背板挂架
+      R(w * 0.96, h * 0.9, d * 0.88, 0, h * 0.5, 0, 'ceramic')
+      R(w * 0.9, h * 0.14, Math.max(0.8, d * 0.14), 0, h * 0.13, d * 0.4, 'front')
+      for (let i = 0; i < 5; i++) B(w * 0.014, h * 0.09, d * 0.06, (i - 2) * w * 0.09, h * 0.16, d * 0.42, 'trim')
+      R(w * 0.12, h * 0.06, 0.8, w * 0.34, h * 0.3, d * 0.43, 'screen')
+      B(w * 0.8, h * 0.015, d * 0.5, 0, h * 0.97, 0, 'dark')
+      B(w * 0.7, h * 0.05, 1, 0, h * 0.82, -d * 0.46, 'dark')
+      B(w * 0.7, h * 0.05, 1, 0, h * 0.18, -d * 0.46, 'dark')
+      break
+    }
+    case 'electric_fan': {
+      // 落地电风扇：圆盘底座 + 立杆 + 圆形网罩 + 三片扇叶 + 电机后盖
+      C(w * 0.38, h * 0.045, 0, h * 0.025, 0, 'dark')
+      C(w * 0.05, h * 0.78, 0, h * 0.435, 0, 'metal')
+      // 网罩（torus 默认在 XY 平面，正面朝向 +Z，无需旋转）
+      part(torusGeo, w * 0.46, w * 0.46, 8, 0, h * 0.82, d * 0.24, 'metal')
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2
+        rod([0, h * 0.82, d * 0.24], [Math.cos(a) * w * 0.44, h * 0.82 + Math.sin(a) * w * 0.44, d * 0.24], 0.5, 'metal')
+      }
+      // 三片扇叶（绕中心 120° 分布）
+      for (let i = 0; i < 3; i++) {
+        const a = i * Math.PI * 2 / 3
+        const blade = R(w * 0.3, h * 0.13, 0.5, 0, 0, 0, 'accent')
+        blade.position.set(Math.cos(a) * w * 0.14, h * 0.82 + Math.sin(a) * w * 0.14, d * 0.24)
+        blade.rotation.z = a
+      }
+      // 中心盖（前）与电机后盖：薄圆盘沿 Z 朝向，给 C 小 height 再旋转
+      const hub = C(w * 0.07, Math.max(0.8, d * 0.04), 0, h * 0.82, d * 0.26, 'dark')
+      hub.rotation.x = Math.PI / 2
+      const motor = C(w * 0.16, Math.max(0.8, d * 0.05), 0, h * 0.82, -d * 0.08, 'ceramic')
+      motor.rotation.x = Math.PI / 2
+      break
+    }
+    case 'air_purifier': {
+      // 空气净化器：圆柱机身 + 顶部出风环 + 正面圆形显示
+      C(w * 0.45, h * 0.05, 0, h * 0.025, 0, 'dark')
+      C(w * 0.44, h * 0.8, 0, h * 0.05 + h * 0.4, 0, 'ceramic')
+      C(w * 0.45, h * 0.12, 0, h * 0.85 + h * 0.06, 0, 'dark')
+      const dial = C(w * 0.12, Math.max(0.6, d * 0.04), 0, h * 0.6, d * 0.43, 'dark')
+      dial.rotation.x = Math.PI / 2
+      const dialScreen = C(w * 0.07, Math.max(0.5, d * 0.03), 0, h * 0.6, d * 0.44, 'screen')
+      dialScreen.rotation.x = Math.PI / 2
+      break
+    }
+    case 'humidifier': {
+      // 桌面加湿器：下部透明水箱 + 上部雾化头 + 顶部出雾口 + 侧水位窗
+      C(w * 0.44, h * 0.55, 0, h * 0.275, 0, 'glass')
+      C(w * 0.42, h * 0.1, 0, h * 0.6, 0, 'ceramic')
+      C(w * 0.32, h * 0.3, 0, h * 0.76, 0, 'ceramic')
+      C(w * 0.1, h * 0.08, 0, h * 0.95, 0, 'dark')
+      R(0.8, h * 0.28, 0.6, w * 0.41, h * 0.27, 0, 'water')
+      break
+    }
+    case 'clothes_dryer': {
+      // 烘干机：白色机身 + 顶部控制条 + 旋钮/显示屏 + 圆形舱门与拉手
+      const foot = h * 0.035
+      feet4(w * 0.12, d * 0.1, foot, foot / 2, 'rubber')
+      R(w * 0.96, h * 0.9, d * 0.95, 0, foot + h * 0.45, 0, 'ceramic')
+      R(w * 0.93, h * 0.14, d * 0.035, 0, foot + h * 0.84, d * 0.49, 'front')
+      C(w * 0.05, 1.5, -w * 0.2, foot + h * 0.84, d * 0.52, 'metal')
+      C(w * 0.035, 1.2, -w * 0.02, foot + h * 0.84, d * 0.52, 'accent')
+      R(w * 0.14, h * 0.07, d * 0.025, w * 0.3, foot + h * 0.84, d * 0.52, 'screen')
+      part(torusGeo, w * 0.36, h * 0.3, 16, 0, foot + h * 0.42, d * 0.5, 'dark')
+      const glass = part(cylinderGeo, w * 0.26, d * 0.025, h * 0.22, 0, foot + h * 0.42, d * 0.48, 'glass')
+      glass.rotation.x = Math.PI / 2
+      R(1.4, h * 0.18, 1.5, w * 0.3, foot + h * 0.42, d * 0.52, 'metal')
+      break
+    }
+    case 'water_heater': {
+      // 储水式电热水器：横置圆柱水箱 + 两端封头 + 温控旋钮 + 进出水管 + 背板挂架
+      const tank = C(w * 0.32, w * 0.84, 0, h * 0.48, 0, 'ceramic')
+      tank.rotation.z = Math.PI / 2
+      for (const sx of [-1, 1]) {
+        const cap = C(w * 0.24, 1.2, sx * w * 0.43, h * 0.48, 0, 'metal')
+        cap.rotation.z = Math.PI / 2
+      }
+      const dial = C(w * 0.1, Math.max(0.8, d * 0.04), 0, h * 0.28, d * 0.42, 'metal')
+      dial.rotation.x = Math.PI / 2
+      const led = C(w * 0.03, Math.max(0.6, d * 0.03), w * 0.22, h * 0.28, d * 0.42, 'accent')
+      led.rotation.x = Math.PI / 2
+      for (const sx of [-1, 1]) C(w * 0.05, h * 0.18, sx * w * 0.2, h * 0.09, d * 0.15, 'metal')
+      B(w * 0.7, h * 0.1, 1, 0, h * 0.62, -d * 0.48, 'dark')
+      B(w * 0.7, h * 0.1, 1, 0, h * 0.16, -d * 0.48, 'dark')
+      break
+    }
+    case 'water_purifier': {
+      // 落地净水器：白色机身 + 顶部透明水箱 + 出水嘴 + 接水盘 + 触控面板
+      const foot = h * 0.05
+      feet4(w * 0.16, d * 0.12, foot, foot / 2, 'dark')
+      R(w * 0.9, h * 0.62, d * 0.86, 0, foot + h * 0.33, 0, 'ceramic')
+      R(w * 0.74, h * 0.3, d * 0.7, 0, foot + h * 0.62 + h * 0.15, 0, 'glass')
+      C(w * 0.1, h * 0.03, 0, foot + h * 0.955, 0, 'metal')
+      B(w * 0.22, h * 0.07, d * 0.26, 0, foot + h * 0.32, d * 0.3, 'dark')
+      C(w * 0.06, h * 0.05, 0, foot + h * 0.24, d * 0.38, 'metal')
+      R(w * 0.56, h * 0.05, d * 0.5, 0, foot + h * 0.05, d * 0.06, 'dark')
+      R(w * 0.3, h * 0.12, 0.8, 0, foot + h * 0.5, d * 0.43, 'screen')
+      break
+    }
+    case 'electric_kettle': {
+      // 电热水壶：底座 + 下宽上窄壶身 + 壶盖与盖钮 + 壶嘴 + 侧把手 + 指示灯
+      C(w * 0.46, h * 0.09, 0, h * 0.045, 0, 'dark')
+      C(w * 0.38, h * 0.55, 0, h * 0.32, 0, 'metal', true)
+      C(w * 0.2, h * 0.06, 0, h * 0.62, 0, 'dark')
+      C(w * 0.06, h * 0.05, 0, h * 0.68, 0, 'accent')
+      rod([0, h * 0.5, d * 0.3], [0, h * 0.66, d * 0.44], 1.1, 'metal')
+      R(1.8, h * 0.5, 2, 0, h * 0.36, -d * 0.42, 'dark')
+      const led = C(w * 0.04, Math.max(0.5, d * 0.03), w * 0.2, h * 0.09, d * 0.28, 'accent')
+      led.rotation.x = Math.PI / 2
+      break
+    }
+    case 'rice_cooker': {
+      // 电饭煲：矮圆机身 + 上翻盖与盖钮 + 正面显示条
+      C(w * 0.46, h * 0.76, 0, h * 0.4, 0, 'ceramic')
+      C(w * 0.48, h * 0.16, 0, h * 0.84, 0, 'metal')
+      C(w * 0.08, h * 0.06, 0, h * 0.97, 0, 'dark')
+      R(w * 0.34, h * 0.12, 0.8, 0, h * 0.42, d * 0.46, 'dark')
+      B(w * 0.02, h * 0.015, d * 0.2, 0, h * 0.93, 0, 'trim')
+      break
+    }
+    case 'coffee_machine': {
+      // 意式咖啡机：深色机身 + 顶部水箱 + 双出水口 + 杯座与杯子 + 控制面板
+      R(w * 0.94, h * 0.96, d * 0.9, 0, h * 0.48, 0, 'dark')
+      R(w * 0.72, h * 0.16, d * 0.7, 0, h * 0.9, -d * 0.06, 'glass')
+      for (const sx of [-1, 1]) B(w * 0.1, h * 0.05, d * 0.18, sx * w * 0.1, h * 0.56, d * 0.24, 'metal')
+      R(w * 0.7, h * 0.03, d * 0.5, 0, h * 0.3, d * 0.14, 'metal')
+      C(w * 0.1, h * 0.16, 0, h * 0.4, d * 0.14, 'ceramic')
+      R(w * 0.4, h * 0.14, 0.8, w * 0.22, h * 0.66, d * 0.45, 'front')
+      C(w * 0.035, 1, w * 0.14, h * 0.66, d * 0.47, 'metal')
+      C(w * 0.035, 1, w * 0.28, h * 0.66, d * 0.47, 'accent')
+      R(w * 0.12, h * 0.06, 0.6, w * 0.22, h * 0.78, d * 0.45, 'screen')
+      break
+    }
     default:
       return null
   }
