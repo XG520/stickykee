@@ -3990,11 +3990,6 @@ async function buildArchitecture() {
   wallMat.needsUpdate = true
   const doorTex = proceduralFurnitureTexture('wood')
   const doorBump = proceduralBumpTexture('wood', 256)
-  const doorMat = new THREE.MeshPhysicalMaterial({
-    map: doorTex, bumpMap: doorBump, bumpScale: 0.5,
-    color: 0x9a7b52, roughness: 0.45, metalness: 0.05,
-    clearcoat: 0.3, clearcoatRoughness: 0.35, envMapIntensity: 0.75,
-  })
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0xcfeaff, transparent: true, opacity: 0.24,
     roughness: 0.03, metalness: 0,
@@ -4005,7 +4000,6 @@ async function buildArchitecture() {
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x878c93, roughness: 0.35, metalness: 0.85, envMapIntensity: 1.0 })   // 铝合金窗框
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x333a44, roughness: 0.32, metalness: 0.72, envMapIntensity: 1.0 })   // 防盗门/五金
   const trackMat = new THREE.MeshStandardMaterial({ color: 0xa7afb8, roughness: 0.42, metalness: 0.6, envMapIntensity: 0.9 })    // 推拉/吊轨轨道
-  const doorTrimMat = new THREE.MeshStandardMaterial({ color: 0x6a4f35, roughness: 0.52, metalness: 0.05, envMapIntensity: 0.6 }) // 门板线脚/深色木饰
 
   // 每个门窗洞口可独立设置门扇材质/颜色、框色与玻璃色
   function openingMaterials(o) {
@@ -4246,13 +4240,14 @@ async function buildArchitecture() {
           paintLeaf(makeSwingLeaf(-len / 2, -angle), leafW, leafW / 2, doorH, 1)
           paintLeaf(makeSwingLeaf(len / 2, angle), leafW, -leafW / 2, doorH, -1)
         } else if (style === 'sliding') {
-          const slide = open * len * 0.8 * (swingRight ? 1 : -1)
-          addGlassLeaf(len / 2 + 2, 2, doorH - 2, T * 0.32, T * 0.2, len / 4 - 1, glassM, frameM)                 // 后扇固定
-          addGlassLeaf(len / 2 + 2, 2, doorH - 2, T * 0.32, -T * 0.2, -len / 4 + 1 + slide, glassM, frameM)   // 前扇滑动
+          const direction = swingRight ? 1 : -1
+          const slide = open * len * 0.8 * direction
+          addGlassLeaf(len / 2 + 2, 2, doorH - 2, T * 0.32, T * 0.2, direction * (len / 4 - 1), glassM, frameM)                 // 后扇固定
+          addGlassLeaf(len / 2 + 2, 2, doorH - 2, T * 0.32, -T * 0.2, -direction * (len / 4 - 1) + slide, glassM, frameM)   // 前扇滑动
           addPanel(len + 8, doorH, doorH + 7, T + 6, trackMat, 0)   // 上轨
           addPanel(len + 6, 0, 2, T + 6, trackMat, 0)               // 下轨
-          addPanel(3, 42, 118, 3, metalMat, -T * 0.2 - 2.5, -6 + slide)
-          addPanel(3, 42, 118, 3, metalMat, T * 0.2 + 2.5, 6)
+          addPanel(3, 42, 118, 3, metalMat, -T * 0.2 - 2.5, -direction * 6 + slide)
+          addPanel(3, 42, 118, 3, metalMat, T * 0.2 + 2.5, direction * 6)
         } else if (style === 'hanging') {
           const slide = open * len * 0.9 * (swingRight ? 1 : -1)
           const L = len - 4
@@ -4318,9 +4313,10 @@ async function buildArchitecture() {
             archGroup.add(g)
           }
         } else if (style === 'sliding') {
-          const slide = open * len * 0.45 * (swingRight ? 1 : -1)
-          addGlassLeaf(len / 2 + 2, sill, top, T * 0.3, T * 0.18, len / 4 - 1, glassM, frameM)                 // 固定扇
-          addGlassLeaf(len / 2 + 2, sill, top, T * 0.3, -T * 0.18, -len / 4 + 1 + slide, glassM, frameM)   // 活动扇
+          const direction = swingRight ? 1 : -1
+          const slide = open * len * 0.45 * direction
+          addGlassLeaf(len / 2 + 2, sill, top, T * 0.3, T * 0.18, direction * (len / 4 - 1), glassM, frameM)                 // 固定扇
+          addGlassLeaf(len / 2 + 2, sill, top, T * 0.3, -T * 0.18, -direction * (len / 4 - 1) + slide, glassM, frameM)   // 活动扇
           addPanel(len + 4, top - 4, top, T + 4, trackMat, 0)
         } else if (style === 'fixed') {
           addPanel(len, sill + 3, top - 3, T * 0.3, glassM, 0)

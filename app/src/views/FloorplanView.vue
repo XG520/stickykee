@@ -524,7 +524,7 @@
             </div>
           </section>
 
-          <!-- 选中门窗：类型 / 宽度 / 高度 / 沿墙位置，可直接拖动洞口移动 -->
+          <!-- 选中门窗：样式 / 开闭方向 / 材质 / 尺寸，可直接拖动洞口移动 -->
           <section v-if="selectedOpening" class="rounded-xl border border-border/80 bg-surface-alt/40 p-3">
             <header class="flex items-center gap-1.5 mb-2.5">
               <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">{{ selectedOpening.kind === 'door' ? 'door_front' : 'window' }}</span>
