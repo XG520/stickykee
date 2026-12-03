@@ -943,6 +943,116 @@ export function buildFloorplanFurniture(THREE, catalogId, w, h, d) {
       B(w * 0.92, h * 0.03, d * 0.2, 0, h * 0.97, 0, 'emitter')
       break
     }
+    case 'pc_speaker': {
+      // 台式音箱：圆角箱体 + 低音单元 + 高音单元 + 底座
+      R(w * 0.92, h * 0.88, d * 0.9, 0, h * 0.5, 0, 'dark')
+      R(w * 0.98, h * 0.06, d * 0.96, 0, h * 0.03, 0, 'metal')
+      // 低音单元（大圆圈，下方）
+      const woofer = C(w * 0.32, Math.max(0.6, d * 0.05), 0, h * 0.32, d * 0.46, 'dark')
+      woofer.rotation.x = Math.PI / 2
+      const wooferRing = part(torusGeo, w * 0.32, d * 0.05, 10, 0, h * 0.32, d * 0.47, 'metal')
+      wooferRing.rotation.x = Math.PI / 2
+      // 高音单元（小圆圈，上方）
+      const tweeter = C(w * 0.14, Math.max(0.6, d * 0.05), 0, h * 0.7, d * 0.46, 'accent')
+      tweeter.rotation.x = Math.PI / 2
+      // 前面板磨砂网罩
+      R(w * 0.86, h * 0.8, Math.max(0.5, d * 0.04), 0, h * 0.5, d * 0.44, 'fabric')
+      break
+    }
+    case 'robot_vacuum': {
+      // 小米扫地机器人：白色扁平圆盘机身 + 顶部偏后黑色激光雷达 + 前部黑色防撞条
+      // 扁平圆盘主体（白色哑光塑料）：C(radius, height, ...) 本身就是圆柱，直接给小 height
+      const bodyR = w * 0.46
+      const bodyH = h * 0.5
+      C(bodyR, bodyH, 0, bodyH / 2, 0, 'ceramic')
+      // 顶部圆润上盖（白色，略小略扁）
+      C(bodyR * 0.96, h * 0.1, 0, bodyH + h * 0.05, 0, 'ceramic')
+      // 顶部偏后黑色圆形激光雷达凸起（小米标志性位置）
+      const lidarR = w * 0.11
+      C(lidarR, h * 0.22, 0, bodyH + h * 0.1 + h * 0.11, -d * 0.12, 'dark')
+      // 激光雷达顶部小圆盖
+      C(lidarR * 0.8, h * 0.04, 0, bodyH + h * 0.1 + h * 0.22, -d * 0.12, 'dark')
+      // 顶部前排按键区（白色圆角矩形）
+      R(w * 0.2, h * 0.03, d * 0.1, 0, bodyH + h * 0.1, d * 0.18, 'ceramic')
+      // 电源按键（小圆，彩色）
+      C(w * 0.035, h * 0.025, -w * 0.06, bodyH + h * 0.12, d * 0.18, 'accent')
+      // 回充按键（小圆，金属色）
+      C(w * 0.035, h * 0.025, w * 0.06, bodyH + h * 0.12, d * 0.18, 'metal')
+      // 前部黑色防撞条（小米标志性黑色前唇）
+      R(w * 0.72, h * 0.14, Math.max(1.5, d * 0.1), 0, bodyH * 0.55, d * 0.38, 'dark')
+      // 底部边刷（3 根细杆，浅色金属）
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + 0.3
+        const ex = Math.cos(a) * w * 0.44
+        const ez = Math.sin(a) * d * 0.44
+        rod([0, h * 0.06, 0], [ex, h * 0.04, ez], 0.4, 'metal')
+      }
+      // 底部悬崖传感器小点（前排 3 个黑色圆点）
+      for (let i = 0; i < 3; i++) {
+        const x = (i - 1) * w * 0.2
+        C(w * 0.022, h * 0.02, x, h * 0.04, d * 0.36, 'dark')
+      }
+      break
+    }
+    case 'robot_base': {
+      // 扫地机器人基站：白色立式基座 + 底部托盘斜坡 + 顶部集尘盒 + 前面板指示灯
+      // 底部托盘（机器人驶入区域，黑色凹槽）
+      R(w * 0.96, h * 0.06, d * 0.5, 0, h * 0.03, d * 0.22, 'dark')
+      // 托盘斜坡（前端缓坡，黑色）
+      R(w * 0.9, h * 0.04, d * 0.2, 0, h * 0.02, d * 0.46, 'dark')
+      // 后方立式基站主体（白色）
+      R(w * 0.88, h * 0.8, d * 0.4, 0, h * 0.06 + h * 0.4, -d * 0.2, 'ceramic')
+      // 顶部集尘盒凸起（略高于主体，白色）
+      R(w * 0.8, h * 0.14, d * 0.36, 0, h * 0.06 + h * 0.8 + h * 0.07, -d * 0.2, 'ceramic')
+      // 前面板指示灯条（竖条，发光）
+      R(1.5, h * 0.22, Math.max(0.8, d * 0.03), 0, h * 0.5, d * 0.01, 'emitter')
+      // 基站侧面散热栅格（左侧 5 条）
+      for (let i = 0; i < 5; i++) {
+        B(Math.max(0.8, w * 0.02), h * 0.008, d * 0.22, -w * 0.43, h * (0.25 + i * 0.1), -d * 0.2, 'trim')
+      }
+      // 托盘充电触点（两个金色小圆点，基站入口内侧）
+      C(w * 0.025, h * 0.025, -w * 0.1, h * 0.06, d * 0.02, 'metal')
+      C(w * 0.025, h * 0.025, w * 0.1, h * 0.06, d * 0.02, 'metal')
+      break
+    }
+    case 'fridge_double': {
+      // 双开门冰箱：宽箱体 + 左右双门 + 中间门缝 + 长条把手 + 底部通风
+      const foot = h * 0.035
+      R(w * 0.96, h * 0.94, d * 0.96, 0, foot + h * 0.47, 0, 'ceramic')
+      // 左门 / 右门
+      const doorW = w * 0.46
+      for (const side of [-1, 1]) {
+        const x = side * w * 0.24
+        frontPanel(x, foot + h * 0.5, doorW, h * 0.9, d * 0.49, 'front')
+      }
+      // 中间门缝
+      B(0.8, h * 0.9, 1, 0, foot + h * 0.5, d * 0.51, 'dark')
+      // 底部通风栅格
+      for (let i = 0; i < 6; i++) B(w * 0.85, h * 0.008, 0.7, 0, foot + h * (0.045 + i * 0.018), d * 0.47, 'dark')
+      // 左右长条把手（竖直）
+      for (const side of [-1, 1]) {
+        R(1.6, h * 0.4, 1.8, side * w * 0.08, foot + h * 0.55, d * 0.53, 'metal')
+      }
+      // 顶部控制面板
+      R(w * 0.2, h * 0.08, d * 0.02, w * 0.2, foot + h * 0.82, d * 0.52, 'screen')
+      break
+    }
+    case 'desktop_pc': {
+      // 台式电脑主机：立式机箱 + 侧透面板 + 顶部通风 + 前面板 I/O
+      const foot = h * 0.04
+      R(w * 0.9, h * 0.92, d * 0.9, 0, foot + h * 0.46, 0, 'dark')
+      // 前面板（哑光黑）
+      R(w * 0.84, h * 0.88, Math.max(0.8, d * 0.04), 0, foot + h * 0.46, d * 0.46, 'front')
+      // 顶部散热栅格
+      for (let i = 0; i < 5; i++) B(w * 0.7, h * 0.006, d * 0.1, 0, foot + h * 0.93, (i - 2) * d * 0.12, 'trim')
+      // 前面板竖条 RGB 灯
+      R(1.2, h * 0.7, Math.max(0.5, d * 0.02), -w * 0.3, foot + h * 0.5, d * 0.48, 'emitter')
+      // 电源按键
+      C(w * 0.04, Math.max(0.5, d * 0.03), w * 0.32, foot + h * 0.82, d * 0.48, 'metal')
+      // 侧透玻璃板（右侧）
+      R(Math.max(0.8, d * 0.03), h * 0.78, w * 0.7, w * 0.46, foot + h * 0.48, 0, 'glass')
+      break
+    }
     default:
       return null
   }
