@@ -119,6 +119,16 @@
                 <button type="button" class="flex items-center gap-0.5 rounded-md border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-body text-primary hover:bg-primary/20 transition-colors" title="按输入角度和长度落点；角度留空则沿鼠标方向" @click="commitDraftLen">
                   <span class="material-symbols-outlined text-sm" aria-hidden="true">keyboard_return</span>落点
                 </button>
+                <!-- 多段草稿操作：回退上一点 / 完成 / 取消 -->
+                <button type="button" class="flex items-center gap-0.5 rounded-md border border-border bg-surface-alt px-1.5 py-0.5 text-[10px] font-body text-muted hover:text-on-surface hover:border-primary/50 transition-colors" title="删除上一段（Backspace）" @click="undoDraftPoint">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">undo</span>回退
+                </button>
+                <button type="button" class="flex items-center gap-0.5 rounded-md border border-primary bg-primary px-1.5 py-0.5 text-[10px] font-body text-on-primary hover:bg-primary/90 transition-colors" title="完成本段绘制（回车）" @click="finishDraft">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">check</span>完成
+                </button>
+                <button type="button" class="flex items-center gap-0.5 rounded-md border border-border bg-surface-alt px-1.5 py-0.5 text-[10px] font-body text-muted hover:text-error hover:border-error/50 transition-colors" title="取消本次绘制（Esc）" @click="cancelDraft">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">close</span>取消
+                </button>
               </label>
             </template>
             <span v-else class="text-[11px] font-body text-muted">单击起点 · 移动鼠标定方向，或输入角度与长度 · 回车结束</span>
@@ -434,6 +444,17 @@
                 <span class="text-[10px] text-faint">°</span>
                 <span class="ml-auto text-[10px] text-faint">{{ (selectedWall.pts || []).length - 1 }} 段</span>
               </div>
+              <!-- 多段墙拆分：L 形/折线墙拆成独立直墙，可单独选中/删除其中一段 -->
+              <button
+                v-if="(selectedWall.pts || []).length >= 3"
+                type="button"
+                class="w-full mt-1.5 flex items-center justify-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 py-1.5 text-[11px] font-body text-primary hover:bg-primary/20 transition-colors"
+                title="把这根多段墙拆成独立直墙，之后可单独删除/选中其中一段"
+                @click="splitSelectedWall"
+              >
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">call_split</span>
+                拆分为 {{ (selectedWall.pts || []).length - 1 }} 段独立墙
+              </button>
             </div>
           </section>
 
@@ -1329,6 +1350,18 @@ function commitDraftLen() {
   const placed = canvas3d.value?.appendDraftSegment?.(len * 100, angle)
   if (placed) draftAngle.value = ''
 }
+
+// 多段草稿操作（画墙/房间/地板）：回退上一点 / 完成 / 取消。
+// 直接调用 3D 组件暴露的方法，不经过键盘事件，触屏/鼠标也能用。
+function undoDraftPoint() {
+  canvas3d.value?.undoDraftPoint?.()
+}
+function finishDraft() {
+  canvas3d.value?.finishDraft?.()
+}
+function cancelDraft() {
+  canvas3d.value?.clearDraft?.()
+}
 const roomDetail = computed(() => {
   if (!selectedRoom.value) return ''
   const n = floor.value.devices.filter((d) => d.roomId === selectedRoom.value.id).length
@@ -1739,6 +1772,37 @@ function deleteSelectedWall() {
   floor.value.walls.splice(i, 1)
   // 连带删除挂在墙上的门窗洞口
   floor.value.openings = floor.value.openings.filter((o) => o.wallId !== id)
+  selectedWallId.value = ''
+}
+
+// 拆分多段墙：把一根 L 形/折线墙（pts 数组 ≥3 个点）按每两点一段拆成独立直墙。
+// 拆分后每段可单独选中/删除；原墙挂着的门窗洞口保留在原墙位置（不迁移，洞口按墙 Id 关联）。
+function splitSelectedWall() {
+  const wall = selectedWall.value
+  if (!wall || !wall.pts || wall.pts.length < 3) return
+  pushHistory()
+  const i = floor.value.walls.findIndex((w) => w.id === wall.id)
+  if (i < 0) return
+  // 按每相邻两点拆成独立直墙，继承原墙的高/厚
+  const segments = []
+  for (let j = 0; j + 1 < wall.pts.length; j++) {
+    segments.push({
+      id: uid('w'),
+      pts: [wall.pts[j], wall.pts[j + 1]],
+      h: wall.h,
+      t: wall.t,
+    })
+  }
+  // 用拆分后的多段替换原墙（保持数组位置不变）
+  floor.value.walls.splice(i, 1, ...segments)
+  // 原墙挂着的门窗洞口迁移到拆分后的第一段（按 wallId 关联，避免洞口丢失）。
+  // 精确按洞口位置匹配对应段较复杂，这里简单迁到第一段（用户可在拆分后移动洞口）。
+  const oldId = wall.id
+  const firstId = segments[0].id
+  for (const o of floor.value.openings) {
+    if (o.wallId === oldId) o.wallId = firstId
+  }
+  // 取消选中（拆分后原墙 Id 已不存在）
   selectedWallId.value = ''
 }
 function deleteSelectedRoom() {

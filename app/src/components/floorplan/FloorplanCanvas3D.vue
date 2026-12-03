@@ -1432,6 +1432,15 @@ defineExpose({
   focusOn: (x, y) => focusOn(x, y),
   appendDraftSegment: (lenCm, angleDeg) => appendDraftSegment(lenCm, angleDeg),
   finishDraft: () => finishDraft(),
+  // 撤销草稿最后一点（画墙/房间/地板多段编辑时回退一段）。
+  // 剩最后一点时清空草稿（等同取消本次绘制）。返回当前剩余点数，供 UI 更新。
+  undoDraftPoint: () => {
+    if (!draft.points.length) return 0
+    draft.points.pop()
+    updateDraftVisual()
+    return draft.points.length
+  },
+  clearDraft: () => clearDraft(),
 })
 
 // 视角聚焦到文档坐标：相机与轨道中心同步平移，保持当前俯角与距离
@@ -2624,6 +2633,14 @@ function onEditorKeydown(e) {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
   if (e.key === 'Enter') { e.preventDefault(); finishDraft() }
   else if (e.key === 'Escape') { e.preventDefault(); clearDraft() }
+  // Backspace / Delete：撤销最后一个草稿点（多段墙/房间回退一段）。
+  // 剩最后一点时清空草稿（等同取消本次绘制）。
+  else if (e.key === 'Backspace' || e.key === 'Delete') {
+    e.preventDefault()
+    draft.points.pop()
+    if (!draft.points.length) { clearDraft() }
+    else updateDraftVisual()
+  }
 }
 
 // 绘制中移动指针：吸附预览点 → 橡皮筋与实时尺寸标签
@@ -3351,16 +3368,37 @@ async function buildArchitecture() {
 
   // 在两个画布点之间（a/b）放置一段墙体/门窗盒体
   // pickWallId：当前正在构建的墙，用于 3D 拾取时反查所属墙
+  // extendStart / extendEnd：两端沿墙方向的延长量（场景单位=cm）。默认 T/2，
+  // 让两墙相交处自然搭接；斜角拐角处由调用方按夹角精确计算，避免突出耳朵/缺口。
   let pickWallId = ''
-  const addBox = (a, b, y0, y1, mat, thickness) => {
+  const addBox = (a, b, y0, y1, mat, thickness, extendStart, extendEnd) => {
     const A = toScene(a[0], a[1]), B = toScene(b[0], b[1])
-    const len = Math.hypot(B.x - A.x, B.z - A.z)
-    if (len < 1 || y1 <= y0) return
-    const geo = new THREE.BoxGeometry(len, y1 - y0, thickness)
-    scaleBoxUV(geo, len, y1 - y0, thickness, WALL_TEX_UNIT)   // 纹理按米数平铺，长墙不拉伸
+    let ax = A.x, az = A.z, bx = B.x, bz = B.z
+    const dx = B.x - A.x, dz = B.z - A.z
+    const len = Math.hypot(dx, dz)
+    if (len < 0.5) {
+      if (y1 <= y0) return
+      const geo = new THREE.BoxGeometry(len, y1 - y0, thickness)
+      scaleBoxUV(geo, len, y1 - y0, thickness, WALL_TEX_UNIT)
+      const box = new THREE.Mesh(geo, mat)
+      box.position.set((A.x + B.x) / 2, (y0 + y1) / 2, (A.z + B.z) / 2)
+      box.castShadow = true; box.receiveShadow = true
+      if (pickWallId) box.userData.wallId = pickWallId
+      archGroup.add(box)
+      return
+    }
+    const ux = dx / len, uz = dz / len
+    const es = extendStart ?? thickness / 2
+    const ee = extendEnd ?? thickness / 2
+    ax -= ux * es; az -= uz * es
+    bx += ux * ee; bz += uz * ee
+    const rlen = Math.hypot(bx - ax, bz - az)
+    if (rlen < 1 || y1 <= y0) return
+    const geo = new THREE.BoxGeometry(rlen, y1 - y0, thickness)
+    scaleBoxUV(geo, rlen, y1 - y0, thickness, WALL_TEX_UNIT)
     const box = new THREE.Mesh(geo, mat)
-    box.position.set((A.x + B.x) / 2, (y0 + y1) / 2, (A.z + B.z) / 2)
-    box.rotation.y = -Math.atan2(B.z - A.z, B.x - A.x)
+    box.position.set((ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2)
+    box.rotation.y = -Math.atan2(bz - az, bx - ax)
     box.castShadow = true
     box.receiveShadow = true
     if (pickWallId) box.userData.wallId = pickWallId
@@ -3417,14 +3455,14 @@ async function buildArchitecture() {
         // 门套线：左右柱 + 顶部包边（酷家乐式三边门套）
         addPost(p0, 0, doorH, doorMat, 3, dirAng, T)
         addPost(p1, 0, doorH, doorMat, 3, dirAng, T)
-        addBox(p0, p1, doorH - 3, doorH, doorMat, T + 2)
-        addBox(p0, p1, doorH, H, wallMat, T)   // 门楣
+        addBox(p0, p1, doorH - 3, doorH, doorMat, T + 2, 0, 0)
+        addBox(p0, p1, doorH, H, wallMat, T, 0, 0)   // 门楣
       } else {
         const winH = (o.height || 130)   // 厘米 → 场景单位（1 单位 = 1cm）
         const sill = Math.max(H * 0.15, (H - winH) / 2)
         const top = Math.min(H, sill + winH)
-        addBox(p0, p1, 0, sill, wallMat, T)    // 窗台
-        addBox(p0, p1, top, H, wallMat, T)     // 窗楣
+        addBox(p0, p1, 0, sill, wallMat, T, 0, 0)    // 窗台
+        addBox(p0, p1, top, H, wallMat, T, 0, 0)     // 窗楣
         const len = Math.hypot(B.x - A.x, B.z - A.z)
         if (len >= 1) {
           const glass = new THREE.Mesh(new THREE.BoxGeometry(len, top - sill, T * 0.3), glassMat)
