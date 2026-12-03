@@ -109,12 +109,19 @@
                   aria-label="输入本段长度（米），回车落点" @keydown.enter.prevent="commitDraftLen"
                 />
                 <span>m</span>
-                <button type="button" class="flex items-center gap-0.5 rounded-md border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-body text-primary hover:bg-primary/20 transition-colors" title="按输入长度落点（沿当前方向）" @click="commitDraftLen">
+                <span>方向</span>
+                <input
+                  v-model="draftAngle" type="number" min="0" max="359" step="1" placeholder="鼠标"
+                  class="w-14 px-2 py-0.5 rounded-md border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="输入方向角度，0 度向右，顺时针；留空跟随鼠标" @keydown.enter.prevent="commitDraftLen"
+                />
+                <span>°</span>
+                <button type="button" class="flex items-center gap-0.5 rounded-md border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-body text-primary hover:bg-primary/20 transition-colors" title="按输入角度和长度落点；角度留空则沿鼠标方向" @click="commitDraftLen">
                   <span class="material-symbols-outlined text-sm" aria-hidden="true">keyboard_return</span>落点
                 </button>
               </label>
             </template>
-            <span v-else class="text-[11px] font-body text-muted">单击落点 · 端点 / 角度 / 网格自动吸附 · 回车结束</span>
+            <span v-else class="text-[11px] font-body text-muted">单击起点 · 移动鼠标定方向，或输入角度与长度 · 回车结束</span>
           </div>
 
           <!-- 浏览态房间快捷控制入口：保持轻量透明，不遮挡模型 -->
@@ -142,7 +149,7 @@
             <span class="text-[11px] font-body text-info whitespace-nowrap">{{ toolHint }}</span>
           </div>
 
-          <!-- 吸附开关（编辑态右下浮层）：网格 / 端点 / 角度，快捷键 G 切换网格 -->
+          <!-- 吸附开关（编辑态右下浮层）：端点 / 角度 -->
           <div
             v-if="editMode"
             class="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-full border border-border bg-surface/85 backdrop-blur px-1 py-1 shadow-md"
@@ -541,7 +548,7 @@
           </section>
 
           <!-- 场景：地面与墙面（实时生效） -->
-          <details class="rounded-xl border border-border/80 bg-surface-alt/40 px-3 py-2" open>
+          <details ref="floorSettingsSection" class="rounded-xl border border-border/80 bg-surface-alt/40 px-3 py-2" open>
             <summary class="cursor-pointer select-none flex items-center gap-1.5 text-[11px] font-body font-semibold text-on-surface">
               <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">texture</span>地面与墙面
             </summary>
@@ -608,10 +615,6 @@
               <label class="flex items-center gap-1">
                 <span>高</span>
                 <input v-model.number="doc.canvas.h" type="number" min="300" max="3000" step="10" class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="画布高度" />
-              </label>
-              <label class="flex items-center gap-1">
-                <span>网格</span>
-                <input v-model.number="doc.canvas.grid" type="number" min="5" max="100" step="5" class="w-14 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="网格大小" />
               </label>
             </div>
           </details>
@@ -823,7 +826,7 @@ import api from '@/api'
 import { store, entityStates, entityList, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { isOn, iconFor, domainGlyph, attr, numVal } from '@/utils/entities'
-import { parseDoc, defaultFloor, placementFromDevice, snap, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, LIGHT_TYPE_PRESETS, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS } from '@/utils/floorplanDoc'
+import { parseDoc, defaultFloor, placementFromDevice, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, LIGHT_TYPE_PRESETS, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS } from '@/utils/floorplanDoc'
 import { toast } from '@/utils/browserCommands'
 
 // ================= 文档 =================
@@ -864,13 +867,13 @@ const DOCK_TABS = [
 ]
 const dockTab = ref('add')
 const dockCollapsed = ref(false)
-// 吸附开关（传给 3D 画布；快捷键 G 切换网格）
+const floorSettingsSection = ref(null)
+// 吸附开关（不显示网格，仅保留端点与方向吸附）
 const SNAP_TOGGLES = [
-  { key: 'grid', name: '网格', icon: 'grid_4x4', title: '网格吸附（G）' },
   { key: 'endpoint', name: '端点', icon: 'center_focus_weak', title: '端点吸附' },
   { key: 'angle', name: '角度', icon: 'architecture', title: '角度吸附（15° 步进）' },
 ]
-const snaps = ref({ grid: true, endpoint: true, angle: true })
+const snaps = ref({ endpoint: true, angle: true })
 const selectedFurnitureId = ref('')           // 编辑态选中家具
 const selectedLightId = ref('')                // 编辑态选中灯光
 const selectedWallId = ref('')                // 编辑态选中墙体
@@ -888,13 +891,13 @@ watch(floorIdx, () => { multiKeys.value = []; contextMenu.value = null })
 
 const toolHint = computed(() => {
   switch (tool.value) {
-    case 'wall': return '单击落点画墙（端点/角度/网格吸附），可输入长度回车落点，回车或双击结束'
-    case 'room': return '单击落点围合房间（自动吸附），双击或点回起点闭合'
+    case 'wall': return '单击起点 · 移动定方向或输入角度/长度回车落点 · 双击或回车结束'
+    case 'room': return '单击落点围合 · 可输入角度/长度落点 · 双击或点回起点闭合'
     case 'door': return '单击墙面放置门'
     case 'window': return '单击墙面放置窗'
-    case 'floor': return '单击落点画地板轮廓（自动吸附），双击或点回起点闭合'
+    case 'floor': return '单击起点 · 移动定方向或输入角度/长度回车落点 · 双击或点回起点闭合'
     case 'light': return '单击地面放置灯光，选中后可调整亮度、范围与高度'
-    default: return '拖动移动 · 拖 X/Z 箭头沿轴移动 · 方向键微调 · F 聚焦 · G 网格 · Q 取消'
+    default: return '拖动移动 · 拖 X/Z 箭头沿轴移动 · 方向键微调 · F 聚焦 · Q 取消'
   }
 })
 
@@ -1177,6 +1180,11 @@ function onFloorClick(f) {
   selectedFloorId.value = f.id
   selectedId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''
   selectedLightId.value = ''
+  if (editMode.value && dockTab.value !== 'tree') {
+    dockTab.value = 'props'
+    dockCollapsed.value = false
+    nextTick(() => floorSettingsSection.value?.scrollIntoView({ block: 'nearest' }))
+  }
 }
 function onFloorMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function onLightPlace({ x, y }) {
@@ -1306,12 +1314,20 @@ function setFloorArea(m2) {
 // 绘制时的实时尺寸/吸附状态（由 3D 画布回传）
 const draftInfo = ref({ active: false, count: 0, segLen: 0, angle: 0, total: 0, snap: '', tool: '' })
 const draftLen = ref(1)
-function onDraftChange(info) { draftInfo.value = info || { active: false } }
-// 输入长度落点：沿当前指针方向（无指针时默认向右）延伸指定米数
+const draftAngle = ref('')
+function onDraftChange(info) {
+  draftInfo.value = info || { active: false }
+  if (!draftInfo.value.active) draftAngle.value = ''
+}
+// 输入长度与可选角度落点；角度留空时沿当前指针方向延伸。
 function commitDraftLen() {
   const len = Number(draftLen.value)
   if (!(len > 0)) return
-  canvas3d.value?.appendDraftSegment?.(len * 100)
+  const angleText = String(draftAngle.value).trim()
+  const angle = angleText === '' ? null : Number(angleText)
+  if (angle !== null && !Number.isFinite(angle)) return
+  const placed = canvas3d.value?.appendDraftSegment?.(len * 100, angle)
+  if (placed) draftAngle.value = ''
 }
 const roomDetail = computed(() => {
   if (!selectedRoom.value) return ''
@@ -1410,9 +1426,8 @@ function onPaletteUp(e) {
   if (!hitCanvas || !canvas3d.value) return
   const p = canvas3d.value.clientToPlan(e.clientX, e.clientY)
   if (!p) return
-  const grid = doc.canvas.grid || 20
-  const x = snap(p.x, grid)
-  const y = snap(p.y, grid)
+  const x = p.x
+  const y = p.y
   // 同一设备不重复放置
   const devId = drag.reg.device && drag.reg.device.id ? String(drag.reg.device.id) : ''
   if (devId && floor.value.devices.some((d) => d.deviceId === devId)) {
@@ -1443,9 +1458,8 @@ function roomAt(x, y) {
 
 // 点击/回车放置：放到画布中央（拖拽的键盘替代方案）
 function onPaletteAdd(reg) {
-  const grid = doc.canvas.grid || 20
-  const x = snap(doc.canvas.w / 2, grid)
-  const y = snap(doc.canvas.h / 2, grid)
+  const x = doc.canvas.w / 2
+  const y = doc.canvas.h / 2
   const devId = reg.device && reg.device.id ? String(reg.device.id) : ''
   if (devId && floor.value.devices.some((d) => d.deviceId === devId)) {
     toast('该设备已在本楼层放置')
@@ -1469,6 +1483,7 @@ const selectionLabel = computed(() => {
   if (selectedFurniture.value) return selectedFurniture.value.name
   if (selectedRoom.value) return selectedRoom.value.name
   if (selectedWall.value) return '墙体'
+  if (selectedFloorId.value) return '地板'
   if (selectedLight.value) {
     const label = lightTypeOptions.find((o) => o.value === selectedLight.value.type)?.label
     return label ? '灯光 · ' + label : '灯光'
@@ -1479,13 +1494,14 @@ const selectionIcon = computed(() => {
   if (selectedFurniture.value) return selectedFurniture.value.icon || 'chair'
   if (selectedRoom.value) return 'door_front'
   if (selectedWall.value) return 'square_foot'
+  if (selectedFloorId.value) return 'texture'
   if (selectedLight.value) return 'lightbulb'
   return 'tune'
 })
-// 选中家具/墙体/房间/灯光时自动切到「属性」页；对象管理器打开时保持列表不跳转
-watch([selectedFurnitureId, selectedWallId, selectedRoomId, selectedLightId], ([f, w, r, l]) => {
+// 选中对象（含地板）时自动切到「属性」页；对象管理器打开时保持列表不跳转
+watch([selectedFurnitureId, selectedWallId, selectedRoomId, selectedLightId, selectedFloorId], ([f, w, r, l, floorId]) => {
   if (!editMode.value || tool.value) return
-  if ((f || w || r || l) && dockTab.value !== 'tree') dockTab.value = 'props'
+  if ((f || w || r || l || floorId) && dockTab.value !== 'tree') dockTab.value = 'props'
 })
 
 // ================= 对象管理器：当前楼层对象树 =================
@@ -1671,18 +1687,16 @@ function onFurniturePaletteUp(e) {
   if (!hitCanvas || !canvas3d.value) return
   const p = canvas3d.value.clientToPlan(e.clientX, e.clientY)
   if (!p) return
-  const grid = doc.canvas.grid || 20
-  const x = snap(p.x, grid)
-  const y = snap(p.y, grid)
+  const x = p.x
+  const y = p.y
   const fu = furnitureFromCatalog(drag.item, x, y)
   clearSelection()
   floor.value.furniture.push(fu)
   selectedFurnitureId.value = fu.id
 }
 function onFurnitureAdd(item) {
-  const grid = doc.canvas.grid || 20
-  const x = snap(doc.canvas.w / 2, grid)
-  const y = snap(doc.canvas.h / 2, grid)
+  const x = doc.canvas.w / 2
+  const y = doc.canvas.h / 2
   const fu = furnitureFromCatalog(item, x, y)
   clearSelection()
   floor.value.furniture.push(fu)
@@ -2026,11 +2040,6 @@ function onGlobalKey(e) {
     e.preventDefault()
     if (tool.value) setTool('')
     else clearSelection()
-  }
-  else if (k === 'g' || k === 'G') {
-    e.preventDefault()
-    snaps.value.grid = !snaps.value.grid
-    toast(snaps.value.grid ? '网格吸附已开启' : '网格吸附已关闭')
   }
   else if (k === 'f' || k === 'F') {
     e.preventDefault()

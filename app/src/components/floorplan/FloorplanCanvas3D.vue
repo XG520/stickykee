@@ -46,8 +46,8 @@ const props = defineProps({
   selectedFloorId: { type: String, default: '' },
   selectedLightId: { type: String, default: '' },
   selectedDeviceId: { type: String, default: '' },
-  // 吸附开关：网格 / 端点 / 角度（父组件浮层与快捷键 G 控制）
-  snaps: { type: Object, default: () => ({ grid: true, endpoint: true, angle: true }) },
+  // 吸附开关：端点 / 角度（由父组件浮层控制）
+  snaps: { type: Object, default: () => ({ endpoint: true, angle: true }) },
 })
 const emit = defineEmits([
   'device-click', 'device-moved', 'furniture-click', 'furniture-moved', 'furniture-parts',
@@ -1247,12 +1247,12 @@ function onCapture() {
 }
 
 // 供父组件使用：屏幕坐标 → 文档坐标（家具/设备拖入定位）；zoomToFit 复位视角；
-// focusOn 把视角平移到指定文档坐标；appendDraftSegment 供「输入长度落点」使用（厘米）
+// focusOn 把视角平移到指定文档坐标；appendDraftSegment 接收厘米与可选角度
 defineExpose({
   clientToPlan: (clientX, clientY) => planPoint(clientX, clientY),
   zoomToFit: () => setViewPreset('reset'),
   focusOn: (x, y) => focusOn(x, y),
-  appendDraftSegment: (lenCm) => appendDraftSegment(lenCm),
+  appendDraftSegment: (lenCm, angleDeg) => appendDraftSegment(lenCm, angleDeg),
   finishDraft: () => finishDraft(),
 })
 
@@ -1369,19 +1369,6 @@ async function init() {
     motionClock += delta
     updateFurnitureMotion(motionClock)
     controls.update()
-    // 编辑网格跟随视口中心并按网格间距对齐，平移视角时不会露出固定画布边框。
-    if (props.editMode && controls?.target && archGroup) {
-      const editGrid = archGroup.children.find((o) => o.userData.floorplanEditGrid)
-      if (editGrid) {
-        const step = Number(editGrid.userData.floorplanGridStep) || 20
-        const x = Math.round(controls.target.x / step) * step
-        const z = Math.round(controls.target.z / step) * step
-        if (editGrid.position.x !== x || editGrid.position.z !== z) {
-          editGrid.position.x = x
-          editGrid.position.z = z
-        }
-      }
-    }
     renderer.render(scene, camera)
     labelRenderer.render(scene, camera)
     raf = requestAnimationFrame(loop)
@@ -1603,7 +1590,7 @@ let floorPlane = null        // THREE.Plane(y=0)，init 后创建
 let rotateHandle = null      // 选中家具的环形旋转手柄（半径 1，按家具尺寸缩放）
 let draftGroup = null        // 绘制中的折线/节点
 let draftPreview = null      // 鼠标位置（吸附后）的下一落点，用于橡皮筋与尺寸
-let draftSnap = ''           // 当前吸附类型：端点 / 角度 / 网格
+let draftSnap = ''           // 当前吸附类型：端点 / 角度
 let dimGroup = null          // 尺寸标注层（绘制尺寸 + 选中墙/地板尺寸）
 let draftLabel = null        // 绘制时的尺寸标签（CSS2DObject）
 let moveHandle = null        // 选中对象的轴向移动手柄（C4D 式 X/Z 箭头）
@@ -1619,9 +1606,8 @@ const DIM_CLASS = 'rounded-md border border-info/60 bg-background/90 px-1.5 py-0
 const SNAP_CLASS = 'rounded-md border border-primary/60 bg-primary/15 px-1.5 py-0.5 text-[10px] font-body text-primary shadow-md backdrop-blur-sm whitespace-nowrap'
 const HUD_CLASS = 'rounded-md border border-primary/70 bg-background/95 px-2 py-1 text-[11px] font-body font-medium text-primary shadow-lg backdrop-blur-sm whitespace-nowrap tabular-nums'
 
-// 吸附开关（父级浮层 / 快捷键 G 控制）；关掉时对应策略不生效
+// 吸附开关（父级浮层控制）；可见网格与网格吸附已移除
 function snapOn(kind) { return (props.snaps || {})[kind] !== false }
-function activeGrid() { return snapOn('grid') ? (Number(props.canvas.grid) || 0) : 0 }
 
 // 可吸附点：既有墙端点 / 房间顶点 / 地板顶点（可跳过自身，供拖拽吸附）
 function snapCandidates(skipKind = '', skipObj = null) {
@@ -1638,10 +1624,9 @@ function snapCandidates(skipKind = '', skipObj = null) {
   return out
 }
 
-// 绘制落点吸附：端点 > 角度（15° 步进）> 网格
+// 绘制落点吸附：端点 > 角度（15° 步进）
 function snapDraftPoint(p, last) {
   const x = p.x, y = p.y
-  const grid = activeGrid()
   // 1) 端点吸附（含首点闭合与已有几何顶点）
   if (snapOn('endpoint')) {
     const cands = snapCandidates()
@@ -1654,7 +1639,7 @@ function snapDraftPoint(p, last) {
     }
     if (best) return { x: best[0], y: best[1], snap: '端点' }
   }
-  // 2) 角度吸附：相对上一落点吸附到 15° 的整数倍，长度按网格取整
+  // 2) 角度吸附：相对上一落点吸附到 15° 的整数倍
   if (last && snapOn('angle')) {
     const dx = x - last[0], dy = y - last[1]
     const len = Math.hypot(dx, dy)
@@ -1663,21 +1648,18 @@ function snapDraftPoint(p, last) {
       const snapped = Math.round(angle / ANGLE_STEP) * ANGLE_STEP
       const diff = Math.abs(((angle - snapped + Math.PI * 3) % (Math.PI * 2)) - Math.PI)
       if (diff <= (7 * Math.PI) / 180) {
-        const snapLen = grid > 0 ? Math.max(grid, Math.round(len / grid) * grid) : len
         return {
-          x: last[0] + Math.cos(snapped) * snapLen,
-          y: last[1] + Math.sin(snapped) * snapLen,
+          x: last[0] + Math.cos(snapped) * len,
+          y: last[1] + Math.sin(snapped) * len,
           snap: '角度',
         }
       }
     }
   }
-  // 3) 网格吸附
-  if (grid > 0) return { x: snapValue(x, grid), y: snapValue(y, grid), snap: '网格' }
   return { x, y, snap: '' }
 }
 
-// 拖拽吸附：把被拖对象的顶点吸到其他几何的端点上（吸附量叠加到网格位移）
+// 拖拽吸附：把被拖对象的顶点吸到其他几何的端点上
 function snapDragDelta(origin, kind, obj, dx, dy) {
   if (!snapOn('endpoint')) return [dx, dy]
   const cands = snapCandidates(kind === 'wall' ? 'wall' : kind === 'room' ? 'room' : 'floor', obj)
@@ -1708,11 +1690,6 @@ function planPoint(clientX, clientY) {
 }
 
 function clampValue(v, min, max) { return Math.max(min, Math.min(max, v)) }
-function snapValue(v, grid) {
-  const g = Number(grid) || 0
-  return g > 0 ? Math.round(v / g) * g : v
-}
-
 // ---------- 拾取：旋转手柄 → 家具 → 灯具 → 墙 / 房间 ----------
 function raycastEditable(clientX, clientY) {
   if (!renderer || !camera || !THREE) return null
@@ -1763,8 +1740,12 @@ function raycastEditable(clientX, clientY) {
       }
     }
   }
-  // 自定义地板轮廓：命中多边形内部即选中地板（房间/墙体优先）
-  const fp = props.floor.floorPoly
+  // 地板轮廓或默认整画布地面：命中地板内部即可选中（房间/墙体优先）
+  const fp = props.floor.floorPoly && props.floor.floorPoly.length >= 3
+    ? props.floor.floorPoly
+    : props.floor.floorEnabled !== false
+      ? [[0, 0], [props.canvas.w, 0], [props.canvas.w, props.canvas.h], [0, props.canvas.h]]
+      : null
   if (fp && fp.length >= 3) {
     const p = planPoint(clientX, clientY)
     if (p && pointInPoly(p.x, p.y, fp)) return { type: 'floor', floor: props.floor }
@@ -1881,12 +1862,11 @@ function onEditPointerMove(e) {
   const p = planPoint(e.clientX, e.clientY)
   if (!p) return
   e.preventDefault()
-  const grid = activeGrid()
   const d = editDrag
   if (d.kind === 'furniture') {
     const fu = d.fu
-    const nx = snapValue(p.x - d.offX, grid)
-    const ny = snapValue(p.y - d.offY, grid)
+    const nx = p.x - d.offX
+    const ny = p.y - d.offY
     if (nx !== fu.x || ny !== fu.y) markMoved(d)
     fu.x = nx
     fu.y = ny
@@ -1901,8 +1881,8 @@ function onEditPointerMove(e) {
     const rawX = d.axis === 'x' ? p.x - d.startX : 0
     const rawY = d.axis === 'z' ? p.y - d.startY : 0
     const obj = d.target.obj
-    const nx = snapValue(d.x0 + rawX, grid)
-    const ny = snapValue(d.y0 + rawY, grid)
+    const nx = d.x0 + rawX
+    const ny = d.y0 + rawY
     if (nx !== obj.x || ny !== obj.y) markMoved(d)
     obj.x = nx
     obj.y = ny
@@ -1923,8 +1903,8 @@ function onEditPointerMove(e) {
     const sp = toScene(d.fu.x, d.fu.y)
     showHud(`旋转 ${Math.round(d.fu.rotation)}°`, sp.x, 0, sp.z)
   } else if (d.kind === 'light') {
-    const nx = snapValue(p.x - d.offX, grid)
-    const ny = snapValue(p.y - d.offY, grid)
+    const nx = p.x - d.offX
+    const ny = p.y - d.offY
     if (nx !== d.light.x || ny !== d.light.y) markMoved(d)
     d.light.x = nx
     d.light.y = ny
@@ -1938,8 +1918,8 @@ function onEditPointerMove(e) {
     const sp = toScene(nx, ny)
     showHud(`X ${Math.round(nx)} · Y ${Math.round(ny)} cm`, sp.x, 0, sp.z)
   } else if (d.kind === 'device') {
-    const nx = snapValue(p.x - d.offX, grid)
-    const ny = snapValue(p.y - d.offY, grid)
+    const nx = p.x - d.offX
+    const ny = p.y - d.offY
     if (nx !== d.dev.x || ny !== d.dev.y) markMoved(d)
     d.dev.x = nx
     d.dev.y = ny
@@ -1953,8 +1933,8 @@ function onEditPointerMove(e) {
     showHud(`X ${Math.round(nx)} · Y ${Math.round(ny)} cm`, sp.x, 0, sp.z)
   } else if (d.kind === 'wall' || d.kind === 'room' || d.kind === 'floor') {
     const rawDx = p.x - d.startX, rawDy = p.y - d.startY
-    // 先按网格取整，再尝试把顶点吸附到其他墙/房间/地板的端点上
-    const [snapDx, snapDy] = snapDragDelta(d.origin, d.kind, d.obj, snapValue(rawDx, grid), snapValue(rawDy, grid))
+    // 按真实指针位移移动轮廓，再尝试端点吸附
+    const [snapDx, snapDy] = snapDragDelta(d.origin, d.kind, d.obj, rawDx, rawDy)
     const [dx, dy] = [snapDx, snapDy]
     if (dx || dy) markMoved(d)
     d.obj[d.key] = d.origin.map((q) => [q[0] + dx, q[1] + dy])
@@ -2153,21 +2133,23 @@ function clearDraft() {
   updateDraftVisual()
 }
 
-// 键盘输入长度落点：沿当前预览方向（没有预览时沿用上一段方向，再退回 +X）延伸指定长度（厘米）
-function appendDraftSegment(lenCm) {
+// 按指定长度与可选角度落点；空角度时沿当前指针方向延伸。
+function appendDraftSegment(lenCm, angleDeg = null) {
   if (!props.editMode || !isDrawTool(draft.tool) || !draft.points.length) return false
   const len = Math.max(1, Number(lenCm) || 0)
   const pts = draft.points
   const last = pts[pts.length - 1]
   let angle = 0
-  if (draftPreview) {
+  if (angleDeg !== null && angleDeg !== undefined && Number.isFinite(Number(angleDeg))) {
+    angle = ((Number(angleDeg) % 360) + 360) % 360 * Math.PI / 180
+  } else if (draftPreview) {
     angle = Math.atan2(draftPreview.y - last[1], draftPreview.x - last[0])
   } else if (pts.length >= 2) {
     angle = Math.atan2(last[1] - pts[pts.length - 2][1], last[0] - pts[pts.length - 2][0])
   }
   pts.push([
-    clampValue(last[0] + Math.cos(angle) * len, 0, props.canvas.w),
-    clampValue(last[1] + Math.sin(angle) * len, 0, props.canvas.h),
+    last[0] + Math.cos(angle) * len,
+    last[1] + Math.sin(angle) * len,
   ])
   draftPreview = null
   draftSnap = ''
@@ -2368,14 +2350,20 @@ function onEditorPointerDown(e) {
     if (!p) return
     e.stopPropagation()
     if (draft.tool !== props.tool) { draft.tool = props.tool; draft.points = []; }
-    // 落点吸附：端点 > 角度 > 网格（与悬浮预览一致）
+    // 落点吸附：端点 > 角度（与悬浮预览一致）
     const s = snapDraftPoint(p, draft.points[draft.points.length - 1])
     const x = s.x, y = s.y
     draftSnap = s.snap
     const first = draft.points[0]
-    // 点回起点：闭合（房间/地板）或结束（墙）
+    // 点回起点：墙体需要显式追加起点生成最后一段；房间/地板由多边形自动闭合。
     if (first && draft.points.length >= (props.tool === 'wall' ? 2 : 3)
       && Math.hypot(first[0] - x, first[1] - y) * 1 < 20) {
+      if (props.tool === 'wall') {
+        const last = draft.points[draft.points.length - 1]
+        if (Math.hypot(first[0] - last[0], first[1] - last[1]) >= 1) {
+          draft.points.push([first[0], first[1]])
+        }
+      }
       finishDraft()
       return
     }
@@ -2539,7 +2527,7 @@ function disposeMesh(o, bgTex) {
 function clearArch() {
   if (!archGroup) return
   const drop = []
-  // GridHelper 是 LineSegments，不是 Mesh。旧实现只清了 Mesh，导致退出编辑后网格线仍留在场景。
+  // 包含线段与点对象，确保建筑辅助几何也能被正确释放。
   archGroup.traverse((o) => { if (o.isMesh || o.isLine || o.isLineSegments || o.isPoints) drop.push(o) })
   for (const o of drop) {
     o.parent.remove(o)
@@ -3105,20 +3093,6 @@ async function buildArchitecture() {
     archGroup.add(ground)
   }
 
-  if (props.editMode) {
-    // 大尺寸网格并随视口移动，提供近似无限画布的编辑空间。
-    const gridSize = Math.max(10000, Math.max(props.canvas.w, props.canvas.h) * 4)
-    const gridStep = Number(props.canvas.grid) || 50
-    const gridSegments = Math.max(1, Math.min(10000, Math.ceil(gridSize / gridStep)))
-    const gridHelper = new THREE.GridHelper(gridSize, gridSegments, 0x5a6a7a, 0x3a4248)
-    gridHelper.userData.floorplanEditGrid = true
-    gridHelper.userData.floorplanGridStep = gridStep
-    gridHelper.position.set(0, 0.2, 0)   // 略高于地面基准，避免与 y=0 的几何重叠
-    gridHelper.material.transparent = true
-    gridHelper.material.opacity = 0.6
-    archGroup.add(gridHelper)
-  }
-
   // ---- 房间地板：每个房间多边形独立铺装（房间纹理优先，未设纹理用房间色块纯色） ----
   // 编辑模式下跳过房间色块地板，避免多种房间颜色干扰绘制；预览模式才铺装。
   if (!props.editMode) for (const r of f.rooms) {
@@ -3521,9 +3495,6 @@ watch(() => props.tool, (t) => {
 // 查看/编辑切换 → 手柄与草稿可见性
 watch(() => props.editMode, (v) => {
   if (!v) clearDraft()
-  if (!v && archGroup) archGroup.traverse((o) => {
-    if (o.userData.floorplanEditGrid) o.visible = false
-  })
   updateRotateHandle()
   updateMoveHandle()
   scheduleArchRebuild()
