@@ -3,14 +3,22 @@
      查看态：点击设备图标弹控制窗（复用 EntityMoreInfo）、房间高亮浮层、移动端底部胶囊条。
      编辑态（仅桌面）：拖放设备、画墙/画房间、背景图上传、设备图标自定义。 -->
 <template>
-  <div :style="diveEntryStyle" style="will-change:opacity,transform">
+  <div
+    ref="pageRoot"
+    :class="bleedClass"
+    :style="[diveEntryStyle, viewBleedStyle]"
+    style="will-change:opacity,transform"
+  >
     <!-- 页面标题只保留给屏读器 -->
     <h1 class="sr-only">户型图</h1>
   <!-- 高度必须是确定值：移动端也要给 h-*（仅 min-h 会让 h-full 百分比链失效，
-       画布 holder 塌陷为 0 高 → 缩放控件锚到顶部压住工具条、画布不可见） -->
-  <div class="flex flex-col overflow-hidden h-[calc(100dvh-12rem)] min-h-[24rem] lg:h-[calc(100vh-13rem)] lg:min-h-[26rem]"
-    :class="editMode ? 'border border-border rounded-2xl bg-background/30' : 'border-0 rounded-none bg-transparent'"
-    :style="apkLandscape ? { height: 'calc(100dvh - 4.5rem)', minHeight: '14rem' } : null">
+       画布 holder 塌陷为 0 高 → 缩放控件锚到顶部压住工具条、画布不可见）
+       查看态：整页铺满（左右出血、去掉页面内边距），3D 背景延伸到浏览器边缘 -->
+  <div class="flex flex-col overflow-hidden"
+    :class="editMode
+      ? 'border border-border rounded-2xl bg-background/30 h-[calc(100dvh-12rem)] min-h-[24rem] lg:h-[calc(100vh-13rem)] lg:min-h-[26rem]'
+      : 'border-0 rounded-none bg-transparent h-full'"
+    :style="apkLandscape && editMode ? { height: 'calc(100dvh - 4.5rem)', minHeight: '14rem' } : null">
     <!-- 工具栏：仅 Web 桌面显示（APK 与窄屏既不能编辑，展示态也不需要保存按钮） -->
     <FloorplanToolbar
       v-if="canEdit"
@@ -25,7 +33,7 @@
     />
 
     <!-- 楼层切换、绘制参数与选中项属性：楼层条叠在画布左上，其余收进右侧检查器 -->
-    <div class="flex flex-1 min-h-0 flex-col lg:flex-row">
+    <div class="relative flex flex-1 min-h-0 flex-col lg:flex-row">
       <!-- 画布区：3D 场景铺满剩余空间，楼层/选中项/图例以浮层叠在场景上 -->
       <section class="relative flex-1 min-w-0 flex flex-col min-h-0">
         <div class="relative flex-1 min-h-0" @mouseenter="hintVisible = true" @mouseleave="hintVisible = false">
@@ -39,10 +47,12 @@
             :selected-furniture-id="selectedFurnitureId"
             :selected-wall-id="selectedWallId" :selected-floor-id="selectedFloorId"
             :selected-light-id="selectedLightId" :selected-device-id="selectedId"
+            :selected-opening-id="selectedOpeningId"
             :snaps="snaps"
             @device-click="onDeviceClick" @device-moved="onDeviceMoved"
             @room-click="onRoomClick" @blank-click="onBlankClick"
             @wall-done="onWallDone" @room-done="onRoomDone" @floor-done="onFloorDone" @opening-place="onOpeningPlace"
+            @opening-click="onOpeningClick" @opening-moved="onOpeningMoved"
             @furniture-click="onFurnitureClick" @furniture-moved="onFurnitureMoved"
             @wall-click="onWallClick" @wall-moved="onWallMoved" @room-moved="onRoomMoved"
             @edit-begin="pushHistory"
@@ -84,7 +94,7 @@
 
           <!-- 绘制参数与实时尺寸：墙/房间/地板工具激活时叠在楼层条下方 -->
           <div
-            v-if="editMode && (tool === 'wall' || tool === 'room' || tool === 'floor')"
+            v-if="editMode && (tool === 'wall' || tool === 'room' || tool === 'floor' || tool === 'door' || tool === 'window')"
             class="absolute top-14 left-2 z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-border bg-surface/90 backdrop-blur px-3 py-1.5 shadow-md max-w-[calc(100%-1rem)]"
           >
             <template v-if="tool === 'wall'">
@@ -102,6 +112,22 @@
                 <span class="w-10 tabular-nums">{{ (wallT * 100).toFixed(0) }}cm</span>
               </label>
               <span class="w-px h-4 bg-border/70" aria-hidden="true"></span>
+            </template>
+            <!-- 门窗样式：放置前先选样式，落洞口时带默认宽高 -->
+            <template v-if="tool === 'door' || tool === 'window'">
+              <span class="flex items-center gap-1 text-[11px] font-body text-muted">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ tool === 'door' ? 'door_front' : 'window' }}</span>
+                {{ tool === 'door' ? '门样式' : '窗样式' }}
+              </span>
+              <button
+                v-for="s in OPENING_STYLES[tool]" :key="s.style" type="button"
+                class="flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-body transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                :class="openingStyle[tool] === s.style ? 'border-primary/50 bg-primary/15 text-primary' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
+                :aria-pressed="openingStyle[tool] === s.style"
+                :title="s.name + '（默认 ' + s.width + '×' + s.height + 'cm）'"
+                @click="openingStyle[tool] = s.style"
+              >{{ s.name }}</button>
+              <span class="text-[10px] text-faint">单击墙面放置</span>
             </template>
             <!-- 实时尺寸：本段落点长度/角度 + 吸附类型；也可直接输入长度回车落点 -->
             <template v-if="draftInfo.active">
@@ -141,7 +167,7 @@
                 </button>
               </label>
             </template>
-            <span v-else class="text-[11px] font-body text-muted">单击起点 · 移动鼠标定方向，或输入角度与长度 · 回车结束</span>
+            <span v-else-if="tool !== 'door' && tool !== 'window'" class="text-[11px] font-body text-muted">单击起点 · 移动鼠标定方向，或输入角度与长度 · 回车结束</span>
           </div>
 
           <!-- 浏览态房间快捷控制入口：保持轻量透明，不遮挡模型 -->
@@ -187,8 +213,13 @@
 
         </div>
 
-        <!-- 移动端：底部横向滚动设备胶囊条（按房间分组） -->
-        <div v-if="mobileGroups.length" class="lg:hidden border-t border-border px-3 py-2 flex gap-4 overflow-x-auto overscroll-x-contain" role="list" aria-label="当前楼层设备">
+        <!-- 移动端：底部横向滚动设备胶囊条（按房间分组）；查看态浮在场景上，保持背景整页铺满 -->
+        <div
+          v-if="mobileGroups.length"
+          class="lg:hidden px-3 py-2 flex gap-4 overflow-x-auto overscroll-x-contain"
+          :class="editMode ? 'border-t border-border shrink-0' : 'absolute bottom-0 left-0 right-0 z-10 border-t border-border/60 bg-background/70 backdrop-blur-md'"
+          role="list" aria-label="当前楼层设备"
+        >
           <div v-for="g in mobileGroups" :key="g.label" class="shrink-0" role="listitem">
             <p class="text-[10px] font-body text-muted mb-1">{{ g.label }}</p>
             <div class="flex gap-1.5">
@@ -468,6 +499,64 @@
             </div>
           </section>
 
+          <!-- 选中门窗：类型 / 宽度 / 高度 / 沿墙位置，可直接拖动洞口移动 -->
+          <section v-if="selectedOpening" class="rounded-xl border border-border/80 bg-surface-alt/40 p-3">
+            <header class="flex items-center gap-1.5 mb-2.5">
+              <span class="material-symbols-outlined text-sm text-info" aria-hidden="true">{{ selectedOpening.kind === 'door' ? 'door_front' : 'window' }}</span>
+              <h2 class="min-w-0 flex-1 truncate text-xs font-body font-semibold text-on-surface">门窗 · {{ selectedOpening.kind === 'door' ? '门' : '窗' }}</h2>
+              <button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-error transition-colors" title="删除门窗" aria-label="删除门窗" @click="deleteSelectedOpening">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">delete</span>
+              </button>
+            </header>
+            <div class="space-y-1.5">
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">类型</span>
+                <button
+                  v-for="k in OPENING_KINDS" :key="k.value" type="button"
+                  class="flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-body transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  :class="selectedOpening.kind === k.value ? 'border-primary/50 bg-primary/15 text-primary' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
+                  :aria-pressed="selectedOpening.kind === k.value" @click="setOpeningKind(k.value)"
+                >
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">{{ k.icon }}</span>{{ k.name }}
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">样式</span>
+                <button
+                  v-for="s in OPENING_STYLES[selectedOpening.kind]" :key="s.style" type="button"
+                  class="flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-body transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  :class="selectedOpening.style === s.style ? 'border-primary/50 bg-primary/15 text-primary' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
+                  :aria-pressed="selectedOpening.style === s.style"
+                  :title="s.name + '（默认 ' + s.width + '×' + s.height + 'cm）'"
+                  @click="setOpeningStyle(s.style)"
+                >{{ s.name }}</button>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">宽</span>
+                <input v-model.number="selectedOpening.width" type="number" min="30" :max="Math.max(30, selectedOpeningWallLen)" step="5"
+                  class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="门窗宽度（厘米）" @change="normalizeOpening" />
+                <span class="text-[10px] text-faint">cm</span>
+                <span class="ml-auto text-[10px] text-faint tabular-nums">墙长 {{ (selectedOpeningWallLen / 100).toFixed(2) }} m</span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">高</span>
+                <input v-model.number="selectedOpening.height" type="number" min="60" max="320" step="5"
+                  class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="门窗高度（厘米）" @change="normalizeOpening" />
+                <span class="text-[10px] text-faint">cm</span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">沿墙</span>
+                <input v-model.number="selectedOpening.offset" type="number" min="0" :max="Math.max(0, selectedOpeningWallLen - (selectedOpening.width || 0))" step="1"
+                  class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="门窗距墙起点距离（厘米）" @change="normalizeOpening" />
+                <span class="text-[10px] text-faint">cm</span>
+                <span class="ml-auto text-[10px] text-faint">可直接拖动门窗沿墙移动</span>
+              </div>
+            </div>
+          </section>
+
           <!-- 选中房间 -->
           <section v-if="selectedRoom" class="rounded-xl border border-border/80 bg-surface-alt/40 p-3">
             <header class="flex items-center gap-1.5 mb-2.5">
@@ -647,6 +736,29 @@
                 <span>高</span>
                 <input v-model.number="doc.canvas.h" type="number" min="300" max="3000" step="10" class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="画布高度" />
               </label>
+              <label class="flex items-center gap-1">
+                <span>网格</span>
+                <input v-model.number="doc.canvas.grid" type="number" min="5" max="100" step="5" class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" aria-label="网格步进（厘米），同时用于网格吸附" title="网格步进（厘米），吸附开关为「网格」时生效" />
+                <span class="text-[10px] text-faint">cm</span>
+              </label>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 mt-1">
+              <span class="text-[11px] font-body text-muted">坐标系 0 点</span>
+              <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+                <span class="text-[10px] text-faint">X</span>
+                <input
+                  v-model.number="doc.canvas.origin.x" type="number" min="0" :max="doc.canvas.w" step="1"
+                  class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="坐标系原点 X（厘米）" />
+              </label>
+              <label class="flex items-center gap-1 text-[11px] font-body text-muted">
+                <span class="text-[10px] text-faint">Y</span>
+                <input
+                  v-model.number="doc.canvas.origin.y" type="number" min="0" :max="doc.canvas.h" step="1"
+                  class="w-16 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface tabular-nums"
+                  aria-label="坐标系原点 Y（厘米）" />
+              </label>
+              <span class="text-[10px] text-faint">cm · 编辑态可直接拖动三轴</span>
             </div>
           </details>
         </div>
@@ -723,8 +835,8 @@
         <span class="text-[10px] font-body [writing-mode:vertical-rl]">面板</span>
       </button>
 
-      <!-- 查看态：设备控制面板 -->
-      <section v-if="!editMode" class="hidden lg:flex w-[21rem] xl:w-[23rem] shrink-0 flex-col min-h-0">
+      <!-- 查看态：设备控制面板（浮在 3D 场景上，不占画布宽度，背景保持整页铺满） -->
+      <section v-if="!editMode" class="hidden lg:flex absolute right-0 top-0 bottom-0 z-10 w-[21rem] xl:w-[23rem] flex-col min-h-0 bg-background/75 backdrop-blur-md border-l border-border/60">
         <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4">
           <div class="flex items-center justify-between mb-3">
             <div class="min-w-0">
@@ -826,6 +938,20 @@
         >
           <span class="material-symbols-outlined text-base" aria-hidden="true">content_copy</span>复制
         </button>
+        <button
+          v-if="contextMenu.key || multiKeys.length"
+          role="menuitem" class="w-full flex items-center gap-2.5 px-3 py-1.5 text-on-surface hover:bg-surface-alt" @click="ctxCopy"
+        >
+          <span class="material-symbols-outlined text-base" aria-hidden="true">content_paste</span>复制到剪贴板
+          <span class="ml-auto text-[10px] text-faint">Ctrl+C</span>
+        </button>
+        <button
+          v-if="clipboard"
+          role="menuitem" class="w-full flex items-center gap-2.5 px-3 py-1.5 text-on-surface hover:bg-surface-alt" @click="ctxPaste"
+        >
+          <span class="material-symbols-outlined text-base" aria-hidden="true">content_paste_go</span>粘贴
+          <span class="ml-auto text-[10px] text-faint">Ctrl+V</span>
+        </button>
         <button role="menuitem" class="w-full flex items-center gap-2.5 px-3 py-1.5 text-on-surface hover:bg-surface-alt" @click="ctxSelectAll">
           <span class="material-symbols-outlined text-base" aria-hidden="true">select_all</span>全选
         </button>
@@ -857,7 +983,7 @@ import api from '@/api'
 import { store, entityStates, entityList, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { isOn, iconFor, domainGlyph, attr, numVal } from '@/utils/entities'
-import { parseDoc, defaultFloor, placementFromDevice, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_CHOICES, LIGHT_TYPE_PRESETS, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS, exportFloorplanDoc, exportFloorplanSelection, parseFloorplanImport, importFloorplanSelection } from '@/utils/floorplanDoc'
+import { parseDoc, defaultFloor, placementFromDevice, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_STYLES, openingSpec, LIGHT_TYPE_PRESETS, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS, exportFloorplanDoc, exportFloorplanSelection, parseFloorplanImport, importFloorplanSelection } from '@/utils/floorplanDoc'
 import { toast } from '@/utils/browserCommands'
 
 // ================= 文档 =================
@@ -886,6 +1012,30 @@ const tool = ref('')                         // wall | room | floor | light | do
 const selectedId = ref('')                   // 编辑态选中设备
 const selectedRoomId = ref('')               // 查看态高亮房间
 const canvas3d = ref(null)
+const pageRoot = ref(null)
+const displayHeight = ref(0)                 // 查看态整页高度（到视口底部）
+// 查看态整页铺满：横向出血到视口边缘，高度按根节点实际顶部位置算到视口底部，
+// 背景（3D 场景渐变）不再被页面内边距和卡片容器框住。
+const viewBleedStyle = computed(() => {
+  if (editMode.value) return null
+  return {
+    width: '100vw',
+    marginLeft: 'calc(50% - 50vw)',
+    height: (displayHeight.value || 0) > 0 ? displayHeight.value + 'px' : 'calc(100dvh - 12rem)',
+  }
+})
+function syncDisplayHeight() {
+  if (editMode.value) return
+  const el = pageRoot.value
+  if (!el) return
+  const top = Math.max(0, el.getBoundingClientRect().top)
+  displayHeight.value = Math.max(240, Math.round(window.innerHeight - top))
+}
+// 出血配套：抵消外包主区域的上下内边距，避免出现整页滚动条（横向 100vw 出血会吃掉滚动条宽度）
+const bleedClass = computed(() => {
+  if (editMode.value) return ''
+  return (isApk ? '' : '-mt-3 md:-mt-5 ') + 'md:-mb-10'
+})
 const wallH = ref(2.8)                        // 画墙默认墙高（米）
 const wallT = ref(0.12)                       // 画墙默认墙厚（米）
 const paletteTab = ref('device')              // 编辑侧栏：device | furniture
@@ -899,17 +1049,23 @@ const DOCK_TABS = [
 const dockTab = ref('add')
 const dockCollapsed = ref(false)
 const floorSettingsSection = ref(null)
-// 吸附开关（不显示网格，仅保留端点与方向吸附）
+// 吸附开关（网格开关同时控制可见网格）
 const SNAP_TOGGLES = [
+  { key: 'grid', name: '网格', icon: 'grid_4x4', title: '网格吸附与网格显示（G）' },
   { key: 'endpoint', name: '端点', icon: 'center_focus_weak', title: '端点吸附' },
   { key: 'angle', name: '角度', icon: 'architecture', title: '角度吸附（15° 步进）' },
 ]
-const snaps = ref({ endpoint: true, angle: true })
+const snaps = ref({ grid: true, endpoint: true, angle: true })
 const selectedFurnitureId = ref('')           // 编辑态选中家具
 const selectedLightId = ref('')                // 编辑态选中灯光
 const selectedWallId = ref('')                // 编辑态选中墙体
+const selectedOpeningId = ref('')             // 编辑态选中门窗
+// 放置门窗前选中的样式（门/窗各自记忆）
+const openingStyle = ref({ door: 'single', window: 'casement' })
 const selectedFloorId = ref('')               // 编辑态选中地板轮廓
 const multiKeys = ref([])                     // 框选/多选对象键集合（≥2 时整组操作）
+const clipboard = ref(null)                   // 复制剪贴板（选区片段，可跨楼层粘贴）
+let pasteStep = 0                             // 连续粘贴的偏移次数
 const contextMenu = ref(null)                 // 右键菜单 {x, y, key}
 const contextMenuStyle = computed(() => {
   if (!contextMenu.value) return {}
@@ -924,11 +1080,11 @@ const toolHint = computed(() => {
   switch (tool.value) {
     case 'wall': return '单击起点 · 移动定方向或输入角度/长度回车落点 · 双击或回车结束'
     case 'room': return '单击落点围合 · 可输入角度/长度落点 · 双击或点回起点闭合'
-    case 'door': return '单击墙面放置门'
-    case 'window': return '单击墙面放置窗'
+    case 'door': return '选择门样式后单击墙面放置 · 选中后可在属性面板改样式/宽高'
+    case 'window': return '选择窗样式后单击墙面放置 · 选中后可在属性面板改样式/宽高'
     case 'floor': return '单击起点 · 移动定方向或输入角度/长度回车落点 · 双击或点回起点闭合'
     case 'light': return '单击地面放置灯光，选中后可调整亮度、范围与高度'
-    default: return '拖动移动 · 拖 X/Z 箭头沿轴移动 · 方向键微调 · F 聚焦 · Q 取消'
+    default: return '拖动移动 · 方向键微调 · F 聚焦 · G 网格 · Ctrl+C/V 复制粘贴 · 拖原点改 0 点'
   }
 })
 
@@ -944,6 +1100,7 @@ const canEdit = ref(computeCanEdit())
 function onResize() {
   canEdit.value = computeCanEdit()
   if (!canEdit.value && editMode.value) toggleEdit()
+  syncDisplayHeight()
 }
 
 function setTool(value) {
@@ -960,6 +1117,11 @@ function toggleEdit() {
     dockCollapsed.value = false
   }
 }
+// 查看 ⇄ 编辑切换：布局类与负边距变化后重新计算整页高度
+watch(editMode, async () => {
+  await nextTick()
+  syncDisplayHeight()
+})
 
 // ================= 历史：撤销 / 重做（统一文档快照栈） =================
 const HISTORY_LIMIT = 30
@@ -979,8 +1141,11 @@ function pushHistory() {
 }
 function restoreSnapshot(snap) {
   const parsed = JSON.parse(snap)
-  if (parsed.canvas) doc.canvas = parsed.canvas
-  if (Array.isArray(parsed.floors)) doc.floors = parsed.floors
+  // 原地写回，保持 canvas / floors 容器引用稳定，避免整棵组件树与 3D 场景被当成「新对象」重建
+  if (parsed.canvas) Object.assign(doc.canvas, parsed.canvas)
+  if (Array.isArray(parsed.floors) && parsed.floors.length) {
+    doc.floors.splice(0, doc.floors.length, ...parsed.floors)
+  }
   floorIdx.value = clamp(floorIdx.value, 0, doc.floors.length - 1)
 }
 function undo() {
@@ -1173,7 +1338,7 @@ function openMore(entityId) { if (entityId) moreEntityId.value = entityId }
 function onDeviceClick(dev) {
   if (editMode.value) {
     multiKeys.value = []
-    selectedId.value = dev.id; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedLightId.value = ''; selectedFloorId.value = ''
+    selectedId.value = dev.id; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedLightId.value = ''; selectedFloorId.value = ''; selectedOpeningId.value = ''
   }
   else openMore(dev.entityId)
 }
@@ -1188,6 +1353,7 @@ function onRoomClick(r) {
     selectedWallId.value = ''
     selectedFloorId.value = ''
     selectedLightId.value = ''
+    selectedOpeningId.value = ''
   } else {
     selectedRoomId.value = selectedRoomId.value === r.id ? '' : r.id
   }
@@ -1200,18 +1366,20 @@ function onWallClick(w) {
   selectedFurnitureId.value = ''
   selectedFloorId.value = ''
   selectedLightId.value = ''
+  selectedOpeningId.value = ''
 }
 function onWallMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function onRoomMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function onBlankClick() {
   multiKeys.value = []
-  selectedRoomId.value = ''; selectedId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedFloorId.value = ''; selectedLightId.value = ''
+  selectedRoomId.value = ''; selectedId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedFloorId.value = ''; selectedLightId.value = ''; selectedOpeningId.value = ''
 }
 function onFloorClick(f) {
   multiKeys.value = []
   selectedFloorId.value = f.id
   selectedId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''
   selectedLightId.value = ''
+  selectedOpeningId.value = ''
   if (editMode.value && dockTab.value !== 'tree') {
     dockTab.value = 'props'
     dockCollapsed.value = false
@@ -1272,6 +1440,58 @@ const selectedWall = computed(() => floor.value.walls.find((w) => w.id === selec
 const selectedLight = computed(() => floor.value.lights.find((light) => light.id === selectedLightId.value) || null)
 const selectedLightEntity = computed(() => selectedLight.value?.entityId ? entityStates[selectedLight.value.entityId] || null : null)
 const selectedFloor = computed(() => selectedFloorId.value ? floor.value : null)
+
+// ---- 选中门窗：所在墙总长、宽度/高度/离墙位置约束 ----
+const selectedOpening = computed(() => (floor.value.openings || []).find((o) => o.id === selectedOpeningId.value) || null)
+const selectedOpeningWall = computed(() => {
+  const o = selectedOpening.value
+  return o ? floor.value.walls.find((w) => w.id === o.wallId) || null : null
+})
+const selectedOpeningWallLen = computed(() => {
+  const pts = selectedOpeningWall.value?.pts || []
+  let total = 0
+  for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+  return Math.round(total)
+})
+const OPENING_KINDS = [
+  { value: 'door', name: '门', icon: 'door_front' },
+  { value: 'window', name: '窗', icon: 'window' },
+]
+function setOpeningKind(kind) {
+  const o = selectedOpening.value
+  if (!o || o.kind === kind) return
+  pushHistory()
+  o.kind = kind
+  // 切换类型时回到该类型的默认样式与默认宽高
+  const spec = openingSpec(kind)
+  o.style = spec.style
+  o.name = spec.name
+  o.width = spec.width
+  o.height = spec.height
+  normalizeOpening()
+}
+// 约束洞口尺寸到墙体范围（宽度不能超过墙长，离墙不超过 墙长-宽）
+function normalizeOpening() {
+  const o = selectedOpening.value
+  if (!o) return
+  const total = selectedOpeningWallLen.value || 0
+  o.width = Math.round(clamp(Number(o.width) || (o.kind === 'window' ? 120 : 90), 30, Math.max(30, total)))
+  o.height = Math.round(clamp(Number(o.height) || (o.kind === 'window' ? 130 : 200), 60, 320))
+  o.offset = Math.round(clamp(Number(o.offset) || 0, 0, Math.max(0, total - o.width)))
+}
+function deleteSelectedOpening() {
+  const o = selectedOpening.value
+  if (!o) return
+  pushHistory()
+  floor.value.openings = floor.value.openings.filter((x) => x.id !== o.id)
+  clearSelection()
+}
+function onOpeningClick(o) {
+  if (!editMode.value || tool.value) return
+  clearSelection()
+  selectedOpeningId.value = o.id
+}
+function onOpeningMoved() { /* 位置已写入文档，深监听自动保存 */ }
 
 // 选中墙体的尺寸（最后一段；两点墙即整面墙），支持直接输入段长/角度
 const wallSeg = computed(() => {
@@ -1435,15 +1655,35 @@ function restoreFloor() {
   toast('已恢复整块地板')
 }
 function onOpeningPlace({ wallId, offset, kind }) {
-  const spec = OPENING_CHOICES.find((o) => o.kind === kind) || { kind, name: '门', width: 90, height: 200 }
+  const style = openingStyle.value[kind] || (kind === 'door' ? 'single' : 'casement')
+  const spec = openingSpec(kind, style)
   pushHistory()
   clearSelection()
-  floor.value.openings.push({
+  const opening = {
     id: uid('o'), wallId, offset,
     width: spec.width, height: spec.height,
-    kind, name: spec.name,
-  })
+    kind, style, name: spec.name,
+  }
+  floor.value.openings.push(opening)
+  // 放完即选中，可直接在属性面板改类型/样式/尺寸或拖动
+  selectedOpeningId.value = opening.id
+  dockTab.value = 'props'
+  dockCollapsed.value = false
   tool.value = ''
+}
+
+// 切换门窗样式：同步默认宽高（保持离墙位置并夹到墙长内）
+function setOpeningStyle(style) {
+  const o = selectedOpening.value
+  if (!o || o.style === style) return
+  const spec = openingSpec(o.kind, style)
+  if (!spec) return
+  pushHistory()
+  o.style = style
+  o.name = spec.name
+  o.width = spec.width
+  o.height = spec.height
+  normalizeOpening()
 }
 
 // ================= 编辑：设备面板拖放 =================
@@ -1525,6 +1765,10 @@ const selectedFurniture = computed(() => floor.value.furniture.find((f) => f.id 
 const selectionLabel = computed(() => {
   if (!editMode.value || tool.value) return ''
   if (selectedFurniture.value) return selectedFurniture.value.name
+  if (selectedOpening.value) {
+    const spec = openingSpec(selectedOpening.value.kind, selectedOpening.value.style)
+    return `${selectedOpening.value.kind === 'door' ? '门' : '窗'} · ${spec.name}`
+  }
   if (selectedRoom.value) return selectedRoom.value.name
   if (selectedWall.value) return '墙体'
   if (selectedFloorId.value) return '地板'
@@ -1536,16 +1780,17 @@ const selectionLabel = computed(() => {
 })
 const selectionIcon = computed(() => {
   if (selectedFurniture.value) return selectedFurniture.value.icon || 'chair'
+  if (selectedOpening.value) return selectedOpening.value.kind === 'door' ? 'door_front' : 'window'
   if (selectedRoom.value) return 'door_front'
   if (selectedWall.value) return 'square_foot'
   if (selectedFloorId.value) return 'texture'
   if (selectedLight.value) return 'lightbulb'
   return 'tune'
 })
-// 选中对象（含地板）时自动切到「属性」页；对象管理器打开时保持列表不跳转
-watch([selectedFurnitureId, selectedWallId, selectedRoomId, selectedLightId, selectedFloorId], ([f, w, r, l, floorId]) => {
+// 选中对象（含地板/门窗）时自动切到「属性」页；对象管理器打开时保持列表不跳转
+watch([selectedFurnitureId, selectedWallId, selectedRoomId, selectedLightId, selectedFloorId, selectedOpeningId], ([f, w, r, l, floorId, op]) => {
   if (!editMode.value || tool.value) return
-  if ((f || w || r || l || floorId) && dockTab.value !== 'tree') dockTab.value = 'props'
+  if ((f || w || r || l || floorId || op) && dockTab.value !== 'tree') dockTab.value = 'props'
 })
 
 // ================= 对象管理器：当前楼层对象树 =================
@@ -1563,6 +1808,7 @@ const selectedKey = computed(() => {
   if (selectedFurnitureId.value) return `furniture:${selectedFurnitureId.value}`
   if (selectedLightId.value) return `light:${selectedLightId.value}`
   if (selectedId.value) return `device:${selectedId.value}`
+  if (selectedOpeningId.value) return `opening:${selectedOpeningId.value}`
   if (selectedWallId.value) return `wall:${selectedWallId.value}`
   if (selectedRoomId.value) return `room:${selectedRoomId.value}`
   if (selectedFloorId.value) return `floor:${selectedFloorId.value}`
@@ -1597,6 +1843,15 @@ const treeGroups = computed(() => {
         name: nameOfDevice(d),
         icon: d.icon || 'sensors',
         meta: '',
+      })),
+    },
+    {
+      key: 'opening', label: '门窗', icon: 'door_front',
+      rows: (f.openings || []).map((o) => ({
+        key: `opening:${o.id}`,
+        name: o.kind === 'door' ? '门' : '窗',
+        icon: o.kind === 'door' ? 'door_front' : 'window',
+        meta: `${Math.round(o.width || 0)}cm`,
       })),
     },
     {
@@ -1645,8 +1900,27 @@ function objectCenter(key) {
   if (t === 'device') { const o = f.devices.find((x) => x.id === id); return o ? [o.x, o.y] : null }
   if (t === 'wall') { const o = f.walls.find((x) => x.id === id); return centroidOf(o?.pts) }
   if (t === 'room') { const o = f.rooms.find((x) => x.id === id); return centroidOf(o?.poly) }
+  if (t === 'opening') {
+    const o = f.openings.find((x) => x.id === id)
+    const w = f.walls.find((x) => x.id === o?.wallId)
+    if (!o || !w) return null
+    return pointOnPolyline(w.pts || [], (o.offset || 0) + (o.width || 0) / 2)
+  }
   if (t === 'floor') return centroidOf(f.floorPoly)
   return null
+}
+function pointOnPolyline(pts, dist) {
+  let acc = 0
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1]
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (dist <= acc + len || i === pts.length - 2) {
+      const t = len > 0 ? clamp((dist - acc) / len, 0, 1) : 0
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    }
+    acc += len
+  }
+  return centroidOf(pts)
 }
 function centroidOf(pts) {
   if (!pts || !pts.length) return null
@@ -1754,6 +2028,7 @@ function onFurnitureClick(fu) {
   selectedId.value = ''
   selectedLightId.value = ''
   selectedFloorId.value = ''
+  selectedOpeningId.value = ''
 }
 function onFurnitureMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function rotateFurniture(d) {
@@ -1925,7 +2200,7 @@ function exportSelectionJson() {
     : []
   if (!keys.length) { toast('请先选中要导出的对象'); return }
   const data = exportFloorplanSelection(floor.value, keys)
-  const count = (data.floor.furniture.length + data.floor.walls.length + data.floor.lights.length + data.floor.devices.length)
+  const count = (data.floor.furniture.length + data.floor.walls.length + data.floor.lights.length + data.floor.devices.length + (data.floor.rooms || []).length)
   if (!count) { toast('选区中没有可导出的对象'); return }
   downloadJson(data, `floorplan-selection-${new Date().toISOString().slice(0, 10)}.json`)
   toast(`已导出 ${count} 个对象片段`)
@@ -1955,7 +2230,7 @@ async function importDocFile(file) {
   pushHistory()
   const pos = { x: doc.canvas.w / 2, y: doc.canvas.h / 2 }
   const placed = importFloorplanSelection(floor.value, data, pos)
-  const count = placed.furniture.length + placed.walls.length + placed.lights.length + placed.devices.length
+  const count = placed.furniture.length + placed.walls.length + placed.lights.length + placed.devices.length + (placed.rooms || []).length
   if (!count) { toast('片段中没有可导入的对象'); return }
   toast(`已导入 ${count} 个对象`)
 }
@@ -1968,6 +2243,7 @@ function deleteCurrentSelection() {
   if (selectedRoomId.value) { deleteSelectedRoom(); return }
   if (selectedFurnitureId.value) { deleteSelectedFurniture(); return }
   if (selectedLightId.value) { deleteSelectedLight(); return }
+  if (selectedOpeningId.value) { deleteSelectedOpening(); return }
   if (selectedFloorId.value) deleteSelectedFloorShape()
 }
 function clearSelection() {
@@ -1976,6 +2252,7 @@ function clearSelection() {
   selectedRoomId.value = ''
   selectedFurnitureId.value = ''
   selectedLightId.value = ''
+  selectedOpeningId.value = ''
   selectedFloorId.value = ''
   multiKeys.value = []
 }
@@ -2008,23 +2285,73 @@ function duplicateSelection() {
   if (selectedWall.value) {
     const w = selectedWall.value
     pushHistory()
-    const clone = { id: uid('w'), pts: w.pts.map((p) => [p[0] + 28, p[1] + 28]), h: w.h, t: w.t }
+    const newId = uid('w')
+    const clone = { id: newId, pts: w.pts.map((p) => [p[0] + 28, p[1] + 28]), h: w.h, t: w.t }
     floor.value.walls.push(clone)
+    // 连带复制墙上门窗，保持墙面结构完整
+    for (const o of floor.value.openings.filter((x) => x.wallId === w.id)) {
+      const c = JSON.parse(JSON.stringify(o))
+      c.id = uid('o'); c.wallId = newId
+      floor.value.openings.push(c)
+    }
     clearSelection()
-    selectedWallId.value = clone.id
+    selectedWallId.value = newId
     return
   }
   toast('选中家具或墙体后可复制')
 }
 
+// ================= 复制 / 粘贴（Ctrl+C / Ctrl+V，可跨楼层） =================
+function selectionKeysForCopy() {
+  if (multiKeys.value.length >= 2) return multiKeys.value.slice()
+  if (selectedFurnitureId.value) return [`furniture:${selectedFurnitureId.value}`]
+  if (selectedWallId.value) return [`wall:${selectedWallId.value}`]
+  if (selectedLightId.value) return [`light:${selectedLightId.value}`]
+  if (selectedId.value) return [`device:${selectedId.value}`]
+  if (selectedRoomId.value) return [`room:${selectedRoomId.value}`]
+  return []
+}
+function copySelection() {
+  const keys = selectionKeysForCopy()
+  if (!keys.length) { toast('请先选中要复制的对象'); return }
+  const data = exportFloorplanSelection(floor.value, keys)
+  const count = data.floor.furniture.length + data.floor.walls.length + data.floor.lights.length
+    + data.floor.devices.length + data.floor.rooms.length
+  if (!count) { toast('选中对象不支持复制'); return }
+  clipboard.value = data
+  pasteStep = 0
+  toast(`已复制 ${count} 个对象`)
+}
+function pasteClipboard() {
+  if (!clipboard.value) { toast('剪贴板为空，先按 Ctrl+C 复制'); return }
+  pushHistory()
+  pasteStep += 1
+  const offset = 28 * pasteStep
+  const pos = { x: (clipboard.value.anchor?.x || 0) + offset, y: (clipboard.value.anchor?.y || 0) + offset }
+  const placed = importFloorplanSelection(floor.value, clipboard.value, pos)
+  const keys = [
+    ...placed.furniture.map((o) => `furniture:${o.id}`),
+    ...placed.walls.map((o) => `wall:${o.id}`),
+    ...placed.lights.map((o) => `light:${o.id}`),
+    ...placed.devices.map((o) => `device:${o.id}`),
+    ...placed.rooms.map((o) => `room:${o.id}`),
+  ]
+  if (!keys.length) { toast('粘贴失败：没有可粘贴的对象'); return }
+  clearSelection()
+  if (keys.length === 1) syncSingleFromKey(keys[0])
+  else multiKeys.value = keys
+  toast(`已粘贴 ${keys.length} 个对象`)
+}
+
 // ================= 框选 / 多选操作 =================
 function syncSingleFromKey(k) {
   const [t, id] = k.split(':')
-  selectedId.value = ''; selectedFurnitureId.value = ''; selectedLightId.value = ''
+  selectedId.value = ''; selectedFurnitureId.value = ''; selectedLightId.value = ''; selectedOpeningId.value = ''
   selectedWallId.value = ''; selectedRoomId.value = ''; selectedFloorId.value = ''
   if (t === 'device') selectedId.value = id
   else if (t === 'furniture') selectedFurnitureId.value = id
   else if (t === 'light') selectedLightId.value = id
+  else if (t === 'opening') selectedOpeningId.value = id
   else if (t === 'wall') selectedWallId.value = id
   else if (t === 'room') selectedRoomId.value = id
   else if (t === 'floor') selectedFloorId.value = id
@@ -2039,7 +2366,7 @@ function onMarqueeSelect({ keys, additive }) {
   } else next = keys.slice()
   multiKeys.value = next
   if (next.length === 1) syncSingleFromKey(next[0])
-  else { selectedId.value = ''; selectedWallId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedLightId.value = ''; selectedFloorId.value = '' }
+  else { selectedId.value = ''; selectedWallId.value = ''; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedLightId.value = ''; selectedFloorId.value = ''; selectedOpeningId.value = '' }
 }
 // 批量删除（含墙的连带洞口）
 function deleteMulti() {
@@ -2105,6 +2432,8 @@ function openContextMenu({ x, y, key }) {
 function closeContextMenu() { contextMenu.value = null }
 function ctxDelete() { closeContextMenu(); if (multiKeys.value.length >= 2) deleteMulti(); else deleteCurrentSelection() }
 function ctxDuplicate() { closeContextMenu(); if (multiKeys.value.length >= 2) duplicateMulti(); else duplicateSelection() }
+function ctxCopy() { closeContextMenu(); copySelection() }
+function ctxPaste() { closeContextMenu(); pasteClipboard() }
 function ctxSelectAll() {
   closeContextMenu()
   multiKeys.value = []
@@ -2169,6 +2498,8 @@ function onGlobalKey(e) {
     return
   }
   if (isEditableTarget(e.target)) return    // 输入框内不触发单键快捷方式
+  if (meta && (k === 'c' || k === 'C')) { e.preventDefault(); copySelection(); return }
+  if (meta && (k === 'v' || k === 'V')) { e.preventDefault(); pasteClipboard(); return }
   if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteCurrentSelection() }
   else if (k === 'Escape') {
     if (contextMenu.value) { closeContextMenu(); return }
@@ -2185,6 +2516,12 @@ function onGlobalKey(e) {
   else if (k === 'f' || k === 'F') {
     e.preventDefault()
     focusSelection()
+  }
+  else if (k === 'g' || k === 'G') {
+    // 网格吸附 + 网格显示一起开关
+    e.preventDefault()
+    snaps.value.grid = !snaps.value.grid
+    toast(snaps.value.grid ? '网格吸附已开启' : '网格吸附已关闭')
   }
   else if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
     e.preventDefault()
@@ -2248,6 +2585,8 @@ onMounted(async () => {
   window.addEventListener('resize', onResize)
   window.addEventListener('keydown', onGlobalKey)
   await loadDoc()
+  await nextTick()
+  syncDisplayHeight()
   if (store.ready && store.activeID > 0) loadRegistry()
   // 实例切换 → 注册表变化，重新拉取（文档为用户级，不随实例变）
   stopWatch = watch(() => store.activeID, (id) => { if (id > 0) loadRegistry(true) })

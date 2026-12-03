@@ -69,7 +69,7 @@ export function defaultFloor(name = '一层') {
 }
 
 export function defaultDoc() {
-  return { version: 1, canvas: { w: 1000, h: 800, grid: 20 }, floors: [defaultFloor('一层')] }
+  return { version: 1, canvas: { w: 1000, h: 800, grid: 20, origin: { x: 0, y: 0 } }, floors: [defaultFloor('一层')] }
 }
 
 // 解析后端返回的文档 JSON；损坏/缺失时回退默认文档。
@@ -78,6 +78,12 @@ export function parseDoc(raw) {
     const doc = typeof raw === 'string' ? JSON.parse(raw) : raw
     if (!doc || !Array.isArray(doc.floors) || !doc.floors.length) return defaultDoc()
     if (!doc.canvas || !doc.canvas.w) doc.canvas = { w: 1000, h: 800, grid: 20 }
+    // 参考原点（厘米）：默认画布左上角；编辑态可拖动三轴改变位置，仅作参考不改对象坐标
+    const origin = doc.canvas.origin || {}
+    doc.canvas.origin = {
+      x: clamp(Number(origin.x) || 0, 0, doc.canvas.w),
+      y: clamp(Number(origin.y) || 0, 0, doc.canvas.h),
+    }
     for (const f of doc.floors) {
       f.bg = f.bg || { dataUrl: '', opacity: 0.6 }
       f.lighting = { ambient: 0.25, dir: 2.2, environment: 0.55, backgroundColor: '#cbc8be', color: '#ffffff', shadow: true, azimuth: 45, elevation: 55, ...(f.lighting || {}) }
@@ -129,10 +135,13 @@ export function parseDoc(raw) {
       for (const o of f.openings) {
         if (!o.id) o.id = uid('o')
         o.kind = o.kind === 'window' ? 'window' : 'door'
+        // 旧数据没有 style：门回退单开门，窗回退平开窗
+        if (!o.style || !openingSpec(o.kind, o.style)) o.style = o.kind === 'door' ? 'single' : 'casement'
         if (o.width == null) o.width = o.kind === 'door' ? 90 : 120
         if (o.height == null) o.height = o.kind === 'door' ? 200 : 130
         if (o.offset == null) o.offset = 0
-        o.name = o.name || (o.kind === 'door' ? '门' : '窗')
+        const spec = openingSpec(o.kind, o.style)
+        o.name = o.name || spec.name
       }
       // 家具字段归一化
       for (const fu of f.furniture) {
@@ -267,11 +276,29 @@ export const ICON_CHOICES = [
   'mode_cool', 'mode_heat', 'mode_fan', 'mode_night', 'wb_sunny',
 ]
 
-// 门窗类型（墙上洞口使用；尺寸为画布单位，与 device.size≈44 同尺度）
-export const OPENING_CHOICES = [
-  { kind: 'door', name: '单开门', icon: 'door_front', width: 90, height: 200 },
-  { kind: 'window', name: '平开窗', icon: 'window', width: 120, height: 130 },
-]
+// 门窗样式目录（墙上洞口使用；尺寸为画布单位，与 device.size≈44 同尺度）
+// 每种样式带默认宽高，放置时按当前选中的样式落洞口；已有门窗可在属性面板里切换样式。
+export const OPENING_STYLES = {
+  door: [
+    { style: 'single', name: '单开门', icon: 'door_front', width: 90, height: 200 },
+    { style: 'double', name: '双开门', icon: 'door_sliding', width: 160, height: 210 },
+    { style: 'sliding', name: '推拉门', icon: 'door_sliding', width: 180, height: 220 },
+    { style: 'hanging', name: '吊轨门', icon: 'door_sliding', width: 120, height: 220 },
+    { style: 'security', name: '防盗门', icon: 'door_front', width: 100, height: 210 },
+  ],
+  window: [
+    { style: 'casement', name: '平开窗', icon: 'window', width: 120, height: 130 },
+    { style: 'floor', name: '落地窗', icon: 'window', width: 200, height: 260 },
+    { style: 'bay', name: '飘窗', icon: 'window', width: 180, height: 150 },
+    { style: 'sliding', name: '推拉窗', icon: 'window', width: 150, height: 140 },
+    { style: 'fixed', name: '固定窗', icon: 'window', width: 160, height: 160 },
+  ],
+}
+// 按 kind + style 取规格；找不到时回退到该类型第一种样式
+export function openingSpec(kind, style) {
+  const list = OPENING_STYLES[kind] || OPENING_STYLES.door
+  return list.find((s) => s.style === style) || list[0]
+}
 
 // 布置型灯光：固定灯具、聚光、线性灯带与大范围环境光。
 export const LIGHT_TYPE_PRESETS = [
@@ -559,6 +586,10 @@ export function exportFloorplanSelection(floor, keys) {
   const walls = pick(floor.walls, 'wall').map((o) => ({ ...o }))
   const lights = pick(floor.lights, 'light').map((o) => ({ ...o }))
   const devices = pick(floor.devices, 'device').map((o) => ({ ...o }))
+  const rooms = pick(floor.rooms, 'room').map((o) => ({ ...o }))
+  // 门窗挂在墙体上：随被选中的墙一起复制，粘回去时重映射 wallId
+  const wallIds = new Set(walls.map((w) => w.id))
+  const openings = (floor.openings || []).filter((o) => wallIds.has(o.wallId)).map((o) => ({ ...o }))
 
   // 计算包围盒中心作为锚点（画布坐标），用于导入时的相对偏移
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
@@ -566,6 +597,7 @@ export function exportFloorplanSelection(floor, keys) {
   for (const l of lights) { minX = Math.min(minX, l.x); maxX = Math.max(maxX, l.x); minY = Math.min(minY, l.y); maxY = Math.max(maxY, l.y) }
   for (const d of devices) { minX = Math.min(minX, d.x); maxX = Math.max(maxX, d.x); minY = Math.min(minY, d.y); maxY = Math.max(maxY, d.y) }
   for (const w of walls) for (const p of (w.pts || [])) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]) }
+  for (const r of rooms) for (const p of (r.poly || [])) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]) }
   const anchor = Number.isFinite(minX) ? { x: (minX + maxX) / 2, y: (minY + maxY) / 2 } : { x: 0, y: 0 }
 
   return {
@@ -575,7 +607,7 @@ export function exportFloorplanSelection(floor, keys) {
     anchor,
     floor: {
       name: floor.name || '',
-      furniture, walls, lights, devices,
+      furniture, walls, lights, devices, rooms, openings,
     },
   }
 }
@@ -601,7 +633,7 @@ export function parseFloorplanImport(text) {
 export function importFloorplanSelection(floor, selection, pos) {
   const deltaX = (pos?.x || 0) - (selection.anchor?.x || 0)
   const deltaY = (pos?.y || 0) - (selection.anchor?.y || 0)
-  const placed = { furniture: [], walls: [], lights: [], devices: [] }
+  const placed = { furniture: [], walls: [], lights: [], devices: [], rooms: [] }
 
   for (const fu of selection.floor.furniture || []) {
     const c = JSON.parse(JSON.stringify(fu))
@@ -633,6 +665,12 @@ export function importFloorplanSelection(floor, selection, pos) {
     const c = JSON.parse(JSON.stringify(d))
     c.id = uid('d'); c.x = (d.x || 0) + deltaX; c.y = (d.y || 0) + deltaY
     floor.devices.push(c); placed.devices.push(c)
+  }
+  for (const r of selection.floor.rooms || []) {
+    const c = JSON.parse(JSON.stringify(r))
+    c.id = uid('r')
+    c.poly = (r.poly || []).map((p) => [p[0] + deltaX, p[1] + deltaY])
+    floor.rooms.push(c); placed.rooms.push(c)
   }
   return placed
 }
