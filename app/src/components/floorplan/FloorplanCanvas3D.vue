@@ -4186,12 +4186,15 @@ async function buildArchitecture() {
   wallMat.needsUpdate = true
   const doorTex = proceduralFurnitureTexture('wood')
   const doorBump = proceduralBumpTexture('wood', 256)
+  // 玻璃：必须用普通 alpha 透明（transparent + opacity），不能开 transmission。
+  // 原因：three.js 对 transmission>0 的材质走独立透射 pass，只采样不透明物体，
+  // 导致透过窗户看不到玻璃后面的半透明墙/半透明家具（表现为"直接穿透"）。
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0xcfeaff, transparent: true, opacity: 0.24,
     roughness: 0.03, metalness: 0,
-    transmission: 0.75, thickness: 0.3, ior: 1.45,
     specularIntensity: 1.0,
     envMapIntensity: 1.3,
+    depthWrite: false,
   })
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x878c93, roughness: 0.35, metalness: 0.85, envMapIntensity: 1.0 })   // 铝合金窗框
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x333a44, roughness: 0.32, metalness: 0.72, envMapIntensity: 1.0 })   // 防盗门/五金
