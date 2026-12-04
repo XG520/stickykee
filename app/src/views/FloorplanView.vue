@@ -412,6 +412,11 @@
                   :class="(selectedFurniture.elev || 0) === p.value ? 'border-primary/50 bg-primary/10 text-primary' : 'border-border bg-surface-alt text-muted hover:text-on-surface'"
                   @click="selectedFurniture.elev = p.value">{{ p.label }}</button>
               </div>
+              <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">透明度</span>
+                <input v-model.number="selectedFurniture.opacity" type="range" min="0.1" max="1" step="0.05" class="flex-1 min-w-0 accent-primary cursor-pointer" aria-label="家具透明度" />
+                <span class="w-11 shrink-0 text-right tabular-nums">{{ Math.round((selectedFurniture.opacity ?? 1) * 100) }}%</span>
+              </label>
             </div>
 
             <div class="mt-3 pt-3 border-t border-border/60 space-y-1.5">

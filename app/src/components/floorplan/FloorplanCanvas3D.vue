@@ -2712,7 +2712,13 @@ function onEditPointerMove(e) {
     const pts = d.wall.pts || []
     const width = Math.min(d.opening.width || 90, d.total)
     const raw = offsetAlongWall(pts, p.x, p.y).offset - d.grabDelta
-    const next = clampValue(snapCoord(raw), 0, Math.max(0, d.total - width))
+    let next = snapCoord(raw)
+    // 端点吸附：离墙端 15cm 内自动靠齐（门贴墙角常见需求）
+    if (snapOn('endpoint')) {
+      if (next < 15) next = 0
+      else if (d.total - next - width < 15) next = Math.max(0, d.total - width)
+    }
+    next = clampValue(next, 0, Math.max(0, d.total - width))
     if (Math.abs(next - (d.opening.offset || 0)) > 0.5) markMoved(d)
     d.opening.offset = Math.round(next)
     updateOpeningHighlight()
@@ -3268,7 +3274,20 @@ function onEditorPointerUp(e) {
     const p = planPoint(e.clientX, e.clientY)
     if (!p) return
     const hit = nearestWallAt(p.x, p.y, 60)
-    if (hit) emit('opening-place', { wallId: hit.wallId, offset: hit.offset, kind: props.tool })
+    if (hit) {
+      // 放置时也按网格吸附 + 端点吸附，避免放置偏差
+      const wall = (props.floor.walls || []).find((w) => w.id === hit.wallId)
+      const total = wall ? wallLength(wall.pts || []) : 0
+      const width = props.tool === 'door' ? 90 : 120   // 默认门 90cm / 窗 120cm
+      let offset = snapCoord(hit.offset)
+      // 端点吸附：离墙端 15cm 内自动靠齐（门贴墙角常见需求）
+      if (snapOn('endpoint')) {
+        if (offset < 15) offset = 0
+        else if (total - offset - width < 15) offset = Math.max(0, total - width)
+      }
+      offset = clampValue(offset, 0, Math.max(0, total - width))
+      emit('opening-place', { wallId: hit.wallId, offset, kind: props.tool })
+    }
     return
   }
   if (props.tool === 'light') {
@@ -3985,8 +4004,27 @@ function applyFurnitureMaterial(root, fu) {
 
   const partOverrides = fu.parts && typeof fu.parts === 'object' ? fu.parts : {}
 
+  // 统一应用家具透明度（fu.opacity，1=不透明）：在内置/外部两个分支之后统一遍历所有 mesh。
+  // 必须在材质创建完之后执行，否则 transparent 标志会被新材质覆盖。
+  const applyOpacity = () => {
+    const op = fu.opacity != null ? Number(fu.opacity) : 1
+    if (op >= 1) return
+    root.traverse((o) => {
+      if (!o.isMesh) return
+      const mats = Array.isArray(o.material) ? o.material : [o.material]
+      for (const m of mats) {
+        if (!m) continue
+        m.transparent = true
+        m.opacity = op
+        m.depthWrite = false   // 半透明统一关闭深度写，避免遮挡排序异常
+        m.needsUpdate = true
+      }
+    })
+  }
+
   if (root.userData.floorplanProcedural) {
     applyHandmadeFurnitureMaterial(root, fu, meshes, partOverrides)
+    applyOpacity()
     return
   }
 
@@ -4052,6 +4090,9 @@ function applyFurnitureMaterial(root, fu) {
       o.material = texturedMaterial(texture, colorHex)
     }
   })
+
+  // 外部模型分支的 opacity 统一应用（内置手作模型在上面分支已调用）。
+  applyOpacity()
 }
 
 // ---- 建筑结构层：地面 / 房间色块 / 墙体（按洞口断开）/ 门窗立体 ----
@@ -4632,7 +4673,7 @@ async function buildScene() {
       fu, root, w: fu.w, d: fu.d, h: fu.h,
       basePosition: root.position.clone(), baseRotationY: root.rotation.y, baseScale: root.scale.clone(),
       motionPhase: furnitureNodes.length * 1.618,
-      matKey: [fu.color, fu.metalness, fu.roughness, fu.texture, JSON.stringify(fu.parts || {})].join('|'),
+      matKey: [fu.color, fu.metalness, fu.roughness, fu.texture, fu.opacity ?? 1, JSON.stringify(fu.parts || {})].join('|'),
       modelKey: furnitureModelKey(fu.model),
     })
   }
@@ -4798,7 +4839,7 @@ function syncFurniture() {
     node.root.rotation.y = node.baseRotationY
     const mKey = furnitureModelKey(fu.model)
     if (node.w !== fu.w || node.d !== fu.d || node.h !== fu.h || node.modelKey !== mKey) { scheduleRebuild(); return }
-    const key = [fu.color, fu.metalness, fu.roughness, fu.texture, JSON.stringify(fu.parts || {})].join('|')
+    const key = [fu.color, fu.metalness, fu.roughness, fu.texture, fu.opacity ?? 1, JSON.stringify(fu.parts || {})].join('|')
     if (node.matKey !== key) {
       node.matKey = key
       applyFurnitureMaterial(node.root, fu)

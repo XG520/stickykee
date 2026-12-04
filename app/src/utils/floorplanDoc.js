@@ -183,6 +183,8 @@ export function parseDoc(raw) {
         if (!['none', 'turntable', 'float', 'sway'].includes(fu.animation)) fu.animation = 'none'
         // 离地高度（厘米）：0 为落地，可用于吊柜、电视、装饰画等悬空摆放。
         fu.elev = clamp(Number.isFinite(Number(fu.elev)) ? Number(fu.elev) : 0, 0, 300)
+        // 透明度：1 为不透明，0.1~0.9 为半透明，用于透视查看内部布局。
+        fu.opacity = clamp(Number.isFinite(Number(fu.opacity)) ? Number(fu.opacity) : 1, 0.1, 1)
         // 分部位材质覆盖：{ 部位key: { texture, color } }，未设置的部位沿用整体材质。
         if (!fu.parts || typeof fu.parts !== 'object' || Array.isArray(fu.parts)) fu.parts = {}
         for (const [key, val] of Object.entries(fu.parts)) {
