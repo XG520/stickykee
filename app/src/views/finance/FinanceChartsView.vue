@@ -1011,9 +1011,17 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   cancelAnimationFrame(tweenRaf)
 })
-onDeactivated(() => { savedScroll = window.scrollY })
+// 与账本一致：APK 下滚动可能发生在 body 上，window.scrollY 恒为 0
+function pageScrollTop() {
+  return window.scrollY || document.body.scrollTop || document.documentElement.scrollTop || 0
+}
+function restorePageScroll(top) {
+  window.scrollTo({ top })
+  document.body.scrollTop = top
+}
+onDeactivated(() => { savedScroll = pageScrollTop() })
 onActivated(async () => {
-  const restoreScroll = () => nextTick(() => requestAnimationFrame(() => window.scrollTo({ top: savedScroll })))
+  const restoreScroll = () => nextTick(() => requestAnimationFrame(() => restorePageScroll(savedScroll)))
   if (!activatedOnce) {
     activatedOnce = true
     return

@@ -3274,7 +3274,31 @@ function onEditorPointerUp(e) {
   }
   if (moved) return
   const hit = raycastEditable(e.clientX, e.clientY)
-  if (!hit) emit('blank-click')
+  if (!hit) { emit('blank-click'); return }
+  // 已锁定对象：startEditDrag 会拒绝拖动，但轻点仍要能选中（否则无法解锁/查看属性）
+  if (isHitLocked(hit)) emitHitClick(hit)
+}
+
+// 命中对象是否已锁定（锁定只禁止拖动，不影响选中）
+function isHitLocked(hit) {
+  if (!hit) return false
+  if (hit.type === 'furniture') return !!hit.node?.fu?.locked
+  if (hit.type === 'light') return !!hit.light?.locked
+  if (hit.type === 'opening') return !!hit.opening?.locked
+  if (hit.type === 'wall') return !!hit.wall?.locked
+  if (hit.type === 'room') return !!hit.room?.locked
+  if (hit.type === 'floor') return !!props.floor.locked
+  return false
+}
+
+// 轻点已锁定对象 → 发出对应选中事件（与拖动结束时的点击分支保持一致）
+function emitHitClick(hit) {
+  if (hit.type === 'furniture') emit('furniture-click', hit.node.fu)
+  else if (hit.type === 'light') emit('light-click', hit.light)
+  else if (hit.type === 'opening') emit('opening-click', hit.opening)
+  else if (hit.type === 'wall') emit('wall-click', hit.wall)
+  else if (hit.type === 'room') emit('room-click', hit.room)
+  else if (hit.type === 'floor') emit('floor-click', hit.floor)
 }
 
 function onEditorDblClick(e) {

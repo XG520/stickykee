@@ -564,6 +564,17 @@ html.theme-china body::after {
     }
   }
 
+  /* APK 竖屏：财务模块（账本/图表等长列表页）显式让 body 成为滚动容器。
+     部分 Android WebView 从「生活概览」这类内部滚动页（hc-fit-view）返回后，
+     文档级滚动会失效，表现为内容超出窗口却无法上滑；交给 body 滚动可稳定恢复。 */
+  @media (orientation: portrait) {
+    html.native-app body.hc-page-scroll:not(.hc-fit-view) {
+      height: 100dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+  }
+
   /* 键盘焦点统一可见，保证桌面端可操作性 */
   :focus-visible {
     outline: 2px solid rgb(var(--c-primary) / .75);

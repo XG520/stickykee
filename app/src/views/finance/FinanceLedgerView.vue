@@ -717,11 +717,20 @@ onMounted(async () => {
   await hydrateLedger()
   reload()
 })
+// APK 下滚动可能发生在 body 上（见 main.css .hc-page-scroll），
+// window.scrollY 恒为 0，需要回落到 body.scrollTop 才能保存/恢复位置。
+function pageScrollTop() {
+  return window.scrollY || document.body.scrollTop || document.documentElement.scrollTop || 0
+}
+function restorePageScroll(top) {
+  window.scrollTo({ top })
+  document.body.scrollTop = top
+}
 onDeactivated(() => {
-  savedScroll = window.scrollY
+  savedScroll = pageScrollTop()
 })
 onActivated(async () => {
-  const restoreScroll = () => nextTick(() => requestAnimationFrame(() => window.scrollTo({ top: savedScroll })))
+  const restoreScroll = () => nextTick(() => requestAnimationFrame(() => restorePageScroll(savedScroll)))
   if (!activatedOnce) {
     activatedOnce = true
     return
