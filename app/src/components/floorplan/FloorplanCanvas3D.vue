@@ -22,7 +22,7 @@
       <button v-for="b in viewBtns" :key="b.kind"
         class="flex items-center justify-center w-7 h-7 rounded-md text-muted hover:bg-primary/10 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         :title="b.title" :aria-label="b.title" :aria-pressed="false"
-        @click="b.kind === 'shot' ? onCapture() : setViewPreset(b.kind)">
+        @click="b.kind === 'shot' ? onCapture() : b.kind === 'model' ? onExportModel() : setViewPreset(b.kind)">
         <span class="material-symbols-outlined text-lg" aria-hidden="true">{{ b.icon }}</span>
       </button>
       <span class="w-px h-5 bg-border/70 mx-0.5" aria-hidden="true"></span>
@@ -1556,6 +1556,58 @@ function onCapture() {
   setTimeout(() => capturing.value = false, 500)
 }
 
+// ---- 导出 3D 模型：把当前楼层可见的模型内容（墙体/房间/地板/门窗 + 家具 + 灯光）
+//      克隆成独立节点树，用 GLTFExporter 导出为二进制 .glb（可被 Blender 等打开）。
+//      只导出模型内容，排除网格线/坐标轴/编辑手柄/草稿/尺寸标注等辅助对象；
+//      克隆节点与材质，避免导出过程污染正在渲染的原场景。
+const exportingModel = ref(false)
+async function onExportModel() {
+  if (exportingModel.value || !THREE) return
+  const members = [archGroup, furnitureGroup, placedLightsGroup].filter(Boolean)
+  if (!members.length) return
+  exportingModel.value = true
+  try {
+    const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js')
+    const exportRoot = new THREE.Group()
+    exportRoot.name = props.floor.name || 'floorplan'
+    members.forEach((g) => exportRoot.add(g.clone(true)))
+    // 清理不适合导出的对象：CSS2D 文字标签不是 3D 几何；环境贴图无法被导出器序列化。
+    // 材质先 clone 再改，避免把共享材质上的 envMap 清空而影响原场景。
+    const drop = []
+    exportRoot.traverse((o) => {
+      if (o.isCSS2DObject) { drop.push(o); return }
+      if (o.material) {
+        const src = Array.isArray(o.material) ? o.material : [o.material]
+        const cloned = src.map((m) => {
+          if (!m) return m
+          const c = m.clone()
+          if (c.envMap) c.envMap = null
+          return c
+        })
+        o.material = Array.isArray(o.material) ? cloned : cloned[0]
+      }
+    })
+    drop.forEach((o) => o.parent && o.parent.remove(o))
+    exportRoot.updateMatrixWorld(true)
+    const exporter = new GLTFExporter()
+    const buffer = await new Promise((resolve, reject) => {
+      exporter.parse(exportRoot, (res) => resolve(res), (err) => reject(err), { binary: true })
+    })
+    if (!(buffer instanceof ArrayBuffer)) throw new Error('导出结果为空')
+    const blob = new Blob([buffer], { type: 'model/gltf-binary' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${props.floor.name || 'floorplan'}-3d.glb`
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (e) {
+    console.error('[floorplan] 导出 3D 模型失败', e)
+  } finally {
+    setTimeout(() => exportingModel.value = false, 500)
+  }
+}
+
 // 供父组件使用：屏幕坐标 → 文档坐标（家具/设备拖入定位）；zoomToFit 复位视角；
 // focusOn 把视角平移到指定文档坐标；appendDraftSegment 接收厘米与可选角度
 defineExpose({
@@ -1592,6 +1644,7 @@ const viewBtns = [
   { kind: 'front', icon: 'wall', title: '立面视图' },
   { kind: 'reset', icon: 'center_focus_strong', title: '重置视角' },
   { kind: 'shot', icon: 'image', title: '导出渲染图 PNG（2x 高清）' },
+  { kind: 'model', icon: 'view_in_ar', title: '导出 3D 模型 GLB（墙体/家具/灯光）' },
 ]
 
 async function init() {
@@ -3387,8 +3440,15 @@ function furnitureModelPath(model) {
 }
 
 function furnitureModelKey(model) {
-  const path = furnitureModelPath(model)
-  return path ? `${path}|${model?.mtl || ''}` : ''
+  // dataURL（内嵌模型）体积可达数 MB：用「长度+首尾片段」做稳定摘要，
+  // 避免拖动家具时每次 syncFurniture 对全量字符串 trim/比较而卡顿。
+  const short = (v) => {
+    if (typeof v !== 'string') return ''
+    if (v.startsWith('data:')) return `data:${v.length}:${v.slice(0, 24)}:${v.slice(-24)}`
+    return v.trim()
+  }
+  const path = short(model?.gltf) || short(model?.obj)
+  return path ? `${path}|${short(model?.mtl)}` : ''
 }
 
 // 加载家具 glTF 或 OBJ/MTL。模型与依赖贴图均随应用静态打包。

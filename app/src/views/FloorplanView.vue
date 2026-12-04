@@ -455,13 +455,31 @@
 
             <!-- 外部模型路径（高级） -->
             <details v-if="selectedFurniture.model" class="mt-3 border-t border-border/60 pt-2">
-              <summary class="cursor-pointer select-none text-[11px] font-body text-muted">外部模型路径</summary>
+              <summary class="cursor-pointer select-none text-[11px] font-body text-muted">外部模型与导入</summary>
+              <div class="mt-2 flex items-center gap-1.5">
+                <button type="button" @click="pickModelFile"
+                  class="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-primary/10 text-primary text-[11px] font-body font-medium hover:bg-primary/20 transition-colors">
+                  <span class="material-symbols-outlined text-sm" aria-hidden="true">upload_file</span>导入模型文件
+                </button>
+                <span class="text-[10px] text-faint">.glb / .gltf / .obj</span>
+              </div>
+              <input ref="modelFileEl" type="file" accept=".glb,.gltf,.obj" class="hidden" @change="importModelFile">
               <div class="mt-2 space-y-1.5">
-                <label v-if="selectedFurniture.model.gltf !== undefined" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <div v-if="isDataUrl(selectedFurniture.model.gltf)" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="material-symbols-outlined text-sm text-success" aria-hidden="true">check_circle</span>
+                  <span class="flex-1">已内嵌 glTF 模型</span>
+                  <button type="button" class="text-primary hover:underline" @click="clearModelField('gltf')">清除</button>
+                </div>
+                <label v-else-if="selectedFurniture.model.gltf !== undefined" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
                   <span class="w-11 shrink-0">glTF</span>
                   <input v-model="selectedFurniture.model.gltf" type="text" class="flex-1 min-w-0 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/custom/model.gltf" aria-label="glTF 模型路径" />
                 </label>
-                <label v-else class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <div v-if="isDataUrl(selectedFurniture.model.obj)" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                  <span class="material-symbols-outlined text-sm text-success" aria-hidden="true">check_circle</span>
+                  <span class="flex-1">已内嵌 OBJ 模型</span>
+                  <button type="button" class="text-primary hover:underline" @click="clearModelField('obj')">清除</button>
+                </div>
+                <label v-else-if="selectedFurniture.model.obj !== undefined && selectedFurniture.model.gltf === undefined" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
                   <span class="w-11 shrink-0">OBJ</span>
                   <input v-model="selectedFurniture.model.obj" type="text" class="flex-1 min-w-0 px-2 py-1 rounded-lg border border-border bg-surface-alt text-xs font-body text-on-surface" placeholder="models/furniture/custom/model.obj" aria-label="OBJ 模型路径" />
                 </label>
@@ -2400,6 +2418,61 @@ async function importDocFile(file) {
   const count = placed.furniture.length + placed.walls.length + placed.lights.length + placed.devices.length + (placed.rooms || []).length
   if (!count) { toast('片段中没有可导入的对象'); return }
   toast(`已导入 ${count} 个对象`)
+}
+
+// ---- 通用 3D 模型文件导入（glTF/GLB/OBJ）----
+// 把本地模型文件读成 dataURL 写入当前家具的 model 字段：
+// 3D 层 watch 会检测 modelKey 变化并自动重建加载，无需手动刷新、切换楼层。
+// dataURL 随户型图文档一起保存/导出（与背景底图一致）；为控制文档体积限制单文件大小。
+const modelFileEl = ref(null)
+const MAX_MODEL_BYTES = 8 * 1024 * 1024
+
+function pickModelFile() { modelFileEl.value?.click() }
+function isDataUrl(s) { return typeof s === 'string' && s.startsWith('data:') }
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(r.result)
+    r.onerror = () => reject(r.error || new Error('read error'))
+    r.readAsDataURL(file)
+  })
+}
+
+function clearModelField(kind) {
+  const fu = selectedFurniture.value
+  if (!fu || !fu.model) return
+  if (kind === 'gltf') fu.model.gltf = undefined
+  else if (kind === 'obj') fu.model.obj = undefined
+  else if (kind === 'mtl') fu.model.mtl = undefined
+}
+
+async function importModelFile(e) {
+  const file = e.target.files?.[0]
+  e.target.value = '' // 允许重复选择同一文件
+  if (!file || !selectedFurniture.value) return
+  if (file.size > MAX_MODEL_BYTES) { toast('模型文件过大（超过 8 MB）'); return }
+  const name = (file.name || '').toLowerCase()
+  const fu = selectedFurniture.value
+  if (!fu.model) fu.model = {}
+  try {
+    const dataUrl = await readFileAsDataUrl(file)
+    if (name.endsWith('.glb') || name.endsWith('.gltf')) {
+      fu.model.gltf = dataUrl
+      fu.model.obj = undefined
+      fu.model.mtl = undefined
+      toast('已导入 glTF 模型')
+    } else if (name.endsWith('.obj')) {
+      fu.model.obj = dataUrl
+      fu.model.gltf = undefined
+      fu.model.mtl = undefined
+      toast('已导入 OBJ 模型')
+    } else {
+      toast('仅支持 .glb / .gltf / .obj 格式')
+    }
+  } catch {
+    toast('读取模型文件失败')
+  }
 }
 
 // ================= 编辑：统一删除 / 清除选择 / 复制 =================
