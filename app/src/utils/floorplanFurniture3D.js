@@ -172,6 +172,21 @@ export function buildFloorplanFurniture(THREE, catalogId, w, h, d) {
       B(w * 0.055, h * 0.008, d * 0.02, 0, h * 0.13, d * 0.04, 'accent')
       break
     }
+    case 'wall_tv': {
+      // 壁挂电视：薄机身 + 无底座 + 背板挂架，靠 elev 离地挂墙
+      const screenW = w * 0.96
+      const screenH = h * 0.92
+      // 机身（薄）
+      R(screenW, screenH, Math.max(1.2, d * 0.3), 0, h * 0.5, 0, 'dark')
+      // 屏幕面
+      R(screenW * 0.96, screenH * 0.94, Math.max(0.5, d * 0.08), 0, h * 0.5, d * 0.16, 'screen')
+      // 背板挂架（墙面贴合侧）
+      B(screenW * 0.5, h * 0.3, Math.max(0.6, d * 0.1), 0, h * 0.5, -d * 0.28, 'metal')
+      B(screenW * 0.4, h * 0.06, Math.max(0.5, d * 0.12), 0, h * 0.68, -d * 0.3, 'metal')
+      // 底部品牌灯
+      B(w * 0.04, h * 0.012, Math.max(0.3, d * 0.06), 0, h * 0.03, d * 0.18, 'accent')
+      break
+    }
     case 'bed':
     case 'single_bed':
     case 'bed_storage': {

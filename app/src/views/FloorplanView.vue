@@ -385,14 +385,20 @@
                 <input v-model.number="selectedFurniture.rotation" type="range" min="0" max="359" step="1" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'旋转角度 ' + Math.round(selectedFurniture.rotation || 0) + ' 度'" />
                 <span class="w-9 shrink-0 text-right tabular-nums">{{ Math.round(selectedFurniture.rotation || 0) }}°</span>
               </div>
+              <!-- 壁挂电视：寸值输入（按 16:9 对角线自动换算宽高） -->
+              <label v-if="selectedFurniture.catalogId === 'wall_tv'" class="flex items-center gap-1.5 text-[11px] font-body text-muted">
+                <span class="w-11 shrink-0">寸值</span>
+                <input :value="tvInch" type="number" min="24" max="100" step="1" class="w-14 px-2 py-0.5 rounded-lg border border-border bg-surface-alt text-on-surface tabular-nums" aria-label="电视寸值（英寸）" @change="onTvInchChange" />
+                <span class="text-[10px] text-faint">英寸（16:9）</span>
+              </label>
               <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
                 <span class="w-11 shrink-0">宽</span>
-                <input v-model.number="selectedFurniture.w" type="range" min="20" max="300" step="5" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'家具宽度 ' + selectedFurniture.w" />
+                <input v-model.number="selectedFurniture.w" type="range" :disabled="selectedFurniture.catalogId === 'wall_tv'" min="20" max="300" step="5" class="flex-1 min-w-0 accent-primary cursor-pointer" :class="selectedFurniture.catalogId === 'wall_tv' ? 'opacity-40' : ''" :aria-label="'家具宽度 ' + selectedFurniture.w" />
                 <span class="w-9 shrink-0 text-right tabular-nums">{{ selectedFurniture.w }}</span>
               </label>
               <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
                 <span class="w-11 shrink-0">深</span>
-                <input v-model.number="selectedFurniture.d" type="range" min="20" max="300" step="5" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'家具深度 ' + selectedFurniture.d" />
+                <input v-model.number="selectedFurniture.d" type="range" :disabled="selectedFurniture.catalogId === 'wall_tv'" min="20" max="300" step="5" class="flex-1 min-w-0 accent-primary cursor-pointer" :class="selectedFurniture.catalogId === 'wall_tv' ? 'opacity-40' : ''" :aria-label="'家具深度 ' + selectedFurniture.d" />
                 <span class="w-9 shrink-0 text-right tabular-nums">{{ selectedFurniture.d }}</span>
               </label>
               <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
@@ -2130,6 +2136,24 @@ const selectedFurnitureParts = computed(() => {
   const fu = selectedFurniture.value
   return fu ? (furniturePartsMap.value[fu.id] || []) : []
 })
+
+// 壁挂电视寸值（英寸）：16:9 比例下对角线 = sqrt(w²+h²)，1英寸=2.54cm。
+// 正向：inch → w×h（cm）：w = inch*2.54*16/sqrt(16²+9²)，h = inch*2.54*9/sqrt(16²+9²)
+// 反向：w×h → inch：inch = sqrt(w²+h²)/2.54
+const TV_RATIO = { w: 16, h: 9 }
+const TV_RATIO_DIAG = Math.sqrt(TV_RATIO.w * TV_RATIO.w + TV_RATIO.h * TV_RATIO.h)
+const tvInch = computed(() => {
+  const fu = selectedFurniture.value
+  if (!fu || fu.catalogId !== 'wall_tv') return 0
+  return Math.round(Math.sqrt(fu.w * fu.w + fu.h * fu.h) / 2.54)
+})
+function onTvInchChange(e) {
+  const fu = selectedFurniture.value
+  if (!fu || fu.catalogId !== 'wall_tv') return
+  const inch = Math.max(24, Math.min(100, Number(e.target.value) || 55))
+  fu.w = Math.round(inch * 2.54 * TV_RATIO.w / TV_RATIO_DIAG)
+  fu.h = Math.round(inch * 2.54 * TV_RATIO.h / TV_RATIO_DIAG)
+}
 const hasFurniturePartOverrides = computed(() => {
   const parts = selectedFurniture.value?.parts
   return Boolean(parts && Object.keys(parts).length)
