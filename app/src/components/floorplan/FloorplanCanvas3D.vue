@@ -1928,12 +1928,17 @@ function updatePlacedLightNode(node, light) {
       ? node.sources.map((_, i) => [((i / Math.max(1, node.sources.length - 1)) - 0.5) * length, 0])
       : [[0, 0]]
   const powerScale = type === 'area' ? 0.28 : type === 'strip' ? 0.27 : type === 'spot' ? 1.2 : 1
+  // 光照距离（厘米）：必须覆盖「灯高 + 水平照亮半径」，否则地面/墙面落在 distance 截断之外
+  // 完全收不到光（旧值 range*40 默认仅 240cm，比 2.6m 灯高还小，这正是"亮度不够"的主因）。
+  const reach = Math.hypot(height, range * 70) * (type === 'area' ? 1.35 : 1)
   node.sources.forEach((source, i) => {
     const offset = offsets[i] || [0, 0]
     source.position.set(offset[0], height, offset[1])
     source.color.set(color)
-    source.intensity = intensity * 9500 * powerScale
-    source.distance = range * 40 * (type === 'area' ? 1.35 : 1)
+    // three r165+ 已强制物理光照：PointLight 亮度单位为坎德拉，衰减 1/d²（场景 1 单位 = 1cm）。
+    // 2.6m 处旧值 9500 只能提供 ~0.14 照度，几乎不可见；提升到 42000 并配合上面的距离覆盖。
+    source.intensity = intensity * 80000 * powerScale
+    source.distance = reach
     if (source.isSpotLight) source.angle = Math.PI / 7
   })
   node.bulb.position.set(0, height, 0)
@@ -1942,7 +1947,8 @@ function updatePlacedLightNode(node, light) {
   node.strip.scale.set(length, 2.5, 5)
   node.strip.material.color.set(color)
   node.glow.material.color.set(color)
-  node.glow.material.opacity = Math.min(0.42, (type === 'area' ? 0.2 : 0.16) + intensity * 0.1)
+  // 灯池（地面柔光）透明度：随亮度增强，上限提高到 0.55，让亮度提升在视觉上更明显。
+  node.glow.material.opacity = Math.min(0.55, (type === 'area' ? 0.24 : 0.2) + intensity * 0.13)
   const glowSize = type === 'area' ? range * 82 : type === 'strip' ? length * 1.25 : range * (type === 'spot' ? 34 : 54)
   node.glow.scale.set(glowSize, type === 'strip' ? 48 : glowSize, 1)
   const enabled = light.enabled !== false && live?.on !== false

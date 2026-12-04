@@ -753,7 +753,7 @@
               </p>
               <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
                 <span class="w-11 shrink-0">亮度</span>
-                <input v-model.number="selectedLight.intensity" type="range" min="0.2" max="2.5" step="0.05" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'灯光亮度 ' + selectedLight.intensity.toFixed(2)" />
+                <input v-model.number="selectedLight.intensity" type="range" min="0.2" max="4" step="0.05" class="flex-1 min-w-0 accent-primary cursor-pointer" :aria-label="'灯光亮度 ' + selectedLight.intensity.toFixed(2)" />
                 <span class="w-8 shrink-0 text-right tabular-nums">{{ selectedLight.intensity.toFixed(1) }}</span>
               </label>
               <label class="flex items-center gap-1.5 text-[11px] font-body text-muted">
