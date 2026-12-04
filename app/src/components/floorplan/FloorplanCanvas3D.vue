@@ -54,6 +54,7 @@ const props = defineProps({
   tool: { type: String, default: '' },             // '' | wall | room | floor | door | window | light
   selectedFurnitureId: { type: String, default: '' },
   selectedWallId: { type: String, default: '' },
+  selectedRoomId: { type: String, default: '' },
   selectedFloorId: { type: String, default: '' },
   selectedLightId: { type: String, default: '' },
   selectedDeviceId: { type: String, default: '' },
@@ -70,6 +71,7 @@ const emit = defineEmits([
   'opening-click', 'opening-moved',
   'light-click', 'light-place', 'light-moved',
   'marquee-select', 'context-menu', 'edit-begin', 'draft-change',
+  'toggle-lock',
 ])
 
 const holder = ref(null)
@@ -1958,6 +1960,7 @@ function syncPlacedLights() {
   }
   for (let i = 0; i < list.length; i++) updatePlacedLightNode(placedLightNodes[i], list[i])
   updateMoveHandle()
+  updateSelectionDims()
 }
 
 // 动作只在用户主动预览时播放；保存的是家具动作预设，预览开关本身不写入户型。
@@ -2506,7 +2509,12 @@ function startEditDrag(hit, p) {
   // 命中多选中的任一对象 → 整组拖动（不必逐个搬）
   const hitKey = pickKey(hit)
   if (props.multiKeys.length >= 2 && props.multiKeys.includes(hitKey)) {
-    const items = collectGroupItems(props.multiKeys)
+    // 已锁定对象（家具/灯光/设备/门窗/墙/房间/地板）不参与整组拖动
+    const items = collectGroupItems(props.multiKeys).filter((it) => {
+      if (it.o && it.o.locked) return false
+      if (it.t === 'floor' && props.floor.locked) return false
+      return true
+    })
     if (items.length) {
       editDrag = { kind: 'group', items, startX: p.x, startY: p.y, moved: false }
       return true
@@ -2515,10 +2523,11 @@ function startEditDrag(hit, p) {
   if (!hit || !p) return false
   if (hit.type === 'furniture') {
     const fu = hit.node.fu
+    if (fu.locked) return false   // 已锁定：不可拖动
     editDrag = { kind: 'furniture', node: hit.node, fu, offX: p.x - fu.x, offY: p.y - fu.y, moved: false }
   } else if (hit.type === 'rotate') {
     const node = furnitureNodes.find((n) => n.fu.id === props.selectedFurnitureId)
-    if (!node) return false
+    if (!node || node.fu.locked) return false   // 已锁定：不可旋转
     editDrag = {
       kind: 'rotate', node, fu: node.fu,
       rotation0: node.fu.rotation || 0,
@@ -2527,14 +2536,16 @@ function startEditDrag(hit, p) {
     }
   } else if (hit.type === 'move') {
     const sel = selectedEditable()
-    if (!sel) return false
+    if (!sel || sel.obj?.locked) return false   // 已锁定：不可平移
     editDrag = {
       kind: 'move', axis: hit.axis, target: sel,
       startX: p.x, startY: p.y, x0: sel.obj.x, y0: sel.obj.y, moved: false,
     }
   } else if (hit.type === 'light') {
+    if (hit.light.locked) return false   // 已锁定：不可拖动
     editDrag = { kind: 'light', light: hit.light, offX: p.x - hit.light.x, offY: p.y - hit.light.y, moved: false }
   } else if (hit.type === 'opening') {
+    if (hit.opening.locked) return false   // 已锁定：不可拖动
     const wall = (props.floor.walls || []).find((w) => w.id === hit.opening.wallId)
     if (!wall) return false
     const pts = wall.pts || []
@@ -2556,6 +2567,7 @@ function startEditDrag(hit, p) {
     }
   } else if (hit.type === 'wall' || hit.type === 'room' || hit.type === 'floor') {
     const obj = hit.type === 'wall' ? hit.wall : hit.type === 'room' ? hit.room : hit.floor
+    if (hit.type === 'floor' ? props.floor.locked : obj.locked) return false   // 已锁定：不可拖动
     const key = hit.type === 'wall' ? 'pts' : hit.type === 'room' ? 'poly' : 'floorPoly'
     editDrag = { kind: hit.type, obj, key, origin: (obj[key] || []).map((q) => [q[0], q[1]]), startX: p.x, startY: p.y, moved: false }
   } else {
@@ -2720,6 +2732,7 @@ function onEditPointerMove(e) {
     const sp = toScene(c[0] + dx, c[1] + dy)
     showHud(`ΔX ${(dx / 100).toFixed(2)} · ΔY ${(dy / 100).toFixed(2)} m`, sp.x, 0, sp.z, 24)
   }
+  updateSelectionDims()
 }
 
 function onEditPointerUp() {
@@ -2771,11 +2784,13 @@ function onEditPointerUp() {
   }
   updateMoveHandle()
   updateOpeningHighlight()
+  updateSelectionDims()
 }
 
 // 设备图标按下即进入拖拽（图标是 DOM 叠加层，不经过画布射线）
 function startDeviceDrag(dev, e) {
   if (!props.editMode || !e || e.button !== 0) return
+  if (dev.locked) return   // 已锁定：不可拖动
   const p = planPoint(e.clientX, e.clientY)
   if (!p) return
   e.stopPropagation()
@@ -2960,36 +2975,93 @@ function polyPerimeter(pts) {
 }
 function updateSelectionDims() {
   ensureDimGroup()
-  if (!dimGroup) return
+  if (!dimGroup || !CSS2DObjectCtor) return
   for (const c of [...dimGroup.children]) {
     if (draftLabel && c === draftLabel.obj) continue
     dimGroup.remove(c)
     if (c.isCSS2DObject && c.element?.parentNode) c.element.parentNode.removeChild(c.element)
   }
   if (!props.editMode) return
-  const wall = (props.floor.walls || []).find((w) => w.id === props.selectedWallId)
+  const f = props.floor
+
+  // 选中墙体：每段标注长度；锁定按钮并入离墙中点最近的那段，形成「🔒 3.50 m」
+  const wall = (f.walls || []).find((w) => w.id === props.selectedWallId)
   if (wall && (wall.pts || []).length >= 2) {
+    const segs = []
+    let total = 0
     for (let i = 0; i + 1 < wall.pts.length; i++) {
       const a = wall.pts[i], b = wall.pts[i + 1]
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1])
-      if (len < 1) continue
-      const { obj, el } = makeLabel(DIM_CLASS)
-      el.textContent = (len / 100).toFixed(2) + ' m'
-      const m = toScene((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-      obj.position.set(m.x, Math.max(20, (Number(wall.h) || 2.8) * 55), m.z)
-      dimGroup.add(obj)
+      segs.push({ a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) })
+      total += segs[segs.length - 1].len
     }
+    const mid = pointAlong(wall.pts, total / 2)
+    let lockIdx = 0, best = Infinity
+    segs.forEach((s, i) => {
+      const d = Math.hypot((s.a[0] + s.b[0]) / 2 - mid[0], (s.a[1] + s.b[1]) / 2 - mid[1])
+      if (d < best) { best = d; lockIdx = i }
+    })
+    segs.forEach((s, i) => {
+      if (s.len < 1) return
+      const text = (s.len / 100).toFixed(2) + ' m'
+      const el = i === lockIdx ? dimChipEl('wall', wall, text) : dimTextEl(text)
+      const m = toScene((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2)
+      addDimEl(el, m.x, Math.max(20, (Number(wall.h) || 2.8) * 55), m.z)
+    })
   }
-  const poly = props.floor.floorPoly
+
+  // 选中地板：面积 + 周长，锁定按钮并排
+  const poly = f.floorPoly
   if (props.selectedFloorId && poly && poly.length >= 3) {
     const area = Math.abs(polyArea(poly)) / 10000
     const perimeter = polyPerimeter(poly) / 100
     const c = [poly.reduce((s, q) => s + q[0], 0) / poly.length, poly.reduce((s, q) => s + q[1], 0) / poly.length]
-    const { obj, el } = makeLabel(DIM_CLASS)
-    el.textContent = `${area.toFixed(2)} ㎡ · 周长 ${perimeter.toFixed(2)} m`
     const s = toScene(c[0], c[1])
-    obj.position.set(s.x, 14, s.z)
-    dimGroup.add(obj)
+    addDimEl(dimChipEl('floor', f, `${area.toFixed(2)} ㎡ · 周长 ${perimeter.toFixed(2)} m`), s.x, 14, s.z)
+  }
+
+  // 选中房间：面积标注 + 锁定
+  const room = (f.rooms || []).find((r) => r.id === props.selectedRoomId)
+  if (room && (room.poly || []).length >= 3) {
+    const area = Math.abs(polyArea(room.poly)) / 10000
+    const c = [room.poly.reduce((s, q) => s + q[0], 0) / room.poly.length, room.poly.reduce((s, q) => s + q[1], 0) / room.poly.length]
+    const s = toScene(c[0], c[1])
+    addDimEl(dimChipEl('room', room, `${area.toFixed(2)} ㎡`), s.x, 22, s.z)
+  }
+
+  // 选中家具：宽×深 + 锁定（位于模型顶部）
+  const fu = (f.furniture || []).find((x) => x.id === props.selectedFurnitureId)
+  if (fu) {
+    const sp = toScene(fu.x, fu.y)
+    const text = `${((Number(fu.w) || 60) / 100).toFixed(2)} × ${((Number(fu.d) || 60) / 100).toFixed(2)} m`
+    addDimEl(dimChipEl('furniture', fu, text), sp.x, (Number(fu.elev) || 0) + (Number(fu.h) || 80) + 16, sp.z)
+  }
+
+  // 选中灯光：安装高度 + 锁定（位于灯具上方）
+  const light = (f.lights || []).find((l) => l.id === props.selectedLightId)
+  if (light) {
+    const h = Math.max(1.8, Number(light.height) || 2.6)
+    const sp = toScene(light.x, light.y)
+    addDimEl(dimChipEl('light', light, `离地 ${h.toFixed(2)} m`), sp.x, h * 100 + 18, sp.z)
+  }
+
+  // 选中设备：设备名 + 锁定（位于图标上方）
+  const device = (f.devices || []).find((d) => d.id === props.selectedDeviceId)
+  if (device) {
+    const sp = toScene(device.x, device.y)
+    addDimEl(dimChipEl('device', device, device.name || ''), sp.x, 190, sp.z)
+  }
+
+  // 选中门窗：宽×高 + 锁定（位于洞口中心）
+  const opening = (f.openings || []).find((o) => o.id === props.selectedOpeningId)
+  if (opening) {
+    const owall = (f.walls || []).find((w) => w.id === opening.wallId)
+    if (owall && (owall.pts || []).length) {
+      const w = Number(opening.width) || 90
+      const h = Number(opening.height) || 200
+      const p = pointAlong(owall.pts, (Number(opening.offset) || 0) + w / 2)
+      const sp = toScene(p[0], p[1])
+      addDimEl(dimChipEl('opening', opening, `${(w / 100).toFixed(2)} × ${(h / 100).toFixed(2)} m`), sp.x, Math.max(40, h * 0.55), sp.z)
+    }
   }
 }
 
@@ -3284,18 +3356,8 @@ function onViewPointerUp() {
 }
 
 // 更新选中家具的高亮（编辑态；避免整场景重建）
-function updateSelectionHighlight() {
-  if (!scene || !THREE) return
-  for (const { fu, root } of furnitureNodes) {
-    const sel = fu.id === props.selectedFurnitureId
-    root.traverse((o) => {
-      if (o.isMesh && o.material && o.material.emissive) {
-        o.material.emissive.set(sel ? new THREE.Color('#3355ff') : new THREE.Color('#000000'))
-        o.material.emissiveIntensity = sel ? 0.35 : 0
-      }
-    })
-  }
-}
+// 注：不再给选中家具叠加自发光（emissive）高光——那会污染材质颜色，影响调色编辑。
+// 选中反馈由属性面板与旋转/平移手柄承担，家具本身保持原材质颜色。
 
 // 释放单个 mesh 的几何与材质（共享缓存纹理 bgTex 不释放）
 function disposeMesh(o, bgTex) {
@@ -3392,6 +3454,10 @@ function clearScene() {
   // 原点坐标轴含 CSS2D 标签，直接销毁，buildScene 末尾会重新创建
   disposeWorldAxes()
   disposeModelRotateRing()
+  // 尺寸标注层里的锁按钮/标注是 CSS2D DOM，需手动摘除
+  if (dimGroup) for (const c of [...dimGroup.children]) {
+    if (c.element?.parentNode) c.element.parentNode.removeChild(c.element)
+  }
   if (hudLabel) {
     if (hudLabel.obj.parent) hudLabel.obj.parent.remove(hudLabel.obj)
     if (hudLabel.el?.parentNode) hudLabel.el.parentNode.removeChild(hudLabel.el)
@@ -4542,12 +4608,12 @@ async function buildScene() {
     })
   }
 
+  updateSelectionDims()
   emitFurnitureParts()
   ensureRotateHandle()
   ensureMoveHandle()
   updateRotateHandle()
   updateMoveHandle()
-  updateSelectionHighlight()
   updateGrid()
   ensureWorldAxes()
   updateWorldAxes()
@@ -4614,6 +4680,7 @@ function scheduleArchRebuild() {
   archTimer = setTimeout(() => {
     archTimer = null
     buildArchitecture()
+    updateSelectionDims()
     if (editDrag?.kind !== 'model-rotate') updateModelRotateRing()
   }, editDrag?.kind === 'opening' ? 60 : 120)
 }
@@ -4628,7 +4695,62 @@ function emitFurnitureParts() {
   emit('furniture-parts', map)
 }
 
-// 家具变化 → 轻量同步（位置/旋转/材质实时跟随；增删/尺寸变化则防抖重建）
+// ---- 锁定按钮 + 尺寸标注：只跟随当前选中对象显示 ----
+// 编辑态给选中对象生成一个「锁按钮 + 尺寸」组合块（统一放进 dimGroup），
+// 未选中对象不显示锁按钮，避免画布被大量图标占满。
+
+const LOCK_LABELS = { furniture: '模型', light: '灯光', device: '设备', opening: '门窗', wall: '墙体', room: '房间', floor: '地板' }
+
+function lockLabel(kind) { return LOCK_LABELS[kind] || '对象' }
+
+function applyLockBtn(btn, target, kind) {
+  const locked = !!target?.locked
+  const label = lockLabel(kind)
+  btn.textContent = locked ? 'lock' : 'lock_open'
+  btn.title = locked ? `已锁定${label}（点击解锁）` : `点击锁定${label}`
+  btn.setAttribute('aria-label', btn.title)
+  btn.style.cssText = 'pointer-events:auto;cursor:pointer;width:22px;height:22px;border-radius:6px;border:1px solid rgba(255,255,255,.65);background:rgba(15,23,42,.72);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;line-height:1;font-family:"Material Symbols Outlined";backdrop-filter:blur(4px);box-shadow:0 1px 4px rgba(0,0,0,.4);'
+}
+
+// 锁定按钮：点击切换该对象的 locked 字段，并阻止冒泡避免触发画布选中/拖动
+function makeLockBtn(kind, target) {
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  applyLockBtn(btn, target, kind)
+  btn.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation()
+    emit('toggle-lock', { kind, id: target.id })
+  })
+  return btn
+}
+
+// 纯尺寸文本（与锁定按钮同款外观）
+function dimTextEl(text) {
+  const span = document.createElement('span')
+  span.className = DIM_CLASS
+  span.textContent = text
+  return span
+}
+
+// 「锁按钮 + 尺寸」组合块：锁定按钮与标注显示在同一行
+function dimChipEl(kind, target, text) {
+  const wrap = document.createElement('div')
+  wrap.className = 'flex items-center gap-1 select-none'
+  wrap.appendChild(makeLockBtn(kind, target))
+  if (text) wrap.appendChild(dimTextEl(text))
+  return wrap
+}
+
+// 把 CSS2D 元素放到尺寸标注层
+function addDimEl(el, x, y, z) {
+  const obj = new CSS2DObjectCtor(el)
+  obj.position.set(x, y, z)
+  dimGroup.add(obj)
+  return obj
+}
+
+
 function syncFurniture() {
   if (!scene || !THREE) return
   const list = props.floor.furniture || []
@@ -4653,7 +4775,7 @@ function syncFurniture() {
       applyFurnitureMaterial(node.root, fu)
     }
   }
-  updateSelectionHighlight()
+  updateSelectionDims()
   updateRotateHandle()
   updateMoveHandle()
 }
@@ -4668,6 +4790,7 @@ function syncDevices() {
     const p = toScene(it.dev.x, it.dev.y)
     node.obj.position.set(p.x, 160, p.z)
   }
+  updateSelectionDims()
 }
 
 onMounted(async () => {
@@ -4712,17 +4835,21 @@ watch(() => props.items, syncDevices, { deep: true })
 // 家具（位置/材质/增删）变化 → 轻量同步或防抖重建
 watch(() => props.floor.furniture, syncFurniture, { deep: true })
 
-// 选中家具/灯光/设备/门窗变化 → 更新 3D 高亮、旋转手柄与轴向手柄
+// 设备/地板锁定状态变化 → 刷新「锁 + 尺寸」块的图标
+watch(() => props.floor.devices, () => { if (scene) updateSelectionDims() }, { deep: true })
+watch(() => props.floor.locked, () => { if (scene) updateSelectionDims() })
+
+// 选中家具/灯光/设备/门窗变化 → 更新 3D 高亮、旋转手柄与轴向手柄，并刷新「锁 + 尺寸」块
 watch(() => [props.selectedFurnitureId, props.selectedLightId, props.selectedDeviceId, props.selectedOpeningId], () => {
   if (!scene) return
-  updateSelectionHighlight()
   updateRotateHandle()
   updateMoveHandle()
   updateOpeningHighlight()
+  updateSelectionDims()
 })
 
-// 选中墙体 / 地板或编辑态切换 → 刷新尺寸标注
-watch(() => [props.selectedWallId, props.selectedFloorId, props.editMode], () => {
+// 选中墙体 / 房间 / 地板或编辑态切换 → 刷新尺寸标注与锁定按钮
+watch(() => [props.selectedWallId, props.selectedRoomId, props.selectedFloorId, props.editMode], () => {
   if (scene) updateSelectionDims()
 })
 

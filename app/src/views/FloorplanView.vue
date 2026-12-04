@@ -45,7 +45,7 @@
             :light-states="lightStates"
             :edit-mode="editMode" :tool="tool"
             :selected-furniture-id="selectedFurnitureId"
-            :selected-wall-id="selectedWallId" :selected-floor-id="selectedFloorId"
+            :selected-wall-id="selectedWallId" :selected-room-id="selectedRoomId" :selected-floor-id="selectedFloorId"
             :selected-light-id="selectedLightId" :selected-device-id="selectedId"
             :selected-opening-id="selectedOpeningId"
             :snaps="snaps"
@@ -62,6 +62,7 @@
             @marquee-select="onMarqueeSelect" @context-menu="openContextMenu"
             @furniture-parts="onFurnitureParts"
             @draft-change="onDraftChange"
+            @toggle-lock="toggleLock"
           />
           <!-- 加载占位：文档从后端拉取完成前不挂载 3D 画布，避免默认空地板闪现 -->
           <div v-else class="absolute inset-0 z-10 flex items-center justify-center bg-surface/40">
@@ -2473,6 +2474,26 @@ async function importModelFile(e) {
   } catch {
     toast('读取模型文件失败')
   }
+}
+
+// 切换模型锁定：支持家具/灯光/设备/门窗/墙体/房间/地板，锁定后 3D 编辑态不可拖动/旋转/平移
+const LOCK_KIND_LABELS = { furniture: '模型', light: '灯光', device: '设备', opening: '门窗', wall: '墙体', room: '房间', floor: '地板' }
+function toggleLock({ kind, id } = {}) {
+  const f = floor.value
+  if (!f) return
+  const list = kind === 'furniture' ? f.furniture
+    : kind === 'light' ? f.lights
+      : kind === 'device' ? f.devices
+        : kind === 'opening' ? f.openings
+          : kind === 'wall' ? f.walls
+            : kind === 'room' ? f.rooms
+              : null
+  const target = kind === 'floor' ? f : (list || []).find((x) => x.id === id)
+  if (!target) return
+  pushHistory()
+  target.locked = !target.locked
+  const label = LOCK_KIND_LABELS[kind] || '对象'
+  toast(target.locked ? `已锁定${label}（不可拖动）` : `已解锁${label}`)
 }
 
 // ================= 编辑：统一删除 / 清除选择 / 复制 =================
