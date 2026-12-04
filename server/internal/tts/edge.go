@@ -138,18 +138,6 @@ func (e *EdgeTTS) Synth(ctx context.Context, text, voice string) ([]byte, string
 	return audio, "audio/mpeg", nil
 }
 
-// Voices 返回常用中文音色列表（id -> 描述）。
-var EdgeVoices = map[string]string{
-	"zh-CN-XiaoxiaoNeural": "晓晓（女声，温柔）",
-	"zh-CN-YunxiNeural":    "云希（男声，阳光）",
-	"zh-CN-YunjianNeural":  "云健（男声，沉稳）",
-	"zh-CN-XiaoyiNeural":   "晓伊（女声，活泼）",
-	"zh-CN-YunyangNeural":  "云扬（男声，新闻）",
-	"zh-CN-XiaohanNeural":  "晓涵（女声，知性）",
-	"zh-CN-XiaomoNeural":   "晓墨（女声，成熟）",
-	"zh-CN-YunxiaNeural":   "云夏（男声，青年）",
-}
-
 func escapeXML(s string) string {
 	s = strings.ReplaceAll(s, "&", "&amp;")
 	s = strings.ReplaceAll(s, "<", "&lt;")

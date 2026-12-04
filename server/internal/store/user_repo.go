@@ -161,26 +161,6 @@ func (r *UserRepo) CreateSession(ctx context.Context, token, username string, ex
 	return err
 }
 
-// UserByToken 校验会话 token，返回对应用户名；过期会话会被删除。
-func (r *UserRepo) UserByToken(ctx context.Context, token string) (string, bool) {
-	if token == "" {
-		return "", false
-	}
-	var username string
-	var expires string
-	err := r.db.QueryRowContext(ctx,
-		`SELECT user, expires_at FROM sessions WHERE id=?`, token).Scan(&username, &expires)
-	if err != nil {
-		return "", false
-	}
-	exp, perr := time.Parse(time.RFC3339, expires)
-	if perr != nil || !time.Now().Before(exp) {
-		_, _ = r.db.ExecContext(ctx, `DELETE FROM sessions WHERE id=?`, token)
-		return "", false
-	}
-	return username, true
-}
-
 // DeleteSession 删除单条会话。
 func (r *UserRepo) DeleteSession(ctx context.Context, token string) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE id=?`, token)

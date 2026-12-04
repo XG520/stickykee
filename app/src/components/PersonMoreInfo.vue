@@ -57,7 +57,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import api from '@/api'
 import { store, entityStates, avatarForEntity } from '@/store'
-import { attr, personStateInfo } from '@/utils/entities'
+import { attr } from '@/utils/entities'
 import { loadAMap, getAmapKey } from '@/utils/amap'
 import { wgs84ToGcj02 } from '@/utils/gcj02'
 import { useBackClose } from '@/composables/useDismissable'

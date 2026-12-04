@@ -32,39 +32,6 @@ export function personStateInfo(state) {
   return { home: false, away: false, label: s || '未知' }
 }
 
-// 前端 tabs 的 type 归类（与后端 matchesType 对齐）。
-export function classifyType(entity) {
-  const d = entity.domain
-  const name = (entity.friendly_name || '')
-  if (d === 'light') return 'lighting'
-  if (d === 'climate' || d === 'fan' || d === 'humidifier' || d === 'air_quality' || name.includes('空调') || name.includes('空气净化')) return 'climate'
-  if (d === 'lock' || d === 'alarm_control_panel' || d === 'camera' || name.includes('摄像头') || name.includes('门锁')) return 'security'
-  if (d === 'cover') return 'curtain'
-  if (d === 'switch' || d === 'plug' || d === 'binary_sensor') return 'other'
-  return 'other'
-}
-
-// tabKey → 展示名（DevicesView tabs 复用）。
-export const typeTabs = [
-  { key: 'all', label: '全部' },
-  { key: 'lighting', label: '💡 灯光' },
-  { key: 'climate', label: '🌡 环境' },
-  { key: 'security', label: '🔒 安防' },
-  { key: 'curtain', label: '🪟 窗帘' },
-  { key: 'other', label: '⚙ 其他' },
-]
-
-// 按 entity_id 分组到房间（取 area 字段，缺省"未分组"；没有 area 信息时按 domain 归入提示）。
-export function groupByRoom(entities) {
-  const map = new Map()
-  for (const e of entities || []) {
-    const room = (e.area && e.area.trim()) || '其他设备'
-    if (!map.has(room)) map.set(room, [])
-    map.get(room).push(e)
-  }
-  return [...map.entries()].map(([name, list]) => ({ name, devices: list }))
-}
-
 // HA 图标是 mdi:xxx（Material Design Icons）命名，与前端渲染用的 Material Symbols 字体
 // 是两套图标集：直接去前缀当连字用，绝大多数 mdi 名匹配不到，会渲染成空白或字面文字。
 // 此表把常见 mdi 名映射到 Material Symbols 连字；未收录的回退领域默认图标。
@@ -259,15 +226,6 @@ export function totalPower(entities) {
   return (entities || []).reduce((s, e) => s + (powerOf(e) || 0), 0)
 }
 
-// 生成设备卡片的动态 class 组（前端各卡片复用配色，简单启发式）。
-export const palette = {
-  light: { iconBox: 'bg-primary/15 border border-primary/30', iconColor: 'text-primary', toggleColor: 'bg-primary' },
-  climate: { iconBox: 'bg-info/15 border border-info/30', iconColor: 'text-info', toggleColor: 'bg-info' },
-  security: { iconBox: 'bg-success/15 border border-success/30', iconColor: 'text-success', toggleColor: 'bg-success' },
-  curtain: { iconBox: 'bg-warning/15 border border-warning/30', iconColor: 'text-warning', toggleColor: 'bg-warning' },
-  other: { iconBox: 'bg-accent/15 border border-accent/30', iconColor: 'text-accent', toggleColor: 'bg-accent' },
-}
-
 // ---- HA 领域卡片基础规范：domain → 图标/配色/默认字标（与 HA 原生对齐） ----
 export const domainColorCls = {
   light: 'text-warning', switch: 'text-primary', plug: 'text-primary', valve: 'text-primary',
@@ -299,35 +257,4 @@ export const domainGlyph = {
   timer: 'timer', calendar: 'calendar_month', siren: 'notification_important', remote: 'settings_remote',
   group: 'group_work', plant: 'spa', counter: 'counter',
   event: 'event', image: 'image', lawn_mower: 'yard', date: 'calendar_today', datetime: 'calendar_today',
-}
-
-// 判断实体是否可一键开关（领域语义 + 当前状态），用于通用卡/开关类卡渲染控制。
-export const toggleableDomains = new Set([
-  'light', 'switch', 'plug', 'fan', 'valve', 'input_boolean', 'group', 'remote',
-  'siren', 'cover', 'media_player', 'lock', 'vacuum', 'humidifier', 'automation',
-])
-export function canToggle(entity) {
-  if (!entity) return false
-  return toggleableDomains.has(entity.domain)
-}
-
-// 提取用于通用卡片展示的关键属性（优先显示核心数值）。
-export function keyAttr(e) {
-  if (!e) return []
-  const a = e.attributes || {}
-  const want = ['current_temperature', 'temperature', 'humidity', 'current_power_w', 'power', 'voltage',
-    'battery_level', 'battery', 'brightness', 'illuminance', 'air_quality_index', 'pm2_5', 'pm10',
-    'co2', 'pressure', 'wind_speed', 'current', 'energy', 'volume_level', 'media_title', 'device_class']
-  const out = []
-  for (const k of want) {
-    if (a[k] !== undefined && a[k] !== null && a[k] !== '') {
-      const u = (k === 'temperature' || k === 'current_temperature') ? (a.unit_of_measurement || '°C')
-        : k === 'humidity' ? '%'
-        : k === 'battery_level' || k === 'battery' ? '%'
-        : k === 'volume_level' ? '%'
-        : (a.unit_of_measurement || '')
-      out.push({ key: k, label: k, value: a[k], unit: u })
-    }
-  }
-  return out.slice(0, 3)
 }

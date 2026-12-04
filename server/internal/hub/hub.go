@@ -192,16 +192,3 @@ func (h *Hub) IsUserOnline(user string) bool {
 	}
 	return false
 }
-
-// Count 返回某实例的用户作用域内的连接数。
-func (h *Hub) Count(instanceID int64) int {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	n := 0
-	for scope, m := range h.byIns {
-		if scope.Instance == instanceID {
-			n += len(m)
-		}
-	}
-	return n
-}

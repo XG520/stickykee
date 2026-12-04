@@ -380,16 +380,6 @@ func (m *Manager) InvalidateActive(ctx context.Context, user string) {
 	m.InvalidateUser(id, user)
 }
 
-// StopAll 停止所有实时连接（优雅关闭用）。
-func (m *Manager) StopAll() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for key, rt := range m.runtimes {
-		rt.cancel()
-		delete(m.runtimes, key)
-	}
-}
-
 // ActiveID 返回当前 active 实例 id。
 func (m *Manager) ActiveID(ctx context.Context) (int64, error) {
 	return m.repo.ActiveID(ctx)
