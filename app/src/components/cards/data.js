@@ -2,7 +2,7 @@
 // computeData(type, ctx)：ctx = { all, hasData, entity, now }
 //  - entity 由 CodeCard 按 card.entity_id 从实时实体流中查找
 //  - 与 templates.js 的占位符清单一一对应；缺失的占位符会原样保留
-import { attr, numVal, isOn, iconFor, domainGlyph, domainColorCls, personStateInfo } from '@/utils/entities'
+import { attr, numVal, isOn, iconFor, domainGlyph, domainColorCls } from '@/utils/entities'
 import { buildControls, renderControlsHtml } from '@/utils/entityControls'
 import api from '@/api'
 import { store, registryDevices, registryLoaded, entityStates, avatarForEntity } from '@/store'
@@ -395,13 +395,6 @@ function personAvatarHtml(main, custom) {
   return `<div class="avatar-f"><span class="material-symbols-outlined" style="font-size:18px">person</span></div>`
 }
 
-// 人员在家/离家角标（人员位置 / 人员信息卡共用）
-// 仅由实体 state 决定（与地图人员标记共用 personStateInfo），与地图位置展示逻辑完全解耦。
-function personHomeState(main) {
-  const st = personStateInfo(main.state)
-  return { home: st.home, away: st.away, label: st.label }
-}
-
 function personData(entities, hasData, ctx) {
   const list = Array.isArray(entities) ? entities.filter(Boolean) : []
   // 主实体：人员/设备跟踪/区域/sensor；可选第二实体：地理编码位置（geocoded_location，提供 address）
@@ -412,10 +405,10 @@ function personData(entities, hasData, ctx) {
   const b = base(main, hasData, 'person')
   if (!main) return { ...b, avatarHtml: '', onCls: 'b-off', stateLabel: '—', detail: '—', subCls: ' is-hide', subGlyph: '', subValue: '' }
   const s = String(main.state).toLowerCase()
-  // 状态仅由实体 state 决定（与地图人员标记共用 personStateInfo），与地图位置展示逻辑解耦
-  const st = personStateInfo(main.state)
-  const home = st.home
-  const label = st.label
+  // 状态只透传 HA 实体的原始 state：卡片不做任何「在家/离家」推导，判定完全交给 HA。
+  const label = String(main.state || '—')
+  // onCls 同样不做业务推导：实体可用即视为正常（绿），仅 unavailable/unknown 置灰。
+  const onCls = (s === 'unavailable' || s === 'unknown' || s === '') ? 'b-off' : 'b-on'
   const custom = ctx?.card?.avatar
   const avatarHtml = personAvatarHtml(main, custom)
   let detail = '—'
@@ -454,7 +447,7 @@ function personData(entities, hasData, ctx) {
     }
   }
   // 在家→绿、离家→橙、未知→灰（中立），状态色同样只跟随实体 state
-  return { ...b, avatarHtml, onCls: home ? 'b-on' : (st.away ? 'b-warn' : 'b-off'), stateLabel: label, detail, subCls, subGlyph, subValue }
+  return { ...b, avatarHtml, onCls, stateLabel: label, detail, subCls, subGlyph, subValue }
 }
 
 // ================= 人员信息卡（三槽位） =================
@@ -508,8 +501,12 @@ function personInfoData(ctx) {
       headStatusHtml: '<span class="pi-hs is-hide"></span>',
     }
   }
-  const { home, away, label } = personHomeState(main)
-  const badge = `<span class="h-badge ${home ? 'b-on' : (away ? 'b-warn' : 'b-off')}">${escHtml(label)}</span>`
+  // 状态角标直接透传 HA 实体的原始 state（不做「在家/离家」推导，判定交给 HA）。
+  // 仅实体不可用时置灰；可用时角标只做中性展示，不按 state 值上绿/橙。
+  const rawState = String(main.state || '')
+  const stLow = rawState.toLowerCase()
+  const badgeCls = (stLow === 'unavailable' || stLow === 'unknown' || stLow === '') ? 'b-off' : 'b-normal'
+  const badge = `<span class="h-badge ${badgeCls}">${escHtml(rawState || '—')}</span>`
   const items2 = list2.map(slotEntityHtml)
   const items3 = list3.map(slotEntityHtml)
   // head 跑马灯不带图标（空间紧张），只显示值

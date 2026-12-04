@@ -25,7 +25,7 @@
         <!-- 信息行：大头像 + 名称/相对时间 + 状态徽章 -->
         <div class="flex items-center gap-3 rounded-2xl bg-surface-alt border border-border px-4 py-3">
           <div class="w-12 h-12 rounded-full overflow-hidden shrink-0 border-2 flex items-center justify-center text-white font-semibold text-lg"
-            :class="isHome ? 'border-success/60 bg-success' : 'border-faint bg-faint'">
+            :class="stateBorderCls">
             <img v-if="picture && !picFailed" :src="picture" class="w-full h-full object-cover" alt="" @error="picFailed = true">
             <span v-else>{{ initial }}</span>
           </div>
@@ -34,7 +34,7 @@
             <p class="font-body text-xs text-muted">{{ relTime }}</p>
           </div>
           <span class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium"
-            :class="isHome ? 'bg-success/15 text-success' : 'bg-faint/50 text-muted'">{{ stateLabel }}</span>
+            :class="stateBadgeCls">{{ stateLabel }}</span>
         </div>
 
         <!-- 位置地图 -->
@@ -57,7 +57,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import api from '@/api'
 import { store, entityStates, avatarForEntity } from '@/store'
-import { attr } from '@/utils/entities'
+import { attr, personStateInfo } from '@/utils/entities'
 import { loadAMap, getAmapKey } from '@/utils/amap'
 import { wgs84ToGcj02 } from '@/utils/gcj02'
 import { useBackClose } from '@/composables/useDismissable'
@@ -73,13 +73,16 @@ useBackClose(() => emit('close'))
 const entity = computed(() => entityStates[props.entityId] || null)
 const name = computed(() => entity.value?.friendly_name || props.entityId)
 
-const stateLabel = computed(() => {
-  const s = String(entity.value?.state || '')
-  if (s === 'home') return '在家'
-  if (s === 'not_home') return '离家'
-  return s || '未知'
-})
-const isHome = computed(() => String(entity.value?.state || '') === 'home')
+// 状态只透传 HA 实体的原始 state，不做「在家/离家」推导；判定完全交给 HA。
+// 仅区分「在线/不可用」，不按 state 值上绿/橙。
+const rawState = computed(() => String(entity.value?.state || ''))
+const stLow = computed(() => rawState.value.toLowerCase())
+const isOffline = computed(() => stLow.value === 'unavailable' || stLow.value === 'unknown' || stLow.value === '')
+const stateLabel = computed(() => rawState.value || '—')
+const stateBadgeCls = computed(() =>
+  isOffline.value ? 'bg-faint/50 text-muted' : 'bg-faint text-on-background')
+const stateBorderCls = computed(() =>
+  isOffline.value ? 'border-faint bg-faint' : 'border-border bg-surface-alt')
 
 // 头像优先级：关联该实体的用户自定义头像 > HA 实体图片 > 首字母兜底
 const linkedAvatar = computed(() => avatarForEntity(props.entityId))
@@ -123,10 +126,10 @@ let marker = null
 
 const gcjPt = (x, y) => { const p = wgs84ToGcj02(x, y); return [p.lng, p.lat] }
 
-// 地图头像标记（与 HomeMap 人员标记同款：圆头像 + 白边，在家绿底/离家灰底）
+// 地图头像标记（与 HomeMap 人员标记同款：圆头像 + 白边，中性底，不推导在家/离家）
 function avatarHTML() {
   const pic = picture.value
-  const bg = isHome.value ? '#22c55e' : '#94a3b8'
+  const bg = '#6366f1' // 中性紫色底，不按 state 推导
   const img = pic ? `<img src="${pic}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'">` : ''
   return `<div style="width:38px;height:38px;border-radius:50%;overflow:hidden;border:2px solid #fff;background:${bg};box-shadow:0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-family:sans-serif;font-weight:600;font-size:16px;position:relative">${img}<span style="position:relative;z-index:0">${initial.value}</span></div>`
 }
@@ -168,14 +171,13 @@ async function initMap() {
   }
 }
 
-// 位置/状态实时更新：移动标记并跟随居中；在家状态变化时刷新头像底色
+// 位置/状态实时更新：移动标记并跟随居中
 watch([lat, lng], () => {
   if (!map || !marker || !hasPos.value) return
   const p = gcjPt(lng.value, lat.value)
   marker.setPosition(p)
   map.setCenter(p)
 })
-watch(isHome, () => { if (marker) marker.setContent(avatarHTML()) })
 // 关联用户改了头像（资料刷新）时同步刷新地图标记
 watch(picture, () => { if (marker) marker.setContent(avatarHTML()) })
 

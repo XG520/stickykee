@@ -30,6 +30,8 @@ export const SHELL_BASE = `.hc{flex:1;min-height:0;display:flex;flex-direction:c
 .b-on{background:rgb(var(--hc-success-rgb) / .15);color:var(--hc-success)}
 .b-off{background:var(--hc-bg2);border:1px solid var(--hc-border);color:var(--hc-sub)}
 .b-warn{background:rgb(var(--hc-warn-rgb) / .15);color:var(--hc-warn)}
+/* 中性角标：实体在线但不施加业务状态色（如人员卡直接透传 HA state，不推导在家/离家） */
+.b-normal{background:var(--hc-bg2);color:var(--hc-text)}
 .h-mut{font-size:8px;color:var(--hc-sub)}
 .h-fill{flex:1;min-height:0}
 .h-mid{display:flex;align-items:center;justify-content:center}
