@@ -3,6 +3,7 @@
      - 编辑：点击选中、拖拽移动家具/设备/墙/房间/灯光、拖拽环形手柄旋转家具、
        画墙/房间/地板、在墙上放门窗、点地放灯、右键菜单、Shift 多选
      - OrbitControls 左键旋转视角；按到可编辑对象时暂停 controls 进入拖拽
+     - 已锁定对象不可拖动：在其上左键按住拖动 = 旋转视角（轻点仍可选中）
      - 设备图标：CSS2DRenderer 叠 DOM（DeviceIconRenderer 原样可用） -->
 <template>
   <div ref="holder" data-fp-canvas class="fp-3d w-full h-full relative">
@@ -3235,10 +3236,14 @@ function onEditorPointerDown(e) {
   if (props.tool) return    // 门/窗/灯在 pointerup 放置，避免旋转视角时误放
   const hit = raycastEditable(e.clientX, e.clientY)
   if (!hit) return          // 空白交给 OrbitControls 旋转视角
+  const hitKey = pickKey(hit)
+  const inGroup = props.multiKeys.length >= 2 && props.multiKeys.includes(hitKey)
+  // 已锁定对象不可拖动：不在多选组且未按 Shift 时不拦截指针，
+  // 让左键按住拖动交给 OrbitControls 旋转视角（原地轻点仍可选中，见 onEditorPointerUp）
+  if (isHitLocked(hit) && !e.shiftKey && !inGroup) return
   e.stopPropagation()
   if (e.shiftKey) {
-    const key = pickKey(hit)
-    if (key) emit('marquee-select', { keys: [key], additive: true })
+    if (hitKey) emit('marquee-select', { keys: [hitKey], additive: true })
     return
   }
   startEditDrag(hit, p)
