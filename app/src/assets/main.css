@@ -519,9 +519,17 @@ html.theme-china body::after {
   }
 
   /* 触摸设备：内部滚动容器到顶/到底后不再把滚动链传给页面，
-     避免列表滚完后页面继续滚动出一段空白 */
+     避免列表滚完后页面继续滚动出一段空白。
+     注意：不要用 `* { overscroll-behavior: contain }`——部分 Android WebView
+     会把 contain 解释为「该元素不参与父级滚动链」，导致按住卡片/列表区域时
+     body 无法跟随手指滚动（表现为「只能按住背景区域上滑」）。
+     只给真正的滚动容器加上 contain。 */
   @media (pointer: coarse) {
-    * {
+    .hc-life-fit,
+    .hc-page-scroll,
+    [class*="overflow-y-auto"],
+    [class*="overflow-auto"],
+    [class*="overflow-y-scroll"] {
       overscroll-behavior: contain;
     }
   }
@@ -564,11 +572,12 @@ html.theme-china body::after {
     }
   }
 
-  /* APK 竖屏：财务模块（账本/图表等长列表页）显式让 body 成为滚动容器。
+  /* APK 竖屏：所有非 fit-view 页面统一让 body 成为滚动容器。
      部分 Android WebView 从「生活概览」这类内部滚动页（hc-fit-view）返回后，
-     文档级滚动会失效，表现为内容超出窗口却无法上滑；交给 body 滚动可稳定恢复。 */
+     文档级滚动会失效，表现为内容超出窗口却无法上滑、或只能按住背景区域才滚动；
+     统一交给 body 滚动可稳定恢复。hc-fit-view（生活概览自身）与横屏规则不受影响。 */
   @media (orientation: portrait) {
-    html.native-app body.hc-page-scroll:not(.hc-fit-view) {
+    html.native-app body:not(.hc-fit-view) {
       height: 100dvh;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;

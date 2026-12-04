@@ -349,10 +349,16 @@ onMounted(() => {
 
 // 换页时清掉手势残留；离开首页/户型图则退出全屏，
 // 否则在 APK 上会停在没有捏合退出入口的页面里（地图页已不接手势）。
+// 同时统一清掉「生活概览」残留的 hc-fit-view 类（body overflow:hidden），
+// 防止切到其他页面后文档级滚动失效、内容被底栏遮挡。
 watch(() => route.name, (name) => {
   pinching = false
   touchStartDist = 0
   if (isApk && !gestureFsPages.includes(String(name)) && ui.immersive) exitFullscreen()
+  if (isApk) {
+    document.body.classList.remove('hc-fit-view')
+    document.documentElement.classList.remove('hc-fit-view')
+  }
 })
 
 onBeforeUnmount(() => {

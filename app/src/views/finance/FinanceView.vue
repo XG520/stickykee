@@ -10,7 +10,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import FinanceTabBar from '@/components/finance/FinanceTabBar.vue'
 import { isApk } from '@/utils/serverConfig'
@@ -23,16 +23,12 @@ const fullPages = [
 ]
 const showTab = computed(() => !fullPages.includes(route.name))
 
-// APK：账本/图表等长列表页依赖 document 滚动。部分 WebView 从「生活概览」
-// （hc-fit-view = body overflow:hidden）返回后文档级滚动会失效，这里在进入
-// 财务模块时清掉残留类，并显式让 body 成为滚动容器（见 main.css .hc-page-scroll）。
+// APK：进入财务模块时清掉「生活概览」残留的 hc-fit-view 类
+//（body overflow:hidden 会导致文档级滚动失效）。
+// 竖屏下 body 已统一设为滚动容器（见 main.css portrait 规则），无需再单独加类。
 onMounted(() => {
   if (!isApk) return
   document.body.classList.remove('hc-fit-view')
   document.documentElement.classList.remove('hc-fit-view')
-  document.body.classList.add('hc-page-scroll')
-})
-onBeforeUnmount(() => {
-  document.body.classList.remove('hc-page-scroll')
 })
 </script>
