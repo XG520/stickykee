@@ -26,7 +26,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// imMaxUpload 聊天文件大小上限（图片/语音 8MB）。
+// imMaxUpload 聊天上传大小上限（语音等 8MB）；聊天图片不再限制大小。
 const imMaxUpload = 8 << 20
 
 // imExts 允许的图片扩展名（配合 MIME 嗅探双重校验）。
@@ -656,9 +656,10 @@ func (h *Im) SendImage(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 501, "not_implemented", "服务端未启用图片存储目录")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, imMaxUpload)
-	if err := r.ParseMultipartForm(imMaxUpload); err != nil {
-		WriteErr(w, 400, "bad_request", "图片上传失败或超过 8MB 限制")
+	// 图片不限大小：不加 MaxBytesReader；ParseMultipartForm 只约束解析内存占用（16MB），
+	// 超出部分由 Go 流式写入临时文件再落盘，大文件也不会撑爆内存。
+	if err := r.ParseMultipartForm(16 << 20); err != nil {
+		WriteErr(w, 400, "bad_request", "图片上传失败")
 		return
 	}
 	f, hdr, err := r.FormFile("file")

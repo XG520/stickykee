@@ -221,6 +221,31 @@ func (c *Rest) GetHistory(ctx context.Context, entityIDs []string, start time.Ti
 	return out, nil
 }
 
+// GetTrackHistory 拉取单个实体（device_tracker/person）在 [start,end] 内的「全属性」历史，
+// 用于轨迹回放。与 GetHistory 不同：
+//   - minimal_response=false：每条记录都带完整 attributes（含 latitude/longitude），
+//     否则移动中仅属性变化的点会被丢掉，轨迹只剩首点；
+//   - significant_changes_only=false：保留「仅属性变化」的记录（GPS 位移但 home/away 不变）；
+//   - include_start_time_state=true：带上区间起点的初始状态点，保证轨迹起点对齐。
+func (c *Rest) GetTrackHistory(ctx context.Context, entityID string, start time.Time, end time.Time) ([]json.RawMessage, error) {
+	q := url.Values{}
+	if entityID != "" {
+		q.Set("filter_entity_id", entityID)
+	}
+	q.Set("start_time", start.Format(time.RFC3339))
+	if !end.IsZero() {
+		q.Set("end_time", end.Format(time.RFC3339))
+	}
+	q.Set("include_start_time_state", "true")
+	q.Set("minimal_response", "false")
+	q.Set("significant_changes_only", "false")
+	var out []json.RawMessage
+	if err := c.do(ctx, http.MethodGet, "/api/history/period?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GetServices 拉取 HA 服务目录（/api/services）：每个域下的服务及其字段定义（fields），
 // 供前端「调用服务」动作选择服务并生成参数表单。结构直接透传，避免与 HA 版本漂移。
 func (c *Rest) GetServices(ctx context.Context) ([]map[string]any, error) {

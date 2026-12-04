@@ -4,6 +4,9 @@
     <button class="hc-map-tool" :class="routeOpen ? 'text-primary border-primary/40' : ''" aria-label="路线规划" title="路线规划（驾车/骑行/公交/步行）" @click="$emit('route')">
       <span class="material-symbols-outlined text-base">route</span>
     </button>
+    <button class="hc-map-tool" :class="trackOpen ? 'text-primary border-primary/40' : ''" aria-label="轨迹回放" title="移动轨迹回放（选人员+时间范围生成轨迹）" @click="$emit('track')">
+      <span class="material-symbols-outlined text-base">timeline</span>
+    </button>
     <button class="hc-map-tool" aria-label="聚焦家的范围" title="聚焦家的范围与所有成员" @click="$emit('fit')">
       <span class="material-symbols-outlined text-base">center_focus</span>
     </button>
@@ -18,6 +21,9 @@
   <template v-else>
     <button class="hc-dock-btn" :class="routeOpen ? 'hc-dock-btn--on' : ''" aria-label="路线规划" title="路线规划" @click="$emit('route')">
       <span class="material-symbols-outlined text-lg">route</span>
+    </button>
+    <button class="hc-dock-btn" :class="trackOpen ? 'hc-dock-btn--on' : ''" aria-label="轨迹回放" title="移动轨迹回放" @click="$emit('track')">
+      <span class="material-symbols-outlined text-lg">timeline</span>
     </button>
     <button class="hc-dock-btn" aria-label="聚焦家的范围" title="聚焦家的范围与所有成员" @click="$emit('fit')">
       <span class="material-symbols-outlined text-lg">center_focus</span>
@@ -37,8 +43,9 @@ defineProps({
   variant: { type: String, default: 'toolbar' }, // 'toolbar' | 'dock'
   locating: { type: Boolean, default: false },
   routeOpen: { type: Boolean, default: false },
+  trackOpen: { type: Boolean, default: false },
 })
-defineEmits(['route', 'fit', 'locate'])
+defineEmits(['route', 'track', 'fit', 'locate'])
 </script>
 
 <style scoped>

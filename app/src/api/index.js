@@ -213,6 +213,8 @@ export const api = {
   // 能耗 / 历史 / 日志
   statistics: (id, q) => api.get(insPath(id) + `/statistics?${new URLSearchParams(q)}`),
   history: (id, q) => api.get(insPath(id) + `/history?${new URLSearchParams(q)}`),
+  // 轨迹回放：指定实体的历史定位点序列（服务端按 max_points 抽稀），返回 { from, to, count, points:[{t,lat,lng}] }
+  track: (id, q) => api.get(insPath(id) + `/history/track?${new URLSearchParams(q)}`),
   logs: (id, q) => api.get(insPath(id) + `/logs?${new URLSearchParams(q)}`),
 
   // 偏好

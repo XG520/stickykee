@@ -18,6 +18,20 @@ export function isAvailable(entity) {
   return s !== '' && s !== 'unavailable' && s !== 'unknown'
 }
 
+// 人员业务状态解析：home/away 与展示文案仅由实体 state 本身决定。
+// 刻意与「地图位置展示逻辑」完全解耦——不读 latitude/longitude/zone，
+// 任何 person / device_tracker 实体的状态都只依据其 state 字段判定：
+//   state === 'home'                    → 在家（home=true）
+//   state === 'away' / 'not_home'       → 离家（away=true）
+//   其它（unknown/unavailable/none/空） → 未知（home/away 均 false）
+// 地图人员标记与人员信息卡共用此函数，保证两处口径一致、永不漂移。
+export function personStateInfo(state) {
+  const s = String(state == null ? '' : state).toLowerCase()
+  if (s === 'home') return { home: true, away: false, label: '在家' }
+  if (s === 'away' || s === 'not_home') return { home: false, away: true, label: '离家' }
+  return { home: false, away: false, label: s || '未知' }
+}
+
 // 前端 tabs 的 type 归类（与后端 matchesType 对齐）。
 export function classifyType(entity) {
   const d = entity.domain

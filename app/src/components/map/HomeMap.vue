@@ -12,7 +12,9 @@
             variant="toolbar"
             :locating="locating"
             :route-open="routePanel"
+            :track-open="trackPanel"
             @route="toggleRoutePanel"
+            @track="toggleTrackPanel"
             @fit="fitView"
             @locate="refreshLocation"
           />
@@ -98,6 +100,62 @@
         <p v-if="routeSummary" class="text-xs text-on-surface font-medium mt-2">{{ routeSummary }}</p>
         <p v-if="routeError" class="text-xs text-error mt-2 break-words">{{ routeError }}</p>
       </div>
+
+      <!-- 轨迹回放面板：选人员+时间范围生成轨迹线；播放/暂停/快进/进度拖动/倍速；
+           人员图标沿轨迹平滑移动（rAF 时间轴插值），采样点标注时间戳 -->
+      <div v-if="configured && trackPanel && mapStatus === 'ready'"
+        class="absolute left-3 right-3 top-3 z-10 rounded-xl bg-surface-alt/95 backdrop-blur-md border border-border shadow-lg p-3">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="material-symbols-outlined text-primary text-lg">timeline</span>
+          <p class="flex-1 text-sm font-semibold text-on-surface">轨迹回放</p>
+          <button @click="toggleTrackPanel" class="w-10 h-10 rounded-lg flex items-center justify-center text-muted hover:text-on-surface hover:bg-primary/10 transition-colors" title="收起">
+            <span class="material-symbols-outlined text-lg">close</span>
+          </button>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap mb-2">
+          <label class="flex items-center gap-1 text-xs text-muted min-w-0">
+            <span class="material-symbols-outlined text-base text-primary shrink-0">person</span>
+            <select v-model="trackPerson" class="track-sel" :disabled="trackLoading">
+              <option v-for="p in markers" :key="p.entity_id" :value="p.entity_id">{{ p.name }}</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1 text-xs text-muted flex-wrap">
+            <span class="material-symbols-outlined text-base text-primary shrink-0">schedule</span>
+            <input type="datetime-local" v-model="trackStartInput" class="track-sel" :disabled="trackLoading">
+            <span class="text-faint">~</span>
+            <input type="datetime-local" v-model="trackEndInput" class="track-sel" :disabled="trackLoading">
+          </label>
+        </div>
+        <button @click="genTrack" :disabled="trackLoading || !trackPerson"
+          class="w-full h-10 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60">
+          <span v-if="trackLoading" class="w-4 h-4 border-2 border-on-primary/40 border-t-on-primary rounded-full animate-spin"></span>
+          <span v-else class="material-symbols-outlined text-base">route</span>
+          {{ trackLoading ? '加载轨迹中…' : '生成轨迹' }}
+        </button>
+        <p v-if="trackError" class="text-xs text-error mt-2 break-words">{{ trackError }}</p>
+
+        <!-- 播放控制（生成轨迹后可用） -->
+        <div v-if="trackPoints.length" class="mt-2">
+          <div class="flex items-center gap-1.5 mb-1.5">
+            <button @click="togglePlayback" class="track-ctl" :title="trackPlaying ? '暂停' : '播放'">
+              <span class="material-symbols-outlined text-base">{{ trackPlaying ? 'pause' : 'play_arrow' }}</span>
+            </button>
+            <button @click="skipForward" class="track-ctl" title="快进 10%">
+              <span class="material-symbols-outlined text-base">fast_forward</span>
+            </button>
+            <label class="flex items-center gap-1 text-xs text-muted ml-1">
+              <span>倍速</span>
+              <select v-model.number="trackSpeed" class="track-sel">
+                <option v-for="s in trackSpeeds" :key="s" :value="s">{{ s }}x</option>
+              </select>
+            </label>
+            <span class="ml-auto text-xs font-body text-muted tabular-nums">{{ trackNowLabel }}</span>
+          </div>
+          <input type="range" min="0" max="1000" :value="trackSlider" @input="onSeek" class="w-full track-range" aria-label="回放进度">
+          <p class="text-[11px] text-muted mt-1">{{ trackPoints.length }} 个定位点 · {{ fmtTrackTime(trackFrom) }} ~ {{ fmtTrackTime(trackTo) }}</p>
+        </div>
+      </div>
+
       <div v-if="mapStatus !== 'ready'" class="absolute inset-0 bg-surface/80 backdrop-blur-sm flex items-center justify-center text-sm font-body text-muted p-6">
         <span v-if="mapStatus === 'loading'" class="flex items-center gap-2">
           <span class="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> 地图加载中…
@@ -132,7 +190,9 @@
         variant="dock"
         :locating="locating"
         :route-open="routePanel"
+        :track-open="trackPanel"
         @route="toggleRoutePanel"
+        @track="toggleTrackPanel"
         @fit="fitView"
         @locate="refreshLocation"
       />
@@ -152,7 +212,8 @@ import { isApk } from '@/utils/serverConfig'
 import { isCapDevice, locateOnly, syncCurrentLocation, locErrorMessage } from '@/utils/location'
 import { wgs84ToGcj02 } from '@/utils/gcj02'
 import { getDeviceId } from '@/utils/device'
-import { usePersonMarkers, useZones } from '@/composables/useLive'
+import { usePersonMarkers, useZones, useEntities } from '@/composables/useLive'
+import { samplePositionAt, progressAt, timeAtProgress, fmtTrackTime, toLocalInputValue, fromLocalInputValue } from '@/utils/track'
 import MapActions from './MapActions.vue'
 
 const router = useRouter()
@@ -169,6 +230,7 @@ const props = defineProps({
 
 const markers = usePersonMarkers()
 const zones = useZones()
+const { ensureLoaded } = useEntities()
 const mapEl = ref(null)
 
 // ========== 「本机」自我识别 ==========
@@ -257,6 +319,9 @@ async function initMap() {
     renderHome()
     renderMarkers()
     fitView()
+    // 初始化即主动拉取权威全量实体，直接渲染「当前最新实际位置」：
+    // 不再被动等 WS 全量快照分片到达后才逐条刷新标记位置（旧行为显示延迟且可能偏旧）。
+    ensureLatestMarkers()
   } catch (e) {
     mapStatus.value = 'error'
     mapError.value = e.message
@@ -265,6 +330,8 @@ async function initMap() {
 
 // 加载失败后手动/切页重试：销毁残留地图实例，重新读配置并加载 SDK
 async function retryMap() {
+  stopTrackPlayback()
+  clearTrackLayers()
   if (map) { try { map.destroy() } catch { /* 忽略 */ } }
   map = null
   personMarkMap.forEach((m) => { try { m.remove() } catch { /* 忽略 */ } })
@@ -350,7 +417,8 @@ function renderMarkers() {
       m.on('click', () => {
         const d = m.getExtData() || mk
         statusOk.value = true
-        statusText.value = `${d.name} · ${d.away ? '离家' : '在家'} · ${d.location}`
+        // 状态文案来自实体 state 解析（personStateInfo），与位置展示逻辑解耦
+        statusText.value = `${d.name} · ${d.stateLabel || (d.away ? '离家' : '在家')} · ${d.location}`
       })
       m.addTo(map)
       personMarkMap.set(mk.entity_id, m)
@@ -426,6 +494,18 @@ function maybeFit() {
   }
 }
 
+// 打开/回到地图页时，主动拉一次权威全量实体状态（refreshEntities 带 replace 语义），
+// 然后把每个人员标记定位到其「当前最新实际位置」并重绘、按需适配视野。
+// 这样地图初始化即渲染最新位置，不依赖 WS 快照分片逐条到达的时序；
+// 弱网下 refreshEntities 失败时回退到本地缓存/快照中已有的最新态，不阻塞渲染。
+function ensureLatestMarkers() {
+  ensureLoaded().then(() => {
+    if (!map || mapStatus.value !== 'ready') return
+    renderMarkers()
+    maybeFit()
+  })
+}
+
 // ---- 路线规划（驾车/骑行/公交/步行）：高德 JS 插件画线，起点=我的位置，终点=家/地图选点 ----
 const routeModes = [
   { key: 'driving', icon: 'directions_car', label: '驾车' },
@@ -444,6 +524,31 @@ const endPt = ref(null) // {lng,lat}（GCJ-02）；null=终点为家
 let routePlanner = null
 let myGCJ = null // 当前设备位置（GCJ-02），updateMyMarker 时同步
 let routeCity = '' // 公交规划用起点城市缓存
+
+// ========== 移动轨迹回放 ==========
+// 选择人员 + 时间范围 → 服务端拉取抽稀后的历史定位点 → 画轨迹线 + 时间戳标注点，
+// 播放时单个「人员图标」标记经 rAF 在时间轴上线性插值平滑移动（不逐点重建标记，避免卡顿）。
+const trackPanel = ref(false)
+const trackPerson = ref('')          // 选中人员的 entity_id
+const trackStartInput = ref(toLocalInputValue(Date.now() - 86400000))
+const trackEndInput = ref(toLocalInputValue(Date.now()))
+const trackLoading = ref(false)
+const trackError = ref('')
+const trackPoints = ref([])          // [{t,lat,lng}]（WGS-84，按 t 升序，服务端已抽稀）
+const trackFrom = ref(0)
+const trackTo = ref(0)
+const trackPlaying = ref(false)
+const trackSpeed = ref(5)            // 倍速（1x=整条轨迹 60s 播完）
+const trackSlider = ref(0)           // 0~1000 进度
+const trackNowLabel = ref('')        // 节流后的当前回放时间文案
+const trackSpeeds = [1, 2, 5, 10, 20]
+let trackPolyline = null             // 轨迹线
+let trackLabelMarkers = []           // 时间戳标注点
+let trackMovingMarker = null         // 沿轨迹移动的人员图标
+let trackRaf = 0
+let trackLastTs = 0
+let vTime = 0                        // 当前虚拟回放时间（毫秒）
+let labelLast = 0                    // 时间文案节流时间戳
 
 const routeModeLabel = () => routeModes.find((m) => m.key === routeMode.value)?.label || ''
 
@@ -589,6 +694,170 @@ async function planRoute() {
   }
 }
 
+// ---------- 移动轨迹回放 ----------
+function trackRate() {
+  // 1x = 整条轨迹 60 秒播完；倍速在此之上叠加
+  const span = trackTo.value - trackFrom.value
+  if (span <= 0) return 0
+  return (span / 60000) * trackSpeed.value
+}
+
+async function genTrack() {
+  if (!trackPerson.value || trackLoading.value) return
+  trackError.value = ''
+  trackLoading.value = true
+  stopTrackPlayback()
+  clearTrackLayers()
+  trackPoints.value = []
+  const startMs = fromLocalInputValue(trackStartInput.value)
+  const endMs = fromLocalInputValue(trackEndInput.value)
+  try {
+    const q = { entity: trackPerson.value, max_points: 1500 }
+    if (startMs) q.start = Math.floor(startMs / 1000)
+    if (endMs) q.end = Math.floor(endMs / 1000)
+    const { data } = await api.track(store.activeID, q)
+    const pts = Array.isArray(data?.points) ? data.points : []
+    trackPoints.value = pts
+    trackFrom.value = data?.from != null ? data.from : (pts.length ? pts[0].t : 0)
+    trackTo.value = data?.to != null ? data.to : (pts.length ? pts[pts.length - 1].t : 0)
+    vTime = trackFrom.value
+    trackSlider.value = 0
+    trackNowLabel.value = fmtTrackTime(vTime)
+    if (pts.length) drawTrack()
+    else trackError.value = '所选时间范围内没有可用的轨迹数据'
+  } catch (e) {
+    trackError.value = e.message || '轨迹加载失败'
+  } finally {
+    trackLoading.value = false
+  }
+}
+
+function trackMarkerContent() {
+  const mk = markers.value.find((x) => x.entity_id === trackPerson.value)
+  return mk ? avatarHTML(mk, false) : '<div class="track-move-dot"></div>'
+}
+
+function drawTrack() {
+  const AMap = window.AMap
+  clearTrackLayers()
+  const pts = trackPoints.value
+  if (!pts.length || !map) return
+  // 轨迹线（WGS-84 → GCJ-02）。单条 Polyline 承载全部点，避免逐点建对象
+  const path = pts.map((p) => gcjPt(p.lng, p.lat))
+  trackPolyline = new AMap.Polyline({
+    map,
+    path,
+    strokeColor: '#6366f1',
+    strokeWeight: 4,
+    strokeOpacity: 0.9,
+    lineJoin: 'round',
+    lineCap: 'round',
+  })
+  // 时间戳标注点：至多 12 个采样点，避免点过多导致渲染卡顿与视觉杂乱
+  const labelStep = Math.max(1, Math.floor(pts.length / 12))
+  for (let i = 0; i < pts.length; i += labelStep) {
+    const p = pts[i]
+    const m = new AMap.Marker({
+      position: gcjPt(p.lng, p.lat),
+      content: `<div class="track-tst">${fmtTrackTime(p.t).slice(6)}</div>`,
+      offset: new AMap.Pixel(8, -8),
+    })
+    m.addTo(map)
+    trackLabelMarkers.push(m)
+  }
+  // 沿轨迹移动的人员图标（单个标记，rAF 平滑位移）
+  trackMovingMarker = new AMap.Marker({
+    position: path[0],
+    content: trackMarkerContent(),
+    anchor: 'bottom-center',
+    offset: new AMap.Pixel(0, -2),
+    zIndex: 200,
+  })
+  trackMovingMarker.addTo(map)
+  // 视野适配到轨迹范围
+  if (path.length > 1) { try { map.setFitView([trackPolyline], false, [60, 60, 60, 60]) } catch { /* 忽略 */ } }
+}
+
+function clearTrackLayers() {
+  if (trackPolyline) { try { trackPolyline.setMap(null) } catch { /* 忽略 */ } trackPolyline = null }
+  trackLabelMarkers.forEach((m) => { try { m.setMap(null) } catch { /* 忽略 */ } })
+  trackLabelMarkers = []
+  if (trackMovingMarker) { try { trackMovingMarker.setMap(null) } catch { /* 忽略 */ } trackMovingMarker = null }
+}
+
+function stopTrackPlayback() {
+  trackPlaying.value = false
+  try { cancelAnimationFrame(trackRaf) } catch { /* 忽略 */ }
+  trackRaf = 0
+}
+
+function updateTrackMarker(eos = false) {
+  const pos = samplePositionAt(trackPoints.value, vTime)
+  if (pos && trackMovingMarker) {
+    try { trackMovingMarker.setPosition(gcjPt(pos.lng, pos.lat)) } catch { /* 忽略 */ }
+  }
+  trackSlider.value = Math.round(progressAt(trackPoints.value, vTime) * 1000)
+  // 时间文案最多 5 次/秒更新，避免每帧触发响应式重渲染
+  const t = typeof performance !== 'undefined' ? performance.now() : 0
+  if (eos || t - labelLast > 200) {
+    labelLast = t
+    trackNowLabel.value = fmtTrackTime(vTime)
+  }
+}
+
+function trackTick(now) {
+  if (!trackPlaying.value) return
+  const dt = now - trackLastTs
+  trackLastTs = now
+  vTime += dt * trackRate()
+  if (vTime >= trackTo.value) {
+    vTime = trackTo.value
+    updateTrackMarker(true)
+    trackPlaying.value = false
+    return
+  }
+  updateTrackMarker(false)
+  trackRaf = requestAnimationFrame(trackTick)
+}
+
+function startPlayback() {
+  if (!trackPoints.value.length) return
+  if (vTime >= trackTo.value) vTime = trackFrom.value // 播完再点播放：从头重播
+  trackPlaying.value = true
+  trackLastTs = performance.now()
+  try { cancelAnimationFrame(trackRaf) } catch { /* 忽略 */ }
+  trackRaf = requestAnimationFrame(trackTick)
+}
+
+function togglePlayback() {
+  if (!trackPoints.value.length) return
+  if (trackPlaying.value) stopTrackPlayback()
+  else startPlayback()
+}
+
+// 快进：向后跳过轨迹时长的 10%
+function skipForward() {
+  if (!trackPoints.value.length) return
+  const span = trackTo.value - trackFrom.value
+  if (span <= 0) return
+  vTime = Math.min(trackTo.value, vTime + span * 0.1)
+  updateTrackMarker(true)
+}
+
+// 进度拖动：按进度定位回放时间
+function onSeek(e) {
+  if (!trackPoints.value.length) return
+  const p = Number(e.target.value) / 1000
+  vTime = timeAtProgress(trackPoints.value, p)
+  trackSlider.value = Number(e.target.value)
+  updateTrackMarker(true)
+}
+
+function toggleTrackPanel() {
+  trackPanel.value = !trackPanel.value
+  if (!trackPanel.value) { stopTrackPlayback(); clearTrackLayers() }
+}
+
 const stopA = watch(markers, () => { renderMarkers(); maybeFit() }, { deep: true })
 const stopB = watch(zones, () => { renderHome(); maybeFit() }, { deep: true })
 
@@ -600,6 +869,8 @@ function onWinResize() {
 onUnmounted(() => {
   stopA(); stopB()
   window.removeEventListener('resize', onWinResize)
+  stopTrackPlayback()
+  clearTrackLayers()
   if (myMarker) { try { myMarker.remove() } catch {} }
   if (homeMark) { try { homeMark.remove() } catch {} }
   personMarkMap.forEach((m) => { try { m.remove() } catch {} })
@@ -620,6 +891,8 @@ onMounted(async () => {
 onActivated(() => {
   if (configured.value && mapStatus.value === 'error') { retryMap(); return }
   try { map?.resize?.() } catch { /* 忽略 */ }
+  // 回到地图页同样直接刷新为最新实际位置（SPA 内切页不触发 visibilitychange，需在此补拉）
+  if (configured.value && mapStatus.value === 'ready') ensureLatestMarkers()
   // 从户型图返回：播放反向飞回（原型 diveBackToMap）
   maybePlayDiveBack()
 })
@@ -818,5 +1091,82 @@ function maybePlayDiveBack() {
   /* 高于全局舞台(58)与暗角(60)：俯冲后段世界压暗时，房子图标仍浮在最上层 */
   z-index: 65;
   overflow: hidden;
+}
+
+/* ========== 轨迹回放面板控件 ========== */
+.track-sel {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: rgb(var(--c-surface));
+  border: 1px solid rgb(var(--c-border));
+  color: rgb(var(--c-on-surface));
+  font-size: 12px;
+  font-family: var(--font-body);
+  max-width: 160px;
+}
+.track-sel:disabled { opacity: .6; }
+.track-ctl {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(var(--c-surface));
+  border: 1px solid rgb(var(--c-border));
+  color: rgb(var(--c-on-surface));
+  transition: background-color .15s ease, color .15s ease;
+}
+.track-ctl:hover { background: rgb(var(--c-primary) / .1); color: rgb(var(--c-primary)); }
+.track-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgb(var(--c-border));
+  outline: none;
+  cursor: pointer;
+}
+.track-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgb(var(--c-primary));
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / .3);
+  cursor: pointer;
+}
+.track-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgb(var(--c-primary));
+  border: 2px solid #fff;
+  cursor: pointer;
+}
+/* 时间戳标注点（地图 canvas 外，DOM 内容）：小胶囊，白字半透明底 */
+.track-tst {
+  background: rgb(var(--c-primary) / .85);
+  color: #fff;
+  font-size: 10px;
+  font-family: var(--font-body);
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 7px;
+  white-space: nowrap;
+  border: 1px solid #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / .3);
+}
+/* 无头像时的移动点兜底 */
+.track-move-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #6366f1;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 6px rgb(99 102 241 / .25);
 }
 </style>

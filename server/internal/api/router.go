@@ -181,6 +181,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 					})
 					r.Post("/automations", automation.Create)
 					r.Get("/history", agg.History)
+					r.Get("/history/track", agg.Track)
 					r.Get("/statistics", agg.Statistics)
 					r.Get("/statistics/sum", agg.SumStatistics)
 					r.Get("/logs", agg.Logs)

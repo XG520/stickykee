@@ -2,7 +2,7 @@
 // computeData(type, ctx)：ctx = { all, hasData, entity, now }
 //  - entity 由 CodeCard 按 card.entity_id 从实时实体流中查找
 //  - 与 templates.js 的占位符清单一一对应；缺失的占位符会原样保留
-import { attr, numVal, isOn, iconFor, domainGlyph, domainColorCls } from '@/utils/entities'
+import { attr, numVal, isOn, iconFor, domainGlyph, domainColorCls, personStateInfo } from '@/utils/entities'
 import { buildControls, renderControlsHtml } from '@/utils/entityControls'
 import api from '@/api'
 import { store, registryDevices, registryLoaded, entityStates, avatarForEntity } from '@/store'
@@ -396,11 +396,10 @@ function personAvatarHtml(main, custom) {
 }
 
 // 人员在家/离家角标（人员位置 / 人员信息卡共用）
+// 仅由实体 state 决定（与地图人员标记共用 personStateInfo），与地图位置展示逻辑完全解耦。
 function personHomeState(main) {
-  const s = String(main.state).toLowerCase()
-  const home = !['away', 'not_home', 'none'].includes(s)
-  const label = s === 'home' ? '在家' : (s === 'away' || s === 'not_home') ? '离家' : String(main.state)
-  return { home, label }
+  const st = personStateInfo(main.state)
+  return { home: st.home, away: st.away, label: st.label }
 }
 
 function personData(entities, hasData, ctx) {
@@ -412,9 +411,11 @@ function personData(entities, hasData, ctx) {
   const sub = list.find((e) => e !== main && e.domain !== 'geocoded_location') || geo || null
   const b = base(main, hasData, 'person')
   if (!main) return { ...b, avatarHtml: '', onCls: 'b-off', stateLabel: '—', detail: '—', subCls: ' is-hide', subGlyph: '', subValue: '' }
-  const home = !['away', 'not_home', 'none'].includes(String(main.state).toLowerCase())
   const s = String(main.state).toLowerCase()
-  const label = s === 'home' ? '在家' : (s === 'away' || s === 'not_home') ? '离家' : String(main.state)
+  // 状态仅由实体 state 决定（与地图人员标记共用 personStateInfo），与地图位置展示逻辑解耦
+  const st = personStateInfo(main.state)
+  const home = st.home
+  const label = st.label
   const custom = ctx?.card?.avatar
   const avatarHtml = personAvatarHtml(main, custom)
   let detail = '—'
@@ -452,7 +453,8 @@ function personData(entities, hasData, ctx) {
       subValue = String(sub.state)
     }
   }
-  return { ...b, avatarHtml, onCls: home ? 'b-on' : 'b-warn', stateLabel: label, detail, subCls, subGlyph, subValue }
+  // 在家→绿、离家→橙、未知→灰（中立），状态色同样只跟随实体 state
+  return { ...b, avatarHtml, onCls: home ? 'b-on' : (st.away ? 'b-warn' : 'b-off'), stateLabel: label, detail, subCls, subGlyph, subValue }
 }
 
 // ================= 人员信息卡（三槽位） =================
@@ -506,8 +508,8 @@ function personInfoData(ctx) {
       headStatusHtml: '<span class="pi-hs is-hide"></span>',
     }
   }
-  const { home, label } = personHomeState(main)
-  const badge = `<span class="h-badge ${home ? 'b-on' : 'b-warn'}">${escHtml(label)}</span>`
+  const { home, away, label } = personHomeState(main)
+  const badge = `<span class="h-badge ${home ? 'b-on' : (away ? 'b-warn' : 'b-off')}">${escHtml(label)}</span>`
   const items2 = list2.map(slotEntityHtml)
   const items3 = list3.map(slotEntityHtml)
   // head 跑马灯不带图标（空间紧张），只显示值

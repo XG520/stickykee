@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -126,6 +128,70 @@ func (h *Aggregate) History(w http.ResponseWriter, r *http.Request) {
 	}
 	active, _ := h.manager.ActiveID(r.Context())
 	WriteMeta(w, 200, hist, active)
+}
+
+// trackPoint 轨迹定位点：t 为毫秒时间戳，lat/lng 为 WGS-84 坐标（前端转 GCJ-02 渲染）。
+type trackPoint struct {
+	T   int64   `json:"t"`
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+}
+
+// Track GET /instances/{id}/history/track?entity=&start=&end=&max_points=
+// 提取指定人员/device_tracker 实体在时间范围内的历史定位点序列（服务端抽稀），
+// 供地图「移动轨迹回放」使用。大区间高频点先按 max_points 等间隔抽样，控制传输体积与前端渲染量。
+func (h *Aggregate) Track(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.rest(w, r)
+	if !ok {
+		return
+	}
+	entity := r.URL.Query().Get("entity")
+	if entity == "" {
+		WriteErr(w, 400, "bad_request", "entity required")
+		return
+	}
+	start := parseTime(r.URL.Query().Get("start"))
+	if start.IsZero() {
+		start = time.Now().Add(-24 * time.Hour)
+	}
+	end := parseTime(r.URL.Query().Get("end"))
+	if end.IsZero() {
+		end = time.Now()
+	}
+	maxPoints := 1500
+	if s := r.URL.Query().Get("max_points"); s != "" {
+		if n, err := strconv.Atoi(s); err == nil && n > 0 {
+			if n > 5000 {
+				n = 5000
+			}
+			if n < 10 {
+				n = 10
+			}
+			maxPoints = n
+		}
+	}
+	rst, _ := h.manager.Rest(r.Context(), id)
+	hist, err := rst.GetTrackHistory(r.Context(), entity, start, end)
+	if err != nil {
+		WriteErr(w, 502, "ha_unreachable", err.Error())
+		return
+	}
+	pts := extractTrackPoints(hist, entity)
+	sort.Slice(pts, func(i, j int) bool { return pts[i].T < pts[j].T })
+	pts = decimateTrackPoints(pts, maxPoints)
+	var from, to int64
+	if len(pts) > 0 {
+		from = pts[0].T
+		to = pts[len(pts)-1].T
+	}
+	active, _ := h.manager.ActiveID(r.Context())
+	WriteMeta(w, 200, map[string]any{
+		"entity_id": entity,
+		"from":      from,
+		"to":        to,
+		"count":     len(pts),
+		"points":    pts,
+	}, active)
 }
 
 // Statistics GET /instances/{id}/statistics?start=&end=
@@ -294,4 +360,84 @@ func filterBlockedHistory(raw []json.RawMessage, blocked map[string]struct{}) []
 		out = append(out, item)
 	}
 	return out
+}
+
+// extractTrackPoints 解析 HA /api/history/period 返回的「按实体分组」历史结构，
+// 提取带有效经纬度的定位点（按记录顺序）。HA 结构：[]分组[]记录{ entity_id, state, attributes, last_changed }。
+// 指定 entityID 时仅取该实体的记录；attributes 缺经纬度（如未上报 GPS 的状态）的记录被跳过。
+func extractTrackPoints(raw []json.RawMessage, entityID string) []trackPoint {
+	var pts []trackPoint
+	for _, groupRaw := range raw {
+		var records []struct {
+			EntityID    string         `json:"entity_id"`
+			State       string         `json:"state"`
+			Attributes  map[string]any `json:"attributes"`
+			LastChanged string         `json:"last_changed"`
+		}
+		if err := json.Unmarshal(groupRaw, &records); err != nil {
+			continue
+		}
+		for _, rec := range records {
+			if entityID != "" && rec.EntityID != entityID {
+				continue
+			}
+			lat, okLat := toFloat(rec.Attributes["latitude"])
+			lng, okLng := toFloat(rec.Attributes["longitude"])
+			if !okLat || !okLng {
+				continue
+			}
+			pts = append(pts, trackPoint{T: parseTimeMs(rec.LastChanged), Lat: lat, Lng: lng})
+		}
+	}
+	return pts
+}
+
+// decimateTrackPoints 对点序列按索引等间隔抽样，把长度压到 max（保留首尾点）。
+// n<=max 时原样拷贝返回；max<=0 返回空切片（保证 JSON 序列化为 [] 而非 null）。
+func decimateTrackPoints(pts []trackPoint, max int) []trackPoint {
+	n := len(pts)
+	if n == 0 || max <= 0 {
+		return []trackPoint{}
+	}
+	if n <= max {
+		out := make([]trackPoint, n)
+		copy(out, pts)
+		return out
+	}
+	out := make([]trackPoint, max)
+	out[0] = pts[0]
+	out[max-1] = pts[n-1]
+	for i := 1; i < max-1; i++ {
+		idx := int(math.Round(float64(i) * float64(n-1) / float64(max-1)))
+		out[i] = pts[idx]
+	}
+	return out
+}
+
+// toFloat 把 JSON 解码出的任意数值（float64/int/string）归一为 float64。
+func toFloat(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case int:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case string:
+		if f, err := strconv.ParseFloat(x, 64); err == nil {
+			return f, true
+		}
+	}
+	return 0, false
+}
+
+// parseTimeMs 把 HA 的 last_changed（RFC3339）解析为毫秒时间戳；解析失败返回 0。
+func parseTimeMs(s string) int64 {
+	if s == "" {
+		return 0
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UnixMilli()
+	}
+	return 0
 }

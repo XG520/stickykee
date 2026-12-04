@@ -453,10 +453,12 @@
         </div>
       </div>
     </Transition>
-    <!-- 图片灯箱预览 -->
+    <!-- 图片灯箱预览：点击任意处，或下滑手势（跟手位移+背景淡出，超阈值松手）返回聊天 -->
     <Transition name="im-fade">
-      <div v-if="lightbox" class="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-6 sm:p-10 cursor-zoom-out" @click="lightbox = ''">
-        <img :src="lightbox" alt="预览" class="max-w-full max-h-full object-contain rounded-lg shadow-2xl">
+      <div v-if="lightbox" class="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-6 sm:p-10 cursor-zoom-out touch-none select-none"
+        :style="lbStyle"
+        @click="lbClick" @pointerdown="lbDown" @pointermove="lbMove" @pointerup="lbUp" @pointercancel="lbUp">
+        <img :src="lightbox" alt="预览" draggable="false" class="max-w-full max-h-full object-contain rounded-lg shadow-2xl">
       </div>
     </Transition>
   </Teleport>
@@ -659,6 +661,44 @@ const debrief = ref('')
 // 图片消息 / 分页 / 撤回
 const imgInput = ref(null)
 const lightbox = ref('')
+// 灯箱手势返回：下滑跟手位移，超过阈值松手返回聊天，否则回弹；
+// 鼠标（桌面）不参与拖动，点击任意处仍可直接返回
+const lbDy = ref(0)
+const lbActive = ref(false)
+let lbStartY = 0
+let lbMoved = false
+const LB_CLOSE = 96 // 松手返回阈值（px）
+const lbStyle = computed(() => {
+  const dy = lbDy.value
+  const s = { transition: lbActive.value ? 'none' : 'transform .22s cubic-bezier(.22,.61,.36,1), opacity .22s ease' }
+  if (dy > 0) {
+    s.transform = `translateY(${dy}px) scale(${Math.max(0.88, 1 - dy / 1400)})`
+    s.opacity = String(Math.max(0.15, 1 - dy / 380))
+  }
+  return s
+})
+function lbDown(e) {
+  if (e.pointerType === 'mouse') return
+  lbActive.value = true
+  lbMoved = false
+  lbStartY = e.clientY
+}
+function lbMove(e) {
+  if (!lbActive.value) return
+  const dy = e.clientY - lbStartY
+  if (Math.abs(dy) > 10) lbMoved = true
+  lbDy.value = Math.max(0, dy) // 仅下滑生效，上滑保持原位
+}
+function lbUp() {
+  if (!lbActive.value) return
+  lbActive.value = false
+  if (lbDy.value > LB_CLOSE) lightbox = '' // 松手返回聊天
+  else lbDy.value = 0 // 回弹
+}
+function lbClick() {
+  if (lbMoved) { lbMoved = false; return } // 拖动结束后的 click 事件不触发关闭
+  lightbox = ''
+}
 const hasMore = ref(false)
 const loadingOlder = ref(false)
 const PAGE = 50
@@ -1337,7 +1377,7 @@ async function onPickImage(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file || !activeUser.value) return
-  if (file.size > 8 * 1024 * 1024) { toast('图片不能超过 8MB', true); return }
+  // 图片不再限制大小（服务端同步放开；语音仍保留 8MB 限制）
   const form = new FormData()
   form.append('file', file)
   busy.value = true
