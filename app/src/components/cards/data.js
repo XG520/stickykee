@@ -405,8 +405,10 @@ function personData(entities, hasData, ctx) {
   const b = base(main, hasData, 'person')
   if (!main) return { ...b, avatarHtml: '', onCls: 'b-off', stateLabel: '—', detail: '—', subCls: ' is-hide', subGlyph: '', subValue: '' }
   const s = String(main.state).toLowerCase()
-  // 状态只透传 HA 实体的原始 state：卡片不做任何「在家/离家」推导，判定完全交给 HA。
-  const label = String(main.state || '—')
+  // 状态只透传 HA 实体的原始 state（判定完全交给 HA），仅做英文状态码 → 中文展示映射：
+  // home/not_home 等人员跟踪状态对用户无意义，统一显示「在家/离家」。
+  const stateMap = { home: '在家', not_home: '离家', unavailable: '不可用', unknown: '未知' }
+  const label = stateMap[s] || String(main.state || '—')
   // onCls 同样不做业务推导：实体可用即视为正常（绿），仅 unavailable/unknown 置灰。
   const onCls = (s === 'unavailable' || s === 'unknown' || s === '') ? 'b-off' : 'b-on'
   const custom = ctx?.card?.avatar

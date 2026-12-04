@@ -75,10 +75,12 @@ const name = computed(() => entity.value?.friendly_name || props.entityId)
 
 // 状态只透传 HA 实体的原始 state，不做「在家/离家」推导；判定完全交给 HA。
 // 仅区分「在线/不可用」，不按 state 值上绿/橙。
+// home/not_home 等英文状态码对用户不友好，统一映射为中文展示。
 const rawState = computed(() => String(entity.value?.state || ''))
 const stLow = computed(() => rawState.value.toLowerCase())
 const isOffline = computed(() => stLow.value === 'unavailable' || stLow.value === 'unknown' || stLow.value === '')
-const stateLabel = computed(() => rawState.value || '—')
+const stateMap = { home: '在家', not_home: '离家', unavailable: '不可用', unknown: '未知' }
+const stateLabel = computed(() => stateMap[stLow.value] || rawState.value || '—')
 const stateBadgeCls = computed(() =>
   isOffline.value ? 'bg-faint/50 text-muted' : 'bg-faint text-on-background')
 const stateBorderCls = computed(() =>
