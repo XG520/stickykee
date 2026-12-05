@@ -16,13 +16,13 @@
   bottom: 0;
   z-index: 20;
   margin: 12px -4px 0;
-  padding: 10px 4px calc(10px + var(--sai-bottom));
+  padding: 10px 4px calc(10px + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(to top, rgb(var(--c-background)) 62%, rgb(var(--c-background) / 0));
 }
 /* 手机端有全局底部 Tab 栏（64px + 安全区），操作条抬到其上方，避免被遮挡 */
 @media (max-width: 767px) {
   .hc-actionbar {
-    bottom: calc(64px + var(--sai-bottom));
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
     padding-bottom: 10px;
   }
 }

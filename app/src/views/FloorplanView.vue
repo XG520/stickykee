@@ -1135,7 +1135,7 @@ import { isApk } from '@/utils/serverConfig'
 import { orientation } from '@/utils/orientation'
 import { DIVE_CONFIG, EASE_OUT_CUBIC_CSS } from '@/utils/diveTimeline'
 import api from '@/api'
-import { store, ui, entityStates, entityList, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
+import { store, entityStates, entityList, registryDevices, loadRegistry, openDeviceDrawer, requestEntityRefresh } from '@/store'
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { isOn, iconFor, domainGlyph, attr, numVal } from '@/utils/entities'
 import { parseDoc, defaultFloor, placementFromDevice, clamp, uid, snapWallPts, furnitureFromCatalog, OPENING_STYLES, openingSpec, LIGHT_TYPE_PRESETS, TEXTURE_PRESETS, FLOOR_TEXTURE_PRESETS, WALL_TEXTURE_PRESETS, ANIMATION_PRESETS, exportFloorplanDoc, exportFloorplanSelection, parseFloorplanImport, importFloorplanSelection } from '@/utils/floorplanDoc'
@@ -1184,14 +1184,7 @@ function syncDisplayHeight() {
   const el = pageRoot.value
   if (!el) return
   const top = Math.max(0, el.getBoundingClientRect().top)
-  // APK：底部 Tab 栏是 fixed 浮层，整页高度必须让出它的实际高度，
-  // 否则查看态底部（设备胶囊条/图例）会被底栏盖住，且页面可多滚一段
-  let bottomInset = 0
-  if (isApk) {
-    const bar = document.querySelector('[data-hc-tabbar="bottom"]')
-    if (bar) bottomInset = bar.getBoundingClientRect().height
-  }
-  displayHeight.value = Math.max(240, Math.round(window.innerHeight - top - bottomInset))
+  displayHeight.value = Math.max(240, Math.round(window.innerHeight - top))
 }
 // 出血配套：抵消外包主区域的上下内边距，避免出现整页滚动条（横向 100vw 出血会吃掉滚动条宽度）
 const bleedClass = computed(() => {
@@ -1281,11 +1274,6 @@ function toggleEdit() {
 }
 // 查看 ⇄ 编辑切换：布局类与负边距变化后重新计算整页高度
 watch(editMode, async () => {
-  await nextTick()
-  syncDisplayHeight()
-})
-// 全屏切换会收起 / 恢复底部 Tab：可用高度随之变化，重新计算避免底部内容被挡
-watch(() => ui.immersive, async () => {
   await nextTick()
   syncDisplayHeight()
 })
