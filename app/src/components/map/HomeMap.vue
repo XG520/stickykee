@@ -204,7 +204,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
-import { store, startDive, endDive, diveActive, diveFrom, setDiveOverlay, setDiveStage, deviceAssoc, refreshEntities } from '@/store'
+import { store, startDive, endDive, diveActive, diveFrom, setDiveOverlay, setDiveStage, deviceAssoc, refreshEntities, requestEntityRefresh } from '@/store'
 import { DIVE_CONFIG, forwardFrame, backwardFrame, progressOf, cameraTransform, iconTransform } from '@/utils/diveTimeline'
 import { loadAMap } from '@/utils/amap'
 import { getPrefs } from '@/utils/prefs'
@@ -447,6 +447,11 @@ async function refreshLocation() {
     // selfMarker（usePersonMarkers）会经 watcher 自动更新为带头像的「本机」标记，
     // 不再像过去那样另画一个脱离实体的临时蓝点（点一次就多一个点）。
     await refreshEntities(store.activeID).catch(() => {})
+    // webhook 是 HA 异步处理：POST 返回 200 时 device_tracker 可能还没写入新坐标，
+    // 即时重拉常拿到「更新前」的旧值。主通道是 WS 增量（HA 处理后 ~60ms 到达），
+    // 但若本机 WS 恰处半开态（收不到增量），标记就会一直停在旧位置——
+    // 这里再补一次延迟重拉兜底（requestEntityRefresh 自带合并，不会重复请求）。
+    requestEntityRefresh(1500)
     updateMyMarker(res.lat, res.lng, res.name || '当前设备')
     statusOk.value = true
     statusText.value = res.address ? `${res.name} 位置已同步：${res.address}` : `${res.name} 位置已同步`

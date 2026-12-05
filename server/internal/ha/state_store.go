@@ -12,6 +12,7 @@ type StateStore struct {
 	entities map[string]model.EntityState
 	notifs   map[string]model.EntityState // 合成的 persistent_notification 实体（见 SetNotifications）
 	onChange func(entityID string)
+	onRemove func(ids []string) // 全量同步时发现已被 HA 删除的实体（增量帧无法表达删除）
 }
 
 // NewStateStore 构造缓存。
@@ -26,6 +27,15 @@ func NewStateStore() *StateStore {
 func (s *StateStore) SetOnChange(fn func(string)) {
 	s.mu.Lock()
 	s.onChange = fn
+	s.mu.Unlock()
+}
+
+// SetOnRemove 设置「实体已从 HA 消失」回调（全量同步比对得出）。
+// 只靠 state_changed 增量无法感知删除/改名：旧实体会永远滞留在缓存与前端，
+// 表现为状态长期过时。回调同样不得阻塞 HA 读取循环。
+func (s *StateStore) SetOnRemove(fn func([]string)) {
+	s.mu.Lock()
+	s.onRemove = fn
 	s.mu.Unlock()
 }
 
@@ -49,13 +59,24 @@ func (s *StateStore) Replace(all []model.EntityState) {
 	for id, e := range s.notifs {
 		next[id] = e
 	}
+	// 旧快照里存在、新快照里消失的实体：HA 侧已删除/改名，需显式通知前端摘除。
+	removed := make([]string, 0)
+	for id := range old {
+		if _, ok := next[id]; !ok {
+			removed = append(removed, id)
+		}
+	}
 	s.entities = next
 	fn := s.onChange
+	rmFn := s.onRemove
 	s.mu.Unlock()
 	if fn != nil {
 		for _, id := range changed {
 			fn(id)
 		}
+	}
+	if rmFn != nil && len(removed) > 0 {
+		rmFn(removed)
 	}
 }
 

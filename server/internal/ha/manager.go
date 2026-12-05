@@ -201,6 +201,13 @@ func (m *Manager) Live(ctx context.Context, id int64) (*StateStore, error) {
 		store.SetOnChange(func(entityID string) {
 			m.pushEntityToLive(kk, entityID)
 		})
+		// 全量同步（get_states）发现实体已从 HA 消失时，把删除 id 一并推给前端摘除，
+		// 否则被删除/改名的实体会永远滞留在客户端缓存里（表现为状态过时）。
+		store.SetOnRemove(func(ids []string) {
+			if b := m.batcherFor(kk); b != nil {
+				b.addRemoved(ids)
+			}
+		})
 		m.seedRT[key] = true
 	}
 	go rt.Start(ctxLive)
@@ -266,13 +273,14 @@ func (m *Manager) batcherFor(key connKey) *liveBatcher {
 	}
 	b = newLiveBatcher()
 	m.batchers[key] = b
-	go b.run(func(ids []string) { m.flushEntities(key, ids) })
+	go b.run(func(ids []string, removed []string) { m.flushEntities(key, ids, removed) })
 	return b
 }
 
 // flushEntities 把一批实体合并成一条消息广播（同实体只发最后值），并带自增序号。
+// removed 为已从 HA 删除的实体 id，前端据此从本地缓存摘除。
 // 由合并器的单个 goroutine 串行调用，所以序号顺序与广播顺序一致。
-func (m *Manager) flushEntities(key connKey, ids []string) {
+func (m *Manager) flushEntities(key connKey, ids []string, removed []string) {
 	m.mu.RLock()
 	rt := m.runtimes[key]
 	b := m.batchers[key]
@@ -281,7 +289,7 @@ func (m *Manager) flushEntities(key connKey, ids []string) {
 		return
 	}
 	states := rt.store.GetMany(ids)
-	if len(states) == 0 {
+	if len(states) == 0 && len(removed) == 0 {
 		return
 	}
 	displays := make([]model.DisplayEntity, 0, len(states))
@@ -289,9 +297,10 @@ func (m *Manager) flushEntities(key connKey, ids []string) {
 		displays = append(displays, model.ParseDisplay(s))
 	}
 	payload, err := json.Marshal(map[string]any{
-		"type": "state",
-		"seq":  b.nextSeq(),
-		"data": displays,
+		"type":    "state",
+		"seq":     b.nextSeq(),
+		"data":    displays,
+		"removed": removed,
 	})
 	if err != nil {
 		return
@@ -392,6 +401,44 @@ func (m *Manager) Snapshot(ctx context.Context, id int64) ([]model.EntityState, 
 		return nil, err
 	}
 	return store.Snapshot(), nil
+}
+
+// SnapshotInfo 返回快照及「后端到 HA 的实时链路是否健康」。
+// 快照可能非空但已过时：HA WS 假死/认证失效时 StateStore 会冻结在最后一次同步的值上，
+// 此时调用方（REST /entities、WS 首帧）必须知道这个快照不可全信，改用 REST 权威拉取。
+func (m *Manager) SnapshotInfo(ctx context.Context, id int64) ([]model.EntityState, bool, error) {
+	store, err := m.Live(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	key, _, err := m.resolveKey(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	m.mu.RLock()
+	rt := m.runtimes[key]
+	m.mu.RUnlock()
+	healthy := rt != nil && rt.rt.Healthy(readStale)
+	return store.Snapshot(), healthy, nil
+}
+
+// ReplaceSnapshot 用 REST 权威全量回灌实时缓存（链路不健康时的自愈路径）。
+// 回灌会经 onChange/onRemove 把差异推给在线端，等价于一次「重新同步」。
+func (m *Manager) ReplaceSnapshot(ctx context.Context, id int64, states []model.EntityState) {
+	store, err := m.Live(ctx, id)
+	if err != nil || store == nil {
+		return
+	}
+	store.Replace(states)
+}
+
+// LiveHealthy 判定某用户在该实例上的 HA 实时链路是否健康。
+func (m *Manager) LiveHealthy(ctx context.Context, id int64) bool {
+	_, healthy, err := m.SnapshotInfo(ctx, id)
+	if err != nil {
+		return false
+	}
+	return healthy
 }
 
 // CallCommand 对某用户的 HA WS 连接发送一条命令并返回原始 JSON 结果。

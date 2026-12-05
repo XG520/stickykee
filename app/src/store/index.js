@@ -390,8 +390,17 @@ export async function authLogout() {
   stopHeartbeat()
   if (ws) { try { ws.close() } catch {} }
   ws = null
+  // 原生通道（APK）同样必须显式停止：它不经 ws 变量，不关会继续以上一位用户身份收推送。
+  clearNativeFallbackTimer()
+  clearFirstDataGuard()
+  if (nativeWsActive && typeof window !== 'undefined' && window.StickyKeeNative?.stopNativeWs) {
+    try { window.StickyKeeNative.stopNativeWs() } catch { /* 忽略 */ }
+  }
+  nativeWsActive = false
+  nativeWsOpened = false
   // 清掉实体缓存与本地快照/布局缓存：下一个登录用户不该看到上一位用户的数据
   snapSeen = false
+  authoritativeApplied = false
   lastSeq = 0
   hydrated = false
   cachedActiveID = 0
@@ -487,8 +496,16 @@ const APPLY_CHUNK = 300
 let applyQueue = []        // [{ list, opts, resolve }]：FIFO，保证先后顺序
 let applyDraining = false
 
+// 是否已写入过「权威全量」（WS 首帧快照 / REST 全量）。
+// 用于杜绝以下竞态（启动后实体永远停在旧状态的根因）：
+//   IndexedDB 缓存读取比 WS 握手慢 → 权威快照先写入 → 缓存后到把旧值 Object.assign 回去，
+//   而之后只有零星增量帧，没再变的实体就长期显示旧值，直到下次重启或操作兜底刷新。
+// 一旦 authoritativeApplied 为 true，缓存回填直接放弃。
+let authoritativeApplied = false
+
 // 把一批实体状态写入缓存并触发订阅。
 // opts.replace：本批为权威全量（WS 首帧快照），未出现的实体视为已删除，一并清掉。
+// opts.fillOnly：只补空缺实体，已存在的实体不覆盖（本地缓存回填专用）。
 // 返回 Promise：分片执行时在全部写入完成后 resolve（调用方需要「写完后」再动作时 await）。
 function applyStates(list, opts = {}) {
   if (!Array.isArray(list)) return Promise.resolve()
@@ -507,7 +524,7 @@ function applyStates(list, opts = {}) {
       const last = i === parts.length - 1
       applyQueue.push({
         list: part,
-        opts: last ? { replace: !!opts.replace, keep } : {},
+        opts: last ? { replace: !!opts.replace, keep, fillOnly: !!opts.fillOnly } : { fillOnly: !!opts.fillOnly },
         resolve: last ? resolve : null,
       })
     })
@@ -557,11 +574,15 @@ function applyChunk(list, opts = {}) {
     // 也避免实体列表因值变化而整体重建。原地更新还比整体替换更安全——
     // 增量帧若缺字段，原有字段不会被抹掉。
     const prev = entityStates[raw.entity_id]
-    if (prev) Object.assign(prev, raw)
-    else { entityStates[raw.entity_id] = raw; membershipChanged = true }
+    if (prev) {
+      // 缓存回填：只补空缺。已有实体可能来自更新的权威快照，绝不能用旧缓存覆盖。
+      if (opts.fillOnly) continue
+      Object.assign(prev, raw)
+    } else { entityStates[raw.entity_id] = raw; membershipChanged = true }
     changed.add(raw.entity_id)
   }
   if (opts.replace) {
+    authoritativeApplied = true
     const keep = opts.keep || idSet(list)
     for (const id of Object.keys(entityStates)) {
       if (!keep.has(id)) { delete entityStates[id]; changed.add(id); membershipChanged = true }
@@ -572,6 +593,24 @@ function applyChunk(list, opts = {}) {
   // 基准：单片写入的代价与其规模（优化前后可直接对比）
   count('state:entities', list.length)
   record('state:apply', performance.now() - t0)
+}
+
+// 删除服务端明确告知已不存在的实体（HA 侧删除/改名）。
+// 只靠增量帧无法感知删除：旧实体永远留在缓存里，表现为「状态过时」。
+function applyRemoved(ids) {
+  if (!Array.isArray(ids) || !ids.length) return
+  const changed = new Set()
+  let membershipChanged = false
+  for (const id of ids) {
+    if (entityStates[id]) {
+      delete entityStates[id]
+      changed.add(id)
+      membershipChanged = true
+    }
+  }
+  if (!membershipChanged) return
+  entityList.value = Object.values(entityStates)
+  watchers.forEach((fn) => { try { fn(changed) } catch {} })
 }
 
 // ---- 首屏加速：本地快照回填 + 节流落盘 ----
@@ -588,8 +627,12 @@ export async function hydrateFromCache() {
     const cached = await loadSnapshot()
     if (!cached) return false
     cachedActiveID = cached.activeID || 0
+    // 竞态防护：IndexedDB 读取可能比 WS 握手慢，权威快照先到时缓存后到。
+    // 此时必须直接放弃缓存（否则旧值覆盖新值，界面长期停在过时状态）；
+    // 未到达时也用 fillOnly 只补空缺，绝不覆盖任何已有实体。
+    if (authoritativeApplied) return false
     // 等分片写完再打点：这个打点标识「缓存已可上屏」，要反映真实完成时刻
-    await applyStates(cached.list)
+    await applyStates(cached.list, { fillOnly: true })
     mark('boot:cacheApplied')
     measure('boot:cacheApplied', 'boot:js')
     return true
@@ -639,6 +682,26 @@ let retry = 1
 // 原生 WS 通道标记：APK 环境下 connectWS 走原生 OkHttp（后台不冻结），此时 JS 不再建 WebSocket。
 // 原生收到的帧经 window.__nativeWsFrame 注入，复用 handleWsMessage 分发。
 let nativeWsActive = false
+let nativeWsOpened = false    // 原生通道是否已 open（用于超时回退 JS WebSocket）
+let nativeFallbackTimer = null
+let firstDataTimer = null     // 连接后等待首个权威快照的兜底定时器
+
+// 启动/重连后若长时间收不到任何 state 帧，说明实时通道没真正工作
+// （原生 WS 静默失败、代理拦截 WS、服务端降级等），用一次 REST 权威全量兜底，
+// 保证「应用启动后立即展示最新状态」不依赖实时链路是否健康。
+function armFirstDataGuard() {
+  clearFirstDataGuard()
+  firstDataTimer = setTimeout(() => {
+    firstDataTimer = null
+    refreshEntities(store.activeID)
+  }, 10000)
+}
+function clearFirstDataGuard() {
+  if (firstDataTimer) { clearTimeout(firstDataTimer); firstDataTimer = null }
+}
+function clearNativeFallbackTimer() {
+  if (nativeFallbackTimer) { clearTimeout(nativeFallbackTimer); nativeFallbackTimer = null }
+}
 
 // 语音通话二进制上行：voice.js 经此把 Opus 帧写进与信令同一条 WS 连接（8080 中继）。
 export function wsSendBinary(bytes) {
@@ -669,6 +732,7 @@ function handleWsMessage(text) {
   count('ws:msg')
   if (m.type === 'pong') return
   if (m.type === 'state') {
+    clearFirstDataGuard()
     const list = m.data || []
     count('ws:entities', list.length)
     const first = !snapSeen
@@ -679,6 +743,10 @@ function handleWsMessage(text) {
       autoReportOnce()
     }
     applyStates(list, { replace: first }).then(() => persistSoon(first))
+    // 服务端明确告知已删除的实体：从缓存摘除（否则改动名/删除的实体会永远残留旧值）。
+    if (Array.isArray(m.removed) && m.removed.length) applyRemoved(m.removed)
+    // 服务端标记快照可能过时（后端到 HA 的实时链路异常）：立即用 REST 权威全量纠正。
+    if (m.stale) refreshEntities(store.activeID)
     if (typeof m.seq === 'number') {
       if (lastSeq > 0 && m.seq > lastSeq + 1) {
         count('ws:gaps')
@@ -797,7 +865,9 @@ function connectWS() {
   // 待执行的退避重连定时器必须一并清掉：否则它到点会再建一条连接，
   // 与本次新建的连接并存（重复收推送、心跳被旧回调停掉）。
   if (wsTimer) { clearTimeout(wsTimer); wsTimer = null }
+  clearNativeFallbackTimer()
   lastSeq = 0 // 新连接会收到带 seq 的全量快照，水位从头开始
+  snapSeen = false // 每次连接的首帧都是服务端权威全量：必须按 replace 应用（可清掉已删实体）
   mark('ws:connect')
 
   // ---- 原生 WS 通道（APK）：连接跑在原生 OkHttp 线程池，不受 WebView 冻结影响 ----
@@ -807,14 +877,37 @@ function connectWS() {
   const native = window.StickyKeeNative
   if (native && typeof native.startNativeWs === 'function') {
     nativeWsActive = true
+    nativeWsOpened = false
     backendOnline.value = true // 原生连接开着就算在线（首帧 state 到达后会刷新实体）
     mark('ws:open')
     measure('boot:wsOpen', 'boot:js')
-    try { native.startNativeWs(wsUrl(store.activeID, getDeviceId())) } catch { /* 回退 JS */ }
+    try {
+      native.startNativeWs(wsUrl(store.activeID, getDeviceId()))
+    } catch {
+      // 原生桥调用失败（旧版本 APK / 桥未注入）：立即回退 JS WebSocket，不留在无连接状态。
+      nativeWsActive = false
+      startJsWebSocket()
+      return
+    }
+    armFirstDataGuard()
+    // 原生通道 10s 内没收到 open 事件：视为原生连接异常（证书/代理/权限等），
+    // 回退 JS WebSocket（前台时完全可用），避免界面永远停在本地缓存。
+    nativeFallbackTimer = setTimeout(() => {
+      nativeFallbackTimer = null
+      if (nativeWsOpened || !store.ready || store.activeID <= 0) return
+      nativeWsActive = false
+      try { native.stopNativeWs() } catch { /* 忽略 */ }
+      startJsWebSocket()
+    }, 10000)
     return
   }
   nativeWsActive = false
+  startJsWebSocket()
+}
 
+// 建立 JS WebSocket（浏览器 / APK 原生通道回退共用）。
+function startJsWebSocket() {
+  nativeWsActive = false
   // 用局部变量持有本次连接：旧连接的 onclose/onerror 是异步回调，
   // 可能晚于新连接建立才触发，只能凭身份判断，不能直接操作全局 ws。
   const sock = new WebSocket(wsUrl(store.activeID, getDeviceId()))
@@ -827,6 +920,7 @@ function connectWS() {
     mark('ws:open')
     measure('boot:wsOpen', 'boot:js')
     startHeartbeat()
+    armFirstDataGuard()
   }
   sock.onmessage = (ev) => {
     if (ws !== sock) return // 已被新连接取代的旧连接：丢弃其残留消息
@@ -842,6 +936,7 @@ function connectWS() {
     // 否则会把新连接置空、停掉其心跳，并额外再排一次重连（连接数翻倍）。
     if (ws !== sock) return
     stopHeartbeat()
+    clearFirstDataGuard()
     ws = null
     // 指数退避重连（2s→4s→…→20s 封顶）
     const delay = Math.min(2 * retry, 20) * 1000
@@ -873,6 +968,7 @@ if (typeof document !== 'undefined') {
       foregroundRefreshTimer = null
       refreshEntities(store.activeID)
     }, 300)
+    if (nativeWsActive) return // 原生通道由 OkHttp 自维护（ping+自动重连），前台只做上面的 REST 权威刷新
     if (ws && ws.readyState === WebSocket.OPEN) {
       probeLivenessThen()
       return
@@ -929,10 +1025,16 @@ if (typeof window !== 'undefined') {
   // 但回退一次 REST 全量保证实体最新。
   if (!window.__nativeWsEvent) {
     window.__nativeWsEvent = function (type) {
+      // 已回退 JS WebSocket 时，原生通道迟到的 open/close 事件必须忽略：
+      // 否则 close 会把在线的 JS 通道误标离线、open 会重复武装兜底定时器。
+      if (!nativeWsActive) return
       if (type === 'open') {
+        nativeWsOpened = true
+        clearNativeFallbackTimer()
         backendOnline.value = true
         retry = 1
         mark('ws:open')
+        armFirstDataGuard()
       } else if (type === 'close') {
         backendOnline.value = false
       }

@@ -155,10 +155,23 @@ func (h *Entities) financeBlocked(r *http.Request, id int64, entityID string) bo
 	return !FinanceEntityVisible(r.Context(), h.userPrefs, entityID)
 }
 
-// snapshotStates 优先返回实例的实时快照缓存；缓存为空（尚未同步）时回退 REST 直连。
+// snapshotStates 返回实体状态：优先用实时快照缓存（由 HA WS 维护），
+// 但缓存必须同时满足「非空 + 后端到 HA 的实时链路健康」才可作为权威数据。
+// 链路假死/认证失效时快照会冻结在旧值（客户端表现为「启动后状态永远是旧的」），
+// 此时改用 REST 直连权威拉取，并回灌缓存实现自愈；REST 也失败才退回旧缓存。
 func (h *Entities) snapshotStates(r *http.Request, id int64, rst *client.Rest) ([]model.EntityState, error) {
-	if snap, err := h.manager.Snapshot(r.Context(), id); err == nil && len(snap) > 0 {
+	snap, healthy, err := h.manager.SnapshotInfo(r.Context(), id)
+	if err == nil && len(snap) > 0 && healthy {
 		return snap, nil
 	}
-	return rst.GetStates(r.Context())
+	fresh, ferr := rst.GetStates(r.Context())
+	if ferr == nil {
+		h.manager.ReplaceSnapshot(r.Context(), id, fresh)
+		return fresh, nil
+	}
+	// REST 也失败：有旧缓存先给出（页面可用优先），否则如实报错。
+	if len(snap) > 0 {
+		return snap, nil
+	}
+	return nil, ferr
 }

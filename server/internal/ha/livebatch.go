@@ -16,13 +16,18 @@ const liveBatchInterval = 60 * time.Millisecond
 type liveBatcher struct {
 	mu      sync.Mutex
 	pending map[string]struct{} // 待发实体 id 集合（天然去重，只发最后值）
+	removed map[string]struct{} // 已从 HA 删除的实体 id：随下一批一起下发给前端摘除
 	seq     uint64              // 自增序号：客户端据此判断是否漏帧
 	done    chan struct{}
 	once    sync.Once
 }
 
 func newLiveBatcher() *liveBatcher {
-	return &liveBatcher{pending: make(map[string]struct{}), done: make(chan struct{})}
+	return &liveBatcher{
+		pending: make(map[string]struct{}),
+		removed: make(map[string]struct{}),
+		done:    make(chan struct{}),
+	}
 }
 
 // add 记录一个待发实体。只加锁写 map，不阻塞、不分配大对象，可在 HA 读取循环里直接调用。
@@ -32,19 +37,37 @@ func (b *liveBatcher) add(entityID string) {
 	b.mu.Unlock()
 }
 
+// addRemoved 记录一批已删除实体（全量同步比对得出）。
+func (b *liveBatcher) addRemoved(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	b.mu.Lock()
+	for _, id := range ids {
+		b.removed[id] = struct{}{}
+	}
+	b.mu.Unlock()
+}
+
 // drain 取出并清空待发集合；无待发时返回 nil。
-func (b *liveBatcher) drain() []string {
+func (b *liveBatcher) drain() (ids []string, removed []string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.pending) == 0 {
-		return nil
+	if len(b.pending) > 0 {
+		ids = make([]string, 0, len(b.pending))
+		for id := range b.pending {
+			ids = append(ids, id)
+		}
+		b.pending = make(map[string]struct{}, len(ids))
 	}
-	ids := make([]string, 0, len(b.pending))
-	for id := range b.pending {
-		ids = append(ids, id)
+	if len(b.removed) > 0 {
+		removed = make([]string, 0, len(b.removed))
+		for id := range b.removed {
+			removed = append(removed, id)
+		}
+		b.removed = make(map[string]struct{}, len(removed))
 	}
-	b.pending = make(map[string]struct{}, len(ids))
-	return ids
+	return ids, removed
 }
 
 // nextSeq 递增并返回本次推送的序号。
@@ -66,7 +89,7 @@ func (b *liveBatcher) stop() { b.once.Do(func() { close(b.done) }) }
 
 // run 周期性把累积的实体合并成一批交给 flush；flush 由单 goroutine 串行执行，
 // 因此序号与广播顺序严格一致。
-func (b *liveBatcher) run(flush func(ids []string)) {
+func (b *liveBatcher) run(flush func(ids []string, removed []string)) {
 	t := time.NewTicker(liveBatchInterval)
 	defer t.Stop()
 	for {
@@ -74,8 +97,9 @@ func (b *liveBatcher) run(flush func(ids []string)) {
 		case <-b.done:
 			return
 		case <-t.C:
-			if ids := b.drain(); len(ids) > 0 {
-				flush(ids)
+			ids, removed := b.drain()
+			if len(ids) > 0 || len(removed) > 0 {
+				flush(ids, removed)
 			}
 		}
 	}

@@ -37,6 +37,11 @@ type Realtime struct {
 	log     *slog.Logger
 	writeMu sync.Mutex // gorilla 要求写串行化；命令写与心跳 ping 共用同一连接
 
+	// lastMsgAt 最后一次收到 HA 任意消息（含 pong）的毫秒时间戳。
+	// 用于判定「后端→HA 实时链路是否健康」：链路假死（半开/认证失效）时
+	// StateStore 里的快照会一直冻在旧值，必须让 REST 权威拉取来兜底。
+	lastMsgAt atomic.Int64
+
 	cmdMu     sync.Mutex
 	onCommand CommandHandler // Browser_mod 风格命令回调（由 Manager 注入，路由到前端）
 	onNotify  NotifyHandler  // mobile_app 通知回调（由 Manager 注入，按 webhook_id 路由到 APK）
@@ -155,6 +160,8 @@ func (r *Realtime) run(ctx context.Context) error {
 	if authRes.Type != "auth_ok" {
 		return errors.New("ha auth failed")
 	}
+	// 握手成功即视为链路已活（首次 pong 前 Healthy 也应为 true）。
+	r.lastMsgAt.Store(time.Now().UnixMilli())
 
 	// 启动独立读取 goroutine：负责读取并路由所有入站消息（命令响应按 id 投递、
 	// 状态事件写入快照）。必须先于任何需要响应的命令启动，否则命令会因无人读取而死等。
@@ -173,6 +180,8 @@ func (r *Realtime) run(ctx context.Context) error {
 				}
 				return
 			}
+			// 任何入站消息（含 pong、事件、命令响应）都证明链路活着。
+			r.lastMsgAt.Store(time.Now().UnixMilli())
 			if msg.ID != 0 && msg.Type == "result" {
 				r.resolve(msg)
 			} else if msg.Type == "event" {
@@ -262,6 +271,17 @@ func (r *Realtime) run(ctx context.Context) error {
 	case <-readerDone:
 		return errors.New("ha reader stopped")
 	}
+}
+
+// Healthy 判定后端到 HA 的实时链路是否健康：最近 within 时间内收到过任何消息
+// （含 HA 每 25s 应答一次的 pong）。链路假死/认证失效时为 false——
+// 此时 StateStore 里的快照会冻结在旧值，调用方必须改用 REST 权威拉取兜底。
+func (r *Realtime) Healthy(within time.Duration) bool {
+	t := r.lastMsgAt.Load()
+	if t <= 0 {
+		return false
+	}
+	return time.Since(time.UnixMilli(t)) < within
 }
 
 // keepAlive 周期性发送 ping 保活；连接关闭时退出。

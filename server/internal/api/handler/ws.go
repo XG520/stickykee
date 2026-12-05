@@ -146,9 +146,17 @@ func (h *WS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 首次连接即推送当前全量快照（统一为 DisplayEntity 富结构，与 REST /entities 一致）。
 	// seq 为增量流当前序号：客户端据此判断之后的推送是否漏帧（漏则回退一次 REST 全量）。
+	// stale：后端到 HA 的实时链路不健康时为 true——此时快照可能已冻结在旧值，
+	// 客户端收到后立即用 REST 权威全量纠正，避免「启动后一直显示过时状态」。
 	if store != nil {
 		if snap := model.ParseDisplays(store.Snapshot()); len(snap) > 0 {
-			if b, merr := json.Marshal(map[string]any{"type": "state", "seq": h.manager.Seq(ctx, instanceID), "data": snap}); merr == nil {
+			healthy := h.manager.LiveHealthy(ctx, instanceID)
+			if b, merr := json.Marshal(map[string]any{
+				"type":  "state",
+				"seq":   h.manager.Seq(ctx, instanceID),
+				"data":  snap,
+				"stale": !healthy,
+			}); merr == nil {
 				if !allowFinance {
 					b = filterFinanceEntities(b)
 				}
@@ -248,11 +256,13 @@ func (h *WS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // （无记账查看权限的用户不应通过实时通道看到账本传感器）。
 func filterFinanceEntities(raw []byte) []byte {
 	var probe struct {
-		Type string                `json:"type"`
-		Seq  json.RawMessage       `json:"seq"`
-		Data []model.DisplayEntity `json:"data"`
+		Type    string                `json:"type"`
+		Seq     json.RawMessage       `json:"seq"`
+		Stale   bool                  `json:"stale"`
+		Data    []model.DisplayEntity `json:"data"`
+		Removed []string              `json:"removed"`
 	}
-	if err := json.Unmarshal(raw, &probe); err != nil || probe.Type != "state" || len(probe.Data) == 0 {
+	if err := json.Unmarshal(raw, &probe); err != nil || probe.Type != "state" {
 		return raw
 	}
 	kept := make([]model.DisplayEntity, 0, len(probe.Data))
@@ -264,10 +274,24 @@ func filterFinanceEntities(raw []byte) []byte {
 		}
 		kept = append(kept, d)
 	}
+	removed := make([]string, 0, len(probe.Removed))
+	for _, id := range probe.Removed {
+		if IsFinanceEntityID(id) {
+			dropped = true
+			continue
+		}
+		removed = append(removed, id)
+	}
 	if !dropped {
 		return raw
 	}
-	out, err := json.Marshal(map[string]any{"type": "state", "seq": probe.Seq, "data": kept})
+	out, err := json.Marshal(map[string]any{
+		"type":    "state",
+		"seq":     probe.Seq,
+		"stale":   probe.Stale,
+		"data":    kept,
+		"removed": removed,
+	})
 	if err != nil {
 		return raw
 	}
