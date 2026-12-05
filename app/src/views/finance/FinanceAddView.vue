@@ -175,10 +175,16 @@
         <span class="material-symbols-outlined text-base text-muted">chevron_right</span>
       </button>
 
-      <button class="hc-primary mt-2" :disabled="saving" @click="save">
-        <span>{{ saving ? '保存中…' : (editing ? '保存修改' : '保存这一笔') }}</span>
-        <span v-if="!saving" class="material-symbols-outlined text-lg">check</span>
-      </button>
+      <!-- 底部拇指区：返回（次）+ 保存（主），右手单手无需够左上角 -->
+      <div class="mt-2 flex items-stretch gap-2">
+        <button class="flex-none px-5 rounded-xl bg-surface-alt border border-border text-sm text-muted font-body active:scale-[.98] transition-transform" @click="close">
+          返回
+        </button>
+        <button class="hc-primary flex-1 !mt-0" :disabled="saving" @click="save">
+          <span>{{ saving ? '保存中…' : (editing ? '保存修改' : '保存这一笔') }}</span>
+          <span v-if="!saving" class="material-symbols-outlined text-lg">check</span>
+        </button>
+      </div>
     </div>
 
     <!-- 补充信息 Sheet -->

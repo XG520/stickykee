@@ -211,6 +211,12 @@
   </div>
 </template>
 
+<script>
+// 模块级：本页非 keep-alive，返回时组件重挂，内部滚动（hc-life-fit 容器，
+// body 不滚动，路由层记忆不到）必须存在这里才能跨挂载恢复画幅。
+let lifeInnerScroll = 0
+</script>
+
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -306,7 +312,30 @@ function setupViewportFit() {
   }
 }
 
+// 恢复上次离开时的内部滚动位置：容器高度与内容都是异步就绪的
+// （fit 高度、hydrate 缓存、load 数据），按节奏重试直到真正滚到位。
+function restoreInnerScroll() {
+  if (!lifeInnerScroll) return
+  let tries = 0
+  let timer = 0
+  const step = () => {
+    fitTimers.delete(timer)
+    const el = pageEl.value
+    if (!el || !fitEnabled.value) return
+    el.scrollTop = lifeInnerScroll
+    if (Math.abs(el.scrollTop - lifeInnerScroll) > 2 && tries < 5) {
+      tries++
+      timer = setTimeout(step, [80, 160, 300, 500, 800][tries])
+      fitTimers.add(timer)
+    }
+  }
+  timer = setTimeout(step, 80)
+  fitTimers.add(timer)
+}
+
 function teardownViewportFit() {
+  // 记下内部滚动画幅（本页是 hc-fit-view，body 不滚动，路由层记忆不到）
+  if (pageEl.value && fitEnabled.value) lifeInnerScroll = pageEl.value.scrollTop
   window.removeEventListener('resize', scheduleFit)
   window.removeEventListener('orientationchange', onFitOrientation)
   window.visualViewport?.removeEventListener('resize', scheduleFit)
@@ -509,6 +538,7 @@ async function load() {
 
 onMounted(async () => {
   setupViewportFit()
+  restoreInnerScroll()
   await hydrate()
   load()
 })

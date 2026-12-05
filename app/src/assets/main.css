@@ -563,8 +563,16 @@ html.theme-china body::after {
   }
 
   /* APK 横屏：WebView 旋转后文档级滚动偶发失效（内容超出一屏却无法上下滑）。
-     把 body 显式设为固定高的滚动容器，横屏下页面始终可滚动；竖屏与 Web 端不受影响。 */
+     把 body 显式设为固定高的滚动容器，横屏下页面始终可滚动；竖屏与 Web 端不受影响。
+     注意 html 必须同时 overflow:hidden：否则 body 的 overflow 会「传播」给视口
+     （CSS 传播规则：html 为 visible 时取 body 的值），body 自身仍是 visible 盒，
+     border-box 的 100dvh 高度会把底部 padding 裁掉——滚到底时内容正好被底栏盖住。
+     html 非 visible 后 body 成为真正的滚动容器，padding-bottom 计入可滚动区。 */
   @media (orientation: landscape) {
+    html.native-app {
+      height: 100dvh;
+      overflow: hidden;
+    }
     html.native-app body:not(.hc-fit-view) {
       height: 100dvh;
       overflow-y: auto;
@@ -572,11 +580,15 @@ html.theme-china body::after {
     }
   }
 
-  /* APK 竖屏：所有非 fit-view 页面统一让 body 成为滚动容器。
-     部分 Android WebView 从「生活概览」这类内部滚动页（hc-fit-view）返回后，
-     文档级滚动会失效，表现为内容超出窗口却无法上滑、或只能按住背景区域才滚动；
-     统一交给 body 滚动可稳定恢复。hc-fit-view（生活概览自身）与横屏规则不受影响。 */
+  /* APK 竖屏：所有非 fit-view 页面统一让 body 成为滚动容器（同横屏规则的原理与
+     防传播处理）。部分 Android WebView 从「生活概览」这类内部滚动页
+     （hc-fit-view）返回后，文档级滚动会失效，表现为内容超出窗口却无法上滑、
+     或只能按住背景区域才滚动；统一交给 body 滚动可稳定恢复。 */
   @media (orientation: portrait) {
+    html.native-app {
+      height: 100dvh;
+      overflow: hidden;
+    }
     html.native-app body:not(.hc-fit-view) {
       height: 100dvh;
       overflow-y: auto;

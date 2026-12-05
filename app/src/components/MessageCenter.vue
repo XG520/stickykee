@@ -692,13 +692,23 @@ function lbMove(e) {
 function lbUp() {
   if (!lbActive.value) return
   lbActive.value = false
-  if (lbDy.value > LB_CLOSE) lightbox = '' // 松手返回聊天
+  if (lbDy.value > LB_CLOSE) closeLightbox() // 松手返回聊天
   else lbDy.value = 0 // 回弹
 }
 function lbClick() {
   if (lbMoved) { lbMoved = false; return } // 拖动结束后的 click 事件不触发关闭
-  lightbox = ''
+  closeLightbox()
 }
+// 关闭灯箱：lightbox 是 const ref，必须写 .value（直接赋值会抛
+// TypeError，导致触屏上点击/下滑松手都关不掉）；同时复位手势状态。
+function closeLightbox() {
+  lightbox.value = ''
+  lbDy.value = 0
+  lbActive.value = false
+  lbMoved = false
+}
+// 系统返回手势退出看图：压栈在 imOpen 守卫之后，看图时返回先关图、再关窗口
+useDismissable(() => !!lightbox.value, closeLightbox)
 const hasMore = ref(false)
 const loadingOlder = ref(false)
 const PAGE = 50

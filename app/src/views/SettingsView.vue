@@ -2589,6 +2589,9 @@ function scheduleMeasure() {
 onMounted(() => {
   measureStickyTop()
   window.addEventListener('scroll', scheduleMeasure, { passive: true })
+  // APK 端 body 是真实滚动容器（见 main.css .native-app 规则），
+  // 此时滚动事件只在 body 上触发、不会到 window，两处都监听才稳。
+  document.body.addEventListener('scroll', scheduleMeasure, { passive: true })
   window.addEventListener('resize', scheduleMeasure)
   if (headerEl && typeof ResizeObserver !== 'undefined') {
     headerRO = new ResizeObserver(scheduleMeasure)
@@ -2597,6 +2600,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   window.removeEventListener('scroll', scheduleMeasure)
+  document.body.removeEventListener('scroll', scheduleMeasure)
   window.removeEventListener('resize', scheduleMeasure)
   if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
   if (headerRO) { headerRO.disconnect(); headerRO = null }

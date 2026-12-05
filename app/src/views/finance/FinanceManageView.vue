@@ -31,7 +31,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '@/api'
 import FinanceHeader from '@/components/finance/FinanceHeader.vue'
@@ -76,9 +76,6 @@ async function load() {
   }
 }
 
-watch(() => route.meta.section, () => {
-  // 同一组件承载 4 个页面，切换时回到顶部，保证独立页面的进入体验
-  window.scrollTo({ top: 0, behavior: 'auto' })
-})
+// 滚动复位交由路由层统一处理（前进回顶、返回恢复画幅），此处不再手动干预。
 onMounted(load)
 </script>

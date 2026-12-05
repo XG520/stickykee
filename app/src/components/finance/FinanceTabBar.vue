@@ -60,6 +60,19 @@
         >{{ t.icon }}</span>
         <span class="text-[10px] font-body" :class="isActive(t) ? 'font-medium' : ''">{{ t.label }}</span>
       </router-link>
+
+      <!-- 横屏竖栏模式的退出项（竖排不显拥挤）；竖屏底部横栏不加退出位，
+           退出走左上角返回按钮或系统返回手势。 -->
+      <router-link
+        v-if="rail"
+        to="/inventory"
+        data-ripple
+        class="flex flex-col items-center justify-end gap-0.5 text-muted w-full py-1.5"
+        @click="haptic('light')"
+      >
+        <span class="material-symbols-outlined text-2xl leading-none">cottage</span>
+        <span class="text-[10px] font-body">生活</span>
+      </router-link>
     </div>
   </nav>
 </template>
