@@ -453,9 +453,10 @@
         </div>
       </div>
     </Transition>
-    <!-- 图片灯箱预览：点击任意处，或下滑手势（跟手位移+背景淡出，超阈值松手）返回聊天 -->
+    <!-- 图片灯箱预览：点击任意处，或下滑手势（跟手位移+背景淡出，超阈值松手）返回聊天。
+         必须挂 imOpen 门槛：灯箱是窗口 div 的兄弟节点，否则窗口关闭后图片仍浮在最上层 -->
     <Transition name="im-fade">
-      <div v-if="lightbox" class="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-6 sm:p-10 cursor-zoom-out touch-none select-none"
+      <div v-if="imOpen && lightbox" class="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-6 sm:p-10 cursor-zoom-out touch-none select-none"
         :style="lbStyle"
         @click="lbClick" @pointerdown="lbDown" @pointermove="lbMove" @pointerup="lbUp" @pointercancel="lbUp">
         <img :src="lightbox" alt="预览" draggable="false" class="max-w-full max-h-full object-contain rounded-lg shadow-2xl">
@@ -1557,7 +1558,7 @@ watch(
 
 // 打开抽屉时重拉可选用户（用户可能在别处新增过），关闭时收起选择器。
 watch(imOpen, async (open) => {
-  if (!open) { showPicker.value = false; return }
+  if (!open) { showPicker.value = false; closeLightbox(); return }
   await loadCandidates()
 })
 

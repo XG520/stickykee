@@ -501,10 +501,10 @@ html.theme-china body::after {
     min-height: 100dvh;
     /* 顶部安全区：沉浸式全屏下由原生注入真实状态栏高度，避免内容被状态栏遮挡 */
     padding-top: var(--sai-top);
-    /* 底部预留 = 底栏实际高度（h-16 = 64px）+ 手势条安全区。
-       预留必须与遮挡高度完全相等：多出的部分会变成滚到底后多出来的一段空白，
-       也会让「原本一屏能放下」的页面仍然可以上划 */
-    padding-bottom: calc(64px + var(--sai-bottom));
+    /* 底部预留 = 底栏实际高度（h-16 = 64px）+ 安全冗余 16px + 手势条安全区。
+       历史多轮 bug 证明：只预留 64px 会因 WebView 版本/CSS 传播/沉浸式类残留
+       等问题被底栏遮挡，统一加 16px 冗余保证绝对露出；多出的空白可接受。 */
+    padding-bottom: calc(80px + var(--sai-bottom));
     /* 关闭页面级过滚动回弹/拉伸，滚动到尽头即止 */
     overscroll-behavior-y: none;
   }
@@ -567,7 +567,9 @@ html.theme-china body::after {
      注意 html 必须同时 overflow:hidden：否则 body 的 overflow 会「传播」给视口
      （CSS 传播规则：html 为 visible 时取 body 的值），body 自身仍是 visible 盒，
      border-box 的 100dvh 高度会把底部 padding 裁掉——滚到底时内容正好被底栏盖住。
-     html 非 visible 后 body 成为真正的滚动容器，padding-bottom 计入可滚动区。 */
+     html 非 visible 后 body 成为真正的滚动容器。
+     底部预留（64px+安全区）放在 body 上而不是 html 上：body 是滚动容器，
+     padding-bottom 会算进可滚动区，滚到底时内容正好停在底栏上沿之上，不被遮挡。 */
   @media (orientation: landscape) {
     html.native-app {
       height: 100dvh;
@@ -583,7 +585,8 @@ html.theme-china body::after {
   /* APK 竖屏：所有非 fit-view 页面统一让 body 成为滚动容器（同横屏规则的原理与
      防传播处理）。部分 Android WebView 从「生活概览」这类内部滚动页
      （hc-fit-view）返回后，文档级滚动会失效，表现为内容超出窗口却无法上滑、
-     或只能按住背景区域才滚动；统一交给 body 滚动可稳定恢复。 */
+     或只能按住背景区域才滚动；统一交给 body 滚动可稳定恢复。
+     底部预留同样放在 body 上（body 是滚动容器，padding 计入滚动区）。 */
   @media (orientation: portrait) {
     html.native-app {
       height: 100dvh;

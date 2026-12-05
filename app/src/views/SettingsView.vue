@@ -3774,10 +3774,10 @@ onUnmounted(() => {
   .hc-set-card textarea { min-height: 84px; }
 }
 
-/* <768px：全局底部 Tab 栏固定 64px 高且盖住视口底部，页面再让出一段，
-   避免最后一张设置卡与底部操作条被 Tab 栏遮挡 */
+/* <768px：全局 body 已统一预留 80px+安全区（见 main.css body padding），
+   不再重复预留，避免底部两段空白叠加 */
 @media (max-width: 767px) {
-  .hc-set-shell { padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
+  .hc-set-shell { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* 手机端标签栏 / 锚点栏：横向滚动但隐藏滚动条（避免占位导致高度抖动） */
