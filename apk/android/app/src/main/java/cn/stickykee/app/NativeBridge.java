@@ -1741,7 +1741,13 @@ public class NativeBridge {
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setCategory(NotificationCompat.CATEGORY_CALL)
                         .setContentIntent(pi);
-                    nm.notify(NOTIF_CALL_ID, b.build());
+                    // 小米超级岛：来电同样上岛（响铃期间常驻展示，挂断 cancel 即清岛）；
+                    // 非小米设备 / 未开焦点通知权限时不附加，保持普通常驻通知。
+                    Notification n = b.build();
+                    if (MiIsland.supported(ctx) && MiIsland.hasFocusPermission(ctx)) {
+                        MiIsland.attachCall(n, title, body);
+                    }
+                    nm.notify(NOTIF_CALL_ID, n);
                 } catch (Exception ignored) {
                 }
             }

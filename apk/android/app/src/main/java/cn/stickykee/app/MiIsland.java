@@ -72,14 +72,30 @@ public final class MiIsland {
     }
 
     /**
+     * 给来电通知附加岛参数。与消息的差异：
+     * - business=call（通话场景）；islandProperty=2 操作为主；
+     * - updatable=true：同 id 通知可更新（前端响铃→接听若复用通知即原地刷新）；
+     * - 常驻通知由 cancelCallNotification 取消即清岛，timeout 10min 仅作兜底。
+     */
+    public static void attachCall(Notification n, String title, String body) {
+        attach(n, title, body, "call", 2, true, true);
+    }
+
+    /**
      * 给消息通知附加岛参数（纯文本模板：标题 + 正文）。
      * business 用 "message"（消息场景）；timeout 10 分钟自动消失，
      * 避免已读消息长期占岛。
      */
     public static void attachMessage(Notification n, String title, String body) {
+        attach(n, title, body, "message", 1, false, false);
+    }
+
+    private static void attach(Notification n, String title, String body,
+                               String business, int islandProperty,
+                               boolean updatable, boolean enableFloat) {
         if (n == null) return;
         try {
-            String t = TextUtils.isEmpty(title) ? "新消息" : trim(title, 24);
+            String t = TextUtils.isEmpty(title) ? "通知" : trim(title, 24);
             String c = body == null ? "" : trim(body, 40);
 
             JSONObject textInfo = new JSONObject();
@@ -95,7 +111,7 @@ public final class MiIsland {
             small.put("textInfo", textInfo);
 
             JSONObject island = new JSONObject();
-            island.put("islandProperty", 1); // 信息展示为主
+            island.put("islandProperty", islandProperty);
             island.put("islandTimeout", 60); // 摘要态 60s 收起
             island.put("bigIslandArea", big);
             island.put("smallIslandArea", small);
@@ -107,9 +123,10 @@ public final class MiIsland {
 
             JSONObject v2 = new JSONObject();
             v2.put("protocol", 1);
-            v2.put("business", "message");
+            v2.put("business", business);
             v2.put("islandFirstFloat", true);  // 首次自动展开 5s
-            v2.put("enableFloat", false);      // 更新不重复展开
+            v2.put("enableFloat", enableFloat); // 来电更新时重新展开
+            v2.put("updatable", updatable);
             v2.put("timeout", 10);             // 通知兜底 10min 消失
             v2.put("ticker", t);               // OS2 状态栏文案
             v2.put("aodTitle", t);             // 息屏显示文案
