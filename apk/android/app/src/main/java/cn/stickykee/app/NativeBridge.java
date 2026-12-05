@@ -2,6 +2,7 @@ package cn.stickykee.app;
 
 import android.Manifest;
 import android.app.AlarmManager;
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -1621,7 +1622,13 @@ public class NativeBridge {
                             b.setDefaults(NotificationCompat.DEFAULT_ALL);
                         }
                     }
-                    nm.notify(NOTIF_ID, b.build());
+                    // 小米超级岛：免打扰消息不上岛（尊重用户「只显示不提醒」意图）；
+                    // 非小米设备 / 未开焦点通知权限时不附加，保持普通通知。
+                    Notification n = b.build();
+                    if (!silent && MiIsland.supported(ctx) && MiIsland.hasFocusPermission(ctx)) {
+                        MiIsland.attachMessage(n, title, body);
+                    }
+                    nm.notify(NOTIF_ID, n);
                 } catch (Exception ignored) {
                 }
             }
