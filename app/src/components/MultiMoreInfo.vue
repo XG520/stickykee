@@ -60,6 +60,7 @@ import api from '@/api'
 import { store, entityStates, requestEntityRefresh } from '@/store'
 import { iconFor, domainGlyph, domainColorCls, isAvailable, attr } from '@/utils/entities'
 import { buildControls, buildServiceCall, stateLabelOf } from '@/utils/entityControls'
+import { setOptimistic, clearOptimistic, effectiveOn, applyOptimistic, setServiceOptimistic } from '@/composables/useOptimistic'
 import { cardDefaults } from '@/components/cards/defaults'
 import EntityMoreInfo from '@/components/EntityMoreInfo.vue'
 import { useBackClose } from '@/composables/useDismissable'
@@ -75,14 +76,16 @@ useBackClose(() => emit('close'))
 const cardTitle = computed(() => props.card.title || cardDefaults[props.card.type]?.label || '卡片')
 const cardIcon = computed(() => props.card.icon || cardDefaults[props.card.type]?.icon || 'widgets')
 
-// 实体行：实时状态直读 entityStates（WS 推送自动刷新，含开关态）
+// 实体行：实时状态直读 entityStates（WS 推送自动刷新），并叠加乐观覆盖，
+// 保证在子面板 / 行内开关刚点下时按钮立即切换（不等服务端状态回流）
 const rows = computed(() => {
   const ids = (props.card.entity_ids || []).filter(Boolean)
   const list = ids.length ? ids : (props.card.entity_id ? [props.card.entity_id] : [])
   return list
     .map((id) => {
-      const e = entityStates[id]
-      if (!e) return null
+      const raw = entityStates[id]
+      if (!raw) return null
+      const e = applyOptimistic(raw) || raw
       const ctrls = buildControls(e)
       const power = ctrls.find((c) => c.kind === 'toggle') || null
       return {
@@ -103,14 +106,20 @@ const rows = computed(() => {
     .filter(Boolean)
 })
 
-// 行内开关：与 EntityMoreInfo 同一链路（能力模型生成服务载荷）
+// 行内开关：与 EntityMoreInfo / 卡片开关同一链路（能力模型载荷 + 乐观更新）
 function toggle(r) {
   if (!r.power || !r.available) return
-  const payload = buildServiceCall(r.power, null)
-  if (!payload) return
-  api.callService(store.activeID, {
-    domain: payload.domain, service: payload.service, entity_id: r.id, service_data: payload.data || {},
-  }).then(() => requestEntityRefresh(300)).catch(() => {})
+  const live = entityStates[r.id]
+  // 优先按能力模型取开关服务载荷精确覆盖（空调→目标模式、媒体→播放态…），
+  // 映射不到回退布尔开态；override 期间再点 = 反转目标（连点改主意），过期自动回退真实态
+  const t = live ? buildControls(applyOptimistic(live)).find((c) => c.kind === 'toggle') : null
+  const payload = t ? buildServiceCall(t, null) : null
+  if (!(payload && setServiceOptimistic(r.id, payload.domain, payload.service, payload.data || {}))) {
+    setOptimistic(r.id, !effectiveOn(live))
+  }
+  api.toggle(store.activeID, r.id)
+    .then(() => requestEntityRefresh(300))
+    .catch(() => clearOptimistic(r.id))
 }
 
 // 点击行：堆叠打开该实体的完整控制面板
