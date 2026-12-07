@@ -111,8 +111,10 @@ val extractAmapAssets = tasks.register<Copy>("extractAmapAssets") {
 
 android.sourceSets.getByName("main").jniLibs.srcDir(amapNativeDir)
 android.sourceSets.getByName("main").assets.srcDir(amapAssetsDir)
+// 只挂到 AGP 的 merge* 任务上（注意：不能用 contains("Assets")，否则会匹配到 extractAmapAssets 自身形成环）
 tasks.matching {
-    it.name == "preBuild" || it.name.contains("JniLibFolders") || it.name.contains("Assets")
+    it.name == "preBuild" ||
+        (it.name.startsWith("merge") && (it.name.contains("Assets") || it.name.contains("JniLibFolders")))
 }.configureEach { dependsOn(extractAmapNative, extractAmapAssets) }
 
 dependencies {
