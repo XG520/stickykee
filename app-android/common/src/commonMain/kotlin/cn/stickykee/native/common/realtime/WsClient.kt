@@ -16,8 +16,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -54,6 +57,10 @@ class WsClient(
 ) {
     private val _status = MutableStateFlow(WsStatus.DISCONNECTED)
     val status: StateFlow<WsStatus> = _status.asStateFlow()
+
+    /** 非 state 帧的类型事件（im / call / notify_apk / prefs / reload / instances），供 UI 侧消费。 */
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 32)
+    val events: SharedFlow<String> = _events.asSharedFlow()
 
     private var connectJob: Job? = null
     private var url: String = ""
@@ -119,7 +126,7 @@ class WsClient(
         when (val type = json["type"]?.jsonPrimitive?.contentOrNull) {
             "state" -> handleStateFrame(json)
             "pong" -> Unit // 心跳回复，连接存活确认（UI 可据此刷新在线）
-            else -> Unit // S5 IM/通话信号留待处理
+            else -> if (type != null) _events.tryEmit(type) // IM/通话等事件交给 UI 层处理
         }
     }
 

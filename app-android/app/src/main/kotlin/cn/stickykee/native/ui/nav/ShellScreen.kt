@@ -55,6 +55,7 @@ import cn.stickykee.native.common.realtime.EntityStateStore
 import cn.stickykee.native.common.realtime.WsClient
 import cn.stickykee.native.common.realtime.WsStatus
 import cn.stickykee.native.common.server.ServerConfigRepository
+import cn.stickykee.native.service.NotificationService
 import cn.stickykee.native.ui.device.DevicesScreen
 import cn.stickykee.native.ui.finance.AccountsScreen
 import cn.stickykee.native.ui.finance.AddTransactionScreen
@@ -73,6 +74,7 @@ import cn.stickykee.native.ui.shopping.ShoppingScreen
 import cn.stickykee.native.ui.stock.StockScreen
 import cn.stickykee.native.ui.web.WebEditorHost
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /**
@@ -144,6 +146,27 @@ fun ShellScreen(
             runCatching { entityApi.listEntities() }
                 .onSuccess { store.applyReplace(it) }
                 .onFailure { if (it is ApiException.Unauthorized) onLogout() }
+        }
+    }
+
+    // IM 推送：WS 帧只告知「有新消息」，拉会话（自动解密）后弹通知
+    LaunchedEffect(wsClient, imApi) {
+        wsClient.events.collect { type ->
+            if (type != "im") return@collect
+            runCatching { imApi.conversations() }
+                .onSuccess { list ->
+                    val latest = list.filter { it.unread > 0 }
+                        .maxByOrNull { it.last.createdAt } ?: return@onSuccess
+                    val preview = when (latest.last.type) {
+                        "text" -> latest.last.content
+                        "image" -> "[图片]"
+                        "audio" -> "[语音]"
+                        "device" -> "[设备]"
+                        "share" -> "[共享卡片]"
+                        else -> ""
+                    }
+                    NotificationService.showMessage(context, latest.user, preview)
+                }
         }
     }
 

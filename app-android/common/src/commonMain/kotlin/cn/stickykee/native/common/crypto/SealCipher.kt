@@ -137,23 +137,6 @@ class SealCipher(private val api: ApiClient) {
 
     // ---------- 内部 ----------
 
-    /** HKDF-SHA256（RFC 5869）：salt 为空时等价 32 个 0 字节。 */
-    private fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
-        val prk = PlatformCrypto.hmacSha256(salt, ikm)
-        val out = ByteArray(length)
-        var prev = ByteArray(0)
-        var offset = 0
-        var counter = 1
-        while (offset < length) {
-            prev = PlatformCrypto.hmacSha256(prk, prev + info + byteArrayOf(counter.toByte()))
-            val take = minOf(prev.size, length - offset)
-            prev.copyInto(out, offset, 0, take)
-            offset += take
-            counter++
-        }
-        return out
-    }
-
     private fun hexEncode(bytes: ByteArray): String {
         val sb = StringBuilder(bytes.size * 2)
         for (b in bytes) {
@@ -181,4 +164,24 @@ class SealCipher(private val api: ApiClient) {
         private val INFO = "stickykee-im-v1".encodeToByteArray()
         private val json = Json { ignoreUnknownKeys = true }
     }
+}
+
+/**
+ * HKDF-SHA256（RFC 5869）：salt 为空时等价 32 个 0 字节。
+ * internal 便于 commonTest 用 RFC 5869 官方向量做本地校验。
+ */
+internal fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
+    val prk = PlatformCrypto.hmacSha256(salt, ikm)
+    val out = ByteArray(length)
+    var prev = ByteArray(0)
+    var offset = 0
+    var counter = 1
+    while (offset < length) {
+        prev = PlatformCrypto.hmacSha256(prk, prev + info + byteArrayOf(counter.toByte()))
+        val take = minOf(prev.size, length - offset)
+        prev.copyInto(out, offset, 0, take)
+        offset += take
+        counter++
+    }
+    return out
 }

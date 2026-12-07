@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import cn.stickykee.native.common.realtime.EntityStateStore
 import cn.stickykee.native.common.server.ServerConfigRepository
 import cn.stickykee.native.common.storage.KeyValueStore
+import cn.stickykee.native.service.GpsTracker
 import cn.stickykee.native.ui.nav.NavGraph
 import cn.stickykee.native.ui.theme.StickyKeeTheme
 
@@ -48,5 +49,15 @@ class MainActivity : ComponentActivity() {
                 NavGraph(repo = repo, store = store)
             }
         }
+    }
+
+    /** 定位权限结果转发给 GpsTracker（WebView 桥 requestGpsPermission 用）。 */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        GpsTracker.onRequestPermissionsResult(requestCode, grantResults)
     }
 }

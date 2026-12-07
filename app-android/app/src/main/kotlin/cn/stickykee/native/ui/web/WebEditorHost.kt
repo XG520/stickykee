@@ -15,6 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import cn.stickykee.native.service.GpsTracker
+import cn.stickykee.native.service.NotificationService
+import cn.stickykee.native.service.TtsService
+import org.json.JSONObject
 
 /**
  * WebView 承载容器（设计文档 §6）：加载现有 Vue 构建产物（仪表盘 / 户型图 / 自动化编辑器）。
@@ -37,36 +41,39 @@ fun WebEditorHost(
     val context = LocalContext.current
 
     val webView = remember {
-        WebView(context).apply {
+        val w = WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             settings.mediaPlaybackRequiresUserGesture = false
+        }
 
-            addJavascriptInterface(
-                StickyKeeNativeBridge(
-                    context = context,
-                    tokenProvider = { token },
-                    serverUrlProvider = { serverUrl },
-                    onServerUrlChange = onServerUrlChange,
-                    onBack = onBack,
-                ),
-                "StickyKeeNative",
-            )
+        w.addJavascriptInterface(
+            StickyKeeNativeBridge(
+                context = context,
+                tokenProvider = { token },
+                serverUrlProvider = { serverUrl },
+                onServerUrlChange = onServerUrlChange,
+                onBack = onBack,
+                // TTS 结果需要从任意线程派发回 WebView，统一 post 到 UI 线程
+                dispatchJs = { js -> w.post { w.evaluateJavascript(js, null) } },
+            ),
+            "StickyKeeNative",
+        )
 
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                    super.onPageFinished(view, loadedUrl)
-                    // 注入登录 token（Web 端启动时读取）；token 为空则不注入，避免覆盖已有会话
-                    if (token.isNotBlank()) {
-                        view?.evaluateJavascript("window.__TOKEN__='$token';", null)
-                    }
+        w.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                super.onPageFinished(view, loadedUrl)
+                // 注入登录 token（Web 端启动时读取）；token 为空则不注入，避免覆盖已有会话
+                if (token.isNotBlank()) {
+                    view?.evaluateJavascript("window.__TOKEN__='$token';", null)
                 }
             }
-
-            loadUrl(url)
         }
+
+        w.loadUrl(url)
+        w
     }
 
     DisposableEffect(Unit) {
@@ -93,6 +100,7 @@ class StickyKeeNativeBridge(
     private val serverUrlProvider: () -> String,
     private val onServerUrlChange: (String) -> Unit,
     private val onBack: () -> Unit,
+    private val dispatchJs: (String) -> Unit = {},
 ) {
     @JavascriptInterface
     fun vibrate(durationMs: Int) {
@@ -135,18 +143,120 @@ class StickyKeeNativeBridge(
         onBack()
     }
 
+    /** 消息通知（silent=true 为免打扰渠道）。 */
+    @JavascriptInterface
+    fun showNotification2(title: String, body: String, silent: Boolean) =
+        NotificationService.showMessage(context, title, body, silent)
+
+    /** 来电横幅（常驻通知 + 超级岛）。 */
+    @JavascriptInterface
+    fun callNotification(title: String, body: String) =
+        NotificationService.showCall(context, title, body)
+
+    @JavascriptInterface
+    fun cancelCallNotification() = NotificationService.cancelCall(context)
+
+    /** Edge TTS 同步版（旧前端兼容）：返回 Base64 MP3，失败空串。会阻塞 JS 线程。 */
+    @JavascriptInterface
+    fun speakEdge(text: String, voice: String): String = TtsService.speakEdgeSync(text, voice)
+
+    /** Edge TTS 异步版：合成完成后经 stickykee-tts 事件回传 {req, ok, audio, mime}。 */
+    @JavascriptInterface
+    fun speakEdge2(text: String, voice: String, req: String) =
+        TtsService.speakEdgeAsync(text, voice, req) { r, ok, audio, mime ->
+            dispatchTts(r, ok, audio, mime)
+        }
+
+    @JavascriptInterface
+    fun cancelTTS() = TtsService.cancelEdge()
+
+    /** 系统 TTS（无结果需求时使用）。 */
+    @JavascriptInterface
+    fun speakSystem(text: String) =
+        TtsService.speakSystem(context, text, null) { r, ok, audio, mime ->
+            dispatchTts(r, ok, audio, mime)
+        }
+
+    /** 系统 TTS（结果感知版）：初始化/语言/播报失败回 ok:false，前端据此降级。 */
+    @JavascriptInterface
+    fun speakSystem2(text: String, req: String) =
+        TtsService.speakSystem(context, text, req) { r, ok, audio, mime ->
+            dispatchTts(r, ok, audio, mime)
+        }
+
+    @JavascriptInterface
+    fun stopSystem() = TtsService.stopSystem()
+
+    /** 支持的 Edge 音色（JSON 字符串）。 */
+    @JavascriptInterface
+    fun edgeVoices(): String = TtsService.edgeVoicesJson()
+
+    private fun dispatchTts(req: String, ok: Boolean, audio: String, mime: String) {
+        val js = "window.dispatchEvent(new CustomEvent('stickykee-tts',{detail:{" +
+            "req:" + JSONObject.quote(req) +
+            ",ok:" + ok +
+            ",audio:" + JSONObject.quote(audio) +
+            ",mime:" + JSONObject.quote(mime) +
+            ",seq:0,done:true}}))"
+        dispatchJs(js)
+    }
+
+    // ---- 原生定位（与旧桥同协议：结果经 stickykee-gps 事件回传）----
+
+    @JavascriptInterface
+    fun hasGps(): Boolean = GpsTracker.hasGps(context)
+
+    @JavascriptInterface
+    fun requestGpsPermission() =
+        GpsTracker.requestPermission(context) { req, ok, lat, lng, acc, provider ->
+            dispatchGps(req, ok, lat, lng, acc, provider)
+        }
+
+    @JavascriptInterface
+    fun gpsOnce(req: String, timeoutMs: Int) =
+        GpsTracker.gpsOnce(context, req, timeoutMs) { r, ok, lat, lng, acc, provider ->
+            dispatchGps(r, ok, lat, lng, acc, provider)
+        }
+
+    @JavascriptInterface
+    fun startGpsWatch() =
+        GpsTracker.startWatch(context) { req, ok, lat, lng, acc, provider ->
+            dispatchGps(req, ok, lat, lng, acc, provider)
+        }
+
+    @JavascriptInterface
+    fun stopGpsWatch() = GpsTracker.stopWatch()
+
+    /** 系统 Geocoder 逆地理（同步阻塞，返回 {"ok":bool,"address":string}）。 */
+    @JavascriptInterface
+    fun geocode(lat: Double, lng: Double): String = GpsTracker.geocode(context, lat, lng)
+
+    private fun dispatchGps(
+        req: String,
+        ok: Boolean,
+        lat: Double,
+        lng: Double,
+        acc: Float,
+        provider: String,
+    ) {
+        val js = "window.dispatchEvent(new CustomEvent('stickykee-gps',{detail:{" +
+            "req:" + JSONObject.quote(req) +
+            ",ok:" + ok +
+            ",lat:" + lat +
+            ",lng:" + lng +
+            ",acc:" + acc +
+            ",provider:" + JSONObject.quote(provider) +
+            "}}))"
+        dispatchJs(js)
+    }
+
     // 以下为旧协议占位：
     //  - setBars / keepScreenOn：Compose 侧由系统栏策略统一处理
-    //  - speakEdge2 / edgeVoices / stopSystem：TTS 在 S6 的 TtsService 接入
-    //  - showNotification2 / callNotification：通知在 S5 接入
     @JavascriptInterface
     fun setBars(color: String, dark: Boolean) = Unit
 
     @JavascriptInterface
     fun keepScreenOn(enabled: Boolean) = Unit
-
-    @JavascriptInterface
-    fun hasGps(): Boolean = true
 
     private fun dimen(name: String): Int {
         val id = context.resources.getIdentifier(name, "dimen", "android")
