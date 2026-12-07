@@ -184,22 +184,7 @@ private fun BudgetRow(
     }
 }
 
-/** 分转元显示。 */
-private fun formatFen(fen: Long): String = "¥" + "%.2f".format(fen / 100.0)
 
-/** 元转分："12.34" → 1234L。 */
-private fun yuanToFen(yuan: String): Long {
-    val raw = yuan.trim().replace(",", "")
-    if (raw.isEmpty()) return 0L
-    val sign = if (raw.startsWith("-")) -1L else 1L
-    val abs = raw.removePrefix("-").filter { it.isDigit() || it == '.' }
-    if (abs.isEmpty()) return 0L
-    val parts = abs.split(".")
-    val intPart = parts[0].toLongOrNull() ?: 0L
-    val fracPart = (parts.getOrNull(1) ?: "").take(2).padEnd(2, '0')
-    val frac = fracPart.toLongOrNull() ?: 0L
-    return sign * (intPart * 100L + frac)
-}
 
 /** 分转元字符串：1234L → "12.34"；0L → ""。 */
 private fun formatFenToYuan(fen: Long): String {

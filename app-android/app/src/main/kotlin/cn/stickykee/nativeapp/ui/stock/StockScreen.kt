@@ -239,6 +239,18 @@ fun StockScreen(
                             barcode = "",
                             category = newCategory.value.trim(),
                             unit = newUnit.value.trim().ifEmpty { "个" },
+                            categoryId = 0L,
+                            imagePath = "",
+                            defaultShelfLifeDays = 0,
+                            afterOpenDays = 0,
+                            minQuantity = 0.0,
+                            packSize = 1.0,
+                            packUnit = "",
+                            tags = "",
+                            notes = "",
+                            createdBy = "",
+                            createdAt = java.time.Instant.now().toString(),
+                            updatedAt = java.time.Instant.now().toString(),
                             totalQuantity = 0.0,
                             nearestExpiry = "",
                             lowStock = false,
@@ -334,7 +346,15 @@ fun StockScreen(
                             itemId = item.id,
                             quantity = quantity,
                             expiryDate = batchExpiryText.value.trim(),
-                            locationId = batchLocationId.value ?: 0L
+                            locationId = batchLocationId.value ?: 0L,
+                            locationName = "",
+                            productionDate = "",
+                            opened = false,
+                            openedAt = "",
+                            entryDate = java.time.Instant.now().toString(),
+                            entryPrice = 0.0,
+                            status = "ok",
+                            createdAt = java.time.Instant.now().toString()
                         )
                         api.addBatch(item.id, batch)
                         batchItem.value = null

@@ -119,7 +119,7 @@ object CallManager {
             runCatching {
                 val resp = api?.start(listOf(calleeId), deviceId) ?: error("CallApi 未绑定")
                 // ApiClient.postJson 已剥外层，resp 即 data：{id, owner, members, offline}
-                val roomId = resp["id"]?.jsonPrimitive?.contentOrNull ?: error("缺少房间 id")
+                val roomId = resp.jsonObject["id"]?.jsonPrimitive?.contentOrNull ?: error("缺少房间 id")
                 currentRoom = roomId
                 owner = me
                 peerId = calleeId

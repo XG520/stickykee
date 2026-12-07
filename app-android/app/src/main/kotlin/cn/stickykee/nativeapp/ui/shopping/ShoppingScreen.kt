@@ -235,7 +235,9 @@ fun ShoppingScreen(
                                     unit = newUnit.value.trim().ifEmpty { "个" },
                                     note = newNote.value.trim(),
                                     checked = false,
-                                    purchased = false
+                                    purchased = false,
+                                    createdBy = "",
+                                    createdAt = java.time.Instant.now().toString()
                                 )
                                 api.createShoppingItem(item) // 创建购物项
                                 showAddSheet.value = false // 关闭弹窗

@@ -388,16 +388,7 @@ private fun typeLabel(type: String): String = when (type) {
 /** 类型图标（S1 统一用 Star，后续可按类型换图标）。 */
 private fun typeIcon(type: String): ImageVector = Icons.Filled.Star
 
-/** 元转分："12.34" → 1234L。 */
-private fun yuanToFen(yuan: String): Long {
-    val s = yuan.trim()
-    if (s.isEmpty()) return 0L
-    return try {
-        (s.toDouble() * 100).roundToLong()
-    } catch (e: Exception) {
-        0L
-    }
-}
+
 
 /** 分转元字符串：1234L → "12.34"；0L → ""。 */
 private fun formatFenToYuan(fen: Long): String {

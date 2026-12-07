@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
     /** 定位权限结果转发给 GpsTracker（WebView 桥 requestGpsPermission 用）。 */
     override fun onRequestPermissionsResult(
         requestCode: Int,
-        permissions: Array<out String>,
+        permissions: Array<String>,
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

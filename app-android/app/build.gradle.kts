@@ -81,6 +81,14 @@ android {
         // 会卡住 release 打包。lint 不参与产物，这里只关 release 检查。
         checkReleaseBuilds = false
     }
+    packaging {
+        resources {
+            // 高德是 JAR 依赖：jar 内的 assets/ 会作为 java resource 被二次写进 APK，
+            // 与下面解包出来的 assets 源同名冲突（assets/AZURE.png）。
+            // 只保留解包目录这一份产物；.so 仍靠 extractAmapNative 走 jniLibs。
+            excludes += listOf("assets/**")
+        }
+    }
 }
 
 // 高德在 Maven Central 只发 JAR（.so 与 assets 都在 jar 内），而 AGP 不会从 JAR 抽取：

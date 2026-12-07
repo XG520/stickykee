@@ -23,7 +23,6 @@ import cn.stickykee.nativeapp.common.model.FinAccount
 import cn.stickykee.nativeapp.common.model.FinCategory
 import cn.stickykee.nativeapp.common.model.FinTransactionInput
 import kotlinx.coroutines.launch
-import kotlinx.datetime.Clock
 
 /**
  * 记一笔页：支出/收入/转账 三类型，选账户/分类，输入金额（元），保存（转分提交）。
@@ -245,7 +244,7 @@ fun AddTransactionScreen(
                                 categoryId = categoryId.value ?: 0, // 转账传 0
                                 currency = "CNY",
                                 note = note.value.trim(),
-                                occurredAt = Clock.System.now().toString(),
+                                occurredAt = java.time.Instant.now().toString(),
                             )
                             api.createTransaction(input)
                         }.onSuccess {

@@ -130,7 +130,6 @@ private fun CallScaffold(title: String, content: @Composable ColumnScope.() -> U
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(24.dp),
-            content = content,
         ) {
             Text(
                 text = title,
@@ -138,6 +137,7 @@ private fun CallScaffold(title: String, content: @Composable ColumnScope.() -> U
                 fontWeight = FontWeight.Medium,
                 color = Color.White,
             )
+            content()
         }
     }
 }

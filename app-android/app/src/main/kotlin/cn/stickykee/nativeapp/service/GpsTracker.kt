@@ -152,8 +152,8 @@ object GpsTracker {
 
                 // API 26 上这些方法没有默认实现，必须显式实现以保证运行期安全
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-                override fun onProviderEnabled(provider: String?) {}
-                override fun onProviderDisabled(provider: String?) {}
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {}
             }
 
             finishRef = Runnable {
@@ -165,7 +165,7 @@ object GpsTracker {
                 }
                 val l = best
                 if (l != null) {
-                    onResult(safeReq, true, l.latitude, l.longitude, l.accuracy, l.provider)
+                    onResult(safeReq, true, l.latitude, l.longitude, l.accuracy, l.provider ?: "gps")
                 } else {
                     networkOnce(safeReq, lm, handler, onResult)
                 }
@@ -173,7 +173,7 @@ object GpsTracker {
 
             handler.post {
                 try {
-                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, listener)
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
                 } catch (e: SecurityException) {
                     onResult(safeReq, false, 0.0, 0.0, 0f, "no_permission")
                     return@post
@@ -206,8 +206,8 @@ object GpsTracker {
             }
 
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-            override fun onProviderEnabled(provider: String?) {}
-            override fun onProviderDisabled(provider: String?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
         }
 
         finishRef = Runnable {
@@ -226,7 +226,7 @@ object GpsTracker {
         }
 
         try {
-            lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000, 0, nl)
+            lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 0f, nl)
         } catch (e: SecurityException) {
             onResult(req, false, 0.0, 0.0, 0f, "no_permission")
             return
@@ -244,12 +244,12 @@ object GpsTracker {
             val listener = object : LocationListener {
                 override fun onLocationChanged(loc: Location) {
                     if (!isFreshGpsFix(loc)) return
-                    onResult("watch", true, loc.latitude, loc.longitude, loc.accuracy, loc.provider)
+                    onResult("watch", true, loc.latitude, loc.longitude, loc.accuracy, loc.provider ?: "gps")
                 }
 
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-                override fun onProviderEnabled(provider: String?) {}
-                override fun onProviderDisabled(provider: String?) {}
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {}
             }
             // 先登记，避免并发重复调用注册两次；注册失败再回滚。
             // stopWatch 若在注册消息之前执行，其 removeUpdates 会排在注册之后，顺序仍正确。
@@ -258,7 +258,7 @@ object GpsTracker {
             watchListener = listener
             mainHandler().post {
                 try {
-                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000, 5, listener)
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 5f, listener)
                 } catch (e: SecurityException) {
                     watchListener = null
                     locationManager = null
