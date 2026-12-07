@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+# 原生 Android 客户端（app-android/，KMP + Compose）容器打包工具链
+# JDK17 + Android SDK 34（纯原生，无需 Node/前端构建）。
+# 与旧 APK 的 Dockerfile.apk-builder 并存、互不影响；由 scripts/deploy.sh --new 调用。
+# 用法：见 scripts/build-native.sh（容器内编译入口）。
+ARG BUILDER_BASE=ubuntu:22.04
+FROM ${BUILDER_BASE}
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    ANDROID_HOME=/opt/android-sdk \
+    GRADLE_USER_HOME=/opt/gradle-home
+
+# JDK17 + 基础工具
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      openjdk-17-jdk-headless curl unzip git ca-certificates bash \
+ && rm -rf /var/lib/apt/lists/*
+
+# Android SDK 命令行工具 + platform/build-tools 34
+RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
+ && curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip \
+ && unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools" \
+ && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+ && rm /tmp/cmdtools.zip
+RUN yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+RUN "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+      "platform-tools" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+
+# 预装 Gradle 8.11.1（腾讯云镜像），构建脚本直接调用，避免每次容器编译重复下载发行版。
+RUN mkdir -p /opt/gradle-dist \
+ && curl -fsSL https://mirrors.cloud.tencent.com/gradle/gradle-8.11.1-bin.zip -o /tmp/gradle.zip \
+ && unzip -q /tmp/gradle.zip -d /opt/gradle-dist \
+ && rm /tmp/gradle.zip
+ENV PATH="/opt/gradle-dist/gradle-8.11.1/bin:${PATH}"
+
+WORKDIR /src/app-android
+ENTRYPOINT ["/bin/bash", "/src/scripts/build-native.sh"]

@@ -19,6 +19,7 @@
 #
 # 可选参数（与子命令自由组合）：
 #   --no-apk          update 时跳过 APK 编译（复用 release/ 里已有 APK；前端/后端-only 发版）
+#   --new             改用新原生客户端(app-android)编译APK并构建服务端（默认仍用旧 apk/ 壳，互不影响）
 #   --skip-web        APK 编译时跳过前端 vite build（APK_SKIP_WEB=1，仅壳页/原生层改动时用）
 #   --clean           构建完成后清理工作区临时物（默认保留 app/dist / apk/node_modules 等
 #                     以加速下次构建；Docker 构建缓存卷 stickykee-apk-cache 始终保留）
@@ -47,6 +48,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ENV_FILE="$SCRIPT_DIR/.env"
 APK_OUT="$ROOT/release/stickykee-app.apk"
+APK_OUT_NATIVE="$ROOT/release/stickykee-native.apk"
 
 NO_APK=0
 NO_PRUNE=0
@@ -54,6 +56,7 @@ CLEAN=0          # 默认保留临时文件；--clean 时才清理
 SKIP_GIT=0
 REBUILD_BUILDER=0
 SKIP_WEB=0
+NEW_APK=0         # --new：改用新原生客户端(app-android) + 服务端构建
 LOG_FOLLOW=0
 CMD="update"
 
@@ -66,6 +69,7 @@ for a in "$@"; do
   case "$a" in
     update|frontend|backend|apk|build|restart|status|logs|prune|stop) CMD="$a" ;;
     --no-apk)          NO_APK=1 ;;
+    --new)             NEW_APK=1 ;;
     --skip-web)        SKIP_WEB=1 ;;
     --clean)           CLEAN=1 ;;
     --skip-git)        SKIP_GIT=1 ;;
@@ -117,13 +121,21 @@ load_env() {
   VOLUME="$(get VOLUME stickykee-data:/data)"
   RESTART="$(get RESTART unless-stopped)"
   TZ="$(get TZ Asia/Shanghai)"
+  if [[ "$NEW_APK" -eq 1 ]]; then
+    NATIVE_BUILDER="$(get NATIVE_BUILDER stickykee-native-builder:latest)"
+  fi
 }
 
 # ---------- 预检 ----------
 precheck() {
   command -v docker >/dev/null 2>&1 || { err "未找到 docker，请先安装"; exit 1; }
   [[ -f "$ROOT/Dockerfile" ]] || { err "找不到 $ROOT/Dockerfile，请在仓库根执行"; exit 1; }
-  [[ -f "$ROOT/Dockerfile.apk-builder" ]] || { err "找不到 $ROOT/Dockerfile.apk-builder"; exit 1; }
+  if [[ "$NEW_APK" -eq 1 ]]; then
+    [[ -f "$ROOT/Dockerfile.native-builder" ]] || { err "找不到 $ROOT/Dockerfile.native-builder"; exit 1; }
+    [[ -d "$ROOT/app-android" ]] || { err "找不到 $ROOT/app-android（原生客户端源码）"; exit 1; }
+  else
+    [[ -f "$ROOT/Dockerfile.apk-builder" ]] || { err "找不到 $ROOT/Dockerfile.apk-builder"; exit 1; }
+  fi
   [[ -f "$ROOT/release/app_version.txt" ]] || { err "release/app_version.txt 缺失（git pull 后应存在）"; exit 1; }
 }
 
@@ -154,7 +166,30 @@ ensure_builder() {
   docker build "${build_args[@]}" "$ROOT"
 }
 
+ensure_native_builder() {
+  if [[ "$REBUILD_BUILDER" -eq 0 ]] && docker image inspect "$NATIVE_BUILDER" >/dev/null 2>&1; then return 0; fi
+  log "构建原生构建镜像 $NATIVE_BUILDER（JDK17 + Android SDK34 + Gradle8.11.1）"
+  docker build -f "$ROOT/Dockerfile.native-builder" -t "$NATIVE_BUILDER" "$ROOT"
+}
+
+native_build() {
+  local cache_vol="stickykee-native-cache"
+  ensure_native_builder
+  log "容器内编译原生 APK（$NATIVE_BUILDER）"
+  docker volume inspect "$cache_vol" >/dev/null 2>&1 || docker volume create "$cache_vol" >/dev/null
+  local amap_key; amap_key="$(get AMAP_KEY "")"
+  docker run --rm \
+    -v "$ROOT:/src" \
+    -v "$cache_vol:/opt/gradle-home" \
+    -e GRADLE_USER_HOME=/opt/gradle-home \
+    -e AMAP_KEY="$amap_key" \
+    "$NATIVE_BUILDER"
+  [[ -s "$APK_OUT_NATIVE" ]] || { err "原生 APK 产物缺失：$APK_OUT_NATIVE"; exit 1; }
+  log "原生 APK 就绪：$APK_OUT_NATIVE（$(du -h "$APK_OUT_NATIVE" | cut -f1)）"
+}
+
 apk_build() {
+  if [[ "$NEW_APK" -eq 1 ]]; then native_build; return; fi
   local cache_vol="stickykee-apk-cache"
   ensure_builder
   log "容器内编译 APK（$BUILDER）"
@@ -174,13 +209,15 @@ apk_build() {
 
 # 复用已有 APK（frontend/backend/build 路径；主 Dockerfile 的 COPY 要求文件必须存在）
 require_apk() {
-  [[ -s "$APK_OUT" ]] || {
-    err "缺少 $APK_OUT —— 主镜像构建必需"
-    echo "  先执行：bash $0 apk        # 容器内编译 APK（不重启容器）"
-    echo "  或    ：bash $0 update     # 全流程（含 APK 编译 + 重启）"
+  local want="$APK_OUT"
+  [[ "$NEW_APK" -eq 1 ]] && want="$APK_OUT_NATIVE"
+  [[ -s "$want" ]] || {
+    err "缺少 $want —— 主镜像构建必需"
+    echo "  先执行：bash $0 apk $([[ "$NEW_APK" -eq 1 ]] && echo --new)   # 容器内编译对应 APK（不重启容器）"
+    echo "  或    ：bash $0 update $([[ "$NEW_APK" -eq 1 ]] && echo --new) # 全流程（含 APK 编译 + 重启）"
     exit 1
   }
-  log "复用已有 APK：$APK_OUT"
+  log "复用已有 APK：$want"
 }
 
 # 清理容器构建产生的工作区中间物（不碰 release/ 产物与 stickykee-apk-cache 缓存卷）
@@ -196,9 +233,24 @@ cleanup_temp() {
                         || log "无临时文件需要清理"
 }
 
+# Dockerfile 以固定路径 COPY 烘焙新旧两个 APK；缺失的一侧会导致构建失败。
+# 这里为缺失的一侧落 0 字节占位：服务端对 0 字节返回 404「未随服务端发布」，
+# 不会发出坏包。--new 时旧包若从未构建，就落占位，旧下载口自然不可用。
+ensure_apk_placeholders() {
+  mkdir -p "$ROOT/release"
+  local f
+  for f in "$APK_OUT" "$APK_OUT_NATIVE"; do
+    if [[ ! -e "$f" ]]; then
+      : > "$f"
+      warn "占位：release/$(basename "$f") 不存在，已落 0 字节占位（对应下载口将返回 404）"
+    fi
+  done
+}
+
 # ---------- 主镜像构建与部署 ----------
 build_main() {
   log "构建主镜像 $IMAGE"
+  ensure_apk_placeholders
   docker build -t "$IMAGE" "$ROOT"
   docker images "$IMAGE" --format '  {{.Repository}}:{{.Tag}}  {{.Size}}  {{.CreatedSince}}'
 }
@@ -207,7 +259,18 @@ build_main() {
 # 目的：restart / build 这类复用镜像的路径也能发布新 APK，无需重建镜像。
 # 目标路径与 Dockerfile 的 SN_APK_FILE / SN_APK_VERSION_FILE 保持一致。
 inject_apk() {
-  local src="$ROOT/release/stickykee-app.apk"
+  local src="$APK_OUT" dst="/var/apk/stickykee-app.apk" \
+        vfile="$ROOT/release/app_version.txt" vdst="/var/apk/app_version.txt"
+  if [[ "$NEW_APK" -eq 1 ]]; then
+    src="$APK_OUT_NATIVE"; dst="/var/apk/stickykee-native.apk"
+    vfile="$ROOT/release/app_version_native.txt"; vdst="/var/apk/app_version_native.txt"
+    # 无 sidecar 时按 version.json 现算，保证 /app/info 的 nativeVersion 准确
+    if [[ ! -s "$vfile" ]]; then
+      local nv
+      nv="$(sed -n 's/.*"versionName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/app-android/version.json" | head -1)"
+      if [[ -n "$nv" ]]; then mkdir -p "$ROOT/release"; printf '%s\n' "$nv" > "$vfile"; fi
+    fi
+  fi
   if [[ ! -s "$src" ]]; then
     warn "未找到 $src，容器沿用镜像内置 APK"
     return 0
@@ -215,10 +278,10 @@ inject_apk() {
   # docker cp 以 root 属主落地并保留源文件权限位；必须保证容器用户（sn, 10001）可读，
   # 否则 /app/info 能 stat 到（提示有更新）而 /app/download 打开文件失败（403）。
   chmod 644 "$src" 2>/dev/null || true
-  docker cp "$src" "$CONTAINER:/var/apk/stickykee-app.apk"
-  if [[ -s "$ROOT/release/app_version.txt" ]]; then
-    chmod 644 "$ROOT/release/app_version.txt" 2>/dev/null || true
-    docker cp "$ROOT/release/app_version.txt" "$CONTAINER:/var/apk/app_version.txt"
+  docker cp "$src" "$CONTAINER:$dst"
+  if [[ -s "$vfile" ]]; then
+    chmod 644 "$vfile" 2>/dev/null || true
+    docker cp "$vfile" "$CONTAINER:$vdst"
   fi
   log "已注入 APK：$src（$(du -h "$src" | cut -f1)）"
 }
