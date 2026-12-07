@@ -80,9 +80,10 @@ fun ChatScreen(
                         val text = input.value
                         if (text.isNotBlank()) {
                             scope.launch {
-                                val sent = api.sendText(otherUser, text)
+                                api.sendText(otherUser, text)
                                 input.value = ""
-                                messages.value = messages.value + sent
+                                // 发送成功后重新拉取（服务端返回加密信封中的消息 id，不含完整消息体）
+                                messages.value = api.history(otherUser)
                             }
                         }
                     }

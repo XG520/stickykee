@@ -7,6 +7,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.forms.FormBuilder
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -167,6 +170,26 @@ class ApiClient(
         params: Map<String, String?> = emptyMap(),
     ): JsonElement = exec(HttpMethod.Post, path, params, body)
         .body<ApiEnvelope<JsonElement>>().data ?: JsonNull
+
+    /** multipart/form-data 上传（聊天图片/语音），返回 envelope.data。 */
+    suspend fun postMultipart(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+        block: FormBuilder.() -> Unit,
+    ): JsonElement {
+        val parts = formData { block() }
+        val resp = try {
+            http.request(httpUrl(path, params)) {
+                method = HttpMethod.Post
+                token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                setBody(MultiPartFormDataContent(parts))
+            }
+        } catch (e: Exception) {
+            throw ApiException.Network(e.message ?: "网络错误", e)
+        }
+        if (!resp.status.isSuccess()) throw normalizeError(resp)
+        return resp.body<ApiEnvelope<JsonElement>>().data ?: JsonNull
+    }
 
     /** 无返回体的操作（toggle/read/check 等），失败照常抛 [ApiException]。 */
     suspend fun postUnit(
