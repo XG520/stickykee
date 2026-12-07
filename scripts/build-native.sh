@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 原生 Android 客户端（app-android/）容器内编译入口。
 # 由 Dockerfile.native-builder 的 ENTRYPOINT 调用；产物分发到 /src/release/。
-#   - /src/release/stickykee-native.apk   原生 APK（applicationId=cn.stickykee.native）
+#   - /src/release/stickykee-native.apk   原生 APK（applicationId=cn.stickykee.nativeapp）
 #   - /src/release/app_version.txt        版本 sidecar（取自 app-android/version.json 的 versionName）
 # 通过环境变量 AMAP_KEY 注入高德 Key（或复用打包机 app-android/local.properties 里已有的 AMAP_KEY）。
 set -Eeuo pipefail

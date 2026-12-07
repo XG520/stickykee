@@ -31,11 +31,11 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "cn.stickykee.native"
+    namespace = "cn.stickykee.nativeapp"
     compileSdk = libs.versions.androidCompileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "cn.stickykee.native"
+        applicationId = "cn.stickykee.nativeapp"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
         versionCode = appVersionCode

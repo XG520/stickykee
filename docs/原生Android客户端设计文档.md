@@ -56,7 +56,7 @@ app-android/
 ├── gradle/wrapper/…
 ├── common/                          # KMP 业务库（未来 iOS 复用）
 │   └── src/
-│       ├── commonMain/kotlin/cn/stickykee/native/common/
+│       ├── commonMain/kotlin/cn/stickykee/nativeapp/common/
 │       │   ├── model/               # 数据模型（对齐 server JSON）
 │       │   │   ├── entity.kt        # HA 实体/registry/服务
 │       │   │   ├── finance.kt       # 账户/分类/流水/预算/报表
@@ -79,7 +79,7 @@ app-android/
 │       │       └── ServerConfig.kt  # 服务器地址/token 存取 + 连通性探测
 │       └── commonMain/cocoapods/    # 预留（iOS 期启用）
 ├── app/                             # Android 应用
-│   └── src/main/kotlin/cn/stickykee/native/
+│   └── src/main/kotlin/cn/stickykee/nativeapp/
 │       ├── MainActivity.kt
 │       ├── server/ServerConfigActivity.kt   # 首启/设置里配服务器地址
 │       ├── ui/
@@ -110,7 +110,7 @@ app-android/
 └── README.md
 ```
 
-包名（applicationId）：`cn.stickykee.native`（与壳 `cn.stickykee.app` 不同 → 系统视为两个独立应用，**天然不覆盖、可共存**）。另起炉灶：签名用独立 keystore、版本号独立线、本地态（服务器配置/登录态/系统授权）各自独立。
+包名（applicationId）：`cn.stickykee.nativeapp`（与壳 `cn.stickykee.app` 不同 → 系统视为两个独立应用，**天然不覆盖、可共存**）。另起炉灶：签名用独立 keystore、版本号独立线、本地态（服务器配置/登录态/系统授权）各自独立。
 
 ---
 

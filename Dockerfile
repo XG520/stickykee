@@ -64,7 +64,7 @@ COPY --from=web /web/dist ./dist
 # 无 APK 时此 COPY 会构建失败——按需注释掉下行与 SN_APK_FILE。
 ARG APK_SRC=release/stickykee-app.apk
 COPY ${APK_SRC} /var/apk/stickykee-app.apk
-# 新原生客户端 APK（applicationId cn.stickykee.native）单独落在 /var/apk/，由
+# 新原生客户端 APK（applicationId cn.stickykee.nativeapp）单独落在 /var/apk/，由
 # /api/v1/app/download-native 提供，与旧 APK 下载口互不影响。
 # 两包可同时存在：旧口始终发旧包，新口始终发新包，旧客户端因此不会被误提示升级。
 # COPY 要求文件存在：deploy.sh 会在缺失时落一个 0 字节占位文件，服务端对 0 字节

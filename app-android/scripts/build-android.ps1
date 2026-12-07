@@ -53,4 +53,4 @@ Copy-Item $src $named -Force
 Copy-Item $src (Join-Path $distDir 'stickykee-native.apk') -Force
 
 Write-Host "完成：$named" -ForegroundColor Green
-Write-Host "注意：applicationId = cn.stickykee.native，与旧 APK（cn.stickykee.app）并存安装，互不覆盖。" -ForegroundColor Green
+Write-Host "注意：applicationId = cn.stickykee.nativeapp，与旧 APK（cn.stickykee.app）并存安装，互不覆盖。" -ForegroundColor Green

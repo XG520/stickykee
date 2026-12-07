@@ -32,7 +32,7 @@ kotlin {
 }
 
 android {
-    namespace = "cn.stickykee.native.common"
+    namespace = "cn.stickykee.nativeapp.common"
     compileSdk = libs.versions.androidCompileSdk.get().toInt()
     defaultConfig {
         minSdk = libs.versions.androidMinSdk.get().toInt()

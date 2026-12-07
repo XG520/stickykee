@@ -6,7 +6,7 @@
 # 【必填】高德 Android SDK Key —— 不填则地图无法显示。
 # 开源说明：Key 绑定「PackageName + 签名SHA1」，每个自行编译者需申请自己的 Key：
 #   1. 高德开放平台(lbs.amap.com) → 控制台 → 创建应用 → 添加 Key，平台选 Android
-#   2. PackageName 固定填：cn.stickykee.native
+#   2. PackageName 固定填：cn.stickykee.nativeapp
 #   3. 发布版/调试版 SHA1 填你自己 keystore 的指纹，获取命令：
 #        调试版(每台机器不同)：
 #          keytool -list -v -keystore "%USERPROFILE%\.android\debug.keystore" -alias androiddebugkey -storepass android -keypass android

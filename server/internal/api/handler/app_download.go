@@ -49,7 +49,7 @@ func appAPKVersion() string {
 	return ""
 }
 
-// appNativeAPKPath 解析新原生客户端（app-android，applicationId cn.stickykee.native）
+// appNativeAPKPath 解析新原生客户端（app-android，applicationId cn.stickykee.nativeapp）
 // APK 路径：SN_APK_FILE_NATIVE 优先，否则回退 <SN_STATIC_DIR>/downloads/stickykee-native.apk。
 // 与旧 APK 完全独立：两包可同时存在，旧下载口不受影响。
 func appNativeAPKPath() string {
