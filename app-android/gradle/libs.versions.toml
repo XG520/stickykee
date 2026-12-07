@@ -24,6 +24,9 @@ androidCompileSdk = "35"
 androidMinSdk = "26"
 androidTargetSdk = "35"
 
+# 高德地图 SDK（2026-11-24 版本，官方 maven 仓库）
+amap = "11.3.300"
+
 [libraries]
 # kotlinx
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
@@ -41,6 +44,10 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastorePreferences" }
+
+# 高德地图（官方 maven: https://maven.aliyun.com/repository/public）
+amap-map3d = { module = "com.amap.api:map3d", version.ref = "amap" }
+amap-location = { module = "com.amap.api:location", version.ref = "amap" }
 
 [plugins]
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

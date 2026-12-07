@@ -24,10 +24,10 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <!-- 高德地图 Key（占位，打包时替换为真实 Key） -->
+        <!-- 高德地图 Key（从 local.properties 注入，自编译时用户自己申请） -->
         <meta-data
             android:name="com.amap.api.v2.apikey"
-            android:value="YOUR_AMAP_ANDROID_KEY_HERE" />
+            android:value="${AMAP_KEY}" />
 
         <activity
             android:name=".MainActivity"
