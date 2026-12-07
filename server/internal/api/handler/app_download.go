@@ -99,13 +99,13 @@ func AppInfo(w http.ResponseWriter, r *http.Request) {
 	nst, nerr := os.Stat(np)
 	nativeVersion := appNativeAPKVersion()
 	WriteJSON(w, 200, map[string]any{
-		"version":             apkVersion,
-		"backendVersion":      Version,
-		"downloadUrl":         "/api/v1/app/download",
-		"apkAvailable":        err == nil && !st.IsDir() && st.Size() > 0,
-		"nativeVersion":       nativeVersion,
-		"nativeDownloadUrl":   "/api/v1/app/download-native",
-		"nativeApkAvailable":  nerr == nil && !nst.IsDir() && nst.Size() > 0,
+		"version":            apkVersion,
+		"backendVersion":     Version,
+		"downloadUrl":        "/api/v1/app/download",
+		"apkAvailable":       err == nil && !st.IsDir() && st.Size() > 0,
+		"nativeVersion":      nativeVersion,
+		"nativeDownloadUrl":  "/api/v1/app/download-native",
+		"nativeApkAvailable": nerr == nil && !nst.IsDir() && nst.Size() > 0,
 	})
 }
 

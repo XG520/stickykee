@@ -19,7 +19,8 @@
 #
 # 可选参数（与子命令自由组合）：
 #   --no-apk          update 时跳过 APK 编译（复用 release/ 里已有 APK；前端/后端-only 发版）
-#   --new             改用新原生客户端(app-android)编译APK并构建服务端（默认仍用旧 apk/ 壳，互不影响）
+#   --new             只编译新原生客户端(app-android)APK，并构建/部署服务端（双下载口：
+#                     旧口 /app/download 发旧包，新口 /app/download-native 发新包）
 #   --skip-web        APK 编译时跳过前端 vite build（APK_SKIP_WEB=1，仅壳页/原生层改动时用）
 #   --clean           构建完成后清理工作区临时物（默认保留 app/dist / apk/node_modules 等
 #                     以加速下次构建；Docker 构建缓存卷 stickykee-apk-cache 始终保留）
@@ -226,7 +227,8 @@ cleanup_temp() {
   log "清理工作区临时文件（--clean）"
   local d removed=0
   for d in app/dist apk/node_modules apk/www \
-           apk/android/.gradle apk/android/build apk/android/app/build; do
+           apk/android/.gradle apk/android/build apk/android/app/build \
+           app-android/.gradle app-android/build app-android/app/build app-android/common/build; do
     if [[ -e "$ROOT/$d" ]]; then rm -rf "$ROOT/$d" && removed=$((removed + 1)); fi
   done
   [[ "$removed" -gt 0 ]] && log "已清理 $removed 个目录（release/ 产物与 apk 构建缓存卷保留）" \
@@ -345,6 +347,7 @@ status() {
   log "内置版本"
   echo "  release/app_version.txt：$(cat "$ROOT/release/app_version.txt" 2>/dev/null || echo 缺失)"
   echo "  release/stickykee-app.apk：$( [[ -s "$APK_OUT" ]] && echo "存在（$(du -h "$APK_OUT" | cut -f1)）" || echo 缺失 )"
+  echo "  release/stickykee-native.apk：$( [[ -s "$APK_OUT_NATIVE" ]] && echo "存在（$(du -h "$APK_OUT_NATIVE" | cut -f1)）" || echo 缺失 )"
 }
 
 cmd_logs() { load_env; if [[ "$LOG_FOLLOW" -eq 1 ]]; then docker logs -f --tail 50 "$CONTAINER"; else docker logs --tail 80 "$CONTAINER"; fi; }
