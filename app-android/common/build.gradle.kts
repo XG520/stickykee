@@ -43,4 +43,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    lint {
+        // 同 app 模块：AGP 8.7.3 的 lint 内嵌 Kotlin 2.0，读不了 2.2/2.3 元数据，会卡 release 打包
+        checkReleaseBuilds = false
+    }
 }

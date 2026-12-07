@@ -97,10 +97,8 @@ fun ConversationsScreen(
                                 // 未读红色角标
                                 if (c.unread > 0) {
                                     Badge(
-                                        colors = BadgeDefaults.colors(
-                                            containerColor = Color.Red,
-                                            contentColor = Color.White
-                                        )
+                                        containerColor = Color.Red,
+                                        contentColor = Color.White,
                                     ) {
                                         Text(text = c.unread.toString())
                                     }

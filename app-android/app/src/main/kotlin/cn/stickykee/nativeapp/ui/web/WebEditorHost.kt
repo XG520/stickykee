@@ -51,9 +51,11 @@ fun WebEditorHost(
     // WebView 实例先创建，原生 WS 桥需要把帧回注到它
     val holder = remember { arrayOfNulls<WebView>(1) }
     val nativeWs = remember {
-        NativeWsBridge { js ->
-            holder[0]?.post { holder[0]?.evaluateJavascript(js, null) }
-        }
+        NativeWsBridge(
+            dispatchJs = { js ->
+                holder[0]?.post { holder[0]?.evaluateJavascript(js, null) }
+            },
+        )
     }
 
     val webView = remember {

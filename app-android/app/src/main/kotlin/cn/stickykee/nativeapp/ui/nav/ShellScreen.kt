@@ -28,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.onDispose
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -61,6 +60,7 @@ import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
 import cn.stickykee.nativeapp.ui.finance.AccountsScreen
 import cn.stickykee.nativeapp.ui.finance.AddTransactionScreen
+import cn.stickykee.nativeapp.ui.finance.AutoFinanceScreen
 import cn.stickykee.nativeapp.ui.finance.BudgetScreen
 import cn.stickykee.nativeapp.ui.finance.CategoriesScreen
 import cn.stickykee.nativeapp.ui.finance.FinanceHomeScreen
@@ -402,9 +402,8 @@ fun ShellScreen(
                 onBack = ::pop,
                 onStartCall = { user -> withMicPermission { CallManager.startCall(user, user) } },
             )
-        }
-
-        // 全局通话覆盖层：来电/呼出/通话中，叠在所有页面之上（Idle/Ended 时不渲染）
+        } // 关闭内层 when (detail)
+        } // 关闭外层 when (stack.lastOrNull())
         CallOverlay(
             onAccept = { withMicPermission { CallManager.accept() } },
             onReject = { CallManager.reject() },
