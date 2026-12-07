@@ -24,7 +24,7 @@ androidCompileSdk = "35"
 androidMinSdk = "26"
 androidTargetSdk = "35"
 
-# 高德地图 SDK（2026-11-24 版本，官方 maven 仓库）
+# 高德地图 SDK（官方推荐的单构件，含地图+定位+搜索；Maven Central 发布）
 amap = "11.3.100_loc11.3.101_sea9.8.1"
 
 

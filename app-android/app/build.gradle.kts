@@ -77,30 +77,42 @@ android {
     }
 }
 
-// 高德在 Maven Central 只发 JAR（内含 .so），而 AGP 不会从 JAR 抽取 native 库：
-// 所以把 .so 解包到 build/amap-jniLibs 并登记为 jniLibs 源，否则地图不会渲染。
-val amapBundle = configurations.create("amapBundle")
-val amapNativeDir = layout.buildDirectory.dir("amap-jniLibs")
-val extractAmapNative = tasks.register("extractAmapNative") {
-    val jarProvider = amapBundle.filesProvider()
-    val outDir = amapNativeDir
-    doLast {
-        val jar = jarProvider.get().single()
-        if (!jar.exists()) return@doLast
-        java.util.zip.ZipFile(jar).use { zip ->
-            zip.entries().asSequence()
-                .filter { !it.isDirectory && it.name.startsWith("lib/") }
-                .forEach { e ->
-                    val abi = e.name.substring(4).substringBefore('/')
-                    val out = outDir.get().asFile.resolve(abi).resolve(e.name.substringAfterLast('/'))
-                    out.parentFile.mkdirs()
-                    out.outputStream().use { zip.getInputStream(e).copyTo(it) }
-                }
-        }
-    }
+// 高德在 Maven Central 只发 JAR（.so 与 assets 都在 jar 内），而 AGP 不会从 JAR 抽取：
+// 解包到 build/amap-jniLibs 与 build/amap-assets，再登记为 jniLibs / assets 源，否则地图不渲染。
+val amapBundleCfg = configurations.create("amapBundle") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isVisible = false
 }
+val amapJarLocations = amapBundleCfg.elements
+// 配置阶段即解析成 FileTree 列表，避免执行阶段回调 Project（configuration cache 不友好）
+val amapTrees = amapJarLocations.get().map { zipTree(it.asFile) }
+val amapNativeDir = layout.buildDirectory.dir("amap-jniLibs")
+val amapAssetsDir = layout.buildDirectory.dir("amap-assets")
+
+val extractAmapNative = tasks.register<Copy>("extractAmapNative") {
+    from(amapTrees) {
+        include("lib/**")
+        includeEmptyDirs = false
+        eachFile { path = path.removePrefix("lib/") }
+    }
+    into(amapNativeDir)
+}
+
+val extractAmapAssets = tasks.register<Copy>("extractAmapAssets") {
+    from(amapTrees) {
+        include("assets/**")
+        includeEmptyDirs = false
+        eachFile { path = path.removePrefix("assets/") }
+    }
+    into(amapAssetsDir)
+}
+
 android.sourceSets.getByName("main").jniLibs.srcDir(amapNativeDir)
-tasks.matching { it.name.contains("JniLibs") }.configureEach { dependsOn(extractAmapNative) }
+android.sourceSets.getByName("main").assets.srcDir(amapAssetsDir)
+tasks.matching {
+    it.name == "preBuild" || it.name.contains("JniLibFolders") || it.name.contains("Assets")
+}.configureEach { dependsOn(extractAmapNative, extractAmapAssets) }
 
 dependencies {
     implementation(project(":common"))
@@ -118,7 +130,7 @@ dependencies {
 
     // 高德地图（自编译时用户在 local.properties 填自己的 Key）
     implementation(libs.amap.bundle)
-    amapBundle(libs.amap.bundle)
+    add(amapBundleCfg.name, libs.amap.bundle)
 
 
 
