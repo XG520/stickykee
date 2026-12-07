@@ -3,12 +3,14 @@ package cn.stickykee.native.common.realtime
 import cn.stickykee.native.common.model.DisplayEntity
 import cn.stickykee.native.common.model.stickykee
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.http.HttpMethod
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
+import io.ktor.websocket.readBytes
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +64,22 @@ class WsClient(
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 32)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
+    /** 需要 REST 权威纠偏的信号：seq 跳号（丢帧）或服务端标记 stale。 */
+    private val _resync = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val resync: SharedFlow<Unit> = _resync.asSharedFlow()
+
+    /** 所有非 state/pong 帧的完整原文 JSON（CallManager 据此解析 type=call 等信令）。 */
+    private val _signals = MutableSharedFlow<String>(extraBufferCapacity = 64)
+    val signals: SharedFlow<String> = _signals.asSharedFlow()
+
+    /** 收到的 WS 二进制帧原始字节（通话音频：17 字节头 + Opus 载荷）。 */
+    private val _audioFrames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
+    val audioFrames: SharedFlow<ByteArray> = _audioFrames.asSharedFlow()
+
+    /** 当前活动的 WS session（供上行二进制帧发送）。@Volatile 保证多线程可见。 */
+    @Volatile
+    private var session: DefaultClientWebSocketSession? = null
+
     private var connectJob: Job? = null
     private var url: String = ""
 
@@ -76,7 +94,18 @@ class WsClient(
     fun stop() {
         connectJob?.cancel()
         connectJob = null
+        session = null
         _status.value = WsStatus.DISCONNECTED
+    }
+
+    /**
+     * 上行二进制帧（通话音频）。未连接返回 false；已连接则在 scope 异步发送，不阻塞调用方
+     * （采集线程每 20ms 调一次，丢一帧不影响通话）。
+     */
+    fun sendBinary(data: ByteArray): Boolean {
+        val s = session ?: return false
+        scope.launch { runCatching { s.send(Frame.Binary(true, data)) } }
+        return true
     }
 
     // ---------- 连接循环 ----------
@@ -85,9 +114,12 @@ class WsClient(
         var retry = 1
         while (coroutineContext.isActive) {
             _status.value = if (retry == 1) WsStatus.CONNECTING else WsStatus.RECONNECTING
+            // 每次（重）连前重置首帧/seq 水位：新连接的首帧是权威全量快照，需按 replace 处理。
+            store.beginConnection()
             try {
                 http.webSocket(urlString = url) {
                     // url 是完整 ws(s):// 地址（含 instance/token/device 查询参数）
+                    session = this
                     _status.value = WsStatus.CONNECTED
                     retry = 1 // 连上了，重置退避
                     // 心跳与读循环合并：收到任何帧都重置「读超时」
@@ -97,6 +129,8 @@ class WsClient(
                 throw e // 主动取消，正常退出
             } catch (e: Exception) {
                 // 连接失败 / 断线
+            } finally {
+                session = null
             }
             _status.value = WsStatus.RECONNECTING
             val backoff = (2_000L shl (retry - 1)).coerceAtMost(60_000L)
@@ -105,18 +139,27 @@ class WsClient(
         }
     }
 
-    /** 读循环：解析每一帧 JSON，分发到 EntityStateStore。 */
-    private suspend fun io.ktor.client.plugins.websocket.DefaultWebSocketSession.readLoop() {
+    /** 读循环：解析每一帧 JSON，分发到 EntityStateStore；二进制帧转给音频管线；同时维持应用层心跳。 */
+    private suspend fun DefaultClientWebSocketSession.readLoop() {
+        // 服务端 90s 无上行会注销连接，原生侧需自己保活（Web 端由 JS 定时器负责）。
+        val heartbeat = launch {
+            while (isActive) {
+                delay(HEARTBEAT_MS)
+                runCatching { send(Frame.Text("""{"type":"ping"}""")) }.onFailure { break }
+            }
+        }
         try {
             for (frame in incoming) {
                 when (frame) {
                     is Frame.Text -> handleFrame(frame.readText())
-                    is Frame.Binary -> Unit // S5 语音二进制帧暂忽略
+                    is Frame.Binary -> _audioFrames.tryEmit(frame.readBytes())
                     else -> Unit
                 }
             }
         } catch (_: CancellationException) {
             throw _
+        } finally {
+            heartbeat.cancel()
         }
     }
 
@@ -126,7 +169,10 @@ class WsClient(
         when (val type = json["type"]?.jsonPrimitive?.contentOrNull) {
             "state" -> handleStateFrame(json)
             "pong" -> Unit // 心跳回复，连接存活确认（UI 可据此刷新在线）
-            else -> if (type != null) _events.tryEmit(type) // IM/通话等事件交给 UI 层处理
+            else -> {
+                if (type != null) _events.tryEmit(type) // IM/通话等事件的 type 字符串（兼容现有 IM 逻辑）
+                if (type != null) _signals.tryEmit(raw) // 完整原文交给 CallManager 解析 type=call 信令
+            }
         }
     }
 
@@ -144,16 +190,19 @@ class WsClient(
             store.applyIncrement(list)
         }
 
-        // seq 去重：跳号说明丢帧，触发 REST 全量纠正（由调用方观察 store 状态决定）。
-        obj["seq"]?.jsonPrimitive?.longOrNull?.let { store.acceptSeq(it) }
+        // seq 去重：跳号说明丢帧，触发 REST 全量纠正（由上层观察 resync 执行）。
+        val gp = obj["seq"]?.jsonPrimitive?.longOrNull?.let { store.acceptSeq(it) } ?: false
         // stale：服务端标记快照可能过时 → 触发 REST 权威纠正。
-        obj["stale"]?.jsonPrimitive?.booleanOrNull?.let { store.markStale(it) }
+        val st = obj["stale"]?.jsonPrimitive?.booleanOrNull?.let { store.markStale(it) } ?: false
+        if (gp || st) _resync.tryEmit(Unit)
         // removed：服务端明确告知已删除的实体（HA 侧删除/改名）。
         obj["removed"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }
             ?.let { store.applyRemoved(it) }
     }
 
     companion object {
+        /** 应用层心跳周期（服务端 90s 读超时，20s 留足重试余量）。 */
+        private const val HEARTBEAT_MS = 20_000L
         /** 全局共享 WS Client。 */
         val defaultWsClient: HttpClient by lazy {
             HttpClient {

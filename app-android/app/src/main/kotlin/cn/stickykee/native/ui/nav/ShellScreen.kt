@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.onDispose
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -48,6 +49,7 @@ import cn.stickykee.native.common.api.InstanceInfo
 import cn.stickykee.native.common.api.InventoryApi
 import cn.stickykee.native.common.api.RecurringApi
 import cn.stickykee.native.common.api.SceneApi
+import cn.stickykee.native.common.api.TrackApi
 import cn.stickykee.native.common.model.ServerConfig
 import cn.stickykee.native.common.model.UserSession
 import cn.stickykee.native.common.model.activeAddr
@@ -76,6 +78,14 @@ import cn.stickykee.native.ui.web.WebEditorHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import cn.stickykee.native.call.CallManager
+import cn.stickykee.native.common.api.CallApi
+import cn.stickykee.native.ui.im.CallOverlay
 
 /**
  * 已登录主外壳：底部 6 Tab（首页/空间/设备·场景/消息/生活/设置）+ 详情页栈。
@@ -118,6 +128,7 @@ fun ShellScreen(
 
     val entityApi = remember(apiClient, instanceId) { EntityApi(apiClient, instanceId) }
     val sceneApi = remember(apiClient, instanceId) { SceneApi(apiClient, instanceId) }
+    val trackApi = remember(apiClient, instanceId) { TrackApi(apiClient, instanceId) }
 
     val wsClient = remember { WsClient(store) }
     val wsStatus by wsClient.status.collectAsState()
@@ -125,6 +136,32 @@ fun ShellScreen(
 
     val deviceId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
+    }
+
+    // ---- 语音通话：装配 CallApi + 绑定 CallManager 生命周期 ----
+    val callApi = remember(apiClient) { CallApi(apiClient) }
+    DisposableEffect(wsClient, callApi, session, deviceId) {
+        CallManager.attach(context, wsClient, callApi, session.username, deviceId, scope)
+        onDispose { CallManager.detach() }
+    }
+
+    // 麦克风权限：通话前请求，授权后执行挂起的通话动作（拨打/接听）
+    var pendingCallAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) pendingCallAction?.invoke()
+        pendingCallAction = null
+    }
+    fun withMicPermission(action: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            action()
+        } else {
+            pendingCallAction = action
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     // WS 连接 + 10s 无快照 REST 兜底（设计文档 §4）
@@ -170,6 +207,15 @@ fun ShellScreen(
         }
     }
 
+    // seq 跳号（丢帧）/ 服务端标记 stale：立即 REST 权威全量纠偏，避免增量流长期错位
+    LaunchedEffect(wsClient, entityApi) {
+        wsClient.resync.collect {
+            runCatching { entityApi.listEntities() }
+                .onSuccess { store.applyReplace(it) }
+                .onFailure { if (it is ApiException.Unauthorized) onLogout() }
+        }
+    }
+
     // 回到前台：无条件 REST 全量兜底（教训：后台冻结后 WS 半开无法自愈）
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, entityApi) {
@@ -203,7 +249,8 @@ fun ShellScreen(
     val canViewFinance = session.isAdmin || session.financeView == true
     val canOperateFinance = session.isAdmin || session.financeOperate == true
 
-    when (val detail = stack.lastOrNull()) {
+    Box(Modifier.fillMaxSize()) {
+        when (val detail = stack.lastOrNull()) {
         null -> Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -244,7 +291,7 @@ fun ShellScreen(
                             },
                         )
 
-                        Tab.Space -> MapScreen(onBack = {})
+                        Tab.Space -> MapScreen(onBack = {}, entityStore = store, trackApi = trackApi)
 
                         Tab.Devices -> DevicesScreen(
                             entityApi = entityApi,
@@ -353,8 +400,16 @@ fun ShellScreen(
                 currentUser = session.username,
                 otherUser = detail.user,
                 onBack = ::pop,
+                onStartCall = { user -> withMicPermission { CallManager.startCall(user, user) } },
             )
         }
+
+        // 全局通话覆盖层：来电/呼出/通话中，叠在所有页面之上（Idle/Ended 时不渲染）
+        CallOverlay(
+            onAccept = { withMicPermission { CallManager.accept() } },
+            onReject = { CallManager.reject() },
+            onHangup = { CallManager.hangup() },
+        )
     }
 }
 

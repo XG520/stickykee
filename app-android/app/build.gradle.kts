@@ -94,4 +94,15 @@ dependencies {
     // 高德地图（自编译时用户在 local.properties 填自己的 Key）
     implementation(libs.amap.map3d)
     implementation(libs.amap.location)
+    implementation(libs.amap.search)
+
+    // 扫码：CameraX 预览 + ML Kit bundled 条码识别（模型随 APK 打包，不依赖 GMS）
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.mlkit.barcode.scanning)
+
+    // 语音通话：Opus 编解码（Android JNI，随 APK 打包各 ABI 的 libopus）
+    implementation(libs.kopus)
 }

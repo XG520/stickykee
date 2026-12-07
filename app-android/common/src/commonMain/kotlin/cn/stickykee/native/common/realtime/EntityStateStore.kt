@@ -134,6 +134,16 @@ class EntityStateStore {
     /** 是否已收到首帧权威快照（连接后用，判断 REST 兜底定时器是否该触发）。 */
     fun hasSnapshot(): Boolean = snapSeen
 
+    /**
+     * 开始一次新的 WS 连接：重置「已见首帧」与 seq 水位，但保留实体缓存。
+     * 重连后服务端仍会先推全量快照，必须按 replace 处理，否则会被误当增量合并且
+     * 旧 seq 水位会让首帧被判成「跳号」，造成反复 REST 纠偏。
+     */
+    fun beginConnection() {
+        snapSeen = false
+        lastSeq = 0L
+    }
+
     /** 丢弃全部实体缓存（实例切换 / 退出登录）。重置所有状态机水位。 */
     fun clear() {
         _states.value = emptyMap()

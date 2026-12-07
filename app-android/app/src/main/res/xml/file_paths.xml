@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 可暴露目录：应用内更新的 APK 落在 getExternalFilesDir(null)/update/ -->
+<paths>
+    <external-files-path
+        name="apk_update"
+        path="." />
+    <cache-path
+        name="cache"
+        path="." />
+</paths>

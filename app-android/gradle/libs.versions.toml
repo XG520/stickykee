@@ -26,6 +26,14 @@ androidTargetSdk = "35"
 
 # 高德地图 SDK（2026-11-24 版本，官方 maven 仓库）
 amap = "11.3.300"
+amapSearch = "9.7.1"
+
+# 扫码（库存）：CameraX 预览 + ML Kit bundled 条码识别
+cameraX = "1.3.4"
+mlkitBarcode = "17.3.0"
+
+# 语音通话：Opus 编解码（KMP 库，Android 端 JNI，与 Web 端 libopus 比特流互通）
+kopus = "1.6.1.3"
 
 [libraries]
 # kotlinx
@@ -49,6 +57,17 @@ androidx-datastore-preferences = { module = "androidx.datastore:datastore-prefer
 # 高德地图（官方 maven: https://maven.aliyun.com/repository/public）
 amap-map3d = { module = "com.amap.api:map3d", version.ref = "amap" }
 amap-location = { module = "com.amap.api:location", version.ref = "amap" }
+amap-search = { module = "com.amap.api:search", version.ref = "amapSearch" }
+
+# 扫码：camera-core 是其余 camera-* 的传递依赖，这里显式声明避免版本漂移
+androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "cameraX" }
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "cameraX" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "cameraX" }
+androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "cameraX" }
+mlkit-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkitBarcode" }
+
+# 语音通话 Opus 编解码（KMP：Android/JVM/iOS；Android 端 JNI 自带各 ABI 的 libopus）
+kopus = { module = "eu.buney.kopus:kopus", version.ref = "kopus" }
 
 [plugins]
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

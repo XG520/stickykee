@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ fun ChatScreen(
     currentUser: String,
     otherUser: String,
     onBack: () -> Unit,
+    onStartCall: (String) -> Unit = {},
 ) {
     // 消息列表状态
     val messages = remember { mutableStateOf<List<Message>>(emptyList()) }
@@ -54,6 +56,12 @@ fun ChatScreen(
                     // 返回按钮
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    // 语音通话入口（Opus-over-WS，与 Web 端互通）
+                    IconButton(onClick = { onStartCall(otherUser) }) {
+                        Icon(Icons.Filled.Call, contentDescription = "语音通话")
                     }
                 }
             )

@@ -1,13 +1,17 @@
 package cn.stickykee.native.ui.web
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -15,7 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import cn.stickykee.native.scan.BarcodeScannerActivity
+import cn.stickykee.native.scan.ScanBus
+import cn.stickykee.native.service.ApkUpdater
 import cn.stickykee.native.service.GpsTracker
+import cn.stickykee.native.service.NativeWsBridge
 import cn.stickykee.native.service.NotificationService
 import cn.stickykee.native.service.TtsService
 import org.json.JSONObject
@@ -40,6 +48,14 @@ fun WebEditorHost(
 ) {
     val context = LocalContext.current
 
+    // WebView 实例先创建，原生 WS 桥需要把帧回注到它
+    val holder = remember { arrayOfNulls<WebView>(1) }
+    val nativeWs = remember {
+        NativeWsBridge { js ->
+            holder[0]?.post { holder[0]?.evaluateJavascript(js, null) }
+        }
+    }
+
     val webView = remember {
         val w = WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -48,6 +64,7 @@ fun WebEditorHost(
             settings.loadWithOverviewMode = true
             settings.mediaPlaybackRequiresUserGesture = false
         }
+        holder[0] = w
 
         w.addJavascriptInterface(
             StickyKeeNativeBridge(
@@ -56,7 +73,8 @@ fun WebEditorHost(
                 serverUrlProvider = { serverUrl },
                 onServerUrlChange = onServerUrlChange,
                 onBack = onBack,
-                // TTS 结果需要从任意线程派发回 WebView，统一 post 到 UI 线程
+                nativeWs = nativeWs,
+                // TTS/WS 等结果需要从任意线程派发回 WebView，统一 post 到 UI 线程
                 dispatchJs = { js -> w.post { w.evaluateJavascript(js, null) } },
             ),
             "StickyKeeNative",
@@ -78,8 +96,20 @@ fun WebEditorHost(
 
     DisposableEffect(Unit) {
         onDispose {
+            nativeWs.stop()
+            holder[0] = null
             webView.removeJavascriptInterface("StickyKeeNative")
             webView.destroy()
+        }
+    }
+
+    // 返回手势/返回键接管：Web 页内可后退则页内后退，否则退出到原生页。
+    // 内层注册的 BackHandler 优先于 ShellScreen 的全局 BackHandler 生效。
+    BackHandler(enabled = true) {
+        if (webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            onBack()
         }
     }
 
@@ -91,8 +121,8 @@ fun WebEditorHost(
 
 /**
  * JS 桥（与旧壳 NativeBridge 同名同协议）。
- * 实现设计文档 §6 的基础子集；WS 保活由原生 WsForegroundService 常驻，
- * 因此不暴露 startNativeWs/sendNativeWs（Web 页仅做展示与编辑）。
+ * 覆盖设计文档 §6 的方法子集：TTS / 通知 / 定位 / 扫码 / 应用内更新 / 原生 WS 接管 / 常亮。
+ * 页面检测到 startNativeWs 存在时不再自建 JS WS，改由 [NativeWsBridge] 维持连接。
  */
 class StickyKeeNativeBridge(
     private val context: Context,
@@ -100,6 +130,7 @@ class StickyKeeNativeBridge(
     private val serverUrlProvider: () -> String,
     private val onServerUrlChange: (String) -> Unit,
     private val onBack: () -> Unit,
+    private val nativeWs: NativeWsBridge,
     private val dispatchJs: (String) -> Unit = {},
 ) {
     @JavascriptInterface
@@ -250,13 +281,78 @@ class StickyKeeNativeBridge(
         dispatchJs(js)
     }
 
-    // 以下为旧协议占位：
-    //  - setBars / keepScreenOn：Compose 侧由系统栏策略统一处理
+    // ---- 扫码（结果经 stickykee-scan 事件回传 {req, ok, value, format, message}）----
+
+    @JavascriptInterface
+    fun scanBarcode(req: String) {
+        ScanBus.callback = { r, ok, value, format, message ->
+            dispatchScan(r, ok, value, format, message)
+        }
+        try {
+            val intent = Intent(context, BarcodeScannerActivity::class.java)
+                .putExtra(BarcodeScannerActivity.EXTRA_REQ, req)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            ScanBus.callback = null
+            dispatchScan(req, false, "", "", "无法启动扫码")
+        }
+    }
+
+    private fun dispatchScan(
+        req: String,
+        ok: Boolean,
+        value: String,
+        format: String,
+        message: String,
+    ) {
+        val js = "window.dispatchEvent(new CustomEvent('stickykee-scan',{detail:{" +
+            "req:" + JSONObject.quote(req) +
+            ",ok:" + ok +
+            ",value:" + JSONObject.quote(value) +
+            ",format:" + JSONObject.quote(format) +
+            ",message:" + JSONObject.quote(message) +
+            "}}))"
+        dispatchJs(js)
+    }
+
+    // ---- 应用内更新（进度经 stickykee-apk 事件回传 {req, phase, pct, path, message}）----
+
+    @JavascriptInterface
+    fun downloadAndInstallApk(url: String, token: String, req: String) =
+        ApkUpdater.downloadAndInstall(context, url, token, req, dispatchJs)
+
+    // ---- 原生 WebSocket 接管（旧 APK 同协议）----
+
+    @JavascriptInterface
+    fun startNativeWs(url: String) = nativeWs.start(url)
+
+    @JavascriptInterface
+    fun stopNativeWs() = nativeWs.stop()
+
+    @JavascriptInterface
+    fun sendNativeWs(text: String): Boolean = nativeWs.send(text)
+
+    @JavascriptInterface
+    fun sendNativeWsBinary(base64: String): Boolean = nativeWs.sendBinary(base64)
+
+    // ---- 系统栏 / 常亮 ----
+
+    /** Web 页主题色变化时调用；系统栏颜色由 Compose Shell 统一管理，这里仅保留入参。 */
     @JavascriptInterface
     fun setBars(color: String, dark: Boolean) = Unit
 
     @JavascriptInterface
-    fun keepScreenOn(enabled: Boolean) = Unit
+    fun keepScreenOn(enabled: Boolean) {
+        val activity = context as? Activity ?: return
+        activity.runOnUiThread {
+            if (enabled) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
 
     private fun dimen(name: String): Int {
         val id = context.resources.getIdentifier(name, "dimen", "android")

@@ -34,6 +34,14 @@ app/dist/
 apk/www/
 **/build/
 **/.gradle/
+
+# Android 原生客户端（app-android）开源编译约定：
+# - local.properties 含本机 SDK 路径与高德 Key，逐机私有，不入库（提供 local.properties.example 模板）
+# - 发布 keystore 与密码是发布者身份，绝不入库；每个编译者自行生成签名并申请自己的高德 Key
+**/local.properties
+**/*.keystore
+**/*.jks
+app-android/keystore/
 # gradlew 的 LF 副本：容器内构建时 tr -d '\r' 现场生成（见 scripts/build-apk.sh），用完即删，不入版本库
 apk/android/gradlew.lf
 
