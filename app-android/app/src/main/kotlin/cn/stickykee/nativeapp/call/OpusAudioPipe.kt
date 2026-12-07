@@ -8,6 +8,8 @@ import android.media.MediaRecorder
 import eu.buney.kopus.OpusApplication
 import eu.buney.kopus.OpusDecoder
 import eu.buney.kopus.OpusEncoder
+import eu.buney.kopus.encode
+import eu.buney.kopus.setBitrate
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -145,17 +147,19 @@ object OpusAudioPipe {
         }
 
         playbackThread = thread(name = "OpusPlayback", isDaemon = true) {
+            val pcm = ShortArray(FRAME_SIZE)
+            val empty = ByteArray(0)
             while (running.get()) {
                 runCatching {
                     val packet = playQueue.poll(20, TimeUnit.MILLISECONDS)
-                    val shorts = if (packet != null) {
-                        dec.decode(packet, FRAME_SIZE)
+                    // 队列空：len=0 触发 libopus 的 PLC（丢包隐藏），避免 AudioTrack 欠载产生卡顿
+                    val samples = if (packet != null && packet.isNotEmpty()) {
+                        dec.decode(packet, 0, packet.size, pcm, 0, FRAME_SIZE, false)
                     } else {
-                        // 队列空：PLC 生成填充，避免 AudioTrack 欠载
-                        dec.decode(null, FRAME_SIZE)
+                        dec.decode(empty, 0, 0, pcm, 0, FRAME_SIZE, false)
                     }
-                    if (shorts != null && shorts.isNotEmpty()) {
-                        trk.write(shorts, 0, shorts.size)
+                    if (samples > 0) {
+                        trk.write(pcm, 0, minOf(samples, pcm.size))
                     }
                 }
             }

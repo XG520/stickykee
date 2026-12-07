@@ -33,7 +33,8 @@ cameraX = "1.3.4"
 mlkitBarcode = "17.3.0"
 
 # 语音通话：Opus 编解码（KMP 库，Android 端 JNI，与 Web 端 libopus 比特流互通）
-kopus = "1.6.1.3"
+# 注意：1.6.1 及以上 kopus-android 的 aar-metadata 要求 compileSdk>=36，本项目 AGP 8.7.3 上限 35，故锁 1.6（minCompileSdk=1）
+kopus = "1.6"
 
 [libraries]
 # kotlinx
