@@ -43,6 +43,11 @@ android {
 
         // 注入高德 Key 到 Manifest 占位符 ${AMAP_KEY}
         manifestPlaceholders["AMAP_KEY"] = amapKey
+
+        // 包体优化：只打 arm64-v8a（高德 .so 只有 arm 系，x86/x86_64 那份是纯浪费）
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
