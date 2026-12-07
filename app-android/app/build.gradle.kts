@@ -84,9 +84,10 @@ val amapBundleCfg = configurations.create("amapBundle") {
     isCanBeResolved = true
     isVisible = false
 }
-val amapJarLocations = amapBundleCfg.elements
-// 配置阶段即解析成 FileTree 列表，避免执行阶段回调 Project（configuration cache 不友好）
-val amapTrees = amapJarLocations.get().map { zipTree(it.asFile) }
+// 先声明依赖，再取 FileCollection；且保持惰性（不在配置阶段解析）
+dependencies.add(amapBundleCfg.name, libs.amap.bundle)
+val amapTrees = amapBundleCfg.incoming.artifactView { }.files.elements
+    .map { locations -> locations.map { zipTree(it.asFile) } }
 val amapNativeDir = layout.buildDirectory.dir("amap-jniLibs")
 val amapAssetsDir = layout.buildDirectory.dir("amap-assets")
 
@@ -130,7 +131,6 @@ dependencies {
 
     // 高德地图（自编译时用户在 local.properties 填自己的 Key）
     implementation(libs.amap.bundle)
-    add(amapBundleCfg.name, libs.amap.bundle)
 
 
 
