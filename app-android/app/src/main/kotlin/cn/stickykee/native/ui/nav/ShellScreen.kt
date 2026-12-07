@@ -1,0 +1,345 @@
+package cn.stickykee.native.ui.nav
+
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Cottage
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Settings as SettingsIcon
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import cn.stickykee.native.common.api.ApiClient
+import cn.stickykee.native.common.api.ApiException
+import cn.stickykee.native.common.api.EntityApi
+import cn.stickykee.native.common.api.FinanceApi
+import cn.stickykee.native.common.api.ImApi
+import cn.stickykee.native.common.api.InstanceApi
+import cn.stickykee.native.common.api.InstanceInfo
+import cn.stickykee.native.common.api.InventoryApi
+import cn.stickykee.native.common.api.RecurringApi
+import cn.stickykee.native.common.api.SceneApi
+import cn.stickykee.native.common.model.ServerConfig
+import cn.stickykee.native.common.model.UserSession
+import cn.stickykee.native.common.model.activeAddr
+import cn.stickykee.native.common.realtime.EntityStateStore
+import cn.stickykee.native.common.realtime.WsClient
+import cn.stickykee.native.common.realtime.WsStatus
+import cn.stickykee.native.common.server.ServerConfigRepository
+import cn.stickykee.native.ui.device.DevicesScreen
+import cn.stickykee.native.ui.finance.AccountsScreen
+import cn.stickykee.native.ui.finance.AddTransactionScreen
+import cn.stickykee.native.ui.finance.BudgetScreen
+import cn.stickykee.native.ui.finance.CategoriesScreen
+import cn.stickykee.native.ui.finance.FinanceHomeScreen
+import cn.stickykee.native.ui.finance.RecurringScreen
+import cn.stickykee.native.ui.finance.ReportsScreen
+import cn.stickykee.native.ui.finance.TransactionsScreen
+import cn.stickykee.native.ui.im.ChatScreen
+import cn.stickykee.native.ui.im.ConversationsScreen
+import cn.stickykee.native.ui.life.LifeHomeScreen
+import cn.stickykee.native.ui.map.MapScreen
+import cn.stickykee.native.ui.settings.SettingsScreen
+import cn.stickykee.native.ui.shopping.ShoppingScreen
+import cn.stickykee.native.ui.stock.StockScreen
+import cn.stickykee.native.ui.web.WebEditorHost
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * 已登录主外壳：底部 6 Tab（首页/空间/设备·场景/消息/生活/设置）+ 详情页栈。
+ * 依赖装配全部集中在这里，子页面只接收具体 API/状态。
+ */
+@Composable
+fun ShellScreen(
+    repo: ServerConfigRepository,
+    store: EntityStateStore,
+    config: ServerConfig,
+    session: UserSession,
+    onLogout: () -> Unit,
+    onChangeServer: () -> Unit,
+) {
+    val context = LocalContext.current
+    val baseUrl = config.activeAddr()?.url.orEmpty()
+
+    val apiClient = remember(baseUrl) {
+        ApiClient(baseUrl).also { it.configureAuth(session.token) }
+    }
+    val instanceApi = remember(apiClient) { InstanceApi(apiClient) }
+    val financeApi = remember(apiClient) { FinanceApi(apiClient) }
+    val recurringApi = remember(apiClient) { RecurringApi(apiClient) }
+    val inventoryApi = remember(apiClient) { InventoryApi(apiClient) }
+    val imApi = remember(apiClient) { ImApi(apiClient) }
+
+    var instances by remember { mutableStateOf<List<InstanceInfo>>(emptyList()) }
+    var instanceId by remember { mutableLongStateOf(0L) }
+    var loadingInstance by remember { mutableStateOf(true) }
+
+    LaunchedEffect(apiClient) {
+        runCatching { instanceApi.list() }
+            .onSuccess {
+                instances = it
+                instanceId = it.firstOrNull { i -> i.active }?.id ?: it.firstOrNull()?.id ?: 0L
+            }
+        if (instanceId == 0L) instanceId = 1L
+        loadingInstance = false
+    }
+
+    val entityApi = remember(apiClient, instanceId) { EntityApi(apiClient, instanceId) }
+    val sceneApi = remember(apiClient, instanceId) { SceneApi(apiClient, instanceId) }
+
+    val wsClient = remember { WsClient(store) }
+    val wsStatus by wsClient.status.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    val deviceId = remember {
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
+    }
+
+    // WS 连接 + 10s 无快照 REST 兜底（设计文档 §4）
+    LaunchedEffect(instanceId, baseUrl) {
+        if (instanceId == 0L) return@LaunchedEffect
+        store.clear()
+        wsClient.connect(
+            apiClient.wsUrl(
+                "ws",
+                mapOf(
+                    "instance" to instanceId.toString(),
+                    "token" to session.token,
+                    "device" to deviceId,
+                ),
+            ),
+        )
+        delay(10_000)
+        if (!store.hasSnapshot()) {
+            runCatching { entityApi.listEntities() }
+                .onSuccess { store.applyReplace(it) }
+                .onFailure { if (it is ApiException.Unauthorized) onLogout() }
+        }
+    }
+
+    // 回到前台：无条件 REST 全量兜底（教训：后台冻结后 WS 半开无法自愈）
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, entityApi) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    runCatching { entityApi.listEntities() }
+                        .onSuccess { store.applyReplace(it) }
+                        .onFailure { if (it is ApiException.Unauthorized) onLogout() }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            wsClient.stop()
+        }
+    }
+
+    var tab by remember { mutableStateOf(Tab.Home) }
+    val stack = remember { mutableStateListOf<Detail>() }
+    val snackbar = remember { SnackbarHostState() }
+
+    fun push(detail: Detail) = stack.add(detail)
+    fun pop() {
+        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+    }
+
+    BackHandler(enabled = stack.isNotEmpty()) { pop() }
+
+    val canViewFinance = session.isAdmin || session.financeView == true
+    val canOperateFinance = session.isAdmin || session.financeOperate == true
+
+    when (val detail = stack.lastOrNull()) {
+        null -> Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    Tab.entries.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon(), contentDescription = t.label) },
+                            label = { Text(t.label) },
+                        )
+                    }
+                }
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when {
+                    loadingInstance -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+
+                    else -> when (tab) {
+                        Tab.Home -> WebEditorHost(
+                            url = "$baseUrl/apk/",
+                            token = session.token,
+                            serverUrl = baseUrl,
+                            onBack = {},
+                            onServerUrlChange = { newUrl ->
+                                scope.launch {
+                                    val active = config.activeAddr()
+                                    val cfg = config.copy(
+                                        addresses = config.addresses.map {
+                                            if (it.id == active?.id) it.copy(url = newUrl) else it
+                                        },
+                                    )
+                                    repo.saveConfig(cfg)
+                                }
+                            },
+                        )
+
+                        Tab.Space -> MapScreen(onBack = {})
+
+                        Tab.Devices -> DevicesScreen(
+                            entityApi = entityApi,
+                            sceneApi = sceneApi,
+                            store = store,
+                        )
+
+                        Tab.Messages -> ConversationsScreen(
+                            api = imApi,
+                            onOpenChat = { push(Detail.Chat(it)) },
+                            onBack = {},
+                        )
+
+                        Tab.Life -> LifeHomeScreen(
+                            financeVisible = canViewFinance,
+                            onFinanceClick = { push(Detail.FinanceHome) },
+                            onStockClick = { push(Detail.Stock) },
+                            onShoppingClick = { push(Detail.Shopping) },
+                            onMapClick = { tab = Tab.Space },
+                            onHomeCanvasClick = { tab = Tab.Home },
+                            onFloorplanClick = { push(Detail.Floorplan) },
+                            onAutomationClick = { push(Detail.AutomationEditor) },
+                            onSettingsClick = { tab = Tab.Settings },
+                        )
+
+                        Tab.Settings -> SettingsScreen(
+                            session = session,
+                            serverUrl = baseUrl,
+                            instances = instances,
+                            activeInstanceId = instanceId,
+                            wsStatus = wsStatus,
+                            onSwitchInstance = { id ->
+                                scope.launch {
+                                    runCatching { instanceApi.switch(id) }
+                                        .onSuccess {
+                                            instanceId = id
+                                            tab = Tab.Devices
+                                        }
+                                        .onFailure { snackbar.showSnackbar("切换失败：${it.message}") }
+                                }
+                            },
+                            onChangeServer = onChangeServer,
+                            onLogout = onLogout,
+                        )
+                    }
+                }
+            }
+        }
+
+        else -> when (detail) {
+            Detail.FinanceHome -> FinanceHomeScreen(
+                canOperate = canOperateFinance,
+                onTransactions = { push(Detail.Transactions) },
+                onAdd = { push(Detail.AddTransaction) },
+                onReports = { push(Detail.FinanceReports) },
+                onBudget = { push(Detail.FinanceBudget) },
+                onAccounts = { push(Detail.FinanceAccounts) },
+                onCategories = { push(Detail.FinanceCategories) },
+                onRecurring = { push(Detail.FinanceRecurring) },
+                onAuto = { push(Detail.FinanceAuto) },
+                onBack = ::pop,
+            )
+
+            Detail.Transactions -> TransactionsScreen(
+                api = financeApi,
+                onAddClick = { push(Detail.AddTransaction) },
+                onBack = ::pop,
+            )
+
+            Detail.AddTransaction -> AddTransactionScreen(
+                api = financeApi,
+                onSaved = ::pop,
+            )
+
+            Detail.FinanceReports -> ReportsScreen(api = financeApi, onBack = ::pop)
+            Detail.FinanceBudget -> BudgetScreen(api = financeApi, onBack = ::pop)
+            Detail.FinanceAccounts -> AccountsScreen(api = financeApi, onBack = ::pop)
+            Detail.FinanceCategories -> CategoriesScreen(api = financeApi, onBack = ::pop)
+            Detail.FinanceRecurring -> RecurringScreen(
+                recurringApi = recurringApi,
+                financeApi = financeApi,
+                onBack = ::pop,
+            )
+
+            Detail.FinanceAuto -> AutoFinanceScreen(onBack = ::pop)
+
+            Detail.Stock -> StockScreen(api = inventoryApi, onBack = ::pop)
+            Detail.Shopping -> ShoppingScreen(api = inventoryApi, onBack = ::pop)
+
+            Detail.Floorplan -> WebEditorHost(
+                url = "$baseUrl/apk/floorplan",
+                token = session.token,
+                serverUrl = baseUrl,
+                onBack = ::pop,
+            )
+
+            Detail.AutomationEditor -> WebEditorHost(
+                url = "$baseUrl/apk/devices",
+                token = session.token,
+                serverUrl = baseUrl,
+                onBack = ::pop,
+            )
+
+            is Detail.Chat -> ChatScreen(
+                api = imApi,
+                currentUser = session.username,
+                otherUser = detail.user,
+                onBack = ::pop,
+            )
+        }
+    }
+}
+
+private fun Tab.icon(): ImageVector = when (this) {
+    Tab.Home -> Icons.Filled.Home
+    Tab.Space -> Icons.Filled.Map
+    Tab.Devices -> Icons.Filled.Devices
+    Tab.Messages -> Icons.Filled.Chat
+    Tab.Life -> Icons.Filled.Cottage
+    Tab.Settings -> Icons.Filled.SettingsIcon
+}

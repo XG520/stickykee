@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LifeHomeScreen(
+    financeVisible: Boolean = true,
     onFinanceClick: () -> Unit,
     onStockClick: () -> Unit,
     onShoppingClick: () -> Unit,
@@ -34,17 +35,17 @@ fun LifeHomeScreen(
     onAutomationClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
-    // 定义功能入口数据
-    val entries = listOf(
-        LifeEntry(Icons.Filled.AccountBalanceWallet, "财务", onFinanceClick),
-        LifeEntry(Icons.Filled.Inventory2, "库存", onStockClick),
-        LifeEntry(Icons.Filled.ShoppingCart, "购物清单", onShoppingClick),
-        LifeEntry(Icons.Filled.Map, "地图", onMapClick),
-        LifeEntry(Icons.Filled.Dashboard, "仪表盘", onHomeCanvasClick),
-        LifeEntry(Icons.Filled.ViewInAr, "户型图", onFloorplanClick),
-        LifeEntry(Icons.Filled.SmartToy, "自动化", onAutomationClick),
-        LifeEntry(Icons.Filled.Settings, "设置", onSettingsClick)
-    )
+    // 定义功能入口数据（财务模块需管理员授权：无查看权限时整项隐藏）
+    val entries = buildList {
+        if (financeVisible) add(LifeEntry(Icons.Filled.AccountBalanceWallet, "财务", onFinanceClick))
+        add(LifeEntry(Icons.Filled.Inventory2, "库存", onStockClick))
+        add(LifeEntry(Icons.Filled.ShoppingCart, "购物清单", onShoppingClick))
+        add(LifeEntry(Icons.Filled.Map, "地图", onMapClick))
+        add(LifeEntry(Icons.Filled.Dashboard, "仪表盘", onHomeCanvasClick))
+        add(LifeEntry(Icons.Filled.ViewInAr, "户型图", onFloorplanClick))
+        add(LifeEntry(Icons.Filled.SmartToy, "自动化", onAutomationClick))
+        add(LifeEntry(Icons.Filled.Settings, "设置", onSettingsClick))
+    }
 
     // 页面骨架与顶部栏
     Scaffold(

@@ -1,8 +1,13 @@
 package cn.stickykee.native
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import cn.stickykee.native.common.realtime.EntityStateStore
 import cn.stickykee.native.common.server.ServerConfigRepository
 import cn.stickykee.native.common.storage.KeyValueStore
@@ -10,16 +15,33 @@ import cn.stickykee.native.ui.nav.NavGraph
 import cn.stickykee.native.ui.theme.StickyKeeTheme
 
 /**
- * 应用入口。组装依赖（KeyValueStore → ServerConfigRepository → EntityStateStore），
+ * 应用入口：组装依赖（KeyValueStore → ServerConfigRepository → EntityStateStore），
  * 交给 NavGraph 驱动路由。
  */
 class MainActivity : ComponentActivity() {
+
+    // Android 13+ 通知权限（前台服务通知与 IM 消息通知需要）
+    private val requestNotification = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* 拒绝不阻塞使用，仅无通知展示 */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
 
         val kvStore = KeyValueStore(applicationContext)
         val repo = ServerConfigRepository(kvStore)
         val store = EntityStateStore()
+
+        // 高德隐私合规：必须在任何地图对象创建前完成（应用级一次性）
+        com.amap.api.maps.MapsInitializer.updatePrivacyShow(applicationContext, true, true)
+        com.amap.api.maps.MapsInitializer.updatePrivacyAgree(applicationContext, true)
 
         setContent {
             StickyKeeTheme {

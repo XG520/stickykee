@@ -108,7 +108,7 @@ fun ShoppingScreen(
                                     checked = item.checked,
                                     onCheckedChange = {
                                         scope.launch {
-                                            api.checkShoppingItem(item.id) // 勾选/取消
+                                            api.checkShoppingItem(item.id, !item.checked) // 勾选/取消
                                             refresh() // 刷新列表
                                         }
                                     }

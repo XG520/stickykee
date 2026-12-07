@@ -79,13 +79,8 @@ class WsClient(
         while (coroutineContext.isActive) {
             _status.value = if (retry == 1) WsStatus.CONNECTING else WsStatus.RECONNECTING
             try {
-                http.webSocket(
-                    method = HttpMethod.Get,
-                    host = "",
-                    port = 0,
-                    path = url,
-                ) {
-                    // host/port 由 url 解析，Ktor webSocket 重载已支持完整 URL
+                http.webSocket(urlString = url) {
+                    // url 是完整 ws(s):// 地址（含 instance/token/device 查询参数）
                     _status.value = WsStatus.CONNECTED
                     retry = 1 // 连上了，重置退避
                     // 心跳与读循环合并：收到任何帧都重置「读超时」

@@ -16,6 +16,20 @@ val localProps = Properties().apply {
 }
 val amapKey: String = localProps.getProperty("AMAP_KEY") ?: ""
 
+// 版本号单一来源：app-android/version.json
+val versionFile = rootProject.file("version.json")
+val versionText = if (versionFile.exists()) versionFile.readText() else ""
+val appVersionCode: Int =
+    Regex("\"versionCode\"\\s*:\\s*(\\d+)").find(versionText)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+val appVersionName: String =
+    Regex("\"versionName\"\\s*:\\s*\"([^\"]+)\"").find(versionText)?.groupValues?.get(1) ?: "2.0.0"
+
+// 独立签名（app-android/keystore/keystore.properties，缺失时产出未签名 release 包）
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore/keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
     namespace = "cn.stickykee.native"
     compileSdk = libs.versions.androidCompileSdk.get().toInt()
@@ -24,16 +38,30 @@ android {
         applicationId = "cn.stickykee.native"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
-        versionCode = 1
-        versionName = "2.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         // 注入高德 Key 到 Manifest 占位符 ${AMAP_KEY}
         manifestPlaceholders["AMAP_KEY"] = amapKey
     }
 
+    signingConfigs {
+        if (keystoreProps.getProperty("storeFile") != null) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystoreProps.getProperty("storeFile") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -56,8 +84,11 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.ui)
     implementation(compose.components.resources)
+    // 图标全集：Tab/入口图标使用 Material Icons（extended）
+    implementation(compose.materialIconsExtended)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.core.ktx)
 
     // 高德地图（自编译时用户在 local.properties 填自己的 Key）

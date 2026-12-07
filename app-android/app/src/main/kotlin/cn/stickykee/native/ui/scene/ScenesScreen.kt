@@ -1,96 +1,148 @@
 package cn.stickykee.native.ui.scene
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.stickykee.native.common.api.SceneApi
+import cn.stickykee.native.common.model.DisplayEntity
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 场景 / 自动化面板（设计文档 S4）。
+ * 场景 = 一键触发；自动化 = 带开关的规则。数据全部来自实例级接口。
+ */
 @Composable
-fun ScenesScreen(
+fun ScenesPane(
     api: SceneApi,
-    onBack: () -> Unit,
+    snackbar: SnackbarHostState,
+    modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope() // 点击事件使用协程作用域
-    val snackbarHostState = remember { SnackbarHostState() } // Snackbar 状态
-    val scenes = remember { mutableStateOf<List<JsonObject>>(emptyList()) } // 场景列表状态
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var scenes by remember { mutableStateOf<List<DisplayEntity>>(emptyList()) }
+    var automations by remember { mutableStateOf<List<DisplayEntity>>(emptyList()) }
 
-    LaunchedEffect(Unit) {
-        scenes.value = api.listScenes().orEmpty() // 进入页面拉取场景列表
+    suspend fun reload() {
+        loading = true
+        runCatching {
+            scenes = api.listScenes()
+            automations = api.listAutomations()
+            error = null
+        }.onFailure { error = it.message ?: "加载失败" }
+        loading = false
     }
 
-    fun triggerScene(scene: JsonObject) {
-        val entityId = scene.entityIdOrNull() ?: return // 缺少 entity_id 不触发
-        val sceneName = scene.aliasOrNull() ?: "未命名场景" // 场景显示名
-        scope.launch {
-            api.triggerScene(entityId) // 调用触发接口
-            snackbarHostState.showSnackbar("已触发场景 $sceneName") // 成功提示
+    LaunchedEffect(Unit) { reload() }
+
+    when {
+        loading -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
         }
-    }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("场景") }, // 页面标题
-                navigationIcon = {
-                    IconButton(onClick = onBack) { // 返回按钮
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) } // Snackbar 宿主
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding), // 应用 Scaffold 内边距
-            contentPadding = PaddingValues(12.dp) // 列表内容内边距
+        error != null -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(error!!, color = MaterialTheme.colorScheme.error)
+        }
+
+        else -> LazyColumn(
+            modifier = modifier.fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(scenes.value, key = { it["entity_id"]?.jsonPrimitive?.contentOrNull ?: it.hashCode() }) { scene -> // 渲染单个场景
-                val sceneName = scene.aliasOrNull() ?: "未命名场景" // 场景显示名
-
+            item {
+                Text("场景", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(4.dp))
+            }
+            if (scenes.isEmpty()) {
+                item { Text("暂无场景", style = MaterialTheme.typography.bodySmall) }
+            }
+            items(scenes, key = { "scene-${it.entityId}" }) { scene ->
                 Card(
-                    onClick = { triggerScene(scene) }, // 点击卡片触发场景
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp), // 卡片间距
-                    contentPadding = PaddingValues(12.dp) // 卡片内容内边距
+                    onClick = {
+                        scope.launch {
+                            runCatching { api.triggerScene(scene.entityId) }
+                                .onSuccess { snackbar.showSnackbar("已触发 ${scene.friendlyName}") }
+                                .onFailure { snackbar.showSnackbar("触发失败：${it.message}") }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = sceneName,
-                            modifier = Modifier.weight(1f) // 名称占满剩余宽度
-                        )
-                        IconButton(onClick = { triggerScene(scene) }) { // 右侧播放按钮触发场景
-                            Icon(Icons.Filled.PlayArrow, contentDescription = "触发场景")
+                        Text(scene.friendlyName.ifBlank { scene.entityId }, modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "触发场景")
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    "自动化",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp),
+                )
+            }
+            if (automations.isEmpty()) {
+                item { Text("暂无自动化", style = MaterialTheme.typography.bodySmall) }
+            }
+            items(automations, key = { "auto-${it.entityId}" }) { auto ->
+                val on = auto.state == "on"
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(auto.friendlyName.ifBlank { auto.entityId })
+                            Text(
+                                if (on) "已启用" else "已停用",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
+                        Switch(
+                            checked = on,
+                            onCheckedChange = { next ->
+                                scope.launch {
+                                    runCatching { api.toggleAutomation(auto.entityId, next) }
+                                        .onFailure { snackbar.showSnackbar("操作失败：${it.message}") }
+                                    delay(300) // 等 HA 状态回推
+                                    reload()
+                                }
+                            },
+                        )
                     }
                 }
             }
         }
     }
-}
-
-private fun JsonObject.aliasOrNull(): String? {
-    return this["alias"]?.jsonPrimitive?.contentOrNull // 优先取 alias
-        ?: this["name"]?.jsonPrimitive?.contentOrNull // 回退取 name
-}
-
-private fun JsonObject.entityIdOrNull(): String? {
-    return this["entity_id"]?.jsonPrimitive?.contentOrNull // 取 entity_id
 }

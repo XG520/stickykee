@@ -2,72 +2,67 @@ package cn.stickykee.native.common.api
 
 import cn.stickykee.native.common.model.Conversation
 import cn.stickykee.native.common.model.Message
-import io.ktor.client.call.*
-import io.ktor.client.request.*
+import io.ktor.http.encodeURLParameter
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
- * IM 消息 API 封装（对齐 server/internal/api/router.go 中 /messages 路由）。
+ * IM 消息 API（对齐 /messages/* 路由）。
+ *
+ * 注意：Web 端文本消息体是 seal（NaCl Box）加密后的信封，原生端 S5 阶段接入
+ * Tink SealCipher 后，[sendText] 需改为发送加密信封；当前先按明文 content 发送，
+ * 仅用于打通链路，与 Web 端互解密在 S5 完成。
  */
-class ImApi(private val client: ApiClient) {
+class ImApi(private val api: ApiClient) {
 
-    /** 会话列表（GET /messages/conversations）。 */
     suspend fun conversations(): List<Conversation> =
-        client.http.get("/messages/conversations").body()
+        api.get("messages/conversations")
 
-    /** 联系人列表（GET /messages/contacts）。 */
     suspend fun contacts(): List<String> =
-        client.http.get("/messages/contacts").body()
+        api.get("messages/contacts")
 
-    /** 与某用户的历史消息（GET /messages/{user}）。 */
-    suspend fun history(user: String): List<Message> =
-        client.http.get("/messages/$user").body()
+    suspend fun history(user: String, limit: Int = 50, before: Long = 0): List<Message> =
+        api.get(
+            "messages/${user.encodeURLParameter()}",
+            mapOf("limit" to limit.toString(), "before" to before.toString()),
+        )
 
-    /** 发送文本消息（POST /messages/{user}）。 */
     suspend fun sendText(user: String, content: String): Message =
-        client.http.post("/messages/$user") {
-            setBody(SendTextBody(content))
-        }.body()
+        api.post("messages/${user.encodeURLParameter()}", SendTextBody(content))
 
-    /** 发送图片（POST /messages/{user}/image，简化为 JSON body）。 */
     suspend fun sendImage(user: String, url: String, name: String): Message =
-        client.http.post("/messages/$user/image") {
-            setBody(SendImageBody(url, name))
-        }.body()
+        api.post("messages/${user.encodeURLParameter()}/image", SendFileBody(url, name))
 
-    /** 发送语音（POST /messages/{user}/audio）。 */
     suspend fun sendAudio(user: String, url: String, name: String, duration: Int): Message =
-        client.http.post("/messages/$user/audio") {
-            setBody(SendAudioBody(url, name, duration))
-        }.body()
+        api.post("messages/${user.encodeURLParameter()}/audio", SendAudioBody(url, name, duration))
 
-    /** 标记已读（POST /messages/{user}/read）。 */
-    suspend fun markRead(user: String): Map<String, String> =
-        runCatching { client.http.post("/messages/$user/read").body<Map<String, String>>() }
-            .getOrDefault(emptyMap())
+    suspend fun markRead(user: String) {
+        api.postUnit("messages/${user.encodeURLParameter()}/read")
+    }
 
-    /** 接受 share（POST /messages/{id}/accept）。 */
-    suspend fun accept(id: Long): Map<String, String> =
-        runCatching { client.http.post("/messages/$id/accept").body<Map<String, String>>() }
-            .getOrDefault(emptyMap())
+    suspend fun accept(id: Long) {
+        api.postUnit("messages/$id/accept")
+    }
 
-    /** 拒绝 share（POST /messages/{id}/decline）。 */
-    suspend fun decline(id: Long): Map<String, String> =
-        runCatching { client.http.post("/messages/$id/decline").body<Map<String, String>>() }
-            .getOrDefault(emptyMap())
+    suspend fun decline(id: Long) {
+        api.postUnit("messages/$id/decline")
+    }
 
-    /** 撤回消息（POST /messages/{id}/recall）。 */
-    suspend fun recall(id: Long): Map<String, String> =
-        runCatching { client.http.post("/messages/$id/recall").body<Map<String, String>>() }
-            .getOrDefault(emptyMap())
+    suspend fun recall(id: Long) {
+        api.postUnit("messages/$id/recall")
+    }
 
-    // ==================== 内部请求体 ====================
+    /** 语音通话信令（POST /call/*）；S5 通话阶段使用。 */
+    suspend fun callSignal(action: String, body: JsonElement): JsonElement =
+        api.postJson("call/$action", body)
 
     @Serializable
     private data class SendTextBody(val content: String)
 
     @Serializable
-    private data class SendImageBody(val url: String, val name: String)
+    private data class SendFileBody(val url: String, val name: String)
 
     @Serializable
     private data class SendAudioBody(val url: String, val name: String, val duration: Int)

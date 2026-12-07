@@ -1,50 +1,41 @@
 package cn.stickykee.native.common.api
 
-import io.ktor.client.call.*
-import io.ktor.client.request.*
-import io.ktor.http.*
-import kotlinx.serialization.json.*
+import cn.stickykee.native.common.model.DisplayEntity
+import cn.stickykee.native.common.model.ServiceCallResult
+import cn.stickykee.native.common.model.ServicePayload
 
 /**
- * 场景 + 自动化 API 封装（对齐 server/internal/api/router.go 中 /scenes、/automations 路由）。
- * 场景（scene）= HA 自动化的快捷触发入口；自动化（automation）= 带触发条件的规则。
+ * 场景 + 自动化 API（对齐 server/internal/api/router.go 的实例级路由）：
+ *  - GET  /instances/{id}/scenes       场景列表（返回 DisplayEntity 富结构）
+ *  - GET  /instances/{id}/automations  自动化列表
+ *  - POST /instances/{id}/services     触发场景（domain=scene, service=turn_on）
+ *  - POST /instances/{id}/automations/{entityID}/turn_on|turn_off
  */
-class SceneApi(private val client: ApiClient) {
+class SceneApi(
+    private val api: ApiClient,
+    private val instanceId: Long,
+) {
 
-    // ==================== 场景 ====================
+    private val base = "instances/$instanceId"
 
-    /** 列出全部场景（GET /scenes）。返回 JsonObject 列表（UI 只读 entity_id/alias/icon）。 */
-    suspend fun listScenes(): List<JsonObject> =
-        runCatching {
-            client.http.get("/scenes").body<JsonArray>().mapNotNull { it as? JsonObject }
-        }.getOrDefault(emptyList())
+    /** 场景列表（HA scene 域实体）。 */
+    suspend fun listScenes(): List<DisplayEntity> =
+        api.get("$base/scenes")
 
-    /** 触发场景（POST /services，domain=scene, service=turn_on, entity_id=xxx）。 */
-    suspend fun triggerScene(entityId: String): Map<String, String> =
-        runCatching {
-            client.http.post("/services") {
-                contentType(ContentType.Application.Json)
-                setBody(
-                    buildJsonObject {
-                        put("domain", "scene")
-                        put("service", "turn_on")
-                        put("entity_id", entityId)
-                    },
-                )
-            }.body<Map<String, String>>()
-        }.getOrDefault(emptyMap())
+    /** 自动化列表（HA automation 域实体）。 */
+    suspend fun listAutomations(): List<DisplayEntity> =
+        api.get("$base/automations")
 
-    // ==================== 自动化 ====================
+    /** 触发场景。 */
+    suspend fun triggerScene(entityId: String): ServiceCallResult =
+        api.post(
+            "$base/services",
+            ServicePayload(domain = "scene", service = "turn_on", entityId = entityId),
+        )
 
-    /** 列出全部自动化（GET /automations）。返回 JsonObject 列表。 */
-    suspend fun listAutomations(): List<JsonObject> =
-        runCatching {
-            client.http.get("/automations").body<JsonArray>().mapNotNull { it as? JsonObject }
-        }.getOrDefault(emptyList())
-
-    /** 触发自动化（POST /automations/{entityID}/toggle）。 */
-    suspend fun toggleAutomation(entityId: String): Map<String, String> =
-        runCatching {
-            client.http.post("/automations/$entityId/toggle").body<Map<String, String>>()
-        }.getOrDefault(emptyMap())
+    /** 开启/关闭自动化（action 只能是 turn_on / turn_off）。 */
+    suspend fun toggleAutomation(entityId: String, on: Boolean) {
+        val action = if (on) "turn_on" else "turn_off"
+        api.postUnit("$base/automations/$entityId/$action")
+    }
 }

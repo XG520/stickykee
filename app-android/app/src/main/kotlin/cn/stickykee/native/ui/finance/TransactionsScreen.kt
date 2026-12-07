@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +26,7 @@ import cn.stickykee.native.common.model.FinTransaction
 fun TransactionsScreen(
     api: FinanceApi,
     onAddClick: () -> Unit,
+    onBack: () -> Unit = {},
 ) {
     val loading = remember { mutableStateOf(true) } // 加载状态
     val error = remember { mutableStateOf<String?>(null) } // 错误信息
@@ -47,6 +49,11 @@ fun TransactionsScreen(
         topBar = {
             TopAppBar(
                 title = { Text("明细") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
                 actions = {
                     IconButton(onClick = onAddClick) {
                         Icon(Icons.Filled.Add, contentDescription = "记一笔")

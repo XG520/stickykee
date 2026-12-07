@@ -1,11 +1,36 @@
 package cn.stickykee.native.ui.nav
 
-/**
- * 根导航路由（对应 Web 端 LifeLayout 的全局底栏结构）。
- * S1 仅实现骨架页：登录 / 服务器配置 / 设备列表。
- */
+/** 根路由：首启配置 / 登录 / 已登录外壳。 */
 sealed class Dest(val route: String) {
-    data object ServerConfig : Dest("server_config") // 首启：配置服务器地址
-    data object Login : Dest("login")               // 未登录：登录/注册
-    data object Devices : Dest("devices")            // 主页：设备列表（S1 最小页）
+    data object ServerConfig : Dest("server_config")
+    data object Login : Dest("login")
+    data object Shell : Dest("shell")
+}
+
+/** 底部导航（对齐 APK 端 6 项：首页/空间/设备·场景/消息/生活/设置）。 */
+enum class Tab(val label: String) {
+    Home("首页"),
+    Space("空间"),
+    Devices("设备·场景"),
+    Messages("消息"),
+    Life("生活"),
+    Settings("设置"),
+}
+
+/** 外壳内的详情页（覆盖在底栏之上，系统返回键退栈）。 */
+sealed interface Detail {
+    data object Transactions : Detail
+    data object AddTransaction : Detail
+    data object FinanceReports : Detail
+    data object FinanceBudget : Detail
+    data object FinanceAccounts : Detail
+    data object FinanceCategories : Detail
+    data object FinanceRecurring : Detail
+    data object FinanceAuto : Detail
+    data object FinanceHome : Detail
+    data object Stock : Detail
+    data object Shopping : Detail
+    data object Floorplan : Detail
+    data object AutomationEditor : Detail
+    data class Chat(val user: String) : Detail
 }

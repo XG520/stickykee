@@ -124,12 +124,6 @@ fun AccountsScreen(
                             editingAccount.value = acc
                             showSheet.value = true
                         },
-                        onArchive = {
-                            scope.launch {
-                                api.archiveAccount(acc.id)
-                                load()
-                            }
-                        },
                         onDelete = { deleteTarget.value = acc },
                     )
                 }
@@ -254,7 +248,6 @@ fun AccountsScreen(
 private fun AccountCard(
     account: FinAccount,
     onEdit: () -> Unit,
-    onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
@@ -299,12 +292,6 @@ private fun AccountCard(
             // 操作按钮
             IconButton(onClick = onEdit) {
                 Icon(Icons.Filled.Edit, contentDescription = "编辑")
-            }
-            IconButton(onClick = onArchive) {
-                Icon(
-                    if (account.archived) Icons.Filled.Unarchive else Icons.Filled.Archive,
-                    contentDescription = if (account.archived) "取消归档" else "归档",
-                )
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Filled.Delete, contentDescription = "删除")

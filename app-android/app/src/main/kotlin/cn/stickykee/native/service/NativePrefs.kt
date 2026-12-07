@@ -1,0 +1,52 @@
+package cn.stickykee.native.service
+
+import android.content.Context
+
+/**
+ * 系统服务侧轻量同步存储（SharedPreferences）。
+ *
+ * 为什么要单独一套：自动记账监听（NotificationListenerService）与上传队列运行在
+ * 无 Activity 的后台线程，不能安全调用 DataStore 的 suspend API。这里只存
+ * 「开关 + 服务器地址 + token」三个服务必需字段，登录成功后由 UI 层同步进来。
+ */
+object NativePrefs {
+    private const val FILE = "stickykee_native_service"
+    private const val KEY_ENABLED = "finance_auto_enabled"
+    private const val KEY_BASE_URL = "finance_auto_base_url"
+    private const val KEY_TOKEN = "finance_auto_token"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    // ---------- 自动记账开关 ----------
+
+    fun isFinanceAutoEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ENABLED, false)
+
+    fun setFinanceAutoEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    // ---------- 凭证 ----------
+
+    fun baseUrl(context: Context): String = prefs(context).getString(KEY_BASE_URL, "").orEmpty()
+
+    fun token(context: Context): String = prefs(context).getString(KEY_TOKEN, "").orEmpty()
+
+    /** 登录成功后同步服务器地址与 token（自动记账后台上传使用）。 */
+    fun configure(context: Context, baseUrl: String, token: String) {
+        prefs(context).edit()
+            .putString(KEY_BASE_URL, baseUrl.trimEnd('/'))
+            .putString(KEY_TOKEN, token)
+            .apply()
+    }
+
+    /** 退出登录：清空凭证与开关，避免下一位用户看到上一位的待入账通知。 */
+    fun reset(context: Context) {
+        prefs(context).edit()
+            .putBoolean(KEY_ENABLED, false)
+            .putString(KEY_BASE_URL, "")
+            .putString(KEY_TOKEN, "")
+            .apply()
+    }
+}

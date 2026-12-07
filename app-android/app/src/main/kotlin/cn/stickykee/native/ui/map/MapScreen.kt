@@ -25,11 +25,7 @@ fun MapScreen(
 ) {
     val context = LocalContext.current
 
-    // 隐私合规前置（应用启动时已调用一次，这里兜底确保）
-    LaunchedEffect(Unit) {
-        MapsInitializer.updatePrivacyShow(context, true, true)
-        MapsInitializer.updatePrivacyAgree(context, true)
-    }
+    // 隐私合规已在 MainActivity 启动时完成（必须先于任何地图对象创建）
 
     // 记忆 MapView 实例（Compose 重组不重建）
     val mapView = remember {

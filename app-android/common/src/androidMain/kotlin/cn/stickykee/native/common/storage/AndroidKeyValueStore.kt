@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -25,7 +26,7 @@ private class AndroidKeyValueStore(
     private val store get() = appContext.dataStore
 
     override suspend fun getString(key: String): String? =
-        store.data.map { it[stringPreferencesKey(key)] }
+        store.data.map { it[stringPreferencesKey(key)] }.first()
 
     override suspend fun putString(key: String, value: String) {
         store.edit { prefs ->
@@ -34,9 +35,7 @@ private class AndroidKeyValueStore(
     }
 
     override suspend fun remove(key: String) {
-        store.edit { prefs ->
-            prefs.remove(stringPreferencesKey(key))
-        }
+        store.edit { prefs -> prefs.remove(stringPreferencesKey(key)) }
     }
 
     override suspend fun clear() {

@@ -4,43 +4,34 @@ import cn.stickykee.native.common.model.DisplayEntity
 import cn.stickykee.native.common.model.ServiceCallResult
 import cn.stickykee.native.common.model.ServicePayload
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /** 实例实体相关接口（/api/v1/instances/{id}/...）。 */
 class EntityApi(
     private val api: ApiClient,
-    private val instanceId: Long,
+    val instanceId: Long,
 ) {
 
-    private val basePath = "/api/v1/instances/$instanceId"
+    private val base = "instances/$instanceId"
 
-    /** 列出实体，支持房间/域/关键词过滤。 */
+    /** 列出实体，支持房间/域/类型/关键词过滤（对齐 handler/entities.go List）。 */
     suspend fun listEntities(
         room: String? = null,
         domain: String? = null,
+        type: String? = null,
         q: String? = null,
-    ): List<DisplayEntity> {
-        // S1 手工拼 query，不编码；后续接入 Ktor UrlBuilder 统一处理中文/特殊字符。
-        val path = buildString {
-            append("$basePath/entities")
-            if (room != null || domain != null || q != null) {
-                append('?')
-                var first = true
-                fun sep() { if (!first) append('&'); first = false }
-                if (room != null) { sep(); append("room=").append(room) }
-                if (domain != null) { sep(); append("domain=").append(domain) }
-                if (q != null) { sep(); append("q=").append(q) }
-            }
-        }
-        return api.get(path)
-    }
+    ): List<DisplayEntity> = api.get(
+        "$base/entities",
+        mapOf("room" to room, "domain" to domain, "type" to type, "q" to q),
+    )
 
     /** 获取单个实体。 */
     suspend fun getEntity(entityId: String): DisplayEntity =
-        api.get("$basePath/entities/$entityId")
+        api.get("$base/entities/$entityId")
 
-    /** 切换实体开关（light/switch 等）。 */
+    /** 切换实体开关（light/switch 等）。失败抛 [ApiException]，由 UI 提示。 */
     suspend fun toggle(entityId: String) {
-        runCatching { api.post<Map<String, String>>("$basePath/entities/$entityId/toggle") }
+        api.postUnit("$base/entities/$entityId/toggle")
     }
 
     /** 调用 HA 服务（任意域）。 */
@@ -48,7 +39,11 @@ class EntityApi(
         domain: String,
         service: String,
         entityId: String,
-        serviceData: Map<String, JsonElement>,
+        serviceData: Map<String, JsonElement> = emptyMap(),
     ): ServiceCallResult =
-        api.post("$basePath/services", ServicePayload(domain, service, entityId, serviceData))
+        api.post("$base/services", ServicePayload(domain, service, entityId, serviceData))
+
+    /** 设备注册表（S4 设备分组用）：对齐 handler registry.List。 */
+    suspend fun listDevices(): JsonObject =
+        api.getJson("$base/registry/devices")
 }

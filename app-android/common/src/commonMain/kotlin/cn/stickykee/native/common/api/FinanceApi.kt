@@ -1,154 +1,166 @@
 package cn.stickykee.native.common.api
 
-import cn.stickykee.native.common.model.*
-import io.ktor.client.call.*
-import io.ktor.client.request.*
-import io.ktor.http.*
-import kotlinx.serialization.json.*
+import cn.stickykee.native.common.model.FinAccount
+import cn.stickykee.native.common.model.FinAccountInput
+import cn.stickykee.native.common.model.FinBudgetInput
+import cn.stickykee.native.common.model.FinCategory
+import cn.stickykee.native.common.model.FinCategoryInput
+import cn.stickykee.native.common.model.FinStats
+import cn.stickykee.native.common.model.FinTransaction
+import cn.stickykee.native.common.model.FinTransactionInput
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
- * 财务域 API 封装（对齐 server/internal/api/router.go 中 /finance/* 路由）。
- * 金额单位：分（Long），UI 层格式化时 ÷100。
+ * 财务域 API（对齐 server/internal/api/router.go 的 /finance/* 路由）。
+ * 金额单位：分（Long），UI 格式化时 ÷100。
+ *
+ * 端点核对（服务端真实存在，勿臆造）：
+ *  GET/POST/PUT/DELETE  accounts、categories、transactions、recurring
+ *  GET  stats/budgets/trend/export/reports，POST reports/data、reports/transactions
+ *  POST transfer / recognize / notification / import，PUT budgets
  */
-class FinanceApi(private val client: ApiClient) {
+class FinanceApi(private val api: ApiClient) {
 
     // ==================== 账户 ====================
 
-    /** 列出全部账户（含余额）。 */
-    suspend fun listAccounts(): List<FinAccount> =
-        client.http.get("/finance/accounts").body()
+    suspend fun listAccounts(all: Boolean = false): List<FinAccount> =
+        api.get("finance/accounts", if (all) mapOf("all" to "1") else emptyMap())
 
-    /** 创建账户。 */
     suspend fun createAccount(input: FinAccountInput): FinAccount =
-        client.http.post("/finance/accounts") { setBody(input) }.body()
+        api.post("finance/accounts", input)
 
-    /** 更新账户。 */
     suspend fun updateAccount(id: Long, input: FinAccountInput): FinAccount =
-        client.http.put("/finance/accounts/$id") { setBody(input) }.body()
+        api.put("finance/accounts/$id", input)
 
-    /** 删除账户（空响应）。 */
-    suspend fun deleteAccount(id: Long): Map<String, String> =
-        runCatching { client.http.delete("/finance/accounts/$id").body<Map<String, String>>() }
-            .getOrDefault(emptyMap())
-
-    /** 归档/取消归档。 */
-    suspend fun archiveAccount(id: Long): FinAccount =
-        client.http.post("/finance/accounts/$id/archive").body()
+    suspend fun deleteAccount(id: Long) {
+        api.delete<JsonElement>("finance/accounts/$id")
+    }
 
     // ==================== 分类 ====================
 
-    /** 列出全部分类（含 children 树形）。 */
-    suspend fun listCategories(): List<FinCategory> =
-        client.http.get("/finance/categories").body()
+    suspend fun listCategories(type: String? = null, module: String? = null): List<FinCategory> =
+        api.get("finance/categories", mapOf("type" to type, "module" to module))
 
-    /** 创建分类。 */
     suspend fun createCategory(input: FinCategoryInput): FinCategory =
-        client.http.post("/finance/categories") { setBody(input) }.body()
+        api.post("finance/categories", input)
 
-    /** 更新分类。 */
     suspend fun updateCategory(id: Long, input: FinCategoryInput): FinCategory =
-        client.http.put("/finance/categories/$id") { setBody(input) }.body()
+        api.put("finance/categories/$id", input)
 
-    /** 删除分类。 */
-    suspend fun deleteCategory(id: Long): Map<String, String> =
-        runCatching { client.http.delete("/finance/categories/$id").body<Map<String, String>>() }
-            .getOrDefault(emptyMap())
+    suspend fun deleteCategory(id: Long) {
+        api.delete<JsonElement>("finance/categories/$id")
+    }
+
+    /** 删除分类时把存量流水迁移到目标分类（单事务，服务端保证）。 */
+    suspend fun migrateCategory(id: Long, targetId: Long) {
+        api.postUnit("finance/categories/$id/migrate", buildJsonObject { put("target_id", targetId) })
+    }
 
     // ==================== 流水 ====================
 
-    /** 查询流水（多条件可选过滤）。 */
     suspend fun listTransactions(
+        month: String? = null,
+        day: String? = null,
         accountId: Long? = null,
         categoryId: Long? = null,
         type: String? = null,
-        from: String? = null,
-        to: String? = null,
+        q: String? = null,
         page: Int? = null,
-        size: Int? = null,
-    ): List<FinTransaction> = client.http.get("/finance/transactions") {
-        if (accountId != null) url.parameters.append("account_id", accountId.toString())
-        if (categoryId != null) url.parameters.append("category_id", categoryId.toString())
-        if (type != null) url.parameters.append("type", type)
-        if (from != null) url.parameters.append("from", from)
-        if (to != null) url.parameters.append("to", to)
-        if (page != null) url.parameters.append("page", page.toString())
-        if (size != null) url.parameters.append("size", size.toString())
-    }.body()
+        pageSize: Int? = null,
+    ): List<FinTransaction> = api.get<FinTransactionPage>(
+        "finance/transactions",
+        mapOf(
+            "month" to month,
+            "day" to day,
+            "account" to accountId?.toString(),
+            "category" to categoryId?.toString(),
+            "type" to type,
+            "q" to q,
+            "page" to page?.toString(),
+            "page_size" to pageSize?.toString(),
+        ),
+    ).items
 
-    /** 单笔流水详情。 */
-    suspend fun getTransaction(id: Long): FinTransaction =
-        client.http.get("/finance/transactions/$id").body()
-
-    /** 创建流水。 */
     suspend fun createTransaction(input: FinTransactionInput): FinTransaction =
-        client.http.post("/finance/transactions") { setBody(input) }.body()
+        api.post("finance/transactions", input)
 
-    /** 更新流水。 */
     suspend fun updateTransaction(id: Long, input: FinTransactionInput): FinTransaction =
-        client.http.put("/finance/transactions/$id") { setBody(input) }.body()
+        api.put("finance/transactions/$id", input)
 
-    /** 删除流水。 */
-    suspend fun deleteTransaction(id: Long): Map<String, String> =
-        runCatching { client.http.delete("/finance/transactions/$id").body<Map<String, String>>() }
-            .getOrDefault(emptyMap())
+    suspend fun deleteTransaction(id: Long) {
+        api.delete<JsonElement>("finance/transactions/$id")
+    }
 
-    // ==================== 统计/报表 ====================
+    suspend fun restoreTransaction(id: Long) {
+        api.postUnit("finance/transactions/$id/restore")
+    }
 
-    /**
-     * 月度统计汇总（对齐服务端 GET /finance/stats?month=yyyy-MM）。
-     * 返回强类型 FinStats（含总收支/分类占比/每日收支/预算进度），不再用 Map 动态解析。
-     * @param month 形如 "2026-12"；null 表示当月。
-     */
+    /** 账户间转账（服务端生成一对流水）。 */
+    suspend fun transfer(body: JsonElement): JsonElement =
+        api.postJson("finance/transfer", body)
+
+    // ==================== 统计 / 报表 ====================
+
+    /** 月度统计（GET /finance/stats?month=yyyy-MM）；null=当月。 */
     suspend fun stats(month: String? = null): FinStats =
-        client.http.get("/finance/stats") {
-            if (month != null) url.parameters.append("month", month)
-        }.body()
+        api.get("finance/stats", mapOf("month" to month))
+
+    /** 月度收支趋势（GET /finance/trend?months=N）。 */
+    suspend fun trend(months: Int = 6): JsonElement =
+        api.getJson("finance/trend", mapOf("months" to months.toString()))
 
     // ==================== 预算 ====================
 
-    /**
-     * 月度预算设置（对齐服务端）。
-     * 预算数据已含在 FinStats.budgets 里；此方法用于批量覆盖设置预算金额。
-     */
-    suspend fun setBudget(inputs: List<FinBudgetInput>): Map<String, String> =
-        client.http.put("/finance/budget") { setBody(inputs) }.body()
-
-    // ==================== 导入导出 ====================
-
-    /** 导入 CSV 文本。 */
-    suspend fun importCsv(csv: String): Map<String, Any> {
-        val resp = client.http.post("/finance/import/csv") {
-            contentType(ContentType("text", "csv"))
-            setBody(csv)
-        }.body<JsonObject>()
-        return resp.toAnyMap()
+    /** 批量覆盖设置月度预算（PUT /finance/budgets?month=）。 */
+    suspend fun setBudget(inputs: List<FinBudgetInput>, month: String? = null) {
+        api.put<BudgetPayload, JsonElement>(
+            "finance/budgets",
+            BudgetPayload(inputs),
+            mapOf("month" to month),
+        )
     }
 
-    /** 导出 CSV 文本。 */
-    suspend fun exportCsv(from: String? = null, to: String? = null): String =
-        client.http.get("/finance/export/csv") {
-            if (from != null) url.parameters.append("from", from)
-            if (to != null) url.parameters.append("to", to)
-        }.body()
+    // ==================== 导入 / 导出 / 识别 ====================
 
-    // ==================== JsonElement → Map 转换工具 ====================
+    /** 官方账单 CSV 导入（POST /finance/import，commit=false 仅预览）。 */
+    suspend fun importBill(content: String, accountId: Long = 0, commit: Boolean): JsonElement =
+        api.postJson(
+            "finance/import",
+            buildJsonObject {
+                put("content", content)
+                put("account_id", accountId)
+                put("commit", commit)
+            },
+        )
 
-    private fun JsonObject.toAnyMap(): Map<String, Any> =
-        entries.associate { (key, value) -> key to value.toAny() }
+    /** 当月流水 CSV 导出（GET /finance/export?month=，返回带 BOM 的 CSV 文本）。 */
+    suspend fun exportCsv(month: String? = null): String =
+        api.getText("finance/export", mapOf("month" to month))
 
-    private fun JsonElement.toAnyMap(): Map<String, Any> =
-        (this as? JsonObject)?.toAnyMap() ?: emptyMap()
+    /** 账单图片/文本识别（POST /finance/recognize）。 */
+    suspend fun recognize(image: String): JsonElement =
+        api.postJson("finance/recognize", buildJsonObject { put("image", image) })
 
-    private fun JsonElement.toAny(): Any = when (this) {
-        is JsonNull -> ""
-        is JsonPrimitive -> when {
-            isString -> content
-            booleanOrNull != null -> booleanOrNull!!
-            longOrNull != null -> longOrNull!!
-            doubleOrNull != null -> doubleOrNull!!
-            else -> content
-        }
-        is JsonObject -> toAnyMap()
-        is JsonArray -> map { it.toAny() }
-    }
+    /** 安卓通知自动记账（POST /finance/notification）。 */
+    suspend fun notification(body: JsonElement): JsonElement =
+        api.postJson("finance/notification", body)
+
+    /** 将 JsonElement 按原始 JSON 发送（供自动记账队列透传）。 */
+    suspend fun postRaw(path: String, body: JsonElement): JsonElement =
+        api.postJson(path, body)
+
+    @Serializable
+    private data class BudgetPayload(val items: List<FinBudgetInput>)
+
+    /** 流水分页响应（对齐 store.FinTransactionPage）。 */
+    @Serializable
+    data class FinTransactionPage(
+        val items: List<FinTransaction> = emptyList(),
+        val total: Int = 0,
+        val page: Int = 1,
+        @kotlinx.serialization.SerialName("page_size") val pageSize: Int = 50,
+    )
 }
