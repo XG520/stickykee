@@ -25,8 +25,8 @@ androidMinSdk = "26"
 androidTargetSdk = "35"
 
 # 高德地图 SDK（2026-11-24 版本，官方 maven 仓库）
-amap = "11.3.300"
-amapSearch = "9.7.1"
+amap = "11.3.100_loc11.3.101_sea9.8.1"
+
 
 # 扫码（库存）：CameraX 预览 + ML Kit bundled 条码识别
 cameraX = "1.3.4"
@@ -55,9 +55,9 @@ androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx"
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastorePreferences" }
 
 # 高德地图（官方 maven: https://maven.aliyun.com/repository/public）
-amap-map3d = { module = "com.amap.api:map3d", version.ref = "amap" }
-amap-location = { module = "com.amap.api:location", version.ref = "amap" }
-amap-search = { module = "com.amap.api:search", version.ref = "amapSearch" }
+amap-bundle = { module = "com.amap.api:3dmap-location-search", version.ref = "amap" }
+
+
 
 # 扫码：camera-core 是其余 camera-* 的传递依赖，这里显式声明避免版本漂移
 androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "cameraX" }

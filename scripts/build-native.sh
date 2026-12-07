@@ -26,7 +26,7 @@ AMAP_KEY="${AMAP_KEY:-${EXISTING_KEY:-}}"
 
 # ---------- 阿里云镜像注入（不改源码 settings.gradle.kts，保持源码对所有自编译者中立） ----------
 # 国内打包机访问 google()/mavenCentral() 慢或不通，这里在 settingsEvaluated 阶段把仓库
-# 替换为阿里云镜像 + 高德官方仓库（map3d 等仅高德有，aliyun 版本不全）。
+# 替换为阿里云镜像 + Maven Central（com.amap.api 在 Central 有，阿里云做镜像加速）。
 cat > /tmp/init-native.gradle <<'EOF'
 settingsEvaluated { settings ->
     def useMirrors = { repos ->
@@ -34,7 +34,7 @@ settingsEvaluated { settings ->
         repos.maven { url 'https://maven.aliyun.com/repository/google' }
         repos.maven { url 'https://maven.aliyun.com/repository/central' }
         repos.maven { url 'https://maven.aliyun.com/repository/public' }
-        repos.maven { url 'https://repository.amap.com/repository/amap-android/' }
+
     }
     useMirrors(settings.pluginManagement.repositories)
     useMirrors(settings.dependencyResolutionManagement.repositories)

@@ -3,16 +3,14 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        // 高德地图 SDK Maven 仓库（自编译时拉取 com.amap.api:*）
-        maven("https://repository.amap.com/repository/amap-android/")
+        maven("https://maven.aliyun.com/repository/public")
     }
 }
 dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // 高德地图 SDK（自编译时拉取 com.amap.api:*）
-        maven("https://repository.amap.com/repository/amap-android/")
+        // 高德 SDK 走 Maven Central（官方推荐），阿里云为国内镜像
         maven("https://maven.aliyun.com/repository/public")
     }
 }

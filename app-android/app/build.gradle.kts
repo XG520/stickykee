@@ -77,6 +77,31 @@ android {
     }
 }
 
+// 高德在 Maven Central 只发 JAR（内含 .so），而 AGP 不会从 JAR 抽取 native 库：
+// 所以把 .so 解包到 build/amap-jniLibs 并登记为 jniLibs 源，否则地图不会渲染。
+val amapBundle = configurations.create("amapBundle")
+val amapNativeDir = layout.buildDirectory.dir("amap-jniLibs")
+val extractAmapNative = tasks.register("extractAmapNative") {
+    val jarProvider = amapBundle.filesProvider()
+    val outDir = amapNativeDir
+    doLast {
+        val jar = jarProvider.get().single()
+        if (!jar.exists()) return@doLast
+        java.util.zip.ZipFile(jar).use { zip ->
+            zip.entries().asSequence()
+                .filter { !it.isDirectory && it.name.startsWith("lib/") }
+                .forEach { e ->
+                    val abi = e.name.substring(4).substringBefore('/')
+                    val out = outDir.get().asFile.resolve(abi).resolve(e.name.substringAfterLast('/'))
+                    out.parentFile.mkdirs()
+                    out.outputStream().use { zip.getInputStream(e).copyTo(it) }
+                }
+        }
+    }
+}
+android.sourceSets.getByName("main").jniLibs.srcDir(amapNativeDir)
+tasks.matching { it.name.contains("JniLibs") }.configureEach { dependsOn(extractAmapNative) }
+
 dependencies {
     implementation(project(":common"))
     implementation(compose.runtime)
@@ -92,9 +117,10 @@ dependencies {
     implementation(libs.androidx.core.ktx)
 
     // 高德地图（自编译时用户在 local.properties 填自己的 Key）
-    implementation(libs.amap.map3d)
-    implementation(libs.amap.location)
-    implementation(libs.amap.search)
+    implementation(libs.amap.bundle)
+    amapBundle(libs.amap.bundle)
+
+
 
     // 扫码：CameraX 预览 + ML Kit bundled 条码识别（模型随 APK 打包，不依赖 GMS）
     implementation(libs.androidx.camera.core)
