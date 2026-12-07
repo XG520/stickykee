@@ -1,0 +1,50 @@
+# =====================================================================
+# StickyKee Native 版本目录（版本基线）
+# ---------------------------------------------------------------------
+# 平台组合采用 JetBrains 生态「冻结基线」（create-cmp 2026.06 验证集）：
+#   Kotlin 2.2.20 + Compose MP 1.10.3 + AGP 8.7.3 + Gradle 8.11.1 + compileSdk 35
+# 库版本对齐 2026 当期。
+# ⚠️ 本机无 Android SDK，无法本地编译验证；最终编译以打包机/Docker 为准。
+#    如打包机报「元数据不兼容 / metadata version」，优先把 kotlin 升级到 2.4.x 并同步 Compose MP。
+# =====================================================================
+
+[versions]
+kotlin = "2.2.20"
+composeMultiplatform = "1.10.3"
+agp = "8.7.3"
+ktor = "3.4.0"
+kotlinxSerialization = "1.9.0"
+kotlinxCoroutines = "1.10.2"
+activityCompose = "1.10.1"
+lifecycle = "2.8.7"
+coreKtx = "1.15.0"
+
+androidCompileSdk = "35"
+androidMinSdk = "26"
+androidTargetSdk = "35"
+
+[libraries]
+# kotlinx
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+
+# ktor client（commonMain 用 core + plugins；引擎按平台）
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-websockets = { module = "io.ktor:ktor-client-websockets", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+
+# androidx
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+
+[plugins]
+kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlinAndroid = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+androidApplication = { id = "com.android.application", version.ref = "agp" }
+androidLibrary = { id = "com.android.library", version.ref = "agp" }

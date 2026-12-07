@@ -95,7 +95,7 @@ app-android/
 │       │   ├── device/DevicesScenesScreen.kt
 │       │   ├── im/                         # 会话列表/聊天窗/灯箱/语音通话 overlay
 │       │   │   └── …
-│       │   ├── map/MapScreen.kt            # 高德原生 SDK
+│       │   ├── map/MapScreen.kt            # 地图：高德 Android SDK（地图/轨迹回放/路线规划）
 │       │   ├── settings/SettingsScreen.kt
 │       │   └── web/WebEditorHost.kt        # ★ 重型页 WebView 容器（见 §6）
 │       ├── service/
@@ -174,7 +174,7 @@ getAppVersion / deviceUid / downloadAndInstallApk
   3. 签名：**新建独立 keystore**（`app-android/keystore/` 入库；不复用旧壳 keystore，避免沿用其已泄露的明文密码）；因 applicationId 不同，与旧 APK 并存、无覆盖安装逻辑
   4. 产物 `app-android/release/stickykee-native.apk` + 分发目录
 - 版本号：独立线 `2.0.x`（新 applicationId 下 versionCode 自 1 起，与旧 APK 无版本比较关系）。
-- 发版通道：倾向独立静态 URL 分发（另起炉灶不碰旧 `/api/v1/app/download`）——**待确认**。
+- 发版通道：**沿用 Web 页面分发**——服务端 `/api/v1/app/download` 增加 native 分支（或新增 `/api/v1/app/download-native`），Web 端加「原生客户端」下载入口；按 applicationId/版本线区分，不影响旧 APK 下载。
 
 ---
 
@@ -187,10 +187,11 @@ getAppVersion / deviceUid / downloadAndInstallApk
 | 来电横幅 | `callNotification` 系列 | 同协议移植 |
 | TTS | `EdgeTTS` | 照抄 |
 | GPS 上报 | `NativeSensorReporter` + HA webhook | `GpsTracker` |
+| 地图显示 | （现有走 WebView 高德 JS） | **高德 Android SDK**（MapView + 路线规划 SDK + 轨迹回放原生重写） |
 | 扫码 | `BarcodeScannerActivity` | 照抄（CameraX+MLKit） |
 | 自动记账 | `FinanceNotificationService` | 照抄（NotificationListenerService） |
 | 库存提醒闹钟 | `StockReminder` | 照抄 |
-| 语音通话 | Web 端 WebRTC | **WebRTC Android SDK**（信号走 WS `call` 信令，与 Web 互通） |
+| 语音通话 | Web 端 WebRTC | **WebRTC Android SDK（audio-only）**（信号走 WS `call` 信令，与 Web 互通；按 ABI 分包） |
 | IM E2E 加密 | Web 端 @noble seal | Tink NaCl Box（KMP 支持，interop 单测对齐） |
 
 ---
@@ -199,12 +200,12 @@ getAppVersion / deviceUid / downloadAndInstallApk
 
 | 阶段 | 内容 | 交付物 |
 | --- | --- | --- |
-| S1 骨架 | 工程脚手架、登录/多用户/实例切换、服务器配置页、主题、导航框架、WS+EntityStateStore、设置页（连接分组） | 可登录、能看到实时状态的壳 App |
+| S1 骨架 | 工程脚手架、登录/多用户/实例切换、服务器配置页、主题、导航框架、WS+EntityStateStore、设置页（连接分组）、设备列表最小页 | 可登录、可看设备实时状态的壳 App |
 | S2 财务 | 明细/图表/计划/记一笔/计算器/报表/账户/分类/周期账单/自动记账 11 页 + 自动记账监听 | 财务模块全功能 |
 | S3 生活 | 生活概览、首页仪表盘（WebView 承载）、库存、购物 | 生活域全功能 |
 | S4 设备/场景 | 设备 registry 控制、场景触发（自动化编辑器走 WebView，见 S6） | HA 控制全功能 |
 | S5 IM/通话 | 会话列表、聊天（seal 加密）、图片/语音/撤回、语音通话 | 消息中心全功能 |
-| S6 地图+桥接 | 高德原生地图（轨迹/路线/定位）、WebView 桥接户型图+仪表盘+自动化编辑器 | 全功能对齐 |
+| S6 地图+桥接 | 原生高德地图（地图/轨迹回放/路线规划/定位上报）；WebView 桥接户型图+仪表盘+自动化编辑器 | 全功能对齐 |
 
 每阶段结束：`gradle check` + 真机冒烟清单。
 
@@ -219,7 +220,7 @@ getAppVersion / deviceUid / downloadAndInstallApk
 | seal 加密 interop 错误导致消息不可解 | 高 | 用 Web 端 @noble 生成向量做 Kotlin 往返单测（interop vectors） |
 | WebView 与原生双态维护（编辑器页改 Vue = 双端都变） | 中 | 编辑器保持单一 Vue 实现，不 fork |
 | 前台服务后台限制（Android 14+） | 中 | WS 保活用前台服务+用户授权；断线靠 REST 兜底（状态机已含） |
-| 高德 SDK Key | 中 | Web JS Key 与 Android SDK Key 类型不同，需单独申请 Android SDK Key；WebView 内地图/户型图页仍走 Web Key |
+| 高德 SDK Key | 中 | 需单独申请 Android SDK Key（与 Web JS Key 独立配额）；轨迹回放/路线规划原生重写工作量上升 |
 | 工作量大（12 页面族 + IM/通话） | 高 | 分 6 阶段交付，S1 后即可日常使用 |
 
 ---
@@ -234,15 +235,15 @@ getAppVersion / deviceUid / downloadAndInstallApk
   - S3：库存增耗/扫码；仪表盘（WebView）打开流畅、卡片与 Web 端一致
   - S4：设备 toggle 秒级生效；场景一键触发
   - S5：与 Web 端互发消息可互相解密；语音通话双端互通
-  - S6：轨迹回放平滑；户型图编辑器 WebView 内操作与现状一致
+  - S6：原生地图轨迹回放平滑、路线规划正确；户型图/仪表盘/自动化编辑器 WebView 内操作与现状一致
 
 ---
 
-## 12. 待决断清单（需你确认后才开工）
+## 12. 决策记录（已定稿）
 
-1. ~~版本号方案~~ **已定**：独立 `2.0.x` 线 + 独立 applicationId，另起炉灶、不覆盖旧 APK。
-2. **发版通道**：独立静态 URL 分发（推荐，不碰旧下载链路），还是服务端加 native 分支？
-3. **S1 范围确认**：登录+设置+WS 实时状态壳是否足够作为第一个交付？
-4. **UI 细节**：原生 UI 视觉是否沿用 Web 端主题（9 套主题变量 → Compose ColorScheme 映射），还是出独立设计？
-5. **地图 SDK**：高德原生 Android SDK（**需单独申请 Android SDK Key**，不能复用 Web JS Key）确认？
-6. **IM 通话**：WebRTC Android SDK（libwebrtc 预编译 AAR 约 15–20MB，需按 ABI 分包）接受？
+1. **版本号方案**：独立 `2.0.x` 线 + 独立 applicationId，另起炉灶、不覆盖旧 APK。
+2. **发版通道**：沿用 Web 页面分发——服务端 `/api/v1/app/download` 增加 native 分支，Web 端加「原生客户端」下载入口。
+3. **S1 范围**：登录+设置+WS 状态机 + 设备列表最小页，交付「可登录、可看设备实时状态」的可验证壳。
+4. **UI 视觉**：沿用 Web 端主题（9 套主题变量 → Compose ColorScheme 映射），保持品牌一致。
+5. **地图方案**：地图显示用高德 Android SDK（需单独申请 Android SDK Key，与 Web JS Key 独立配额），轨迹回放/路线规划原生重写；定位上报走原生 GpsTracker。
+6. **IM 通话**：接受 WebRTC Android SDK，用 audio-only 构建 + 按 ABI 分包（约 10MB）。
