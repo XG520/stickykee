@@ -12,7 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 库存域 API（对齐 /inventory/* 路由，路径均已按服务端 router.go 核对）。
+ * 库存域 API（对齐 inventory 路由，路径均已按服务端 router.go 核对）。
  */
 class InventoryApi(private val api: ApiClient) {
 

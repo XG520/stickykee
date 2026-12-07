@@ -29,7 +29,7 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * 语音通话主控（单例）：信令状态机 + 媒体启停 + 铃声 + 多设备协调。
  *
- * 与 Web 端互通：媒体走 WsClient 二进制帧（17B 头 + Opus 载荷），信令走 POST /call/*
+ * 与 Web 端互通：媒体走 WsClient 二进制帧（17B 头 + Opus 载荷），信令走 POST call 路由
  * 与 WS 文本帧 type=call。状态收口到 [CallStateHolder]，UI（CallOverlay）只订阅状态。
  */
 object CallManager {

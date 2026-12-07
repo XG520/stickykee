@@ -3,7 +3,7 @@ package cn.stickykee.nativeapp.common.api
 import cn.stickykee.nativeapp.common.crypto.SealCipher
 import cn.stickykee.nativeapp.common.model.Conversation
 import cn.stickykee.nativeapp.common.model.Message
-import cn.stickykee.nativeapp.common.model.stickykee
+import cn.stickykee.nativeapp.common.model.stickyJson
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLParameter
@@ -19,7 +19,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
- * IM 消息 API（对齐 /messages/* 路由）。
+ * IM 消息 API（对齐 messages 路由）。
  *
  * 加密契约（与 Web @noble seal、服务端 secure 包一致）：
  *  - 会话列表 / 历史消息：响应 data 本身是密文信封，需 [SealCipher.openEnvelope] 解密；
@@ -31,7 +31,7 @@ class ImApi(
     private val api: ApiClient,
     val cipher: SealCipher = SealCipher(api),
 ) {
-    private val json: Json = Json.stickykee
+    private val json: Json = stickyJson
 
     suspend fun conversations(): List<Conversation> {
         val env = cipher.withCrypto { api.getJson("messages/conversations") }
@@ -109,7 +109,7 @@ class ImApi(
         api.postUnit("messages/$id/recall")
     }
 
-    /** 语音通话信令（POST /call/*）；通话阶段使用。 */
+    /** 语音通话信令（POST call 路由）；通话阶段使用。 */
     suspend fun callSignal(action: String, body: JsonElement): JsonElement =
         api.postJson("call/$action", body)
 

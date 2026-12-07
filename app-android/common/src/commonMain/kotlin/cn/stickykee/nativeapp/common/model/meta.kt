@@ -39,5 +39,5 @@ private val stickykeeJson: Json by lazy {
 }
 
 /** 全局统一 Json 实例：忽略未知键、编码默认值、容错输入值。 */
-val Json.Companion.stickykee: Json
+val stickyJson: Json
     get() = stickykeeJson

@@ -2,7 +2,7 @@ package cn.stickykee.nativeapp.common.api
 
 import cn.stickykee.nativeapp.common.model.ApiEnvelope
 import cn.stickykee.nativeapp.common.model.ApiError
-import cn.stickykee.nativeapp.common.model.stickykee
+import cn.stickykee.nativeapp.common.model.stickyJson
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
@@ -116,7 +116,7 @@ class ApiClient(
 
     private suspend fun normalizeError(resp: HttpResponse): ApiException {
         val raw = runCatching { resp.bodyAsText() }.getOrDefault("")
-        val parsed = runCatching { Json.stickykee.decodeFromString(ApiError.serializer(), raw) }.getOrNull()
+        val parsed = runCatching { stickyJson.decodeFromString(ApiError.serializer(), raw) }.getOrNull()
         val code = parsed?.error?.code ?: "http_${resp.status.value}"
         val msg = parsed?.error?.message ?: "HTTP ${resp.status.value}"
         return if (resp.status.value == 401) ApiException.Unauthorized(msg)
@@ -211,7 +211,7 @@ class ApiClient(
         val defaultClient: HttpClient by lazy {
             HttpClient {
                 install(ContentNegotiation) {
-                    json(Json.stickykee)
+                    json(stickyJson)
                 }
                 install(HttpTimeout) {
                     requestTimeoutMillis = 30_000

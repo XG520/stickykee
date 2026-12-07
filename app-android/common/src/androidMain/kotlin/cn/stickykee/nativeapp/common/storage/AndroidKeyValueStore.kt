@@ -45,7 +45,9 @@ private class AndroidKeyValueStore(
     override fun observe(): Flow<Map<String, String>> =
         store.data.map { prefs ->
             prefs.asMap().mapNotNull { (k, v) ->
-                (k as? Preferences.Key<String>)?.let { it.name to v }
+                val key = k as? Preferences.Key<String>
+                val value = v as? String
+                if (key != null && value != null) key.name to value else null
             }.toMap()
         }
 }

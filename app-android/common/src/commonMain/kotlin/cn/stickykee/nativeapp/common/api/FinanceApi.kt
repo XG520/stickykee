@@ -14,7 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 财务域 API（对齐 server/internal/api/router.go 的 /finance/* 路由）。
+ * 财务域 API（对齐 server/internal/api/router.go 的 finance 路由）。
  * 金额单位：分（Long），UI 格式化时 ÷100。
  *
  * 端点核对（服务端真实存在，勿臆造）：

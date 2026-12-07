@@ -5,6 +5,7 @@ import cn.stickykee.nativeapp.common.model.ServiceCallResult
 import cn.stickykee.nativeapp.common.model.ServicePayload
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /** 实例实体相关接口（/api/v1/instances/{id}/...）。 */
 class EntityApi(
@@ -45,5 +46,5 @@ class EntityApi(
 
     /** 设备注册表（S4 设备分组用）：对齐 handler registry.List。 */
     suspend fun listDevices(): JsonObject =
-        api.getJson("$base/registry/devices")
+        api.getJson("$base/registry/devices").jsonObject
 }

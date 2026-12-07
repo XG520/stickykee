@@ -6,7 +6,7 @@ import cn.stickykee.nativeapp.common.model.Credentials
 import cn.stickykee.nativeapp.common.model.MeResponse
 import cn.stickykee.nativeapp.common.model.UserSession
 
-/** 认证相关接口（/api/v1/auth/*）。 */
+/** 认证相关接口（api/v1/auth 路由）。 */
 class AuthApi(private val api: ApiClient) {
 
     /** 查询当前是否已有用户（决定展示注册还是登录）。 */

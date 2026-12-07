@@ -2,7 +2,7 @@ package cn.stickykee.nativeapp.common.server
 
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
-import cn.stickykee.nativeapp.common.model.stickykee
+import cn.stickykee.nativeapp.common.model.stickyJson
 import cn.stickykee.nativeapp.common.model.activeAddr
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import kotlinx.coroutines.flow.Flow
@@ -19,7 +19,7 @@ import kotlinx.serialization.json.Json
  */
 class ServerConfigRepository(
     private val store: KeyValueStore,
-    private val json: Json = Json.stickykee,
+    private val json: Json = stickyJson,
 ) {
     companion object {
         private const val KEY_SERVER_CONFIG = "server_config"

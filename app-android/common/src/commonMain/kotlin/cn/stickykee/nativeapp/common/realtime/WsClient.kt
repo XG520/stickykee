@@ -1,7 +1,7 @@
 package cn.stickykee.nativeapp.common.realtime
 
 import cn.stickykee.nativeapp.common.model.DisplayEntity
-import cn.stickykee.nativeapp.common.model.stickykee
+import cn.stickykee.nativeapp.common.model.stickyJson
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
@@ -112,7 +112,7 @@ class WsClient(
 
     private suspend fun runLoop() {
         var retry = 1
-        while (coroutineContext.isActive) {
+        while (scope.isActive) {
             _status.value = if (retry == 1) WsStatus.CONNECTING else WsStatus.RECONNECTING
             // 每次（重）连前重置首帧/seq 水位：新连接的首帧是权威全量快照，需按 replace 处理。
             store.beginConnection()
@@ -156,8 +156,8 @@ class WsClient(
                     else -> Unit
                 }
             }
-        } catch (_: CancellationException) {
-            throw _
+        } catch (e: CancellationException) {
+            throw e
         } finally {
             heartbeat.cancel()
         }
@@ -165,7 +165,7 @@ class WsClient(
 
     /** 解析一帧 JSON 文本，按 type 分发。 */
     private fun handleFrame(raw: String) {
-        val json = runCatching { Json.stickykee.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return
+        val json = runCatching { stickyJson.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return
         when (val type = json["type"]?.jsonPrimitive?.contentOrNull) {
             "state" -> handleStateFrame(json)
             "pong" -> Unit // 心跳回复，连接存活确认（UI 可据此刷新在线）
@@ -180,7 +180,7 @@ class WsClient(
     private fun handleStateFrame(obj: Map<String, JsonElement>) {
         val data = obj["data"]?.jsonArray ?: return
         val list = runCatching {
-            data.map { Json.stickykee.decodeFromJsonElement<DisplayEntity>(it) }
+            data.map { stickyJson.decodeFromJsonElement<DisplayEntity>(it) }
         }.getOrNull() ?: return
 
         // 首帧：全量 replace（可清掉已删实体）；之后到达的 state 视为增量。
