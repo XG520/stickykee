@@ -85,7 +85,7 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         transform: (LauncherPage) -> LauncherPage,
     ): String? {
         val base = layout ?: LauncherLayout()
-        val pages = base.pages.ifEmpty { listOf(LauncherPage(id = "p1", name = "桌面", items = emptyList())) }
+        val pages = base.pages.ifEmpty { listOf(LauncherPage(id = "p1", name = "仪表盘", items = emptyList())) }
         val targetId = pageId.ifBlank { pages.first().id }
         val updated = pages.map { page ->
             if (page.id != targetId) page else transform(page)

@@ -26,7 +26,8 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     hint: String? = null,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    showGlyph: Boolean = true
 ) {
     val p = LocalPalette.current
     val tokens = DesignTokens
@@ -38,22 +39,24 @@ fun EmptyState(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 占位图形：圆角方块，玻璃质感
-        Box(
-            modifier = Modifier
-                .size(tokens.glyphSize)
-                .background(p.bgGlass2, RoundedCornerShape(tokens.radiusCard))
-                .drawBehind {
-                    drawRect(
-                        color = p.hairline,
-                        topLeft = Offset.Zero,
-                        size = size,
-                        style = Stroke(width = tokens.strokeWidth.toPx())
-                    )
-                }
-        )
+        // 占位图形：圆角方块，玻璃质感（showGlyph=false 时不渲染）
+        if (showGlyph) {
+            Box(
+                modifier = Modifier
+                    .size(tokens.glyphSize)
+                    .background(p.bgGlass2, RoundedCornerShape(tokens.radiusCard))
+                    .drawBehind {
+                        drawRect(
+                            color = p.hairline,
+                            topLeft = Offset.Zero,
+                            size = size,
+                            style = Stroke(width = tokens.strokeWidth.toPx())
+                        )
+                    }
+            )
 
-        Spacer(modifier = Modifier.height(tokens.space3))
+            Spacer(modifier = Modifier.height(tokens.space3))
+        }
 
         Text(
             text = title,

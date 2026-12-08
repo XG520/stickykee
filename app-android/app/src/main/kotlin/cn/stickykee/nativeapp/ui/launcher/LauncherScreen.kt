@@ -119,6 +119,8 @@ fun LauncherScreen(
     var drawerClosing by remember { mutableStateOf(false) }
     var stageOrigin by remember { mutableStateOf(Offset.Zero) }
     var stageSize by remember { mutableStateOf(IntSize.Zero) }
+    // 整屏范围（遮罩覆盖整页，抽屉落点夹取用整屏尺寸）
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(launcher) {
         if (launcher.layout == null) launcher.reload()
@@ -189,7 +191,11 @@ fun LauncherScreen(
 
     // 顶栏已移除：状态栏留白统一由外层 Scaffold 的 content padding 处理，
     // 这里不再叠加 statusBarsPadding，页面顶部与状态栏直接衔接
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords -> rootSize = coords.size },
+    ) {
         // 桌面内容整层被模糊；抽屉卸载后立刻不挂 blur，避免常态每帧开销
         Column(
             modifier = Modifier
@@ -214,12 +220,14 @@ fun LauncherScreen(
                         },
                 ) {
                     EmptyState(
-                        title = if (launcher.loading) "正在读取桌面" else (launcher.error ?: "桌面是空的"),
+                        title = if (launcher.loading) "正在读取仪表盘" else (launcher.error ?: "仪表盘是空的"),
                         hint = "编辑模式长按空白格添加图标，或把已有卡片作为小组件放上来",
                         // 非编辑模式不显示操作按钮：入口是长按空白处
                         actionLabel = if (editing) "添加图标" else null,
                         onAction = if (editing) { { openAdd(0) } } else null,
                         modifier = Modifier.fillMaxSize(),
+                        // 仪表盘空态不渲染占位圆块
+                        showGlyph = false,
                     )
                 }
             } else {
@@ -374,33 +382,6 @@ fun LauncherScreen(
                             }
                         }
                     }
-
-                    // 二级抽屉：从图标位置弹出
-                    val key = drawerKey
-                    if (key != null) {
-                        val entity = entities[key]
-                        DeviceDrawer(
-                            entity = entity,
-                            info = if (entity != null) deviceInfo(entity, entities) else DeviceInfo(null, null, null, ""),
-                            actions = if (entity != null) actionsFor(entity.domain) else emptyList(),
-                            busy = actions.busyEntity == entity?.entityId,
-                            lastLatencyMs = actions.lastLatencyMs,
-                            anchorPx = centers[key] ?: Offset.Zero,
-                            areaPx = stageSize,
-                            closing = drawerClosing,
-                            onAction = { svc, data ->
-                                val id = entity?.entityId ?: return@DeviceDrawer
-                                scope.launch {
-                                    actions.invoke(id, svc, data)?.let { snackbar.showSnackbar("执行失败：$it") }
-                                }
-                            },
-                            onClose = { closeDrawer() },
-                            onClosed = {
-                                drawerKey = null
-                                drawerClosing = false
-                            },
-                        )
-                    }
                 }
 
             }
@@ -446,11 +427,39 @@ fun LauncherScreen(
             }
         }
 
+        // 二级抽屉：从图标位置弹出，画在磨玻璃层之上（面板本体不被模糊，遮罩覆盖全屏）
+        val key = drawerKey
+        if (key != null) {
+            val entity = entities[key]
+            DeviceDrawer(
+                entity = entity,
+                info = if (entity != null) deviceInfo(entity, entities) else DeviceInfo(null, null, null, ""),
+                actions = if (entity != null) actionsFor(entity.domain) else emptyList(),
+                busy = actions.busyEntity == entity?.entityId,
+                lastLatencyMs = actions.lastLatencyMs,
+                // 抽屉改为相对整屏定位，锚点补偿舞台原点，落点与原来一致
+                anchorPx = (centers[key] ?: Offset.Zero) + stageOrigin,
+                areaPx = if (rootSize == IntSize.Zero) stageSize else rootSize,
+                closing = drawerClosing,
+                onAction = { svc, data ->
+                    val id = entity?.entityId ?: return@DeviceDrawer
+                    scope.launch {
+                        actions.invoke(id, svc, data)?.let { snackbar.showSnackbar("执行失败：$it") }
+                    }
+                },
+                onClose = { closeDrawer() },
+                onClosed = {
+                    drawerKey = null
+                    drawerClosing = false
+                },
+            )
+        }
+
         if (showAdd) {
             AddSheet(
                 entities = entities,
                 cards = cardLayout.layout?.pages?.flatMap { it.cards }.orEmpty(),
-                target = if (pendingSlot >= 0) "插入到长按的空白格" else "追加到桌面末尾",
+                target = if (pendingSlot >= 0) "插入到长按的空白格" else "追加到仪表盘末尾",
                 initialTab = addTab,
                 onAdd = { item ->
                     val pageId = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
@@ -489,7 +498,7 @@ private fun AddSheet(
     var q by remember { mutableStateOf("") }
     var domain by remember { mutableStateOf("") }
 
-    GlassSheet(title = "添加到桌面", onDismissRequest = onDismiss) {
+    GlassSheet(title = "添加到仪表盘", onDismissRequest = onDismiss) {
         Text(
             text = target,
             style = t.fontXS.copy(color = p.textLow),
