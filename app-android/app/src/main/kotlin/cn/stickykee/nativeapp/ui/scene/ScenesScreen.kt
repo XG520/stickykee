@@ -2,23 +2,15 @@ package cn.stickykee.nativeapp.ui.scene
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,15 +21,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.SceneApi
 import cn.stickykee.nativeapp.common.model.DisplayEntity
+import cn.stickykee.nativeapp.ui.components.EmptyState
+import cn.stickykee.nativeapp.ui.components.GlassToggle
+import cn.stickykee.nativeapp.ui.components.ListItemRow
+import cn.stickykee.nativeapp.ui.components.SectionHeader
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * 场景 / 自动化面板（设计文档 S4）。
  * 场景 = 一键触发；自动化 = 带开关的规则。数据全部来自实例级接口。
+ * 作为「设备·场景」页 SegmentedControl 之后的嵌套内容面板，不自带顶栏。
  */
 @Composable
 fun ScenesPane(
@@ -45,6 +43,8 @@ fun ScenesPane(
     snackbar: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
+    val p = LocalPalette.current
+    val t = DesignTokens
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -65,26 +65,43 @@ fun ScenesPane(
 
     when {
         loading -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            Text(text = "加载中…", style = t.fontMD.copy(color = p.textMid))
         }
 
         error != null -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(error!!, color = MaterialTheme.colorScheme.error)
+            EmptyState(
+                title = error!!,
+                hint = "请检查网络后重试",
+                actionLabel = "重试",
+                onAction = { scope.launch { reload() } },
+            )
         }
 
         else -> LazyColumn(
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(t.space2),
+            verticalArrangement = Arrangement.spacedBy(t.space1),
         ) {
             item {
-                Text("场景", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(4.dp))
+                SectionHeader(title = "场景")
             }
             if (scenes.isEmpty()) {
-                item { Text("暂无场景", style = MaterialTheme.typography.bodySmall) }
+                item {
+                    EmptyState(title = "暂无场景", hint = "在 Home Assistant 中创建场景后显示在这里")
+                }
             }
             items(scenes, key = { "scene-${it.entityId}" }) { scene ->
-                Card(
+                ListItemRow(
+                    title = scene.friendlyName.ifBlank { scene.entityId },
+                    sub = "点击触发该场景",
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = "触发场景",
+                            tint = p.accent,
+                            modifier = Modifier.size(t.iconSize),
+                        )
+                    },
                     onClick = {
                         scope.launch {
                             runCatching { api.triggerScene(scene.entityId) }
@@ -92,44 +109,24 @@ fun ScenesPane(
                                 .onFailure { snackbar.showSnackbar("触发失败：${it.message}") }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(scene.friendlyName.ifBlank { scene.entityId }, modifier = Modifier.weight(1f))
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "触发场景")
-                    }
-                }
+                )
             }
 
             item {
-                Text(
-                    "自动化",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp),
-                )
+                SectionHeader(title = "自动化")
             }
             if (automations.isEmpty()) {
-                item { Text("暂无自动化", style = MaterialTheme.typography.bodySmall) }
+                item {
+                    EmptyState(title = "暂无自动化", hint = "在 Home Assistant 中创建自动化后显示在这里")
+                }
             }
             items(automations, key = { "auto-${it.entityId}" }) { auto ->
                 val on = auto.state == "on"
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(auto.friendlyName.ifBlank { auto.entityId })
-                            Text(
-                                if (on) "已启用" else "已停用",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
+                ListItemRow(
+                    title = auto.friendlyName.ifBlank { auto.entityId },
+                    sub = if (on) "已启用" else "已停用",
+                    trailingContent = {
+                        GlassToggle(
                             checked = on,
                             onCheckedChange = { next ->
                                 scope.launch {
@@ -140,8 +137,8 @@ fun ScenesPane(
                                 }
                             },
                         )
-                    }
-                }
+                    },
+                )
             }
         }
     }

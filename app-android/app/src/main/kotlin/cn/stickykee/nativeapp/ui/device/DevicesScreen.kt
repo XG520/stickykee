@@ -173,7 +173,6 @@ private fun DevicePane(
     entities: List<DisplayEntity>,
     onToggle: (DisplayEntity) -> Unit,
 ) {
-    val p = LocalPalette.current
     val t = DesignTokens
 
     var query by remember { mutableStateOf("") }
