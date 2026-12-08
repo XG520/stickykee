@@ -1,18 +1,24 @@
 package cn.stickykee.nativeapp.ui.stock
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddBox
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.*
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -21,20 +27,33 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.model.InventoryBatch
 import cn.stickykee.nativeapp.common.model.InventoryItem
 import cn.stickykee.nativeapp.common.model.InventoryLocation
+import cn.stickykee.nativeapp.ui.components.Chip
+import cn.stickykee.nativeapp.ui.components.ChipTone
+import cn.stickykee.nativeapp.ui.components.EmptyState
+import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.GlassConfirm
+import cn.stickykee.nativeapp.ui.components.GlassField
+import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.components.PrimaryButton
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
+import java.time.Instant
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StockScreen(
     api: InventoryApi,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val p = LocalPalette.current
+    val t = DesignTokens
 
     // 物品列表状态
     val items = remember { mutableStateOf<List<InventoryItem>>(emptyList()) }
@@ -77,26 +96,29 @@ fun StockScreen(
     }
 
     Scaffold(
+        containerColor = p.bgBase,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text("库存")
+            GlassTopBar(
+                title = "库存",
+                navigationContent = {
+                    IconButtonSlot(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack
+                    )
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        // 打开新增物品弹窗
-                        newName.value = ""
-                        newCategory.value = ""
-                        newUnit.value = "个"
-                        showAddSheet.value = true
-                    }) {
-                        Icon(Icons.Filled.Add, contentDescription = "新增物品")
-                    }
+                actionsContent = {
+                    IconButtonSlot(
+                        icon = Icons.Filled.Add,
+                        contentDescription = "新增物品",
+                        onClick = {
+                            // 打开新增物品弹窗
+                            newName.value = ""
+                            newCategory.value = ""
+                            newUnit.value = "个"
+                            showAddSheet.value = true
+                        }
+                    )
                 }
             )
         }
@@ -105,86 +127,106 @@ fun StockScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(t.space2),
+            verticalArrangement = Arrangement.spacedBy(t.space1)
         ) {
-            items(items.value, key = { it.id }) { item ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = item.name,
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                if (item.lowStock) {
-                                    Spacer(Modifier.width(8.dp))
+            if (items.value.isEmpty()) {
+                item {
+                    EmptyState(
+                        title = "暂无库存",
+                        hint = "点击右上角 + 添加第一个物品",
+                        actionLabel = null,
+                        onAction = null
+                    )
+                }
+            } else {
+                items(items.value, key = { it.id }) { item ->
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        content = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(t.space2)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(t.space1)
+                                    ) {
+                                        Text(
+                                            text = item.name,
+                                            modifier = Modifier.weight(1f),
+                                            style = t.fontMD.copy(color = p.textHi)
+                                        )
+                                        if (item.lowStock) {
+                                            Chip(
+                                                text = "低库存",
+                                                selected = false,
+                                                onClick = {},
+                                                tone = ChipTone.Err
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(t.space0))
+                                    val qtyText = if (item.totalQuantity % 1.0 == 0.0) {
+                                        item.totalQuantity.toLong().toString()
+                                    } else {
+                                        item.totalQuantity.toString()
+                                    }
                                     Text(
-                                        text = "低库存",
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.labelSmall
+                                        text = "$qtyText ${item.unit}",
+                                        style = t.fontMD.copy(color = p.textMid, fontFamily = t.moneyFont)
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(item.category)
+                                    append(" · ")
+                                    append(item.unit)
+                                    if (item.nearestExpiry.isNotEmpty()) {
+                                        append(" · ")
+                                        append(item.nearestExpiry)
+                                    }
+                                },
+                                        style = t.fontXS.copy(color = p.textLow)
                                     )
                                 }
-                            }
-
-                            // 数量显示，整数不带小数点
-                            val qtyText = if (item.totalQuantity % 1.0 == 0.0) {
-                                item.totalQuantity.toLong().toString()
-                            } else {
-                                item.totalQuantity.toString()
-                            }
-                            Text(
-                                text = "$qtyText ${item.unit}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-
-                            // 分类、单位、最近过期日
-                            val meta = buildString {
-                                append(item.category)
-                                append(" · ")
-                                append(item.unit)
-                                if (item.nearestExpiry.isNotEmpty()) {
-                                    append(" · ")
-                                    append(item.nearestExpiry)
+                                Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                                        IconButtonSlot(
+                                            icon = Icons.Filled.AddBox,
+                                            contentDescription = "入库",
+                                            onClick = {
+                                                // 打开入库弹窗
+                                                batchItem.value = item
+                                                batchQuantityText.value = "1.0"
+                                                batchExpiryText.value = ""
+                                                batchLocationId.value = locations.value.firstOrNull()?.id
+                                                showLocationMenu.value = false
+                                            }
+                                        )
+                                        IconButtonSlot(
+                                            icon = Icons.Filled.Remove,
+                                            contentDescription = "消耗",
+                                            onClick = {
+                                                // 打开消耗弹窗，默认选择最近过期批次
+                                                consumeItem.value = item
+                                                consumeBatchId.value = item.batches.minByOrNull { it.expiryDate }?.id
+                                                consumeQuantityText.value = "1.0"
+                                            }
+                                        )
+                                        IconButtonSlot(
+                                            icon = Icons.Filled.Delete,
+                                            contentDescription = "删除",
+                                            onClick = {
+                                                // 打开删除确认弹窗
+                                                deleteItem.value = item
+                                            },
+                                            tint = p.err
+                                        )
+                                    }
                                 }
                             }
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        IconButton(onClick = {
-                            // 打开入库弹窗
-                            batchItem.value = item
-                            batchQuantityText.value = "1.0"
-                            batchExpiryText.value = ""
-                            batchLocationId.value = locations.value.firstOrNull()?.id
-                            showLocationMenu.value = false
-                        }) {
-                            Icon(Icons.Filled.AddBox, contentDescription = "入库")
-                        }
-
-                        IconButton(onClick = {
-                            // 打开消耗弹窗，默认选择最近过期批次
-                            consumeItem.value = item
-                            consumeBatchId.value = item.batches.minByOrNull { it.expiryDate }?.id
-                            consumeQuantityText.value = "1.0"
-                        }) {
-                            Icon(Icons.Filled.Remove, contentDescription = "消耗")
-                        }
-
-                        IconButton(onClick = {
-                            // 打开删除确认弹窗
-                            deleteItem.value = item
-                        }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "删除")
                         }
                     }
                 }
@@ -194,281 +236,239 @@ fun StockScreen(
 
     // 新增物品弹窗
     if (showAddSheet.value) {
-        ModalBottomSheet(onDismissRequest = {
-            showAddSheet.value = false
-        }) {
+        GlassSheet(
+            title = "新增物品",
+            onDismissRequest = {
+                showAddSheet.value = false
+            }
+        ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(t.space3),
+                verticalArrangement = Arrangement.spacedBy(t.space2)
             ) {
-                Text(
-                    text = "新增物品",
-                    style = MaterialTheme.typography.titleMedium
-                )
-
-                OutlinedTextField(
+                GlassField(
                     value = newName.value,
                     onValueChange = { newName.value = it },
-                    label = { Text("物品名") },
-                    singleLine = true
+                    placeholder = "物品名"
                 )
-
-                OutlinedTextField(
+                GlassField(
                     value = newCategory.value,
                     onValueChange = { newCategory.value = it },
-                    label = { Text("分类") },
-                    singleLine = true
+                    placeholder = "分类"
                 )
-
-                OutlinedTextField(
+                GlassField(
                     value = newUnit.value,
                     onValueChange = { newUnit.value = it },
-                    label = { Text("单位") },
-                    singleLine = true
+                    placeholder = "单位"
                 )
+                PrimaryButton(
+                    text = "保存",
+                    onClick = {
+                        // 保存新增物品
+                        val name = newName.value.trim()
+                        if (name.isEmpty()) return@PrimaryButton
 
-                Button(onClick = {
-                    // 保存新增物品
-                    val name = newName.value.trim()
-                    if (name.isEmpty()) return@Button
-
-                    scope.launch {
-                        val item = InventoryItem(
-                            id = 0L,
-                            name = name,
-                            barcode = "",
-                            category = newCategory.value.trim(),
-                            unit = newUnit.value.trim().ifEmpty { "个" },
-                            categoryId = 0L,
-                            imagePath = "",
-                            defaultShelfLifeDays = 0,
-                            afterOpenDays = 0,
-                            minQuantity = 0.0,
-                            packSize = 1.0,
-                            packUnit = "",
-                            tags = "",
-                            notes = "",
-                            createdBy = "",
-                            createdAt = java.time.Instant.now().toString(),
-                            updatedAt = java.time.Instant.now().toString(),
-                            totalQuantity = 0.0,
-                            nearestExpiry = "",
-                            lowStock = false,
-                            batches = emptyList()
-                        )
-                        api.createItem(item)
-                        showAddSheet.value = false
-                        refresh()
-                    }
-                }) {
-                    Text("保存")
-                }
+                        scope.launch {
+                            val item = InventoryItem(
+                                id = 0L,
+                                name = name,
+                                barcode = "",
+                                category = newCategory.value.trim(),
+                                unit = newUnit.value.trim().ifEmpty { "个" },
+                                categoryId = 0L,
+                                imagePath = "",
+                                defaultShelfLifeDays = 0,
+                                afterOpenDays = 0,
+                                minQuantity = 0.0,
+                                packSize = 1.0,
+                                packUnit = "",
+                                tags = "",
+                                notes = "",
+                                createdBy = "",
+                                createdAt = Instant.now().toString(),
+                                updatedAt = Instant.now().toString(),
+                                totalQuantity = 0.0,
+                                nearestExpiry = "",
+                                lowStock = false,
+                                batches = emptyList()
+                            )
+                            api.createItem(item)
+                            showAddSheet.value = false
+                            refresh()
+                        }
+                    },
+                    fullWidth = true
+                )
             }
         }
     }
 
     // 入库弹窗
     batchItem.value?.let { item ->
-        ModalBottomSheet(onDismissRequest = {
-            batchItem.value = null
-        }) {
+        GlassSheet(
+            title = item.name,
+            onDismissRequest = {
+                batchItem.value = null
+            }
+        ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(t.space3),
+                verticalArrangement = Arrangement.spacedBy(t.space2)
             ) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.titleMedium
-                )
-
-                OutlinedTextField(
+                GlassField(
                     value = batchQuantityText.value,
                     onValueChange = { batchQuantityText.value = it },
-                    label = { Text("数量") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    placeholder = "数量",
+                    keyboardType = KeyboardType.Number
                 )
-
-                OutlinedTextField(
+                GlassField(
                     value = batchExpiryText.value,
                     onValueChange = { batchExpiryText.value = it },
-                    label = { Text("过期日 yyyy-MM-dd") },
-                    singleLine = true
+                    placeholder = "过期日 yyyy-MM-dd"
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    GlassField(
                         value = locations.value.find { it.id == batchLocationId.value }?.name ?: "选择库位",
                         onValueChange = {},
-                        label = { Text("库位") },
-                        singleLine = true,
-                        readOnly = true,
+                        placeholder = "库位",
                         modifier = Modifier.weight(1f)
                     )
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Box {
-                        IconButton(onClick = {
-                            showLocationMenu.value = true
-                        }) {
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = "选择库位")
+                    Spacer(Modifier.width(t.space1))
+                    IconButtonSlot(
+                        icon = Icons.Filled.ArrowDropDown,
+                        contentDescription = "选择库位",
+                        onClick = {
+                            showLocationMenu.value = !showLocationMenu.value
                         }
+                    )
+                }
 
-                        DropdownMenu(
-                            expanded = showLocationMenu.value,
-                            onDismissRequest = {
-                                showLocationMenu.value = false
-                            }
-                        ) {
-                            locations.value.forEach { location ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(location.name)
-                                    },
-                                    onClick = {
-                                        batchLocationId.value = location.id
-                                        showLocationMenu.value = false
-                                    }
-                                )
-                            }
+                if (showLocationMenu.value) {
+                    Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
+                        locations.value.forEach { location ->
+                            Chip(
+                                text = location.name,
+                                selected = batchLocationId.value == location.id,
+                                onClick = {
+                                    batchLocationId.value = location.id
+                                    showLocationMenu.value = false
+                                },
+                                tone = if (batchLocationId.value == location.id) ChipTone.Accent else ChipTone.Neutral
+                            )
                         }
                     }
                 }
 
-                Button(onClick = {
-                    // 保存入库批次
-                    val quantity = batchQuantityText.value.toDoubleOrNull() ?: 1.0
+                PrimaryButton(
+                    text = "保存",
+                    onClick = {
+                        // 保存入库批次
+                        val quantity = batchQuantityText.value.toDoubleOrNull() ?: 1.0
 
-                    scope.launch {
-                        val batch = InventoryBatch(
-                            id = 0L,
-                            itemId = item.id,
-                            quantity = quantity,
-                            expiryDate = batchExpiryText.value.trim(),
-                            locationId = batchLocationId.value ?: 0L,
-                            locationName = "",
-                            productionDate = "",
-                            opened = false,
-                            openedAt = "",
-                            entryDate = java.time.Instant.now().toString(),
-                            entryPrice = 0.0,
-                            status = "ok",
-                            createdAt = java.time.Instant.now().toString()
-                        )
-                        api.addBatch(item.id, batch)
-                        batchItem.value = null
-                        refresh()
-                    }
-                }) {
-                    Text("保存")
-                }
+                        scope.launch {
+                            val batch = InventoryBatch(
+                                id = 0L,
+                                itemId = item.id,
+                                quantity = quantity,
+                                expiryDate = batchExpiryText.value.trim(),
+                                locationId = batchLocationId.value ?: 0L,
+                                locationName = "",
+                                productionDate = "",
+                                opened = false,
+                                openedAt = "",
+                                entryDate = Instant.now().toString(),
+                                entryPrice = 0.0,
+                                status = "ok",
+                                createdAt = Instant.now().toString()
+                            )
+                            api.addBatch(item.id, batch)
+                            batchItem.value = null
+                            refresh()
+                        }
+                    },
+                    fullWidth = true
+                )
             }
         }
     }
 
     // 消耗弹窗
     consumeItem.value?.let { item ->
-        ModalBottomSheet(onDismissRequest = {
-            consumeItem.value = null
-        }) {
+        GlassSheet(
+            title = item.name,
+            onDismissRequest = {
+                consumeItem.value = null
+            }
+        ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(t.space3),
+                verticalArrangement = Arrangement.spacedBy(t.space2)
             ) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.titleMedium
-                )
-
                 if (item.batches.isEmpty()) {
-                    Text(
-                        text = "暂无批次",
-                        style = MaterialTheme.typography.bodyMedium
+                    EmptyState(
+                        title = "暂无批次",
+                        hint = "请先入库",
+                        actionLabel = null,
+                        onAction = null
                     )
                 } else {
                     item.batches.forEach { batch ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    consumeBatchId.value = batch.id
-                                },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = consumeBatchId.value == batch.id,
-                                onClick = {
-                                    consumeBatchId.value = batch.id
-                                }
-                            )
-
-                            Spacer(Modifier.width(8.dp))
-
-                            Text(
-                                text = "${batch.expiryDate} · ${batch.quantity}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
+                        Chip(
+                            text = "${batch.expiryDate} · ${batch.quantity}",
+                            selected = consumeBatchId.value == batch.id,
+                            onClick = {
+                                consumeBatchId.value = batch.id
+                            },
+                            tone = if (consumeBatchId.value == batch.id) ChipTone.Accent else ChipTone.Neutral
+                        )
                     }
                 }
 
-                OutlinedTextField(
+                GlassField(
                     value = consumeQuantityText.value,
                     onValueChange = { consumeQuantityText.value = it },
-                    label = { Text("消耗数量") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    placeholder = "消耗数量",
+                    keyboardType = KeyboardType.Number
                 )
 
-                Button(onClick = {
-                    // 保存消耗
-                    val batchId = consumeBatchId.value
-                    if (batchId == null) return@Button
+                PrimaryButton(
+                    text = "保存",
+                    onClick = {
+                        // 保存消耗
+                        val batchId = consumeBatchId.value
+                        if (batchId == null) return@PrimaryButton
 
-                    val quantity = consumeQuantityText.value.toDoubleOrNull() ?: 1.0
+                        val quantity = consumeQuantityText.value.toDoubleOrNull() ?: 1.0
 
-                    scope.launch {
-                        api.consumeBatch(batchId, quantity)
-                        consumeItem.value = null
-                        refresh()
-                    }
-                }) {
-                    Text("保存")
-                }
+                        scope.launch {
+                            api.consumeBatch(batchId, quantity)
+                            consumeItem.value = null
+                            refresh()
+                        }
+                    },
+                    fullWidth = true
+                )
             }
         }
     }
 
     // 删除确认弹窗
     deleteItem.value?.let { item ->
-        AlertDialog(
-            onDismissRequest = {
-                deleteItem.value = null
-            },
-            title = {
-                Text("删除物品")
-            },
-            text = {
-                Text("删除物品 ${item.name}？其批次记录将一并删除。")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        api.deleteItem(item.id)
-                        deleteItem.value = null
-                        refresh()
-                    }
-                }) {
-                    Text("删除")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
+        GlassConfirm(
+            title = "删除物品",
+            text = "删除物品 ${item.name}？其批次记录将一并删除。",
+            confirmText = "删除",
+            dismissText = "取消",
+            onConfirm = {
+                scope.launch {
+                    api.deleteItem(item.id)
                     deleteItem.value = null
-                }) {
-                    Text("取消")
+                    refresh()
                 }
+            },
+            onDismiss = {
+                deleteItem.value = null
             }
         )
     }

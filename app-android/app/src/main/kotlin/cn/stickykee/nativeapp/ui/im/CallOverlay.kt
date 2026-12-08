@@ -1,26 +1,32 @@
 package cn.stickykee.nativeapp.ui.im
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallReceived
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.realtime.CallState
 import cn.stickykee.nativeapp.common.realtime.CallStateHolder
+import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.components.SectionHeader
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
  * 全局语音通话覆盖层（对齐设计文档 §8，移植旧 CallOverlay）。
@@ -76,18 +82,20 @@ private fun IncomingUI(
     onReject: () -> Unit,
 ) {
     CallScaffold(title = "来电：$callerName") {
-        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
             // 拒绝（红色）
-            RoundButton(
+            IconButtonSlot(
                 icon = Icons.Filled.CallEnd,
-                bgColor = Color(0xFFE53935),
+                contentDescription = "拒绝",
                 onClick = onReject,
+                tint = LocalPalette.current.err,
             )
             // 接听（绿色）
-            RoundButton(
+            IconButtonSlot(
                 icon = Icons.Filled.CallReceived,
-                bgColor = Color(0xFF43A047),
+                contentDescription = "接听",
                 onClick = onAccept,
+                tint = LocalPalette.current.ok,
             )
         }
     }
@@ -104,14 +112,15 @@ private fun InCallUI(
     val durationSec = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
     val minutes = durationSec / 60
     val seconds = durationSec % 60
+    val p = LocalPalette.current
+    val t = DesignTokens
 
     CallScaffold(title = "$peerName 通话中") {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "%02d:%02d".format(minutes, seconds),
-                fontSize = 24.sp,
-                color = Color.White,
-                modifier = Modifier.padding(bottom = 24.dp),
+                style = t.fontXL.copy(color = p.textHi, fontFamily = t.moneyFont),
+                modifier = Modifier.padding(bottom = t.space3),
             )
             HangupButton(onHangup)
         }
@@ -121,22 +130,21 @@ private fun InCallUI(
 /** 通话界面骨架（半透明深色覆盖层，居中内容）。 */
 @Composable
 private fun CallScaffold(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.85f)),
+            .background(p.scrim),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+        GlassCard(
+            shape = RoundedCornerShape(t.radiusSheet),
+            contentPadding = t.space4,
         ) {
-            Text(
-                text = title,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.White,
-            )
+            SectionHeader(title = title)
+            Spacer(modifier = Modifier.height(t.space3))
             content()
         }
     }
@@ -145,34 +153,11 @@ private fun CallScaffold(title: String, content: @Composable ColumnScope.() -> U
 /** 挂断按钮（红色圆形）。 */
 @Composable
 private fun HangupButton(onClick: () -> Unit) {
-    RoundButton(
+    val p = LocalPalette.current
+    IconButtonSlot(
         icon = Icons.Filled.CallEnd,
-        bgColor = Color(0xFFE53935),
+        contentDescription = "挂断",
         onClick = onClick,
+        tint = p.err,
     )
-}
-
-/** 通用圆形按钮。 */
-@Composable
-private fun RoundButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    bgColor: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(64.dp)
-            .clip(CircleShape)
-            .background(bgColor),
-        contentAlignment = Alignment.Center,
-    ) {
-        IconButton(onClick = onClick) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(32.dp),
-            )
-        }
-    }
 }

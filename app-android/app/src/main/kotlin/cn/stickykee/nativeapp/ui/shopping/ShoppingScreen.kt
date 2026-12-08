@@ -1,17 +1,24 @@
 package cn.stickykee.nativeapp.ui.shopping
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.*
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -19,18 +26,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.model.ShoppingItem
+import cn.stickykee.nativeapp.ui.components.Chip
+import cn.stickykee.nativeapp.ui.components.ChipTone
+import cn.stickykee.nativeapp.ui.components.EmptyState
+import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.GlassConfirm
+import cn.stickykee.nativeapp.ui.components.GlassField
+import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.components.GlassToggle
+import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.components.PrimaryButton
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
+import java.time.Instant
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShoppingScreen(
     api: InventoryApi,
     onBack: () -> Unit,
 ) {
+    val p = LocalPalette.current
+    val t = DesignTokens
     val scope = rememberCoroutineScope() // 协程作用域
     val items = remember { mutableStateOf<List<ShoppingItem>>(emptyList()) } // 购物清单数据
     val isLoading = remember { mutableStateOf(true) } // 加载状态
@@ -65,18 +86,23 @@ fun ShoppingScreen(
     }
 
     Scaffold(
+        containerColor = p.bgBase,
         topBar = {
-            TopAppBar(
-                title = { Text("购物清单") }, // 页面标题
-                navigationIcon = {
-                    IconButton(onClick = onBack) { // 返回按钮
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
+            GlassTopBar(
+                title = "购物清单",
+                navigationContent = {
+                    IconButtonSlot(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack
+                    )
                 },
-                actions = {
-                    IconButton(onClick = { showAddSheet.value = true }) { // 打开新增弹窗
-                        Icon(Icons.Filled.Add, contentDescription = "新增")
-                    }
+                actionsContent = {
+                    IconButtonSlot(
+                        icon = Icons.Filled.Add,
+                        contentDescription = "新增",
+                        onClick = { showAddSheet.value = true }
+                    )
                 }
             )
         }
@@ -87,24 +113,31 @@ fun ShoppingScreen(
                 .padding(padding)
         ) {
             if (isLoading.value) {
-                CircularProgressIndicator() // 加载中
+                EmptyState(
+                    title = "加载中...",
+                    hint = "正在获取购物清单"
+                )
             } else if (items.value.isEmpty()) {
-                Text("暂无购物项", modifier = Modifier.align(Alignment.Center)) // 空态提示
+                EmptyState(
+                    title = "暂无购物项",
+                    hint = "点击右上角 + 添加第一个购物项"
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(t.space3),
+                    verticalArrangement = Arrangement.spacedBy(t.space2)
                 ) {
                     items(items.value) { item ->
-                        Card(
+                        GlassCard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(t.space2)
                             ) {
-                                Checkbox(
+                                GlassToggle(
                                     checked = item.checked,
                                     onCheckedChange = {
                                         scope.launch {
@@ -114,11 +147,15 @@ fun ShoppingScreen(
                                     }
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(t.space1)
+                                    ) {
                                         Text(
                                             text = item.name,
                                             modifier = Modifier.weight(1f),
-                                            style = MaterialTheme.typography.titleMedium
+                                            style = t.fontMD.copy(color = p.textHi)
                                         )
                                         val quantityText = buildString {
                                             append(
@@ -132,44 +169,40 @@ fun ShoppingScreen(
                                         }
                                         Text(
                                             text = quantityText,
-                                            style = MaterialTheme.typography.bodyMedium
+                                            style = t.fontMD.copy(color = p.textMid, fontFamily = t.moneyFont)
                                         )
                                     }
                                     Text(
                                         text = "${item.category.ifEmpty { "未分类" }} · ${item.note.ifEmpty { "无备注" }}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = t.fontXS.copy(color = p.textLow)
                                     )
                                     if (item.purchased) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = Color(0xFF4CAF50)
-                                        ) {
-                                            Text(
-                                                text = "已购买",
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        }
+                                        Spacer(modifier = Modifier.height(t.space1))
+                                        Chip(
+                                            text = "已购买",
+                                            selected = true,
+                                            onClick = {},
+                                            tone = ChipTone.Ok
+                                        )
                                     }
                                 }
-                                IconButton(
+                                IconButtonSlot(
+                                    icon = Icons.Filled.Check,
+                                    contentDescription = "入库",
                                     onClick = {
                                         scope.launch {
                                             api.purchaseShoppingItem(item.id) // 入库
                                             refresh() // 刷新列表
                                         }
-                                    }
-                                ) {
-                                    Icon(Icons.Filled.Check, contentDescription = "入库")
-                                }
-                                IconButton(
-                                    onClick = { deleteTarget.value = item } // 打开删除确认
-                                ) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "删除")
-                                }
+                                    },
+                                    tint = p.ok
+                                )
+                                IconButtonSlot(
+                                    icon = Icons.Filled.Delete,
+                                    contentDescription = "删除",
+                                    onClick = { deleteTarget.value = item }, // 打开删除确认
+                                    tint = p.err
+                                )
                             }
                         }
                     }
@@ -179,49 +212,44 @@ fun ShoppingScreen(
     }
 
     if (showAddSheet.value) {
-        ModalBottomSheet(
+        GlassSheet(
+            title = "新增购物项",
             onDismissRequest = { showAddSheet.value = false } // 关闭新增弹窗
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("新增购物项", style = MaterialTheme.typography.titleLarge)
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
+            Column {
+                GlassField(
                     value = newName.value,
                     onValueChange = { newName.value = it },
-                    label = { Text("物品名") },
-                    singleLine = true
+                    placeholder = "物品名"
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                Spacer(modifier = Modifier.height(t.space1))
+                GlassField(
                     value = newQuantity.value,
                     onValueChange = { newQuantity.value = it },
-                    label = { Text("数量") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    placeholder = "数量",
+                    keyboardType = KeyboardType.Decimal
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                Spacer(modifier = Modifier.height(t.space1))
+                GlassField(
                     value = newUnit.value,
                     onValueChange = { newUnit.value = it },
-                    label = { Text("单位") },
-                    singleLine = true
+                    placeholder = "单位"
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                Spacer(modifier = Modifier.height(t.space1))
+                GlassField(
                     value = newCategory.value,
                     onValueChange = { newCategory.value = it },
-                    label = { Text("分类") },
-                    singleLine = true
+                    placeholder = "分类"
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                Spacer(modifier = Modifier.height(t.space1))
+                GlassField(
                     value = newNote.value,
                     onValueChange = { newNote.value = it },
-                    label = { Text("备注") },
-                    singleLine = true
+                    placeholder = "备注"
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
+                Spacer(modifier = Modifier.height(t.space3))
+                PrimaryButton(
+                    text = if (saving.value) "保存中..." else "保存",
                     onClick = {
                         scope.launch {
                             saving.value = true // 开始保存
@@ -237,7 +265,7 @@ fun ShoppingScreen(
                                     checked = false,
                                     purchased = false,
                                     createdBy = "",
-                                    createdAt = java.time.Instant.now().toString()
+                                    createdAt = Instant.now().toString()
                                 )
                                 api.createShoppingItem(item) // 创建购物项
                                 showAddSheet.value = false // 关闭弹窗
@@ -252,33 +280,28 @@ fun ShoppingScreen(
                             }
                         }
                     },
-                    enabled = !saving.value
-                ) {
-                    Text(if (saving.value) "保存中..." else "保存")
-                }
+                    enabled = !saving.value,
+                    loading = saving.value,
+                    fullWidth = true
+                )
             }
         }
     }
 
     deleteTarget.value?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget.value = null }, // 取消删除
-            title = { Text("确认删除") },
-            text = { Text("删除购物项 ${target.name}？") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        deleteTarget.value = null // 关闭确认框
-                        scope.launch {
-                            api.deleteShoppingItem(target.id) // 删除购物项
-                            refresh() // 刷新列表
-                        }
-                    }
-                ) { Text("删除") }
+        GlassConfirm(
+            title = "确认删除",
+            text = "删除购物项 ${target.name}？",
+            confirmText = "删除",
+            dismissText = "取消",
+            onConfirm = {
+                deleteTarget.value = null // 关闭确认框
+                scope.launch {
+                    api.deleteShoppingItem(target.id) // 删除购物项
+                    refresh() // 刷新列表
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget.value = null }) { Text("取消") }
-            }
+            onDismiss = { deleteTarget.value = null }
         )
     }
 }

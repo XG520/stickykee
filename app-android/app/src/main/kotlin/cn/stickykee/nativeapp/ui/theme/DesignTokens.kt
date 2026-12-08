@@ -26,6 +26,7 @@ data class Palette(
     val warn: Color,
     val err: Color,
     val info: Color,
+    val scrim: Color,
 )
 
 object DesignTokens {
@@ -46,6 +47,7 @@ object DesignTokens {
         warn = Color(0xFFE6B33E),
         err = Color(0xFFE85D4C),
         info = Color(0xFF5B8DEF),
+        scrim = Color(0x99000000),
     )
 
     val light = Palette(
@@ -64,6 +66,7 @@ object DesignTokens {
         warn = Color(0xFFE6B33E),
         err = Color(0xFFE85D4C),
         info = Color(0xFF5B8DEF),
+        scrim = Color(0x66000000),
     )
 
     // 圆角（4 档，禁止其它值）
