@@ -72,6 +72,10 @@ class WsClient(
     private val _signals = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val signals: SharedFlow<String> = _signals.asSharedFlow()
 
+    /** prefs 帧的受影响键（{"type":"prefs","keys":[...]}），UI 按前缀过滤决定布局是否热重载。 */
+    private val _prefsKeys = MutableSharedFlow<List<String>>(extraBufferCapacity = 32)
+    val prefsKeys: SharedFlow<List<String>> = _prefsKeys.asSharedFlow()
+
     /** 收到的 WS 二进制帧原始字节（通话音频：17 字节头 + Opus 载荷）。 */
     private val _audioFrames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
     val audioFrames: SharedFlow<ByteArray> = _audioFrames.asSharedFlow()
@@ -172,6 +176,10 @@ class WsClient(
             else -> {
                 if (type != null) _events.tryEmit(type) // IM/通话等事件的 type 字符串（兼容现有 IM 逻辑）
                 if (type != null) _signals.tryEmit(raw) // 完整原文交给 CallManager 解析 type=call 信令
+                if (type == "prefs") {
+                    val keys = json["keys"]?.jsonArray()?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                    if (keys.isNotEmpty()) _prefsKeys.tryEmit(keys)
+                }
             }
         }
     }

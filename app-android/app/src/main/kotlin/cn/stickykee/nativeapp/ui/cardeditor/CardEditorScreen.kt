@@ -605,7 +605,7 @@ private fun TopAction(text: String, enabled: Boolean, onClick: () -> Unit) {
 private fun EditorButton(text: String, onClick: () -> Unit, enabled: Boolean = true, primary: Boolean = false) {
     val p = LocalPalette.current
     val t = DesignTokens
-    val shape = RoundedCornerShape(t.radiusChip)
+    val shape = RoundedCornerShape(t.radiusPill)
     Row(
         modifier = Modifier
             .heightInMinTouch()

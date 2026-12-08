@@ -18,6 +18,12 @@ class CardLayoutStore(private val cardApi: CardApi) {
     var loading by mutableStateOf(true)
     var error by mutableStateOf<String?>(null)
 
+    private var lastSelfSaveAt = 0L
+
+    /** 本端刚保存过（窗口内）：WS 广播回显时跳过热重载，避免编辑中被自触发请求打断。 */
+    fun recentSelfSave(windowMs: Long = 3_000): Boolean =
+        System.currentTimeMillis() - lastSelfSaveAt < windowMs
+
     suspend fun reload() {
         loading = true
         runCatching { cardApi.loadLayout() }
@@ -44,6 +50,8 @@ class CardLayoutStore(private val cardApi: CardApi) {
         }
         val next = base.copy(pages = updated)
         layout = next
-        return runCatching { cardApi.saveLayout(next) }.exceptionOrNull()?.message
+        val err = runCatching { cardApi.saveLayout(next) }.exceptionOrNull()
+        if (err == null) lastSelfSaveAt = System.currentTimeMillis()
+        return err?.message
     }
 }

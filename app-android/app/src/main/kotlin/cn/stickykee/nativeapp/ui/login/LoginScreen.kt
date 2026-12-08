@@ -875,8 +875,8 @@ private fun LoginButton(
             .fillMaxWidth()
             .height(t.buttonHeight)
             .scale(if (pressed) 0.99f else 1f)
-            .shadow(t.accentElevation, RoundedCornerShape(t.radiusChip))
-            .background(if (done) p.ok else p.accent, RoundedCornerShape(t.radiusChip))
+            .shadow(t.accentElevation, RoundedCornerShape(t.radiusPill))
+            .background(if (done) p.ok else p.accent, RoundedCornerShape(t.radiusPill))
             .clickable(
                 role = Role.Button,
                 indication = null,
