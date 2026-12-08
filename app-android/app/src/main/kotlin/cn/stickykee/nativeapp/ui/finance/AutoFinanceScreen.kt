@@ -1,58 +1,63 @@
 package cn.stickykee.nativeapp.ui.finance
 
-import android.content.Intent
-import android.provider.Settings
+import androidx.compose.foundation.layout.Alignment.CenterVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import cn.stickykee.nativeapp.service.FinanceAutoPrefs
-import cn.stickykee.nativeapp.service.FinanceAutoUploader
+import import android.content.Intent
+import import android.provider.Settings
+import import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import import androidx.compose.runtime.mutableIntStateOf
+import import cn.stickykee.nativeapp.service.FinanceAutoPrefs
+import import cn.stickykee.nativeapp.service.FinanceAutoUploader
+import import cn.stickykee.nativeapp.ui.components.GlassCard
+import import cn.stickykee.nativeapp.ui.components.GlassToggle
+import import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import import cn.stickykee.nativeapp.ui.components.PrimaryButton
+import import cn.stickykee.nativeapp.ui.components.SecondaryButton
+import import cn.stickykee.nativeapp.ui.components.SectionHeader
+import import cn.stickykee.nativeapp.ui.components.StatTile
+import import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import import cn.stickykee.nativeapp.ui.theme.LocalPalette
+
+
 
 /**
  * 自动记账设置页（S2）：微信/支付宝支付通知监听 → 队列 → 后台上传。
  * 真正能否收到通知取决于系统「通知使用权」，此处提供一键跳转。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutoFinanceScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(FinanceAutoPrefs.isEnabled(context)) }
     var pending by remember { mutableIntStateOf(FinanceAutoUploader.pendingCount(context)) }
+    val p = LocalPalette.current
+    val t = DesignTokens
 
     Scaffold(
+        containerColor = p.bgBase,
         topBar = {
-            TopAppBar(
-                title = { Text("自动记账") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
-                    }
+            GlassTopBar(
+                title = "自动记账",
+                navigationContent = {
+                    IconButtonSlot(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack,
+                    )
                 },
             )
         },
@@ -62,67 +67,71 @@ fun AutoFinanceScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(t.space3),
+            verticalArrangement = Arrangement.spacedBy(t.space2),
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader(title = "监听支付通知")
+                Text(
+                    text = "识别微信 / 支付宝的支付成功通知，自动生成账目",
+                    style = t.fontMD.copy(color = p.textMid),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = CenterVertically,
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("监听支付通知")
-                            Text(
-                                "识别微信 / 支付宝的支付成功通知，自动生成账目",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = enabled,
-                            onCheckedChange = {
-                                enabled = it
-                                FinanceAutoPrefs.setEnabled(context, it)
-                            },
-                        )
-                    }
                     Text(
-                        "待上传通知：$pending 条",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "启用状态",
+                        style = t.fontMD.copy(color = p.textHi),
                     )
-                    OutlinedButton(
-                        onClick = {
-                            FinanceAutoUploader.clear(context)
-                            pending = 0
+                    GlassToggle(
+                        checked = enabled,
+                        onCheckedChange = {
+                            enabled = it
+                            FinanceAutoPrefs.setEnabled(context, it)
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("清空待上传队列") }
+                    )
                 }
+                StatTile(
+                    label = "待上传通知",
+                    value = "$pending 条",
+                    sub = null,
+                    valueColor = p.textHi,
+                )
+                SecondaryButton(
+                    text = "清空待上传队列",
+                    onClick = {
+                        FinanceAutoUploader.clear(context)
+                        pending = 0
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = true,
+                    loading = false,
+                    fullWidth = true,
+                )
             }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("系统权限")
-                    Text(
-                        "需要授予「通知使用权」，否则应用无法读取支付通知。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("打开通知使用权设置") }
-                }
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader(title = "系统权限")
+                Text(
+                    text = "需要授予「通知使用权」，否则应用无法读取支付通知。",
+                    style = t.fontMD.copy(color = p.textMid),
+                )
+                PrimaryButton(
+                    text = "打开通知使用权设置",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = true,
+                    loading = false,
+                    fullWidth = true,
+                )
             }
         }
     }

@@ -1,33 +1,48 @@
 package cn.stickykee.nativeapp.ui.finance
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import cn.stickykee.nativeapp.common.api.FinanceApi
-import cn.stickykee.nativeapp.common.model.FinTransaction
+import androidx.compose.ui.text.style.TextAlign
+import import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import import androidx.compose.material.icons.filled.Add
+import import cn.stickykee.nativeapp.common.api.FinanceApi
+import import cn.stickykee.nativeapp.common.model.FinTransaction
+import import cn.stickykee.nativeapp.ui.components.EmptyState
+import import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import import cn.stickykee.nativeapp.ui.components.ListItemRow
+import import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import import cn.stickykee.nativeapp.ui.theme.LocalPalette
+
+
 
 /**
- * 流水明细页：拉取并展示全部流水，右上角/FAB 进入记一笔。
+ * 流水明细页：拉取并展示全部流水，右上角进入记一笔。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionsScreen(
     api: FinanceApi,
     onAddClick: () -> Unit,
     onBack: () -> Unit = {},
 ) {
+    val p = LocalPalette.current
+    val t = DesignTokens
     val loading = remember { mutableStateOf(true) } // 加载状态
     val error = remember { mutableStateOf<String?>(null) } // 错误信息
     val transactions = remember { mutableStateOf<List<FinTransaction>>(emptyList()) } // 流水列表
@@ -45,78 +60,80 @@ fun TransactionsScreen(
             }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("明细") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onAddClick) {
-                        Icon(Icons.Filled.Add, contentDescription = "记一笔")
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = onAddClick) {
-                Text("记一笔")
-            }
-        },
-    ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            when {
-                loading.value -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                error.value != null -> Text(
-                    error.value!!,
-                    color = Color.Red,
-                    modifier = Modifier.align(Alignment.Center),
+    Box(Modifier.fillMaxSize()) {
+        GlassTopBar(
+            title = "明细",
+            navigationContent = {
+                IconButtonSlot(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
                 )
-                transactions.value.isEmpty() -> Text(
-                    "暂无流水，点右上角记一笔",
-                    modifier = Modifier.align(Alignment.Center),
+            },
+            actionsContent = {
+                IconButtonSlot(
+                    icon = Icons.Filled.Add,
+                    contentDescription = "记一笔",
+                    onClick = onAddClick,
+                )
+            },
+        )
+        Column(Modifier.padding(top = t.minTouch)) {
+            when {
+                loading.value -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("加载中…", style = t.fontMD.copy(color = p.textMid))
+                }
+                error.value != null -> EmptyState(
+                    title = "加载失败",
+                    hint = error.value ?: "",
+                    modifier = Modifier.fillMaxSize().padding(t.space3),
+                )
+                transactions.value.isEmpty() -> EmptyState(
+                    title = "暂无流水",
+                    hint = "点右上角记一笔",
+                    actionLabel = "记一笔",
+                    onAction = onAddClick,
+                    modifier = Modifier.fillMaxSize().padding(t.space3),
                 )
                 else -> LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(t.space3),
+                    verticalArrangement = Arrangement.spacedBy(t.space1),
                 ) {
-                    items(transactions.value, key = { it.id }) { t ->
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        // 属性名 camelCase（对齐 Kotlin 数据类）
-                                        Text(t.categoryName.ifBlank { "未分类" })
-                                        if (t.note.isNotBlank()) {
-                                            Text(t.note, color = Color.Gray)
-                                        }
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        val amountColor = when (t.type) {
-                                            "expense" -> Color.Red
-                                            "income" -> Color.Green
-                                            else -> Color.Gray
-                                        }
-                                        Text(formatFen(t.amount), color = amountColor)
-                                        Text(
-                                            listOfNotNull(
-                                                t.accountName.takeIf { it.isNotBlank() },
-                                                t.occurredAt.takeIf { it.isNotBlank() }?.take(10),
-                                            ).joinToString(" "),
-                                            color = Color.Gray,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    items(transactions.value, key = { it.id }) { tx ->
+                        TransactionRow(tx = tx)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TransactionRow(tx: FinTransaction) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val amountColor = when (tx.type) {
+        "expense" -> p.err
+        "income" -> p.ok
+        else -> p.textMid
+    }
+    val metaParts = listOfNotNull(
+        tx.accountName.takeIf { it.isNotBlank() },
+        tx.occurredAt.takeIf { it.isNotBlank() }?.take(10),
+    ).joinToString(" ")
+    ListItemRow(
+        title = tx.categoryName.ifBlank { "未分类" },
+        sub = tx.note.takeIf { it.isNotBlank() },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                Text(formatFen(tx.amount), style = t.fontMD.copy(color = amountColor, fontFamily = t.moneyFont))
+                if (metaParts.isNotBlank()) {
+                    Text(metaParts, style = t.fontXS.copy(color = p.textLow), textAlign = TextAlign.End)
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** 分转元显示：¥xx.xx。 */
