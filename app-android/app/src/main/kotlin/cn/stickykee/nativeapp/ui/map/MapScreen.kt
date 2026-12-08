@@ -10,33 +10,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,14 +36,21 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.api.TrackApi
 import cn.stickykee.nativeapp.common.api.TrackPoint
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
+import cn.stickykee.nativeapp.ui.components.Chip
+import cn.stickykee.nativeapp.ui.components.ChipTone
+import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.components.PrimaryButton
+import cn.stickykee.nativeapp.ui.components.SectionHeader
+import cn.stickykee.nativeapp.ui.components.SecondaryButton
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.CoordinateConverter
@@ -90,7 +82,6 @@ import java.util.Locale
  * @param entityStore 实时实体仓库（人员列表来源），为 null 时隐藏轨迹功能。
  * @param trackApi    轨迹数据接口，为 null 时隐藏轨迹功能。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
     onBack: () -> Unit,
@@ -100,6 +91,8 @@ fun MapScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val trackEnabled = entityStore != null && trackApi != null
+    val p = LocalPalette.current
+    val t = DesignTokens
 
     // 我的位置（高德蓝点回调，GCJ-02），路线规划起点
     var myGcj by remember { mutableStateOf<LatLng?>(null) }
@@ -140,7 +133,6 @@ fun MapScreen(
 
     // ---- 轨迹回放状态 ----
     var panelOpen by remember { mutableStateOf(false) }
-    var personMenuExpanded by remember { mutableStateOf(false) }
     var selectedEntity by remember { mutableStateOf<String?>(null) }
     var rangeHours by remember { mutableStateOf<Int?>(6) } // 默认近6小时；null=全部
     var loading by remember { mutableStateOf(false) }
@@ -360,163 +352,152 @@ fun MapScreen(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
         // 返回按钮
-        Surface(
-            modifier = Modifier.padding(12.dp).align(Alignment.TopStart),
-            shape = RoundedCornerShape(24.dp), shadowElevation = 4.dp,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
-            }
-        }
+        IconButtonSlot(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "返回",
+            onClick = onBack,
+            modifier = Modifier.padding(t.space3).align(Alignment.TopStart),
+            tint = p.accent,
+        )
 
         // 轨迹面板开关
         if (trackEnabled) {
-            Surface(
-                modifier = Modifier.padding(12.dp).align(Alignment.TopEnd),
-                shape = RoundedCornerShape(24.dp), shadowElevation = 4.dp,
-                color = if (panelOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-            ) {
-                IconButton(onClick = { panelOpen = !panelOpen; if (panelOpen) routePanelOpen = false }) {
-                    Icon(
-                        if (panelOpen) Icons.Filled.Close else Icons.Filled.PlayArrow,
-                        contentDescription = "轨迹回放",
-                        tint = if (panelOpen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
+            IconButtonSlot(
+                icon = if (panelOpen) Icons.Filled.Close else Icons.Filled.PlayArrow,
+                contentDescription = "轨迹回放",
+                onClick = { panelOpen = !panelOpen; if (panelOpen) routePanelOpen = false },
+                modifier = Modifier.padding(t.space3).align(Alignment.TopEnd),
+                tint = if (panelOpen) p.accent else p.textMid,
+            )
         }
 
         // 路线规划开关（位于轨迹按钮下方）
-        Surface(
-            modifier = Modifier.padding(top = 68.dp, end = 12.dp).align(Alignment.TopEnd),
-            shape = RoundedCornerShape(24.dp), shadowElevation = 4.dp,
-            color = if (routePanelOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        ) {
-            IconButton(onClick = { routePanelOpen = !routePanelOpen; if (routePanelOpen) panelOpen = false }) {
-                Text(
-                    if (routePanelOpen) "✕" else "路线",
-                    color = if (routePanelOpen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
+        IconButtonSlot(
+            icon = Icons.Filled.Close,
+            contentDescription = if (routePanelOpen) "关闭路线" else "路线",
+            onClick = { routePanelOpen = !routePanelOpen; if (routePanelOpen) panelOpen = false },
+            modifier = Modifier.padding(top = t.space3 + t.minTouch, end = t.space3).align(Alignment.TopEnd),
+            tint = if (routePanelOpen) p.accent else p.textMid,
+        )
 
         // 轨迹回放面板
         if (trackEnabled && panelOpen) {
-            Surface(
+            GlassCard(
+                shape = RoundedCornerShape(t.radiusSheet),
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .padding(12.dp),
-                shape = RoundedCornerShape(16.dp),
-                tonalElevation = 4.dp, shadowElevation = 8.dp,
+                    .padding(t.space3),
             ) {
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(t.space3),
                 ) {
-                    Text("轨迹回放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    SectionHeader(title = "轨迹回放")
 
                     // 人员选择
-                    ExposedDropdownMenuBox(
-                        expanded = personMenuExpanded,
-                        onExpandedChange = { personMenuExpanded = !personMenuExpanded },
+                    Text(text = "选择人员", style = t.fontSM.copy(color = p.textLow))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(t.space2),
                     ) {
-                        OutlinedTextField(
-                            value = persons.find { it.entityId == selectedEntity }?.friendlyName ?: "",
-                            onValueChange = {}, readOnly = true,
-                            label = { Text("选择人员") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = personMenuExpanded) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = personMenuExpanded,
-                            onDismissRequest = { personMenuExpanded = false },
-                        ) {
-                            persons.forEach { p ->
-                                DropdownMenuItem(
-                                    text = { Text(p.friendlyName) },
-                                    onClick = { selectedEntity = p.entityId; personMenuExpanded = false },
-                                )
-                            }
-                        }
-                    }
-
-                    // 时间范围
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1 to "近1小时", 6 to "近6小时", 24 to "近24小时", 168 to "近7天").forEach { (h, label) ->
-                            FilterChip(
-                                selected = rangeHours == h,
-                                onClick = { rangeHours = if (rangeHours == h) null else h },
-                                label = { Text(label) },
+                        persons.forEach { per ->
+                            Chip(
+                                text = per.friendlyName,
+                                selected = selectedEntity == per.entityId,
+                                onClick = { selectedEntity = per.entityId },
+                                tone = if (selectedEntity == per.entityId) ChipTone.Accent else ChipTone.Neutral,
                             )
                         }
                     }
 
-                    Button(
-                        onClick = { generateTrack() },
-                        enabled = !loading && selectedEntity != null,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (loading) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
+                    // 时间范围
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        listOf(1 to "近1小时", 6 to "近6小时", 24 to "近24小时", 168 to "近7天").forEach { (h, label) ->
+                            Chip(
+                                text = label,
+                                selected = rangeHours == h,
+                                onClick = { rangeHours = if (rangeHours == h) null else h },
+                                tone = if (rangeHours == h) ChipTone.Accent else ChipTone.Neutral,
+                            )
                         }
-                        Text(if (loading) "加载轨迹中…" else "生成轨迹")
                     }
 
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    PrimaryButton(
+                        text = if (loading) "加载轨迹中…" else "生成轨迹",
+                        onClick = { generateTrack() },
+                        enabled = !loading && selectedEntity != null,
+                        loading = loading,
+                        fullWidth = true,
+                    )
+
+                    error?.let { err ->
+                        Text(text = err, style = t.fontSM.copy(color = p.err))
+                    }
 
                     // 播放控制
                     if (points.isNotEmpty()) {
-                        HorizontalDivider()
+                        Spacer(modifier = Modifier.height(t.space2))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = {
-                                if (playing) playing = false
-                                else {
-                                    if (vTime >= (to ?: 0L)) vTime = from ?: 0L
-                                    playing = true
-                                }
-                            }) {
-                                Icon(
-                                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = if (playing) "暂停" else "播放",
-                                )
-                            }
-                            IconButton(onClick = {
-                                val f = from; val t = to
-                                if (f != null && t != null) {
-                                    vTime = (vTime + ((t - f) * 0.1).toLong()).coerceAtMost(t)
-                                    updateMoving(); timeText = fmt(vTime)
-                                }
-                            }) {
-                                Icon(Icons.Filled.FastForward, contentDescription = "快进")
-                            }
+                            IconButtonSlot(
+                                icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (playing) "暂停" else "播放",
+                                onClick = {
+                                    if (playing) playing = false
+                                    else {
+                                        if (vTime >= (to ?: 0L)) vTime = from ?: 0L
+                                        playing = true
+                                    }
+                                },
+                                tint = p.accent,
+                            )
+                            IconButtonSlot(
+                                icon = Icons.Filled.FastForward,
+                                contentDescription = "快进",
+                                onClick = {
+                                    val f = from; val t = to
+                                    if (f != null && t != null) {
+                                        vTime = (vTime + ((t - f) * 0.1).toLong()).coerceAtMost(t)
+                                        updateMoving(); timeText = fmt(vTime)
+                                    }
+                                },
+                                tint = p.accent,
+                            )
                             Spacer(Modifier.weight(1f))
-                            Text(timeText, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                            Text(
+                                text = timeText,
+                                style = t.fontMD.copy(color = p.textHi, fontFamily = t.moneyFont),
+                            )
                         }
 
                         Slider(
                             value = if (from != null && to != null) TrackEngine.progressAt(vTime, from!!, to!!) else 0f,
-                            onValueChange = { p ->
+                            onValueChange = { pr ->
                                 val f = from; val t = to
                                 if (f != null && t != null) {
-                                    vTime = TrackEngine.timeAtProgress(p, f, t)
+                                    vTime = TrackEngine.timeAtProgress(pr, f, t)
                                     updateMoving(); timeText = fmt(vTime)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                             listOf(0.5, 1.0, 2.0, 4.0, 8.0).forEach { s ->
-                                FilterChip(selected = speed == s, onClick = { speed = s }, label = { Text("${s}x") })
+                                Chip(
+                                    text = "${s}x",
+                                    selected = speed == s,
+                                    onClick = { speed = s },
+                                    tone = if (speed == s) ChipTone.Accent else ChipTone.Neutral,
+                                )
                             }
                         }
 
-                        OutlinedButton(onClick = { clearTrack() }, modifier = Modifier.fillMaxWidth()) {
-                            Text("清除轨迹")
-                        }
+                        SecondaryButton(
+                            text = "清除轨迹",
+                            onClick = { clearTrack() },
+                            fullWidth = true,
+                        )
                     }
                 }
             }
@@ -524,50 +505,61 @@ fun MapScreen(
 
         // 路线规划面板
         if (routePanelOpen) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(12.dp),
-                shape = RoundedCornerShape(16.dp), tonalElevation = 4.dp, shadowElevation = 8.dp,
+            GlassCard(
+                shape = RoundedCornerShape(t.radiusSheet),
+                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(t.space3),
             ) {
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(t.space3),
                 ) {
-                    Text("路线规划", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    SectionHeader(title = "路线规划")
 
                     // 方式选择（本批开放驾车/步行/骑行；公交需逆地理取起点城市，下批补）
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         listOf(RouteMode.DRIVE, RouteMode.WALK, RouteMode.RIDE).forEach { m ->
-                            FilterChip(selected = routeMode == m, onClick = { routeMode = m }, label = { Text(m.label) })
+                            Chip(
+                                text = m.label,
+                                selected = routeMode == m,
+                                onClick = { routeMode = m },
+                                tone = if (routeMode == m) ChipTone.Accent else ChipTone.Neutral,
+                            )
                         }
                     }
 
                     Text(
-                        "终点：" + (if (endPt != null) "地图选点" else if (homeGcj != null) "家（zone.home）" else "未设置"),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "终点：" + (if (endPt != null) "地图选点" else if (homeGcj != null) "家（zone.home）" else "未设置"),
+                        style = t.fontSM.copy(color = p.textMid),
                     )
                     if (pickEnd) {
-                        Text("请点击地图选择终点…", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                        Text(text = "请点击地图选择终点…", style = t.fontSM.copy(color = p.accent))
                     }
-                    OutlinedButton(onClick = { pickEnd = !pickEnd }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (pickEnd) "取消选点" else "地图选点")
-                    }
+                    SecondaryButton(
+                        text = if (pickEnd) "取消选点" else "地图选点",
+                        onClick = { pickEnd = !pickEnd },
+                        fullWidth = true,
+                    )
 
-                    Button(onClick = { planRoute() }, enabled = !routeLoading, modifier = Modifier.fillMaxWidth()) {
-                        if (routeLoading) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(if (routeLoading) "规划中…" else "开始规划")
-                    }
+                    PrimaryButton(
+                        text = if (routeLoading) "规划中…" else "开始规划",
+                        onClick = { planRoute() },
+                        enabled = !routeLoading,
+                        loading = routeLoading,
+                        fullWidth = true,
+                    )
 
                     if (routeSummary.isNotEmpty()) {
-                        Text(routeSummary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(text = routeSummary, style = t.fontMD.copy(color = p.accent))
                     }
-                    routeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    routeError?.let { err ->
+                        Text(text = err, style = t.fontSM.copy(color = p.err))
+                    }
 
-                    OutlinedButton(onClick = { clearRoute() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("清除路线")
-                    }
+                    SecondaryButton(
+                        text = "清除路线",
+                        onClick = { clearRoute() },
+                        fullWidth = true,
+                    )
                 }
             }
         }
