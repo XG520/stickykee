@@ -225,6 +225,19 @@ fun ShellScreen(
         }
     }
 
+    // 布局热刷新：prefs 帧按受影响键前缀过滤（账号级共享键），本端受影响才重载；
+    // 本端保存后窗口内跳过量回显，避免拖拽/编辑中被自触发请求打断
+    LaunchedEffect(wsClient, cardLayout, launcherLayout) {
+        wsClient.prefsKeys.collect { keys ->
+            if (keys.any { it.startsWith("launcher_apk") } && !launcherLayout.recentSelfSave()) {
+                launcherLayout.reload()
+            }
+            if (keys.any { (it.startsWith("dashboard_apk") && !it.startsWith("dashboard_apk_cols")) || it == "dashboard" } && !cardLayout.recentSelfSave()) {
+                cardLayout.reload()
+            }
+        }
+    }
+
     // 回到前台：无条件 REST 全量兜底（教训：后台冻结后 WS 半开无法自愈）
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, entityApi) {

@@ -50,7 +50,12 @@ func isUserLayoutKey(k string) bool {
 	return strings.HasPrefix(k, "dashboard_apk_") && !strings.HasPrefix(k, "dashboard_apk_cols_")
 }
 
-// isUserDashPref 判断 k 是否为用户级仪表盘偏好键（布局或列数），均按用户隔离写入。
+// isUserLauncherKey 判断 k 是否为手机端桌面布局键（launcher_apk / launcher_apk_<deviceId>）。
+// 账号级共享键为主写，布局变更后同样触发热刷新广播（见 Put），前端按键前缀过滤。
+func isUserLauncherKey(k string) bool {
+	return k == "launcher_apk" || strings.HasPrefix(k, "launcher_apk_")
+}
+
 // isUserDashPref 判断 k 是否为用户级仪表盘/桌面偏好键（布局或列数），均按用户隔离写入。
 // launcher_apk / launcher_apk_<deviceId> 是手机端小米式桌面布局键，与仪表盘同属用户级。
 func isUserDashPref(k string) bool {
@@ -422,8 +427,8 @@ func (h *Prefs) Put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	isAdmin := auth.IsAdmin(r.Context())
-	// 本次写入涉及哪些仪表盘键（dashboard / dashboard_apk / dashboard_apk_<deviceId> 布局 /
-	// dashboard_apk_cols_<deviceId> 列数）：写库后按受影响端通知本人全部设备。
+	// 本次写入涉及哪些布局键（dashboard / dashboard_apk / dashboard_apk_<deviceId> /
+	// launcher_apk* 布局、dashboard_apk_cols_<deviceId> 列数）：写库后通知本人全部设备。
 	// 前端按前缀区分：布局键触发重载热刷新；列数键不触发布局重载，仅让正在代管
 	// 该设备的网页端编辑器实时更新预览列数（见 store 的 apkColsRev）。
 	dashKeys := []string{}
@@ -438,7 +443,7 @@ func (h *Prefs) Put(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for k, v := range body {
-		if isUserLayoutKey(k) || strings.HasPrefix(k, "dashboard_apk_cols_") {
+		if isUserLayoutKey(k) || isUserLauncherKey(k) || strings.HasPrefix(k, "dashboard_apk_cols_") {
 			dashKeys = append(dashKeys, k) // 布局/列数变更：写库后通知本人全部设备
 		}
 		switch {
