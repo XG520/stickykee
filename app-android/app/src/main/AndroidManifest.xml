@@ -37,7 +37,9 @@
         android:required="false" />
 
     <application
-        android:label="Sticky Kee 原生"
+        android:label="糯米"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:usesCleartextTraffic="true"
