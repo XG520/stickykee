@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 
 
 
+
 @Composable
 fun CategoriesScreen(
     api: FinanceApi,
@@ -105,7 +106,6 @@ fun CategoriesScreen(
     val isChildEdit = editingCategory.value?.parentId != 0L
     val parentName = if (parentId.value == 0L) "顶级" else tree.value.firstOrNull { it.id == parentId.value }?.name ?: "顶级"
 
-  FQ-> Scaffold in 
     Scaffold(
         containerColor = p.bgBase,
         topBar = {

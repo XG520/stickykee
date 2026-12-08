@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 
 
 
+
 @Composable
 fun AccountsScreen(
     api: FinanceApi,
@@ -218,7 +219,7 @@ fun AccountsScreen(
                             name = name.value.trim(),
                             kind = kind.value,
                             currency = currency.value.ifBlank { "CNY" },
-                            openingBalance = yuanToFen(openingYuan.value),
+                            openingBalance = yuanToFenLocal(openingYuan.value),
                             icon = acc?.icon ?: "",
                             sort = acc?.sort ?: 0,
                         )
@@ -273,7 +274,6 @@ private fun TextCentered(text: String) {
     Text(
         text = text,
         style = t.fontMD.copy(color = p.textMid),
-        modifier = Modifier.align(Alignment.Center),
     )
 }
 
@@ -338,7 +338,7 @@ private fun AccountCard(
                 )
             }
             Text(
-                text = formatFen(account.balance),
+                text = formatFenLocal(account.balance),
                 style = t.fontMD.copy(
                     color = if (account.balance >= 0) p.ok else p.err,
                     fontFamily = t.moneyFont,
@@ -360,7 +360,7 @@ private fun kindLabel(kind: String): String = when (kind) {
     else -> kind
 }
 
-private fun formatFen(fen: Long): String {
+private fun formatFenLocal(fen: Long): String {
     val sign = if (fen < 0) "-" else ""
     val abs = kotlin.math.abs(fen)
     val yuan = abs / 100
@@ -375,7 +375,7 @@ private fun formatFenToYuan(fen: Long): String {
     return if (cent == 0L) yuan.toString() else "$yuan.${cent.toString().padStart(2, '0')}"
 }
 
-private fun yuanToFen(yuan: String): Long {
+private fun yuanToFenLocal(yuan: String): Long {
     val clean = yuan.replace(".", "")
     return clean.toLongOrNull()?.times(100) ?: 0L
 }

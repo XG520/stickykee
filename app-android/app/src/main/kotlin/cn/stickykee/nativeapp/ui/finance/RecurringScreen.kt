@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 
 
 
+
 @Composable
 fun RecurringScreen(
     recurringApi: RecurringApi,
@@ -128,7 +129,6 @@ fun RecurringScreen(
     val accountName = accountId.value?.let { id -> accounts.value.find { it.id == id }?.name } ?: "选择账户"
     val categoryName = categoryId.value?.let { id -> categories.value.find { it.id == id }?.name } ?: "选择分类"
 
-  FQ-> Scaffold in 
     Scaffold(
         containerColor = p.bgBase,
         topBar = {

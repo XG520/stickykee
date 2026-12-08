@@ -37,6 +37,7 @@ import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 
 
+
 @Composable
 fun ReportsScreen(
     api: FinanceApi,
@@ -62,7 +63,6 @@ fun ReportsScreen(
             }
     }
 
-  FQ-> Scaffold in 
     Scaffold(
         containerColor = p.bgBase,
         topBar = {
@@ -240,10 +240,4 @@ private fun DayRow(day: String, expenseFen: Long, incomeFen: Long) {
             }
         },
     )
-}
-
-private fun formatFen(fen: Long): String {
-    val yuan = fen / 100
-    val cents = fen % 100
-    return if (cents == 0L) "$yuan" else "$yuan.${cents.toString().padStart(2, '0')}"
 }
