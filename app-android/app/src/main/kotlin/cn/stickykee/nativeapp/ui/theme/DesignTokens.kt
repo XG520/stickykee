@@ -27,6 +27,9 @@ data class Palette(
     val err: Color,
     val info: Color,
     val scrim: Color,
+    // 页面渐变背景：washTop（上）→ washBottom（下），按对角方向铺色
+    val washTop: Color,
+    val washBottom: Color,
 )
 
 object DesignTokens {
@@ -48,6 +51,8 @@ object DesignTokens {
         err = Color(0xFFE85D4C),
         info = Color(0xFF5B8DEF),
         scrim = Color(0x99000000),
+        washTop = Color(0xFF16222E),
+        washBottom = Color(0xFF0B0C0F),
     )
 
     val light = Palette(
@@ -67,6 +72,8 @@ object DesignTokens {
         err = Color(0xFFE85D4C),
         info = Color(0xFF5B8DEF),
         scrim = Color(0x66000000),
+        washTop = Color(0xFFDCE8F2),
+        washBottom = Color(0xFFFFFFFF),
     )
 
     // 圆角（4 档，禁止其它值）

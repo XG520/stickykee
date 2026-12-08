@@ -1,6 +1,5 @@
 package cn.stickykee.nativeapp.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -43,7 +42,8 @@ private fun schemeOf(p: Palette, dark: Boolean): ColorScheme {
 
 @Composable
 fun StickyKeeTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    // 全局默认浅色（浅蓝-白对角渐变是设计基线）；调用方可显式传 darkTheme 走暗色
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     // 不用 DynamicColors：跨端（Web 端主题）颜色必须稳定
