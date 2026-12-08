@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.server
+﻿package cn.stickykee.nativeapp.ui.server
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -89,7 +89,7 @@ fun ServerConfigScreen(
                         horizontalArrangement = Arrangement.spacedBy(t.space1),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Info,
+                            imageVector = Icons.Outlined.Info,
                             contentDescription = "错误",
                             tint = p.err,
                             modifier = Modifier.size(t.iconSize),

@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.life
+﻿package cn.stickykee.nativeapp.ui.life
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,14 +9,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -44,14 +44,14 @@ fun LifeHomeScreen(
 
     // 定义功能入口数据（财务模块需管理员授权：无查看权限时整项隐藏）
     val entries = buildList {
-        if (financeVisible) add(LifeEntry(Icons.Filled.AccountBalanceWallet, "财务", onFinanceClick))
-        add(LifeEntry(Icons.Filled.Inventory2, "库存", onStockClick))
-        add(LifeEntry(Icons.Filled.ShoppingCart, "购物清单", onShoppingClick))
-        add(LifeEntry(Icons.Filled.Map, "地图", onMapClick))
-        add(LifeEntry(Icons.Filled.Dashboard, "仪表盘", onHomeCanvasClick))
-        add(LifeEntry(Icons.Filled.ViewInAr, "户型图", onFloorplanClick))
-        add(LifeEntry(Icons.Filled.SmartToy, "自动化", onAutomationClick))
-        add(LifeEntry(Icons.Filled.Settings, "设置", onSettingsClick))
+        if (financeVisible) add(LifeEntry(Icons.Outlined.AccountBalanceWallet, "财务", onFinanceClick))
+        add(LifeEntry(Icons.Outlined.Inventory2, "库存", onStockClick))
+        add(LifeEntry(Icons.Outlined.ShoppingCart, "购物清单", onShoppingClick))
+        add(LifeEntry(Icons.Outlined.Map, "地图", onMapClick))
+        add(LifeEntry(Icons.Outlined.Dashboard, "仪表盘", onHomeCanvasClick))
+        add(LifeEntry(Icons.Outlined.ViewInAr, "户型图", onFloorplanClick))
+        add(LifeEntry(Icons.Outlined.SmartToy, "自动化", onAutomationClick))
+        add(LifeEntry(Icons.Outlined.Settings, "设置", onSettingsClick))
     }
 
     Scaffold(

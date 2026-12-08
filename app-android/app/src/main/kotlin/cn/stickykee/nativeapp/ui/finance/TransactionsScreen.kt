@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.finance
+﻿package cn.stickykee.nativeapp.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,14 +67,14 @@ fun TransactionsScreen(
             title = "明细",
             navigationContent = {
                 IconButtonSlot(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = "返回",
                     onClick = onBack,
                 )
             },
             actionsContent = {
                 IconButtonSlot(
-                    icon = Icons.Filled.Add,
+                    icon = Icons.Outlined.Add,
                     contentDescription = "记一笔",
                     onClick = onAddClick,
                 )

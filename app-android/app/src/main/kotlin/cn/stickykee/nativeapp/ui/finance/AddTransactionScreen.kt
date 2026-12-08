@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.finance
+﻿package cn.stickykee.nativeapp.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -85,7 +85,7 @@ fun AddTransactionScreen(
         (type == "transfer" || categoryId != null) &&
         (type != "transfer" || toAccountId != null)
 
-    Scaffold(containerColor = Color.Transparent, topBar = { GlassTopBar(title = "记一笔", navigationContent = { IconButtonSlot(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = onSaved) }) }) { padding ->
+    Scaffold(containerColor = Color.Transparent, topBar = { GlassTopBar(title = "记一笔", navigationContent = { IconButtonSlot(icon = Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", onClick = onSaved) }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             SegmentedControl(options = typeOptions.map { it.second }, selectedIndex = selectedTabIndex, onSelect = { idx -> type = typeOptions[idx].first }, modifier = Modifier.fillMaxWidth().padding(horizontal = t.space3))
             Spacer(Modifier.height(t.space2))

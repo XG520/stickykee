@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.im
+﻿package cn.stickykee.nativeapp.ui.im
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -58,7 +58,7 @@ fun ConversationsScreen(
                 title = "消息",
                 navigationContent = {
                     IconButtonSlot(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "返回",
                         onClick = onBack,
                     )
@@ -84,7 +84,7 @@ fun ConversationsScreen(
                         sub = "${c.last.content.take(30)}  ${c.last.createdAt.take(10)}",
                         leadingContent = {
                             Icon(
-                                imageVector = Icons.Filled.Person,
+                                imageVector = Icons.Outlined.Person,
                                 contentDescription = c.user,
                                 tint = p.textMid,
                                 modifier = Modifier.size(t.iconSize),

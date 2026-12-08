@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.scene
+﻿package cn.stickykee.nativeapp.ui.scene
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -96,7 +96,7 @@ fun ScenesPane(
                     sub = "点击触发该场景",
                     leadingContent = {
                         Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                            imageVector = Icons.Outlined.PlayArrow,
                             contentDescription = "触发场景",
                             tint = p.accentInk,
                             modifier = Modifier.size(t.iconSize),

@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.map
+﻿package cn.stickykee.nativeapp.ui.map
 
 import android.Manifest
 import android.content.Context
@@ -16,11 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -353,7 +353,7 @@ fun MapScreen(
 
         // 返回按钮
         IconButtonSlot(
-            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            icon = Icons.AutoMirrored.Outlined.ArrowBack,
             contentDescription = "返回",
             onClick = onBack,
             modifier = Modifier.padding(t.space3).align(Alignment.TopStart),
@@ -363,7 +363,7 @@ fun MapScreen(
         // 轨迹面板开关
         if (trackEnabled) {
             IconButtonSlot(
-                icon = if (panelOpen) Icons.Filled.Close else Icons.Filled.PlayArrow,
+                icon = if (panelOpen) Icons.Outlined.Close else Icons.Outlined.PlayArrow,
                 contentDescription = "轨迹回放",
                 onClick = { panelOpen = !panelOpen; if (panelOpen) routePanelOpen = false },
                 modifier = Modifier.padding(t.space3).align(Alignment.TopEnd),
@@ -373,7 +373,7 @@ fun MapScreen(
 
         // 路线规划开关（位于轨迹按钮下方）
         IconButtonSlot(
-            icon = Icons.Filled.Close,
+            icon = Icons.Outlined.Close,
             contentDescription = if (routePanelOpen) "关闭路线" else "路线",
             onClick = { routePanelOpen = !routePanelOpen; if (routePanelOpen) panelOpen = false },
             modifier = Modifier.padding(top = t.space3 + t.minTouch, end = t.space3).align(Alignment.TopEnd),
@@ -440,7 +440,7 @@ fun MapScreen(
                         Spacer(modifier = Modifier.height(t.space2))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             IconButtonSlot(
-                                icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                icon = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                                 contentDescription = if (playing) "暂停" else "播放",
                                 onClick = {
                                     if (playing) playing = false
@@ -452,7 +452,7 @@ fun MapScreen(
                                 tint = p.accentInk,
                             )
                             IconButtonSlot(
-                                icon = Icons.Filled.FastForward,
+                                icon = Icons.Outlined.FastForward,
                                 contentDescription = "快进",
                                 onClick = {
                                     val f = from; val t = to

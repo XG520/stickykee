@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.finance
+﻿package cn.stickykee.nativeapp.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,13 +15,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -137,14 +137,14 @@ fun RecurringScreen(
                 title = "周期账单",
                 navigationContent = {
                     IconButtonSlot(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "返回",
                         onClick = onBack,
                     )
                 },
                 actionsContent = {
                     IconButtonSlot(
-                        icon = Icons.Filled.Add,
+                        icon = Icons.Outlined.Add,
                         contentDescription = "新增周期账单",
                         onClick = {
                             editingItem.value = null
@@ -280,7 +280,7 @@ fun RecurringScreen(
                         modifier = Modifier.weight(1f),
                     )
                     IconButtonSlot(
-                        icon = Icons.Filled.KeyboardArrowDown,
+                        icon = Icons.Outlined.KeyboardArrowDown,
                         contentDescription = "选择账户",
                         onClick = { showAccountMenu.value = true },
                     )
@@ -315,7 +315,7 @@ fun RecurringScreen(
                             modifier = Modifier.weight(1f),
                         )
                         IconButtonSlot(
-                            icon = Icons.Filled.KeyboardArrowDown,
+                            icon = Icons.Outlined.KeyboardArrowDown,
                             contentDescription = "选择分类",
                             onClick = { showCategoryMenu.value = true },
                         )
@@ -503,17 +503,17 @@ private fun RecurringCard(
             Spacer(Modifier.width(t.space1))
             // 操作按钮
             IconButtonSlot(
-                icon = Icons.Filled.Edit,
+                icon = Icons.Outlined.Edit,
                 contentDescription = "编辑",
                 onClick = onEdit,
             )
             IconButtonSlot(
-                icon = if (item.enabled) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                icon = if (item.enabled) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                 contentDescription = if (item.enabled) "停用" else "启用",
                 onClick = onToggle,
             )
             IconButtonSlot(
-                icon = Icons.Filled.Delete,
+                icon = Icons.Outlined.Delete,
                 contentDescription = "删除",
                 onClick = onDelete,
             )

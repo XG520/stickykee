@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.login
+﻿package cn.stickykee.nativeapp.ui.login
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -30,12 +30,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Public
@@ -320,7 +320,7 @@ fun LoginScreen(
                                 ) {
                                     if (selected) {
                                         Icon(
-                                            imageVector = Icons.Filled.Check,
+                                            imageVector = Icons.Outlined.Check,
                                             contentDescription = null,
                                             tint = p.onAccent,
                                             modifier = Modifier.size(t.space2)
@@ -357,7 +357,7 @@ fun LoginScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Add,
+                            imageVector = Icons.Outlined.Add,
                             contentDescription = null,
                             tint = p.textMid,
                             modifier = Modifier.size(t.space2)
@@ -457,7 +457,7 @@ fun LoginScreen(
                     ) {
                         if (rememberMe) {
                             Icon(
-                                imageVector = Icons.Filled.Check,
+                                imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
                                 tint = p.onAccent,
                                 modifier = Modifier.size(t.space2)
@@ -521,7 +521,7 @@ fun LoginScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Lock,
+                        imageVector = Icons.Outlined.Lock,
                         contentDescription = null,
                         tint = p.textLow,
                         modifier = Modifier.size(t.space2)
@@ -637,7 +637,7 @@ fun LoginScreen(
                                         )
                                     }
                                     IconButtonSlot(
-                                        icon = Icons.Filled.Delete,
+                                        icon = Icons.Outlined.Delete,
                                         contentDescription = "删除实例",
                                         onClick = { confirmDeleteId = addr.id },
                                         modifier = Modifier.size(t.minTouch)
@@ -833,7 +833,7 @@ private fun PasswordFieldBlock(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    imageVector = if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                     contentDescription = if (showPassword) "隐藏密码" else "显示密码",
                     tint = p.textMid,
                     modifier = Modifier.size(t.iconSize)

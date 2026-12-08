@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.im
+﻿package cn.stickykee.nativeapp.ui.im
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.CallReceived
+import androidx.compose.material.icons.outlined.CallEnd
+import androidx.compose.material.icons.outlined.CallReceived
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -85,14 +85,14 @@ private fun IncomingUI(
         Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
             // 拒绝（红色）
             IconButtonSlot(
-                icon = Icons.Filled.CallEnd,
+                icon = Icons.Outlined.CallEnd,
                 contentDescription = "拒绝",
                 onClick = onReject,
                 tint = LocalPalette.current.err,
             )
             // 接听（绿色）
             IconButtonSlot(
-                icon = Icons.Filled.CallReceived,
+                icon = Icons.Outlined.CallReceived,
                 contentDescription = "接听",
                 onClick = onAccept,
                 tint = LocalPalette.current.ok,
@@ -157,7 +157,7 @@ private fun CallScaffold(title: String, content: @Composable ColumnScope.() -> U
 private fun HangupButton(onClick: () -> Unit) {
     val p = LocalPalette.current
     IconButtonSlot(
-        icon = Icons.Filled.CallEnd,
+        icon = Icons.Outlined.CallEnd,
         contentDescription = "挂断",
         onClick = onClick,
         tint = p.err,

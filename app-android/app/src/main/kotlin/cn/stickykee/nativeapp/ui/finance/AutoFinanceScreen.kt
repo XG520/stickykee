@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.finance
+﻿package cn.stickykee.nativeapp.ui.finance
 
 import android.content.Intent
 import android.provider.Settings
@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -60,7 +60,7 @@ fun AutoFinanceScreen(onBack: () -> Unit) {
                 title = "自动记账",
                 navigationContent = {
                     IconButtonSlot(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "返回",
                         onClick = onBack,
                     )

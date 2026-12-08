@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.shopping
+﻿package cn.stickykee.nativeapp.ui.shopping
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,14 +93,14 @@ fun ShoppingScreen(
                 title = "购物清单",
                 navigationContent = {
                     IconButtonSlot(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "返回",
                         onClick = onBack
                     )
                 },
                 actionsContent = {
                     IconButtonSlot(
-                        icon = Icons.Filled.Add,
+                        icon = Icons.Outlined.Add,
                         contentDescription = "新增",
                         onClick = { showAddSheet.value = true }
                     )
@@ -188,7 +188,7 @@ fun ShoppingScreen(
                                     }
                                 }
                                 IconButtonSlot(
-                                    icon = Icons.Filled.Check,
+                                    icon = Icons.Outlined.Check,
                                     contentDescription = "入库",
                                     onClick = {
                                         scope.launch {
@@ -199,7 +199,7 @@ fun ShoppingScreen(
                                     tint = p.ok
                                 )
                                 IconButtonSlot(
-                                    icon = Icons.Filled.Delete,
+                                    icon = Icons.Outlined.Delete,
                                     contentDescription = "删除",
                                     onClick = { deleteTarget.value = item }, // 打开删除确认
                                     tint = p.err

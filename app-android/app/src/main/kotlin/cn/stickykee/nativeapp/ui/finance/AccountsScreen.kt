@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.finance
+﻿package cn.stickykee.nativeapp.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,10 +15,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -102,14 +102,14 @@ fun AccountsScreen(
                     title = "账户管理",
                     navigationContent = {
                         IconButtonSlot(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "返回",
                             onClick = onBack,
                         )
                     },
                     actionsContent = {
                         IconButtonSlot(
-                            icon = Icons.Filled.Add,
+                            icon = Icons.Outlined.Add,
                             contentDescription = "新增账户",
                             onClick = {
                                 editingAccount.value = null
@@ -345,8 +345,8 @@ private fun AccountCard(
                 ),
             )
             Spacer(Modifier.width(t.space1))
-            IconButtonSlot(icon = Icons.Filled.Edit, contentDescription = "编辑", onClick = onEdit)
-            IconButtonSlot(icon = Icons.Filled.Delete, contentDescription = "删除", onClick = onDelete)
+            IconButtonSlot(icon = Icons.Outlined.Edit, contentDescription = "编辑", onClick = onEdit)
+            IconButtonSlot(icon = Icons.Outlined.Delete, contentDescription = "删除", onClick = onDelete)
         }
     }
 }

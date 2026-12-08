@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.im
+﻿package cn.stickykee.nativeapp.ui.im
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,9 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,14 +72,14 @@ fun ChatScreen(
             title = otherUser,
             navigationContent = {
                 IconButtonSlot(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = "返回",
                     onClick = onBack,
                 )
             },
             actionsContent = {
                 IconButtonSlot(
-                    icon = Icons.Filled.Call,
+                    icon = Icons.Outlined.Call,
                     contentDescription = "语音通话",
                     onClick = { onStartCall(otherUser) },
                 )
@@ -124,7 +124,7 @@ fun ChatScreen(
             )
             Spacer(modifier = Modifier.width(t.space2))
             IconButtonSlot(
-                icon = Icons.AutoMirrored.Filled.Send,
+                icon = Icons.AutoMirrored.Outlined.Send,
                 contentDescription = "发送",
                 onClick = {
                     val text = input.value

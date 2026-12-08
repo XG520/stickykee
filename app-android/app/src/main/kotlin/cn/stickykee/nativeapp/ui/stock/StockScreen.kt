@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.stock
+﻿package cn.stickykee.nativeapp.ui.stock
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,12 +13,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddBox
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddBox
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,14 +105,14 @@ fun StockScreen(
                 title = "库存",
                 navigationContent = {
                     IconButtonSlot(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "返回",
                         onClick = onBack
                     )
                 },
                 actionsContent = {
                     IconButtonSlot(
-                        icon = Icons.Filled.Add,
+                        icon = Icons.Outlined.Add,
                         contentDescription = "新增物品",
                         onClick = {
                             // 打开新增物品弹窗
@@ -197,7 +197,7 @@ fun StockScreen(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
                                         IconButtonSlot(
-                                            icon = Icons.Filled.AddBox,
+                                            icon = Icons.Outlined.AddBox,
                                             contentDescription = "入库",
                                             onClick = {
                                                 // 打开入库弹窗
@@ -209,7 +209,7 @@ fun StockScreen(
                                             }
                                         )
                                         IconButtonSlot(
-                                            icon = Icons.Filled.Remove,
+                                            icon = Icons.Outlined.Remove,
                                             contentDescription = "消耗",
                                             onClick = {
                                                 // 打开消耗弹窗，默认选择最近过期批次
@@ -219,7 +219,7 @@ fun StockScreen(
                                             }
                                         )
                                         IconButtonSlot(
-                                            icon = Icons.Filled.Delete,
+                                            icon = Icons.Outlined.Delete,
                                             contentDescription = "删除",
                                             onClick = {
                                                 // 打开删除确认弹窗
@@ -338,7 +338,7 @@ fun StockScreen(
                     )
                     Spacer(Modifier.width(t.space1))
                     IconButtonSlot(
-                        icon = Icons.Filled.ArrowDropDown,
+                        icon = Icons.Outlined.ArrowDropDown,
                         contentDescription = "选择库位",
                         onClick = {
                             showLocationMenu.value = !showLocationMenu.value

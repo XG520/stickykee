@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.finance
+﻿package cn.stickykee.nativeapp.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,15 +9,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.DonutSmall
-import androidx.compose.material.icons.filled.EventRepeat
-import androidx.compose.material.icons.filled.NotificationAdd
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AddCircle
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.DonutSmall
+import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.outlined.NotificationAdd
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -50,14 +50,14 @@ fun FinanceHomeScreen(
     val t = DesignTokens
 
     val entries = buildList {
-        add(Entry(Icons.AutoMirrored.Filled.ReceiptLong, "明细", onTransactions))
-        if (canOperate) add(Entry(Icons.Filled.AddCircle, "记一笔", onAdd))
-        add(Entry(Icons.Filled.DonutSmall, "报表", onReports))
-        add(Entry(Icons.Filled.Savings, "预算", onBudget))
-        add(Entry(Icons.Filled.AccountBalanceWallet, "账户", onAccounts))
-        add(Entry(Icons.Filled.Category, "分类", onCategories))
-        add(Entry(Icons.Filled.EventRepeat, "周期账单", onRecurring))
-        if (canOperate) add(Entry(Icons.Filled.NotificationAdd, "自动记账", onAuto))
+        add(Entry(Icons.AutoMirrored.Outlined.ReceiptLong, "明细", onTransactions))
+        if (canOperate) add(Entry(Icons.Outlined.AddCircle, "记一笔", onAdd))
+        add(Entry(Icons.Outlined.DonutSmall, "报表", onReports))
+        add(Entry(Icons.Outlined.Savings, "预算", onBudget))
+        add(Entry(Icons.Outlined.AccountBalanceWallet, "账户", onAccounts))
+        add(Entry(Icons.Outlined.Category, "分类", onCategories))
+        add(Entry(Icons.Outlined.EventRepeat, "周期账单", onRecurring))
+        if (canOperate) add(Entry(Icons.Outlined.NotificationAdd, "自动记账", onAuto))
     }
 
     Scaffold(
@@ -67,7 +67,7 @@ fun FinanceHomeScreen(
                 title = "账本",
                 navigationContent = {
                     IconButtonSlot(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "返回",
                         onClick = onBack,
                     )

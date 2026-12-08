@@ -1,4 +1,4 @@
-package cn.stickykee.nativeapp.ui.finance
+﻿package cn.stickykee.nativeapp.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +16,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -114,14 +114,14 @@ fun CategoriesScreen(
                 title = "分类管理",
                 navigationContent = {
                     IconButtonSlot(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "返回",
                         onClick = onBack,
                     )
                 },
                 actionsContent = {
                     IconButtonSlot(
-                        icon = Icons.Filled.Add,
+                        icon = Icons.Outlined.Add,
                         contentDescription = "新增顶级分类",
                         onClick = {
                             editingCategory.value = null
@@ -386,12 +386,12 @@ private fun CategoryCard(
             trailingContent = {
                 Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
                     IconButtonSlot(
-                        icon = Icons.Filled.Edit,
+                        icon = Icons.Outlined.Edit,
                         contentDescription = "编辑",
                         onClick = { onEdit(category) },
                     )
                     IconButtonSlot(
-                        icon = Icons.Filled.Delete,
+                        icon = Icons.Outlined.Delete,
                         contentDescription = "删除",
                         onClick = { onDelete(category) },
                     )
@@ -414,12 +414,12 @@ private fun CategoryCard(
                 trailingContent = {
                     Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
                         IconButtonSlot(
-                            icon = Icons.Filled.Edit,
+                            icon = Icons.Outlined.Edit,
                             contentDescription = "编辑",
                             onClick = { onEdit(child) },
                         )
                         IconButtonSlot(
-                            icon = Icons.Filled.Delete,
+                            icon = Icons.Outlined.Delete,
                             contentDescription = "删除",
                             onClick = { onDelete(child) },
                         )
@@ -439,7 +439,7 @@ private fun typeLabel(type: String): String = when (type) {
     else -> type
 }
 
-private fun typeIcon(type: String): ImageVector = Icons.Filled.Star
+private fun typeIcon(type: String): ImageVector = Icons.Outlined.Star
 
 private fun formatFenToYuan(fen: Long): String {
     if (fen == 0L) return ""
