@@ -67,7 +67,7 @@ fun ServerConfigScreen(
                     onValueChange = { url = it },
                     placeholder = "如 http://192.168.0.66:18480",
                     modifier = Modifier.fillMaxWidth(),
-                    keyboardType = KeyboardType.URI,
+                    keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Go,
                 )
                 Spacer(modifier = Modifier.height(t.space2))
