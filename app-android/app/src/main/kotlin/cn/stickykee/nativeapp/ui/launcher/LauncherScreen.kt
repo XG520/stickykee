@@ -29,8 +29,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -69,7 +66,6 @@ import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassSheet
-import cn.stickykee.nativeapp.ui.components.GlassTopBar
 import cn.stickykee.nativeapp.ui.components.SearchField
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
@@ -110,6 +106,8 @@ fun LauncherScreen(
     // 长按空白格时记录插入位置（-1 表示追加到队尾）
     var pendingIndex by remember { mutableStateOf(-1) }
     var pendingSlot by remember { mutableStateOf(-1) }
+    // 添加弹层的初始分页：0 设备图标，1 小组件
+    var addTab by remember { mutableStateOf(0) }
 
     // 图标格中心（相对舞台）：抽屉弹出定位与拖拽落点判定都依赖它
     val centers = remember { mutableStateMapOf<String, Offset>() }
@@ -147,6 +145,12 @@ fun LauncherScreen(
         pendingSlot = -1
     }
 
+    // 编辑模式操作条里的添加入口（未长按具体格时追加到末尾）
+    fun openAdd(which: Int) {
+        addTab = which
+        showAdd = true
+    }
+
     BackHandler(enabled = editing) {
         editing = false
         resetPending()
@@ -175,41 +179,10 @@ fun LauncherScreen(
         scope.launch { snackbar.showSnackbar("保存失败：$err") }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            GlassTopBar(
-                title = "桌面",
-                actionsContent = {
-                    // 编辑模式不显示笔图标：入口是长按空白处，退出用「完成」文本
-                    if (editing) {
-                        Box(
-                            modifier = Modifier
-                                .size(t.minTouch)
-                                .clip(RoundedCornerShape(t.radiusChip))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        editing = false
-                                        resetPending()
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "完成",
-                                style = t.fontMD.copy(color = p.accent),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+    // 顶栏已移除：状态栏留白统一由外层 Scaffold 的 content padding 处理，
+    // 这里不再叠加 statusBarsPadding，页面顶部与状态栏直接衔接
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             if (pages.isEmpty()) {
                 Box(
                     modifier = Modifier
