@@ -23,7 +23,7 @@ RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
  && rm /tmp/cmdtools.zip
 RUN yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 RUN "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-      "platform-tools" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+      "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
 
 # 预装 Gradle 8.11.1（腾讯云镜像），构建脚本直接调用，避免每次容器编译重复下载发行版。
 RUN mkdir -p /opt/gradle-dist \

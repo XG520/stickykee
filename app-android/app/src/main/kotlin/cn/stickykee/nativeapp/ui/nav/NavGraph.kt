@@ -54,7 +54,7 @@ fun NavGraph(
             config = repo.loadConfig()
             session = runCatching { repo.loadSession() }.getOrNull()
             route = when {
-                config.addresses.isEmpty() -> Dest.ServerConfig.route
+                // 服务器地址统一在登录页配置，首次安装不再单开设置地址页
                 session == null -> Dest.Login.route
                 else -> Dest.Shell.route
             }

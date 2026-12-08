@@ -29,24 +29,15 @@ val ACCENTS = listOf(
 
 fun accentOf(key: String): AccentOption = ACCENTS.firstOrNull { it.key == key } ?: ACCENTS.first()
 
-/** 用强调色覆盖调色板（明暗两套字段不变，只换 accent 系列与页面渐变）。 */
+/** 用强调色覆盖调色板（明暗两套字段不变，只换 accent 系列；背景渐变保持原样）。 */
 fun paletteFor(base: Palette, accentKey: String, dark: Boolean): Palette {
     val option = accentOf(accentKey)
     val accent = if (dark) option.dark else option.light
     val ink = if (dark) option.inkDark else option.inkLight
-    // 顶部渐变跟随强调色：亮色模式直接用强调色，暗色模式压暗后叠加到底色上
-    val washTop = if (dark) accent.copy(alpha = 0.16f).compositeOver(base.bgBase) else accent
-    val washMid = if (dark) {
-        accent.copy(alpha = 0.06f).compositeOver(base.bgBase)
-    } else {
-        accent.copy(alpha = 0.30f).compositeOver(base.bgBase)
-    }
     return base.copy(
         accent = accent,
         accentSoft = accent.copy(alpha = 0.18f),
         accentInk = ink,
         accentPale = accent.copy(alpha = 0.16f).compositeOver(base.bgGlass2),
-        washTop = washTop,
-        washMid = washMid,
     )
 }

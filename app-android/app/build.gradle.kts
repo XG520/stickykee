@@ -93,6 +93,11 @@ android {
             // 只保留解包目录这一份产物；.so 仍靠 extractAmapNative 走 jniLibs。
             excludes += listOf("assets/**")
         }
+        jniLibs {
+            // 16 KB 页对齐（Android 15+ 设备 / Play 要求）：.so 保持未压缩存储，
+            // 由 AGP 按 16 KB 边界对齐写入 APK，避免系统弹出「不符合 16 KB 对齐要求」。
+            useLegacyPackaging = false
+        }
     }
 }
 
