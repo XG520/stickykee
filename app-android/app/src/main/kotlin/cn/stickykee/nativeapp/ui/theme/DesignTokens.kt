@@ -44,22 +44,22 @@ data class Palette(
 object DesignTokens {
 
     val dark = Palette(
-        bgBase = Color(0xFF101112),
-        bgGlass1 = Color(0xFF1B1C1E),
-        bgGlass2 = Color(0xFF232427),
-        hairline = Color(0xFF2C2E31),
-        hairlineHi = Color(0xFF3A3D41),
+        bgBase = Color(0xFF0B0C0F),
+        bgGlass1 = Color(0xB314161A),
+        bgGlass2 = Color(0xFF1B1E23),
+        hairline = Color(0xFF2A2E35),
+        hairlineHi = Color(0xFF3B4149),
         accent = Color(0xFFFFD84D),
         accentSoft = Color(0x33FFD84D),
         accentInk = Color(0xFFFFD84D),
         accentPale = Color(0xFF3A331E),
         onAccent = Color(0xFF1A1A1A),
-        textHi = Color(0xFFF2F2F2),
-        textMid = Color(0xFFA6A6A6),
-        textLow = Color(0xFF6E6E6E),
-        ok = Color(0xFF3FC17A),
+        textHi = Color(0xFFF2F0EB),
+        textMid = Color(0xFFA9AEB6),
+        textLow = Color(0xFF6C727B),
+        ok = Color(0xFF4FB477),
         warn = Color(0xFFE6B33E),
-        err = Color(0xFFF0524B),
+        err = Color(0xFFE85D4C),
         info = Color(0xFF5B8DEF),
         scrim = Color(0x99000000),
         washTop = Color(0xFF16222E),
@@ -67,32 +67,32 @@ object DesignTokens {
     )
 
     val light = Palette(
-        bgBase = Color(0xFFF5F5F5),
-        bgGlass1 = Color(0xFFFFFFFF),
+        bgBase = Color(0xFFF6F5F2),
+        bgGlass1 = Color(0xD9FFFFFF),
         bgGlass2 = Color(0xFFFFFFFF),
-        hairline = Color(0xFFEFEFEF),
-        hairlineHi = Color(0xFFE6E6E6),
+        hairline = Color(0xFFE2E0DA),
+        hairlineHi = Color(0xFFC8C5BD),
         accent = Color(0xFFFFD84D),
         accentSoft = Color(0x1FFFD84D),
         accentInk = Color(0xFFB07C00),
         accentPale = Color(0xFFFFF6DC),
         onAccent = Color(0xFF1A1A1A),
-        textHi = Color(0xFF1A1A1A),
-        textMid = Color(0xFF6B6B6B),
-        textLow = Color(0xFF9E9E9E),
-        ok = Color(0xFF2FB344),
-        warn = Color(0xFFF5A623),
-        err = Color(0xFFF0524B),
-        info = Color(0xFF4A90E2),
+        textHi = Color(0xFF14161A),
+        textMid = Color(0xFF5A5F66),
+        textLow = Color(0xFF8B9098),
+        ok = Color(0xFF4FB477),
+        warn = Color(0xFFE6B33E),
+        err = Color(0xFFE85D4C),
+        info = Color(0xFF5B8DEF),
         scrim = Color(0x66000000),
         washTop = Color(0xFFDCE8F2),
         washBottom = Color(0xFFFFFFFF),
     )
 
     // 圆角（4 档，禁止其它值）
-    val radiusCard: Dp = 16.dp
-    val radiusSheet: Dp = 24.dp
-    val radiusChip: Dp = 12.dp
+    val radiusCard: Dp = 20.dp
+    val radiusSheet: Dp = 28.dp
+    val radiusChip: Dp = 14.dp
     val radiusPill: Dp = 999.dp
 
     // 间距（8pt 基准，6 档）
@@ -110,9 +110,9 @@ object DesignTokens {
     val fontSM = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp)
     val fontXS = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp)
 
-    // 材质与尺寸：参考 App 的卡片是「白底 + 发丝描边 + 几乎无阴影」，故阴影取 0
-    val cardElevation: Dp = 0.dp
-    val accentElevation: Dp = 0.dp
+    // 材质与尺寸
+    val cardElevation: Dp = 6.dp
+    val accentElevation: Dp = 3.dp
     val strokeWidth: Dp = 1.dp
     val hairlineHighlight: Dp = 1.dp
     val progressThickness: Dp = 6.dp

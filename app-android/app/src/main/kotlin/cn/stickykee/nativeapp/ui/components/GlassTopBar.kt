@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -9,12 +10,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
- * 顶栏：透明底，直接落在家居背景的暖黄渐变上（参考 App 的黄色头图区）。
- * 不加分隔线、不加底色，避免在黄底上出现白条；statusBarsPadding 保证 edge-to-edge 不被状态栏遮挡。
+ * 平面玻璃顶栏：底边 hairline 表达材质边界，不用 TopAppBar。
+ * statusBarsPadding 保证 edge-to-edge 下标题不被状态栏遮挡。
  */
 @Composable
 fun GlassTopBar(
@@ -30,7 +33,13 @@ fun GlassTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .height(t.rowHeight)
+            .height(t.minTouch)
+            .background(p.bgGlass1)
+            .drawBehind {
+                val linePx = t.strokeWidth.toPx()
+                val y = size.height - linePx / 2f
+                drawLine(p.hairline, Offset(0f, y), Offset(size.width, y), linePx)
+            }
             .padding(horizontal = t.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {

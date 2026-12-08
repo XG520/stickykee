@@ -32,7 +32,7 @@ fun GridTile(
     val p = LocalPalette.current
     val t = DesignTokens
 
-    GlassCard(modifier = modifier, onClick = onClick, contentPadding = t.space2) {
+    GlassCard(modifier = modifier, onClick = onClick) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier

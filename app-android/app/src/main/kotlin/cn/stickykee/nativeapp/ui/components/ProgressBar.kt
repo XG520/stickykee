@@ -37,7 +37,7 @@ fun ProgressBar(
     Box(
         modifier = modifier
             .height(thickness)
-            .then(if (showTrack) Modifier.background(p.bgBase, shape) else Modifier)
+            .then(if (showTrack) Modifier.background(p.bgGlass2, shape) else Modifier)
     ) {
         Box(
             modifier = Modifier
