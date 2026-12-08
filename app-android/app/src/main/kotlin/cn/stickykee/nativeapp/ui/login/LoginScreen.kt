@@ -258,18 +258,9 @@ fun LoginScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(t.rowHeight)
-                                    .then(
-                                        if (selected) {
-                                            Modifier
-                                                .shadow(t.accentElevation, RoundedCornerShape(t.radiusChip))
-                                                .border(BorderStroke(t.strokeWidth, p.accent), RoundedCornerShape(t.radiusChip))
-                                                .background(p.accentSoft, RoundedCornerShape(t.radiusChip))
-                                        } else {
-                                            Modifier
-                                                .border(BorderStroke(t.strokeWidth, p.hairline), RoundedCornerShape(t.radiusChip))
-                                                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
-                                        }
-                                    )
+                                    // 选中态不加黄色背景，只靠右侧勾选指示
+                                    .border(BorderStroke(t.strokeWidth, p.hairline), RoundedCornerShape(t.radiusChip))
+                                    .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
                                     .padding(horizontal = t.space2)
                                     .clickable(role = Role.RadioButton, interactionSource = remember { MutableInteractionSource() }) {
                                         activeId = addr.id
@@ -299,13 +290,13 @@ fun LoginScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(t.glyphSize)
-                                        .background(if (selected) p.bgGlass2 else p.hairline, RoundedCornerShape(t.radiusChip)),
+                                        .background(p.hairline, RoundedCornerShape(t.radiusChip)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = if (addr.type == "lan") Icons.Outlined.Home else Icons.Outlined.Business,
                                         contentDescription = null,
-                                        tint = if (selected) p.accent else p.textMid,
+                                        tint = p.textMid,
                                         modifier = Modifier.size(t.iconSize)
                                     )
                                 }
