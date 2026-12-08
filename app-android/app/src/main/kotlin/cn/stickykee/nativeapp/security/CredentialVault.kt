@@ -9,7 +9,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -58,15 +57,18 @@ class CredentialVault(private val store: KeyValueStore) {
         }.getOrNull()
     }
 
-    /** 加密写入某实例的凭据（记住密码）。nonce 每次随机，同一实例重复保存密文不同。 */
+    /**
+     * 加密写入某实例的凭据（记住密码）。
+     * AndroidKeyStore 密钥禁止调用方自带 IV（Caller-provided IV not permitted），
+     * 因此加密时让 Cipher 自行生成 IV，把 cipher.iv 落盘；解密时用回这个 IV。
+     */
     suspend fun put(addrId: String, username: String, password: String) {
         withContext(Dispatchers.IO) {
-            val nonce = ByteArray(NONCE_LEN).also { SecureRandom().nextBytes(it) }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, getKey(), GCMParameterSpec(TAG_BITS, nonce))
+            cipher.init(Cipher.ENCRYPT_MODE, getKey())
             val plain = json.encodeToString(Payload.serializer(), Payload(username, password)).toByteArray()
             val ct = cipher.doFinal(plain)
-            val value = Base64.getEncoder().encodeToString(nonce) + "." + Base64.getEncoder().encodeToString(ct)
+            val value = Base64.getEncoder().encodeToString(cipher.iv) + "." + Base64.getEncoder().encodeToString(ct)
             store.putString(KEY_PREFIX + addrId, value)
         }
     }

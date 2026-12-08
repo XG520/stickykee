@@ -497,8 +497,9 @@ fun LoginScreen(
                                 val session = apiFor(root).login(username.trim(), password)
                                 done = true
                                 // 记住密码：登录成功后落库（之前只在勾选瞬间存，重进不回填）
+                                // Keystore 失败不应阻塞登录跳转
                                 if (rememberMe) {
-                                    vault.put(target.id, username.trim(), password)
+                                    runCatching { vault.put(target.id, username.trim(), password) }
                                 }
                                 toast = "已连接到「${target.name}」"
                                 onLoginSuccess(session, root)
