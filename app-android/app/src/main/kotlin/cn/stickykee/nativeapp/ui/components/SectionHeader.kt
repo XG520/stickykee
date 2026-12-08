@@ -30,9 +30,6 @@ fun SectionHeader(
             color = p.textHi,
             modifier = Modifier.weight(1f),
         )
-        if (actionContent != {}) {
-            Spacer(modifier = Modifier.width(DesignTokens.space2))
-            actionContent()
-        }
+        actionContent()
     }
 }

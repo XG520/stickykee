@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -34,20 +35,14 @@ fun StatTile(
 ) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(DesignTokens.radiusCard)
-    val ripple = remember {
-        androidx.compose.material.ripple.Ripple(
-            radius = 24.dp,
-            color = p.accentSoft,
-            bounded = true
-        )
-    }
+    val interaction = remember { MutableInteractionSource() }
 
     Box(
         modifier = modifier
             .shadow(DesignTokens.cardElevation, shape)
             .background(p.bgGlass1, shape)
             .border(BorderStroke(DesignTokens.hairlineHighlight, p.hairline), shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick, indication = ripple) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick, interactionSource = interaction) else Modifier)
             .padding(DesignTokens.space3)
     ) {
         // 顶部内高光线
