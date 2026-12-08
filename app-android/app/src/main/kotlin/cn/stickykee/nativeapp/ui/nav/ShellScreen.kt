@@ -2,24 +2,14 @@ package cn.stickykee.nativeapp.ui.nav
 
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Cottage
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -74,6 +63,7 @@ import cn.stickykee.nativeapp.ui.map.MapScreen
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.web.WebEditorHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -249,20 +239,12 @@ fun ShellScreen(
     val canViewFinance = session.isAdmin || session.financeView == true
     val canOperateFinance = session.isAdmin || session.financeOperate == true
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(LocalPalette.current.bgBase)) {
         when (val detail = stack.lastOrNull()) {
         null -> Scaffold(
+            containerColor = LocalPalette.current.bgBase,
             bottomBar = {
-                NavigationBar {
-                    Tab.entries.forEach { t ->
-                        NavigationBarItem(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            icon = { Icon(t.icon(), contentDescription = t.label) },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }
+                GlassBottomBar(current = tab, onSelect = { tab = it })
             },
             snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
@@ -412,11 +394,3 @@ fun ShellScreen(
     }
 }
 
-private fun Tab.icon(): ImageVector = when (this) {
-    Tab.Home -> Icons.Filled.Home
-    Tab.Space -> Icons.Filled.Map
-    Tab.Devices -> Icons.Filled.Devices
-    Tab.Messages -> Icons.Filled.Chat
-    Tab.Life -> Icons.Filled.Cottage
-    Tab.Settings -> Icons.Filled.SettingsIcon
-}

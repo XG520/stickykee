@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.nav
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +65,7 @@ fun NavGraph(
     }
 
     when (route) {
-        null -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        null -> Box(modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
 

@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.theme
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,11 +96,16 @@ object DesignTokens {
     val leadingSlotSize: Dp = 24.dp
     val trailingSlotSize: Dp = 24.dp
     val minTouch: Dp = 44.dp
+    val barHeight: Dp = 60.dp
     val buttonHeight: Dp = 48.dp
     val rowHeight: Dp = 56.dp
     val iconSize: Dp = 22.dp
     val spinnerSize: Dp = 20.dp
     val glyphSize: Dp = 40.dp
+    val toggleW: Dp = 52.dp
+    val toggleH: Dp = 28.dp
+    val toggleKnob: Dp = 22.dp
+    val moneyFont: FontFamily = FontFamily.Monospace
 }
 
 // 当前调色板（由 StickyKeeTheme 注入，组件通过 LocalPalette.current 取值）
