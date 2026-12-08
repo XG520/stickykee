@@ -145,7 +145,9 @@ private fun CallScaffold(title: String, content: @Composable ColumnScope.() -> U
         ) {
             SectionHeader(title = title)
             Spacer(modifier = Modifier.height(t.space3))
-            content()
+            Column(verticalArrangement = Arrangement.spacedBy(t.space2)) {
+                content()
+            }
         }
     }
 }
