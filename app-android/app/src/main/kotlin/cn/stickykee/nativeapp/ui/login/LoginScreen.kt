@@ -274,7 +274,6 @@ fun LoginScreen(
                                     .clickable(role = Role.RadioButton, interactionSource = remember { MutableInteractionSource() }) {
                                         activeId = addr.id
                                         urlInput = addr.url
-                                        invalidUrl = false
                                         scope.launch {
                                             val newCfg = config?.copy(activeId = addr.id) ?: return@launch
                                             repo.saveConfig(newCfg)
