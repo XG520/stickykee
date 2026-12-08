@@ -29,7 +29,8 @@ amap = "11.3.100_loc11.3.101_sea9.8.1"
 
 
 # 扫码（库存）：CameraX 预览 + ML Kit bundled 条码识别
-cameraX = "1.3.4"
+# 1.5.1：原生库已按 16 KB 页对齐（旧 1.3.4 的 libimage_processing_util_jni.so 是 4 KB，Android 15+ 会告警）
+cameraX = "1.5.1"
 mlkitBarcode = "17.3.0"
 
 # 语音通话：Opus 编解码（KMP 库，Android 端 JNI，与 Web 端 libopus 比特流互通）
