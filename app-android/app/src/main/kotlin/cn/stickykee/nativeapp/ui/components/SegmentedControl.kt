@@ -40,13 +40,11 @@ fun SegmentedControl(
     val t = DesignTokens
     val shape = RoundedCornerShape(t.radiusChip)
 
-    // 滑块位置动画：fraction = index / size
-    val fraction by remember(selectedIndex, options.size) {
-        animateFloatAsState(
-            targetValue = selectedIndex.toFloat() / options.size,
-            label = "segmentedSlider"
-        )
-    }
+    // 滑块位置动画：index / size（每个选项占 1/size 宽，滑块宽固定 1/size）
+    val fraction by animateFloatAsState(
+        targetValue = if (options.size <= 1) 0f else selectedIndex.toFloat() / (options.size - 1),
+        label = "segmentedSlider"
+    )
 
     // 绘制顺序：bg -> 高光线 / 滑块 -> 文字
     Box(
@@ -77,11 +75,14 @@ fun SegmentedControl(
                 .matchParentSize()
                 .padding(vertical = t.space1)
                 .drawBehind {
-                    if (fraction > 0f) {
+                    // 滑块宽度固定为一个选项宽，left 在 0..(width - segW) 间按 fraction 插值
+                    val segW = size.width / options.size
+                    if (options.size > 1 && segW > 0f) {
+                        val left = fraction * (size.width - segW)
                         drawRoundRect(
                             color = p.accentSoft,
-                            topLeft = Offset.Zero,
-                            size = Size(size.width * fraction, size.height),
+                            topLeft = Offset(left, 0f),
+                            size = Size(segW, size.height),
                             cornerRadius = CornerRadius(t.radiusChip.toPx(), t.radiusChip.toPx())
                         )
                     }
