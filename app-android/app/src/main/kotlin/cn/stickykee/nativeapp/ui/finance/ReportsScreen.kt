@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -20,19 +21,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import import cn.stickykee.nativeapp.common.api.FinanceApi
-import import cn.stickykee.nativeapp.common.model.FinStats
-import import cn.stickykee.nativeapp.ui.components.EmptyState
-import import cn.stickykee.nativeapp.ui.components.GlassCard
-import import cn.stickykee.nativeapp.ui.components.GlassTopBar
-import import cn.stickykee.nativeapp.ui.components.IconButtonSlot
-import import cn.stickykee.nativeapp.ui.components.ListItemRow
-import import cn.stickykee.nativeapp.ui.components.ProgressBar
-import import cn.stickykee.nativeapp.ui.components.SectionHeader
-import import cn.stickykee.nativeapp.ui.components.StatTile
-import import cn.stickykee.nativeapp.ui.theme.DesignTokens
-import import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.common.api.FinanceApi
+import cn.stickykee.nativeapp.common.model.FinStats
+import cn.stickykee.nativeapp.ui.components.EmptyState
+import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.components.ListItemRow
+import cn.stickykee.nativeapp.ui.components.ProgressBar
+import cn.stickykee.nativeapp.ui.components.SectionHeader
+import cn.stickykee.nativeapp.ui.components.StatTile
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
+
 
 
 
