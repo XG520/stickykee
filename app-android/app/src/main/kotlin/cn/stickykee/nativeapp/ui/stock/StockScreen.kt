@@ -234,7 +234,6 @@ fun StockScreen(
                 }
             }
         }
-    }
 
     // 新增物品弹窗
     if (showAddSheet.value) {
