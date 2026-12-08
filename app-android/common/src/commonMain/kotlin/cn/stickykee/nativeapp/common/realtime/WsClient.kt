@@ -177,7 +177,7 @@ class WsClient(
                 if (type != null) _events.tryEmit(type) // IM/通话等事件的 type 字符串（兼容现有 IM 逻辑）
                 if (type != null) _signals.tryEmit(raw) // 完整原文交给 CallManager 解析 type=call 信令
                 if (type == "prefs") {
-                    val keys = json["keys"]?.jsonArray()?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                    val keys = json["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
                     if (keys.isNotEmpty()) _prefsKeys.tryEmit(keys)
                 }
             }
