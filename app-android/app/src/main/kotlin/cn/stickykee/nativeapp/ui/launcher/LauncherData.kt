@@ -126,12 +126,42 @@ private fun blockFits(occ: HashSet<Long>, row: Int, col: Int, w: Int, h: Int, co
     return true
 }
 
-/** 排布元素：返回与 items 等长的格子列表（顺序与 items 一致），行数由实际占用决定。 */
+/**
+ * 排布元素：返回与 items 等长的格子列表（顺序与 items 一致），行数由实际占用决定。
+ * 先落位指定格（slot ≥ 0，即长按空白格添加或拖拽定位的元素），剩余元素按行优先 first-fit 填空。
+ */
 fun placeCells(items: List<LauncherItem>, columns: Int): List<LauncherCell> {
     val occ = HashSet<Long>()
-    val cells = ArrayList<LauncherCell>(items.size)
-    for (raw in items) {
-        val item = raw.copy(w = raw.w.coerceIn(1, columns), h = raw.h.coerceIn(1, 4))
+    val normalized = items.map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 4)) }
+    val pins = ArrayList<LauncherCell?>(normalized.size)
+
+    for (item in normalized) {
+        val slot = item.slot
+        if (slot < 0) {
+            pins += null
+            continue
+        }
+        val row = slot / 64
+        val col = slot % 64
+        if (row < 0 || row > 512 || col < 0 || col >= columns ||
+            !blockFits(occ, row, col, item.w, item.h, columns)
+        ) {
+            pins += null
+            continue
+        }
+        for (r in row until row + item.h) {
+            for (c in col until col + item.w) occ.add(r * 64L + c)
+        }
+        pins += LauncherCell(item, row, col)
+    }
+
+    val cells = ArrayList<LauncherCell>(normalized.size)
+    normalized.forEachIndexed { index, item ->
+        val pin = pins[index]
+        if (pin != null) {
+            cells += pin
+            return@forEachIndexed
+        }
         var placed = false
         var row = 0
         while (!placed) {

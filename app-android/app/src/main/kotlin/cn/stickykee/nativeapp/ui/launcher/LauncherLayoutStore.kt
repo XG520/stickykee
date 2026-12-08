@@ -33,11 +33,16 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         loading = false
     }
 
-    /** 追加元素到指定页（不存在则建首页）。返回错误信息，null 表示成功。 */
-    suspend fun addItem(pageId: String, item: LauncherItem): String? {
+    /**
+     * 添加元素到指定页（不存在则建首页）。[index] 为 -1 时追加到队尾，
+     * 否则插到该位置（对应长按的空白格）。返回错误信息，null 表示成功。
+     */
+    suspend fun addItem(pageId: String, item: LauncherItem, index: Int = -1): String? {
         val normalized = normalizeLauncherItem(item, LauncherMetrics.columns)
         return mutate(pageId) { page ->
-            page.copy(items = page.items + normalized)
+            val at = index.coerceIn(0, page.items.size)
+            if (at == page.items.size) page.copy(items = page.items + normalized)
+            else page.copy(items = page.items.subList(0, at) + normalized + page.items.subList(at, page.items.size))
         }
     }
 
@@ -48,19 +53,26 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         }
 
     /**
-     * 把 [fromKey] 移动到 [toKey] 所在位置（拖拽重排）。
+     * 把 [fromKey] 移动到 [toKey] 所在位置（拖拽重排）：两者格子互换，其余元素保持当前排布。
      * 目标不存在时视为追加到队尾。
      */
     suspend fun moveItem(pageId: String, fromKey: String, toKey: String): String? =
         mutate(pageId) { page ->
-            val items = page.items
-            val from = items.indexOfFirst { itemKey(it) == fromKey }
-            if (from < 0) return@mutate page
-            val target = items.indexOfFirst { itemKey(it) == toKey }
-            if (target < 0) return@mutate page
-            val next = items.toMutableList()
-            val moved = next.removeAt(from)
-            next.add(target, moved)
+            val cells = placeCells(page.items, LauncherMetrics.columns)
+            val from = cells.firstOrNull { itemKey(it.item) == fromKey } ?: return@mutate page
+            val target = cells.firstOrNull { itemKey(it.item) == toKey } ?: return@mutate page
+            val next = page.items.map { item ->
+                val key = itemKey(item)
+                val slot = when (key) {
+                    fromKey -> target.row * 64 + target.col
+                    toKey -> from.row * 64 + from.col
+                    else -> {
+                        val cell = cells.firstOrNull { itemKey(it.item) == key }
+                        if (cell != null) cell.row * 64 + cell.col else item.slot
+                    }
+                }
+                item.copy(slot = slot)
+            }
             page.copy(items = next)
         }
 

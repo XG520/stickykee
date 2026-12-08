@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,10 +29,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +76,7 @@ import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.floor
 import kotlin.math.sin
 
 /**
@@ -108,6 +107,9 @@ fun LauncherScreen(
 
     var editing by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    // 长按空白格时记录插入位置（-1 表示追加到队尾）
+    var pendingIndex by remember { mutableStateOf(-1) }
+    var pendingSlot by remember { mutableStateOf(-1) }
 
     // 图标格中心（相对舞台）：抽屉弹出定位与拖拽落点判定都依赖它
     val centers = remember { mutableStateMapOf<String, Offset>() }
@@ -140,6 +142,19 @@ fun LauncherScreen(
         if (drawerKey != null) drawerClosing = true
     }
 
+    fun resetPending() {
+        pendingIndex = -1
+        pendingSlot = -1
+    }
+
+    BackHandler(enabled = editing) {
+        editing = false
+        resetPending()
+    }
+    BackHandler(enabled = showAdd) {
+        showAdd = false
+        resetPending()
+    }
     BackHandler(enabled = drawerKey != null) { closeDrawer() }
 
     fun runQuick(entityId: String, service: String) {
@@ -166,33 +181,28 @@ fun LauncherScreen(
             GlassTopBar(
                 title = "桌面",
                 actionsContent = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = "添加到桌面",
-                            tint = p.accent,
+                    // 编辑模式不显示笔图标：入口是长按空白处，退出用「完成」文本
+                    if (editing) {
+                        Box(
                             modifier = Modifier
                                 .size(t.minTouch)
                                 .clip(RoundedCornerShape(t.radiusChip))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                    onClick = { showAdd = true },
+                                    onClick = {
+                                        editing = false
+                                        resetPending()
+                                    },
                                 ),
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = if (editing) "完成编辑" else "编辑桌面",
-                            tint = if (editing) p.accent else p.textMid,
-                            modifier = Modifier
-                                .size(t.minTouch)
-                                .clip(RoundedCornerShape(t.radiusChip))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { editing = !editing },
-                                ),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "完成",
+                                style = t.fontMD.copy(color = p.accent),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 },
             )
@@ -201,13 +211,29 @@ fun LauncherScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (pages.isEmpty()) {
-                EmptyState(
-                    title = if (launcher.loading) "正在读取桌面" else (launcher.error ?: "桌面是空的"),
-                    hint = "从实体添加图标，或把已有卡片作为小组件放上来",
-                    actionLabel = "添加图标",
-                    onAction = { showAdd = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(editing) {
+                            detectTapGestures(onLongPress = {
+                                if (editing) {
+                                    pendingIndex = 0
+                                    pendingSlot = 0
+                                    showAdd = true
+                                } else {
+                                    editing = true
+                                }
+                            })
+                        },
+                ) {
+                    EmptyState(
+                        title = if (launcher.loading) "正在读取桌面" else (launcher.error ?: "桌面是空的"),
+                        hint = "编辑模式长按空白格添加图标，或把已有卡片作为小组件放上来",
+                        actionLabel = "添加图标",
+                        onAction = { showAdd = true },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier
@@ -225,9 +251,24 @@ fun LauncherScreen(
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val page = pages[pageIndex.coerceIn(0, pages.lastIndex)]
                             val cells = placeCells(page.items, m.columns)
-                            val rows = maxRow(cells) + 1
+                            // 可见行数取「实际占用行」与「屏内可容纳行」的较大值，保证空白处也能长按
+                            val visibleRows = floor(
+                                ((maxHeight - m.edge * 2 + m.gapV) / (m.cellHeight + m.gapV)).toDouble(),
+                            ).toInt().coerceAtLeast(1)
+                            val rows = maxOf(maxRow(cells) + 1, visibleRows)
                             val cellW = (maxWidth - m.edge * 2 - m.gapH * (m.columns - 1)) / m.columns
                             val scroll = rememberScrollState()
+
+                            // 长按空白格：编辑模式下把新元素插到这一格，非编辑模式下进入编辑模式
+                            val onBlank: (Int, Int) -> Unit = { r, c ->
+                                if (editing) {
+                                    pendingIndex = cells.count { it.row < r || (it.row == r && it.col < c) }
+                                    pendingSlot = r * 64 + c
+                                    showAdd = true
+                                } else {
+                                    editing = true
+                                }
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -240,6 +281,32 @@ fun LauncherScreen(
                                         .padding(horizontal = m.edge, vertical = m.edge)
                                         .height(m.cellHeight * rows + m.gapV * (rows - 1)),
                                 ) {
+                                    val occupied = HashSet<Long>()
+                                    cells.forEach { cell ->
+                                        for (r in cell.row until cell.row + cell.item.h) {
+                                            for (c in cell.col until cell.col + cell.item.w) {
+                                                occupied.add(r * 64L + c)
+                                            }
+                                        }
+                                    }
+
+                                    for (r in 0 until rows) {
+                                        for (c in 0 until m.columns) {
+                                            if (occupied.contains(r * 64L + c)) continue
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset(
+                                                        x = m.edge + cellW * c + m.gapH * c,
+                                                        y = m.edge + m.cellHeight * r + m.gapV * r,
+                                                    )
+                                                    .size(width = cellW, height = m.cellHeight)
+                                                    .pointerInput(r, c, editing) {
+                                                        detectTapGestures(onLongPress = { onBlank(r, c) })
+                                                    },
+                                            )
+                                        }
+                                    }
+
                                     cells.forEachIndexed { index, cell ->
                                         val item = cell.item
                                         val key = itemKey(item)
@@ -348,6 +415,14 @@ fun LauncherScreen(
                     }
                 }
 
+                if (editing) {
+                    Text(
+                        text = "长按空白格添加 · 拖图标重排 · 返回键完成",
+                        style = t.fontXS.copy(color = p.textLow),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = t.space3),
+                    )
+                }
+
                 // 页指示点（Xiaomi 桌面分页）
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = t.space2),
@@ -379,14 +454,20 @@ fun LauncherScreen(
             AddSheet(
                 entities = entities,
                 cards = cardLayout.layout?.pages?.flatMap { it.cards }.orEmpty(),
+                target = if (pendingSlot >= 0) "插入到长按的空白格" else "追加到桌面末尾",
                 onAdd = { item ->
                     val pageId = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
+                    val index = pendingIndex
+                    val slot = pendingSlot
                     scope.launch {
-                        val err = launcher.addItem(pageId, item)
+                        val err = launcher.addItem(pageId, item.copy(slot = slot), index)
                         if (err != null) snackbar.showSnackbar("保存失败：$err")
                     }
                 },
-                onDismiss = { showAdd = false },
+                onDismiss = {
+                    showAdd = false
+                    resetPending()
+                },
             )
         }
     }
@@ -399,6 +480,7 @@ private fun cardOf(store: CardLayoutStore, cardId: String): NativeCard? =
 private fun AddSheet(
     entities: Map<String, DisplayEntity>,
     cards: List<NativeCard>,
+    target: String,
     onAdd: (LauncherItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -410,6 +492,12 @@ private fun AddSheet(
     var domain by remember { mutableStateOf("") }
 
     GlassSheet(title = "添加到桌面", onDismissRequest = onDismiss) {
+        Text(
+            text = target,
+            style = t.fontXS.copy(color = p.textLow),
+            modifier = Modifier.padding(bottom = t.space1),
+        )
+
         SegmentedControl(
             options = listOf("设备", "小组件"),
             selectedIndex = which,

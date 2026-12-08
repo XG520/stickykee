@@ -13,6 +13,7 @@ data class LauncherItem(
     val cardId: String = "",
     val w: Int = 1,
     val h: Int = 1,
+    val slot: Int = -1,                        // 指定格（row * 64 + col），-1 表示按顺序自动排布
 )
 
 @Serializable

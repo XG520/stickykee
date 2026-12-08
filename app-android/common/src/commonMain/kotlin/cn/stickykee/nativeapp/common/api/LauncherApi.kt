@@ -43,6 +43,6 @@ class LauncherApi(
         val body = buildJsonObject {
             put(layoutKey, JsonPrimitive(stickyJson.encodeToString(LauncherLayout.serializer(), layout)))
         }
-        api.postJson("prefs", body)
+        api.putJson("prefs", body)
     }
 }

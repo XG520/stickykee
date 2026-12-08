@@ -178,6 +178,14 @@ class ApiClient(
     ): JsonElement = exec(HttpMethod.Post, path, params, body)
         .body<ApiEnvelope<JsonElement>>().data ?: JsonNull
 
+    /** 结构不固定的 JSON 端点（PUT）：/prefs 等只注册了 PUT，POST 会返回 405。 */
+    suspend fun putJson(
+        path: String,
+        body: JsonElement? = null,
+        params: Map<String, String?> = emptyMap(),
+    ): JsonElement = exec(HttpMethod.Put, path, params, body)
+        .body<ApiEnvelope<JsonElement>>().data ?: JsonNull
+
     /** multipart/form-data 上传（聊天图片/语音），返回 envelope.data。 */
     suspend fun postMultipart(
         path: String,

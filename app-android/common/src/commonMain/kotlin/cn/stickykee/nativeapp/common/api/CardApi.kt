@@ -45,6 +45,6 @@ class CardApi(
         val body = buildJsonObject {
             put(layoutKey, JsonPrimitive(stickyJson.encodeToString(CardLayout.serializer(), layout)))
         }
-        api.postJson("prefs", body)
+        api.putJson("prefs", body)
     }
 }

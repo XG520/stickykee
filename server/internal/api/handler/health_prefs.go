@@ -38,7 +38,7 @@ func NewPrefs(repo *store.InstanceRepo, userPrefs *store.UserPrefs, manager *ha.
 // 按设备隔离的键 dashboard_apk_<deviceId>（布局）/ dashboard_apk_cols_<deviceId>
 // （列数）键名随设备 ID 动态变化，无法列入此固定清单，由 GET 全量扫描后按前缀
 // 放行、PUT 按前缀写入（见 isUserLayoutKey）。
-var userScoped = []string{"theme", "font", "icons", "bgfx", "site_display", "saved_themes", "floorplan", "floorplan_doc", "animation", "wakeWord", "dashboard", "dashboard_apk", "tts_engine", "tts_engine_apk", "birthdays", "ai_config"}
+var userScoped = []string{"theme", "font", "icons", "bgfx", "site_display", "saved_themes", "floorplan", "floorplan_doc", "animation", "wakeWord", "dashboard", "dashboard_apk", "launcher_apk", "tts_engine", "tts_engine_apk", "birthdays", "ai_config"}
 
 // isUserLayoutKey 判断 k 是否为用户级仪表盘布局键（需按用户隔离写入）。
 // dashboard=Web 端；dashboard_apk=手机端全局回退；dashboard_apk_<deviceId>=按设备隔离。
@@ -51,9 +51,12 @@ func isUserLayoutKey(k string) bool {
 }
 
 // isUserDashPref 判断 k 是否为用户级仪表盘偏好键（布局或列数），均按用户隔离写入。
+// isUserDashPref 判断 k 是否为用户级仪表盘/桌面偏好键（布局或列数），均按用户隔离写入。
+// launcher_apk / launcher_apk_<deviceId> 是手机端小米式桌面布局键，与仪表盘同属用户级。
 func isUserDashPref(k string) bool {
-	return k == "dashboard" || k == "dashboard_apk" ||
-		strings.HasPrefix(k, "dashboard_apk_") // 含 dashboard_apk_cols_<deviceId>
+	return k == "dashboard" || k == "dashboard_apk" || k == "launcher_apk" ||
+		strings.HasPrefix(k, "dashboard_apk_") || // 含 dashboard_apk_cols_<deviceId>
+		strings.HasPrefix(k, "launcher_apk_")
 }
 
 // 设备级偏好 key：按登录用户隔离（设备/传感器均属个人），无全局回退。
@@ -149,7 +152,7 @@ func (h *Prefs) Get(w http.ResponseWriter, r *http.Request) {
 	if username != "" {
 		if extra, err := h.userPrefs.AllForUser(r.Context(), username); err == nil {
 			for k, v := range extra {
-				if strings.HasPrefix(k, "dashboard_apk_") && v != "" {
+				if (strings.HasPrefix(k, "dashboard_apk_") || strings.HasPrefix(k, "launcher_apk_")) && v != "" {
 					all[k] = v
 				}
 			}
