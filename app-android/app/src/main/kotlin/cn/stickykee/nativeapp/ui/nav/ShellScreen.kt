@@ -140,10 +140,10 @@ fun ShellScreen(
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
     }
 
-    // 桌面布局同样按设备隔离，走通用 /prefs
-    val launcherApi = remember(apiClient, deviceId) { LauncherApi(apiClient, deviceId) }
-    // 原生卡片布局（按设备隔离，走通用 /prefs）
-    val cardApi = remember(apiClient, deviceId) { CardApi(apiClient, deviceId) }
+    // 桌面布局走通用 /prefs，账号级共享键（同账号跨设备共用，换手机不丢失）
+    val launcherApi = remember(apiClient) { LauncherApi(apiClient) }
+    // 原生卡片布局（账号级共享键，走通用 /prefs）
+    val cardApi = remember(apiClient) { CardApi(apiClient) }
     val cardLayout = remember(cardApi) { CardLayoutStore(cardApi) }
     val launcherLayout = remember(launcherApi) { LauncherLayoutStore(launcherApi) }
 

@@ -11,18 +11,18 @@ import kotlinx.serialization.json.jsonPrimitive
  * 原生卡片布局读写。服务端只有通用 `/prefs` 键值接口（body 与返回都是 map[string]string），
  * 因此布局 JSON 序列化后作为单个键值写入。
  *
- * 键对齐 app/src/utils/dashboard.js：
- *  - `dashboard_apk_<deviceId>`  本机布局（按设备隔离）
- *  - `dashboard_apk`             回退布局（无设备 id 时）
- *  - `dashboard`                 Web 端布局（最终回退，升级过渡）
+ * 键对齐 app/src/utils/dashboard.js（账号级：同账号所有设备共用，换手机布局不丢失）：
+ *  - `dashboard_apk`                账号级共享布局（读写）
+ *  - `dashboard_apk_<deviceId>`     旧的按设备键，仅读取用于迁移：首次加载时
+ *    取卡片最多的候选写回共享键
+ *  - `dashboard`                    Web 端布局（最终回退，升级过渡）
  */
 class CardApi(
     private val api: ApiClient,
-    val deviceId: String,
 ) {
 
-    /** 本机布局键（无 deviceId 时回退 dashboard_apk）。 */
-    val layoutKey: String = if (deviceId.isBlank()) "dashboard_apk" else "dashboard_apk_$deviceId"
+    /** 账号级共享布局键。 */
+    val layoutKey: String = "dashboard_apk"
 
     private fun asPrefs(data: kotlinx.serialization.json.JsonElement): Map<String, String> =
         data.jsonObject.mapValues { it.value.jsonPrimitive.content }
@@ -30,21 +30,41 @@ class CardApi(
     /** 读取当前用户偏好（含布局键）。 */
     suspend fun prefs(): Map<String, String> = asPrefs(api.getJson("prefs"))
 
-    /** 读取布局：本机键 → dashboard_apk → dashboard 回退链（与 Web 端一致）。 */
+    /** 读取布局：共享键 → 旧按设备键最完整候选（迁移写回共享键） → dashboard（Web 端）。 */
     suspend fun loadLayout(): CardLayout {
         val raw = prefs()
-        val json = raw[layoutKey].orEmpty()
-            .ifBlank { raw["dashboard_apk"].orEmpty() }
-            .ifBlank { raw["dashboard"].orEmpty() }
+        val own = raw[layoutKey].orEmpty()
+        val legacy = own.ifBlank { bestLegacy(raw) }
+        val json = legacy.ifBlank { raw["dashboard"].orEmpty() }
         if (json.isBlank()) return CardLayout()
-        return runCatching { stickyJson.decodeFromString(CardLayout.serializer(), json) }.getOrDefault(CardLayout())
+        val layout = runCatching { stickyJson.decodeFromString(CardLayout.serializer(), json) }
+            .getOrDefault(CardLayout())
+        // 只迁移原生布局；Web 端 dashboard 保持实时回退，不提前固化
+        if (own.isBlank() && legacy.isNotBlank()) runCatching { saveLayout(layout) }
+        return layout
     }
 
-    /** 保存布局（只写本机布局键，不动其它偏好）。 */
+    /** 保存布局（只写账号级共享布局键，不动其它偏好）。 */
     suspend fun saveLayout(layout: CardLayout) {
         val body = buildJsonObject {
             put(layoutKey, JsonPrimitive(stickyJson.encodeToString(CardLayout.serializer(), layout)))
         }
         api.putJson("prefs", body)
+    }
+
+    /** 旧按设备键中取卡片最多的候选作为迁移来源（跳过列数键 dashboard_apk_cols_*）。 */
+    private fun bestLegacy(raw: Map<String, String>): String {
+        var best = ""
+        var bestCount = 0
+        for ((k, v) in raw) {
+            if (!k.startsWith("dashboard_apk_") || k.startsWith("dashboard_apk_cols_") || v.isBlank()) continue
+            val n = runCatching { stickyJson.decodeFromString(CardLayout.serializer(), v) }
+                .getOrNull()?.pages?.sumOf { it.cards.size } ?: 0
+            if (n > bestCount) {
+                bestCount = n
+                best = v
+            }
+        }
+        return best
     }
 }

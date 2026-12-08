@@ -120,7 +120,7 @@ fun LauncherIcon(
                 Text(
                     text = glyphText,
                     style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (on) p.accent else p.textMid,
+                    color = if (on) p.accentInk else p.textMid,
                 )
 
                 // 图标内嵌快捷开关：点它直接执行（命中区小于 44dp 规范，属桌面图标的有意取舍）

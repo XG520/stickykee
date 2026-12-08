@@ -256,7 +256,7 @@ fun CategoriesScreen(
                         leadingContent = {},
                         trailingContent = {
                             if (parentId.value == 0L) {
-                                Text(text = "已选", style = t.fontXS.copy(color = p.accent))
+                                Text(text = "已选", style = t.fontXS.copy(color = p.accentInk))
                             }
                         },
                         onClick = {
@@ -271,7 +271,7 @@ fun CategoriesScreen(
                             leadingContent = {},
                             trailingContent = {
                                 if (parentId.value == option.id) {
-                                    Text(text = "已选", style = t.fontXS.copy(color = p.accent))
+                                    Text(text = "已选", style = t.fontXS.copy(color = p.accentInk))
                                 }
                             },
                             onClick = {
@@ -379,7 +379,7 @@ private fun CategoryCard(
                 Icon(
                     imageVector = typeIcon(category.type),
                     contentDescription = null,
-                    tint = p.accent,
+                    tint = p.accentInk,
                     modifier = Modifier.size(t.iconSize),
                 )
             },

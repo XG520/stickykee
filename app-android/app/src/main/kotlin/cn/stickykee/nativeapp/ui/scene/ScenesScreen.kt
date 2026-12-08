@@ -98,7 +98,7 @@ fun ScenesPane(
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
                             contentDescription = "触发场景",
-                            tint = p.accent,
+                            tint = p.accentInk,
                             modifier = Modifier.size(t.iconSize),
                         )
                     },

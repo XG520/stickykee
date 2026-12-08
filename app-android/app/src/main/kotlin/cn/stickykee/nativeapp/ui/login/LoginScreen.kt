@@ -718,7 +718,7 @@ private fun FieldBlock(
                 .border(
                     BorderStroke(t.strokeWidth, when {
                         invalid -> p.err
-                        focused -> p.accent
+                        focused -> p.accentInk
                         else -> p.hairline
                     }),
                     RoundedCornerShape(t.radiusChip)
@@ -743,7 +743,7 @@ private fun FieldBlock(
                     color = p.textHi,
                     fontFamily = if (useMonospace) t.moneyFont else null
                 ),
-                cursorBrush = SolidColor(p.accent),
+                cursorBrush = SolidColor(p.accentInk),
                 singleLine = true,
                 readOnly = readOnly,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
@@ -794,7 +794,7 @@ private fun PasswordFieldBlock(
                 .border(
                     BorderStroke(t.strokeWidth, when {
                         invalid -> p.err
-                        focused -> p.accent
+                        focused -> p.accentInk
                         else -> p.hairline
                     }),
                     RoundedCornerShape(t.radiusChip)
@@ -808,7 +808,7 @@ private fun PasswordFieldBlock(
                 onValueChange = onValueChange,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 textStyle = t.fontMD.copy(color = p.textHi),
-                cursorBrush = SolidColor(p.accent),
+                cursorBrush = SolidColor(p.accentInk),
                 singleLine = true,
                 readOnly = readOnly,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),

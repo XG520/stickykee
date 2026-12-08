@@ -18,7 +18,8 @@ import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
- * 网格入口卡：玻璃卡片 + 强调色图标底块 + 标题（可选副标题）。
+ * 网格入口卡：白卡 + 浅黄圆角图标底块 + 线性图标 + 标题。
+ * 图标底块用 12dp 圆角（与按钮一致的圆角语言），图标本身是深色描边。
  */
 @Composable
 fun GridTile(
@@ -31,18 +32,18 @@ fun GridTile(
     val p = LocalPalette.current
     val t = DesignTokens
 
-    GlassCard(modifier = modifier, onClick = onClick) {
+    GlassCard(modifier = modifier, onClick = onClick, contentPadding = t.space2) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
                     .size(t.glyphSize)
-                    .background(p.accentSoft, RoundedCornerShape(t.radiusPill)),
+                    .background(p.accentPale, RoundedCornerShape(t.radiusChip)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = p.accent,
+                    tint = p.textHi,
                     modifier = Modifier.size(t.iconSize),
                 )
             }

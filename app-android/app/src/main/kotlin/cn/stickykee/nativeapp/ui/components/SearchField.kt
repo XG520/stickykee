@@ -55,7 +55,7 @@ fun SearchField(
             onValueChange = onValueChange,
             textStyle = DesignTokens.fontMD.copy(color = p.textHi),
             singleLine = true,
-            cursorBrush = SolidColor(p.accent),
+            cursorBrush = SolidColor(p.accentInk),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             modifier = Modifier
                 .fillMaxSize()

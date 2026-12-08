@@ -63,7 +63,7 @@ fun GlassField(
             onValueChange = onValueChange,
             textStyle = t.fontMD.copy(color = p.textHi),
             singleLine = true,
-            cursorBrush = SolidColor(p.accent),
+            cursorBrush = SolidColor(p.accentInk),
             visualTransformation = visualTransformation,
             keyboardOptions = KeyboardOptions(
                 keyboardType = keyboardType,

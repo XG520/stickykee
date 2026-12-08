@@ -192,7 +192,7 @@ fun CardEditorScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(t.space2),
                             ) {
-                                Text(item.glyph, style = t.fontLG.copy(color = p.accent))
+                                Text(item.glyph, style = t.fontLG.copy(color = p.accentInk))
                                 Column {
                                     Text(item.label, style = t.fontMD.copy(color = p.textHi))
                                     Text(item.hint, style = t.fontXS.copy(color = p.textLow))

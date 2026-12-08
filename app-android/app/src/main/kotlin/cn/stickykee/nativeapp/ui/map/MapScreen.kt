@@ -357,7 +357,7 @@ fun MapScreen(
             contentDescription = "返回",
             onClick = onBack,
             modifier = Modifier.padding(t.space3).align(Alignment.TopStart),
-            tint = p.accent,
+            tint = p.accentInk,
         )
 
         // 轨迹面板开关
@@ -367,7 +367,7 @@ fun MapScreen(
                 contentDescription = "轨迹回放",
                 onClick = { panelOpen = !panelOpen; if (panelOpen) routePanelOpen = false },
                 modifier = Modifier.padding(t.space3).align(Alignment.TopEnd),
-                tint = if (panelOpen) p.accent else p.textMid,
+                tint = if (panelOpen) p.accentInk else p.textMid,
             )
         }
 
@@ -377,7 +377,7 @@ fun MapScreen(
             contentDescription = if (routePanelOpen) "关闭路线" else "路线",
             onClick = { routePanelOpen = !routePanelOpen; if (routePanelOpen) panelOpen = false },
             modifier = Modifier.padding(top = t.space3 + t.minTouch, end = t.space3).align(Alignment.TopEnd),
-            tint = if (routePanelOpen) p.accent else p.textMid,
+            tint = if (routePanelOpen) p.accentInk else p.textMid,
         )
 
         // 轨迹回放面板
@@ -449,7 +449,7 @@ fun MapScreen(
                                         playing = true
                                     }
                                 },
-                                tint = p.accent,
+                                tint = p.accentInk,
                             )
                             IconButtonSlot(
                                 icon = Icons.Filled.FastForward,
@@ -461,7 +461,7 @@ fun MapScreen(
                                         updateMoving(); timeText = fmt(vTime)
                                     }
                                 },
-                                tint = p.accent,
+                                tint = p.accentInk,
                             )
                             Spacer(Modifier.weight(1f))
                             Text(
