@@ -1,24 +1,41 @@
 package cn.stickykee.nativeapp.ui.im
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Message
+import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.components.MessageBubble
+import cn.stickykee.nativeapp.ui.components.SearchField
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     api: ImApi,
@@ -27,6 +44,8 @@ fun ChatScreen(
     onBack: () -> Unit,
     onStartCall: (String) -> Unit = {},
 ) {
+    val t = DesignTokens
+
     // 消息列表状态
     val messages = remember { mutableStateOf<List<Message>>(emptyList()) }
     // 输入框状态
@@ -48,90 +67,77 @@ fun ChatScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(otherUser) },
-                navigationIcon = {
-                    // 返回按钮
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    // 语音通话入口（Opus-over-WS，与 Web 端互通）
-                    IconButton(onClick = { onStartCall(otherUser) }) {
-                        Icon(Icons.Filled.Call, contentDescription = "语音通话")
-                    }
-                }
-            )
-        },
-        bottomBar = {
-            // 底部输入栏
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 单行输入框
-                OutlinedTextField(
-                    value = input.value,
-                    onValueChange = { input.value = it },
-                    label = { Text("消息") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+    Column(modifier = Modifier.fillMaxSize()) {
+        GlassTopBar(
+            title = otherUser,
+            navigationContent = {
+                IconButtonSlot(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
                 )
-                // 发送按钮
-                IconButton(
-                    onClick = {
-                        val text = input.value
-                        if (text.isNotBlank()) {
-                            scope.launch {
-                                api.sendText(otherUser, text)
-                                input.value = ""
-                                // 发送成功后重新拉取（服务端返回加密信封中的消息 id，不含完整消息体）
-                                messages.value = api.history(otherUser)
-                            }
-                        }
+            },
+            actionsContent = {
+                IconButtonSlot(
+                    icon = Icons.Filled.Call,
+                    contentDescription = "语音通话",
+                    onClick = { onStartCall(otherUser) },
+                )
+            },
+        )
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(t.space0),
+        ) {
+            items(messages.value, key = { it.id }) { message ->
+                val isSelf = message.from == currentUser
+                val timeStr = message.createdAt.take(10)
+                if (message.status == "recalled") {
+                    MessageBubble(text = "消息已撤回", mine = isSelf, time = timeStr)
+                } else {
+                    val content = when (message.type) {
+                        "text" -> message.content
+                        "image" -> "[图片]"
+                        "audio" -> "[语音]"
+                        else -> message.content
                     }
-                ) {
-                    Icon(Icons.Filled.Send, contentDescription = "发送")
+                    MessageBubble(text = content, mine = isSelf, time = timeStr)
                 }
             }
         }
-    ) { padding ->
-        LazyColumn(
-            state = listState,
+
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = t.space3, vertical = t.space2),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(messages.value, key = { it.id }) { message ->
-                // 自己发的右对齐
-                val isSelf = message.from == currentUser
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = if (isSelf) Arrangement.End else Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (message.status == "recalled") {
-                        // 撤回消息灰色
-                        Text("消息已撤回", color = Color.Gray)
-                    } else {
-                        // 根据类型显示内容
-                        val content = when (message.type) {
-                            "text" -> message.content
-                            "image" -> "[图片]"
-                            "audio" -> "[语音]"
-                            else -> message.content
+            SearchField(
+                value = input.value,
+                onValueChange = { input.value = it },
+                placeholder = "消息",
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+            Spacer(modifier = Modifier.width(t.space2))
+            IconButtonSlot(
+                icon = Icons.AutoMirrored.Filled.Send,
+                contentDescription = "发送",
+                onClick = {
+                    val text = input.value
+                    if (text.isNotBlank()) {
+                        scope.launch {
+                            api.sendText(otherUser, text)
+                            input.value = ""
+                            // 发送成功后重新拉取（服务端返回加密信封中的消息 id，不含完整消息体）
+                            messages.value = api.history(otherUser)
                         }
-                        Text(content)
                     }
-                }
-            }
+                },
+            )
         }
     }
 }

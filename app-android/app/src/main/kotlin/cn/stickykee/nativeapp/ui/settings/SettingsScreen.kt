@@ -1,7 +1,5 @@
 package cn.stickykee.nativeapp.ui.settings
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,36 +10,41 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
 import cn.stickykee.nativeapp.common.api.InstanceInfo
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
+import cn.stickykee.nativeapp.ui.components.Chip
+import cn.stickykee.nativeapp.ui.components.ChipTone
+import cn.stickykee.nativeapp.ui.components.EmptyState
+import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.GlassToggle
+import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.ListItemRow
+import cn.stickykee.nativeapp.ui.components.PrimaryButton
+import cn.stickykee.nativeapp.ui.components.SectionHeader
+import cn.stickykee.nativeapp.ui.components.SecondaryButton
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import android.content.Intent
+import android.provider.Settings
 
 /**
  * 设置页（S1 连接分组 + S2 自动记账开关）：
  * 账户 / 服务器 / 实例 / 实时连接 / 自动记账 / 退出登录。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     session: UserSession,
@@ -54,24 +57,21 @@ fun SettingsScreen(
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
+    val p = LocalPalette.current
+    val t = DesignTokens
     var autoEnabled by remember { mutableStateOf(FinanceAutoPrefs.isEnabled(context)) }
     var pending by remember { mutableStateOf(FinanceAutoUploader.pendingCount(context)) }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("设置") },
-                colors = TopAppBarDefaults.topAppBarColors(),
-            )
-        },
+        containerColor = p.bgBase,
+        topBar = { GlassTopBar(title = "设置") },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(t.space3),
         ) {
             Section("账户") {
                 LabeledValue("用户名", session.username)
@@ -88,34 +88,32 @@ fun SettingsScreen(
 
             Section("服务器") {
                 LabeledValue("地址", serverUrl)
-                OutlinedButton(onClick = onChangeServer, modifier = Modifier.fillMaxWidth()) {
-                    Text("修改服务器地址")
-                }
+                SecondaryButton(text = "修改服务器地址", onClick = onChangeServer, fullWidth = true)
             }
 
             Section("HA 实例") {
                 if (instances.isEmpty()) {
-                    Text("未发现实例", style = MaterialTheme.typography.bodySmall)
-                }
-                instances.forEach { ins ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            ins.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (ins.id == activeInstanceId) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
+                    EmptyState(title = "未发现实例", hint = "在服务器配置页刷新实例列表")
+                } else {
+                    instances.forEach { ins ->
+                        ListItemRow(
+                            title = ins.name,
+                            trailingContent = {
+                                if (ins.id == activeInstanceId) {
+                                    Chip(
+                                        text = "使用中",
+                                        selected = true,
+                                        tone = ChipTone.Accent,
+                                        onClick = {},
+                                    )
+                                } else {
+                                    SecondaryButton(
+                                        text = "切换",
+                                        onClick = { onSwitchInstance(ins.id) },
+                                    )
+                                }
                             },
                         )
-                        if (ins.id == activeInstanceId) {
-                            Text("使用中", style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            OutlinedButton(onClick = { onSwitchInstance(ins.id) }) { Text("切换") }
-                        }
                     }
                 }
             }
@@ -135,17 +133,15 @@ fun SettingsScreen(
             Section("自动记账") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("微信 / 支付宝支付通知入账")
-                        Text(
-                            "待上传 ${pending} 条",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ListItemRow(
+                            title = "微信 / 支付宝支付通知入账",
+                            sub = "待上传 ${pending} 条",
                         )
                     }
-                    Switch(
+                    GlassToggle(
                         checked = autoEnabled,
                         onCheckedChange = {
                             autoEnabled = it
@@ -153,14 +149,15 @@ fun SettingsScreen(
                         },
                     )
                 }
-                OutlinedButton(
+                SecondaryButton(
+                    text = "系统通知使用权设置",
                     onClick = {
                         runCatching {
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("系统通知使用权设置") }
+                    fullWidth = true,
+                )
             }
 
             Section("关于") {
@@ -168,21 +165,17 @@ fun SettingsScreen(
                 LabeledValue("包名", context.packageName)
             }
 
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = onLogout,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text("退出登录") }
+            Spacer(Modifier.height(t.space2))
+            PrimaryButton(text = "退出登录", onClick = onLogout, fullWidth = true)
         }
     }
 }
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            HorizontalDivider()
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space2)) {
+            SectionHeader(title = title)
             content()
         }
     }
@@ -190,15 +183,14 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun LabeledValue(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    ListItemRow(
+        title = label,
+        trailingContent = {
+            Text(
+                text = value,
+                style = DesignTokens.fontMD.copy(color = LocalPalette.current.textMid),
+                fontFamily = DesignTokens.moneyFont,
+            )
+        },
+    )
 }

@@ -106,6 +106,7 @@ object DesignTokens {
     val toggleH: Dp = 28.dp
     val toggleKnob: Dp = 22.dp
     val moneyFont: FontFamily = FontFamily.Monospace
+    val bubbleMaxWidth: Float = 0.8f
 }
 
 // 当前调色板（由 StickyKeeTheme 注入，组件通过 LocalPalette.current 取值）

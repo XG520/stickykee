@@ -1,30 +1,37 @@
 package cn.stickykee.nativeapp.ui.finance
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.DonutSmall
+import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material.icons.filled.NotificationAdd
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.GridTile
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
  * 财务模块入口页（生活 → 财务）。对齐 Web 端账本二级导航：
  * 明细 / 记一笔 / 报表 / 预算 / 账户 / 分类 / 周期账单 / 自动记账。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanceHomeScreen(
     canOperate: Boolean,
@@ -38,8 +45,11 @@ fun FinanceHomeScreen(
     onAuto: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+
     val entries = buildList {
-        add(Entry(Icons.Filled.ReceiptLong, "明细", onTransactions))
+        add(Entry(Icons.AutoMirrored.Filled.ReceiptLong, "明细", onTransactions))
         if (canOperate) add(Entry(Icons.Filled.AddCircle, "记一笔", onAdd))
         add(Entry(Icons.Filled.DonutSmall, "报表", onReports))
         add(Entry(Icons.Filled.Savings, "预算", onBudget))
@@ -50,13 +60,16 @@ fun FinanceHomeScreen(
     }
 
     Scaffold(
+        containerColor = p.bgBase,
         topBar = {
-            TopAppBar(
-                title = { Text("账本") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
-                    }
+            GlassTopBar(
+                title = "账本",
+                navigationContent = {
+                    IconButtonSlot(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack,
+                    )
                 },
             )
         },
@@ -64,20 +77,17 @@ fun FinanceHomeScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(t.space2),
+            horizontalArrangement = Arrangement.spacedBy(t.space2),
+            verticalArrangement = Arrangement.spacedBy(t.space2),
         ) {
             items(entries) { entry ->
-                Card(onClick = entry.onClick, modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(entry.icon, contentDescription = entry.title, modifier = Modifier.size(40.dp))
-                        Text(entry.title, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+                GridTile(
+                    icon = entry.icon,
+                    title = entry.title,
+                    onClick = entry.onClick,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
