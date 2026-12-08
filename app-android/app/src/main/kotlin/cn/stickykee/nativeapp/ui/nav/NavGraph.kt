@@ -25,6 +25,7 @@ import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
 import cn.stickykee.nativeapp.service.WsForegroundService
+import cn.stickykee.nativeapp.security.CredentialVault
 import cn.stickykee.nativeapp.ui.login.LoginScreen
 import cn.stickykee.nativeapp.ui.server.ServerConfigScreen
 import kotlinx.coroutines.launch
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 fun NavGraph(
     repo: ServerConfigRepository,
     store: EntityStateStore,
+    vault: CredentialVault,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -54,12 +56,17 @@ fun NavGraph(
         config = cfg
         session = sess
         route = when {
-            cfg.activeAddr() == null -> Dest.ServerConfig.route
+            // 登录页含实例管理（单页），空地址簿也直接进登录页
             sess == null -> Dest.Login.route
             else -> {
-                FinanceAutoPrefs.configure(context, cfg.activeAddr()!!.url, sess.token)
-                WsForegroundService.start(context)
-                Dest.Shell.route
+                val addr = cfg.activeAddr()
+                if (addr == null) {
+                    Dest.Login.route
+                } else {
+                    FinanceAutoPrefs.configure(context, addr.url, sess.token)
+                    WsForegroundService.start(context)
+                    Dest.Shell.route
+                }
             }
         }
     }
@@ -79,34 +86,37 @@ fun NavGraph(
         )
 
         Dest.Login.route -> {
-            val baseUrl = config?.activeAddr()?.url
-            if (baseUrl != null) {
-                val apiClient = remember(baseUrl) { ApiClient(baseUrl) }
-                val authApi = remember(apiClient) { AuthApi(apiClient) }
+            val apiFor: (String) -> AuthApi = { base -> AuthApi(ApiClient(base)) }
 
-                LoginScreen(
-                    authApi = authApi,
-                    onLoginSuccess = { raw ->
-                        scope.launch {
-                            // 登录响应可能不带记账权限字段，用 /auth/me 做权威校正（历史教训）
-                            val me = runCatching { authApi.me() }.getOrNull()
-                            val merged = raw.copy(
-                                isAdmin = me?.isAdmin ?: raw.isAdmin,
-                                financeView = me?.financeView ?: raw.financeView,
-                                financeOperate = me?.financeOperate ?: raw.financeOperate,
-                                avatar = me?.avatar ?: raw.avatar,
-                                avatarEntities = me?.avatarEntities ?: raw.avatarEntities,
-                            )
-                            repo.saveSession(merged)
-                            apiClient.configureAuth(merged.token)
-                            FinanceAutoPrefs.configure(context, baseUrl, merged.token)
-                            WsForegroundService.start(context)
-                            session = merged
-                            route = Dest.Shell.route
-                        }
-                    },
-                )
-            }
+            LoginScreen(
+                repo = repo,
+                vault = vault,
+                apiFor = apiFor,
+                onLoginSuccess = { raw, baseUrl ->
+                    scope.launch {
+                        // AuthApi 的 ApiClient 是私有的，token 必须在构造前配好
+                        val client = ApiClient(baseUrl)
+                        client.configureAuth(raw.token)
+                        val api = AuthApi(client)
+                        // 登录响应可能不带记账权限字段，用 /auth/me 做权威校正（历史教训）
+                        val me = runCatching { api.me() }.getOrNull()
+                        val merged = raw.copy(
+                            isAdmin = me?.isAdmin ?: raw.isAdmin,
+                            financeView = me?.financeView ?: raw.financeView,
+                            financeOperate = me?.financeOperate ?: raw.financeOperate,
+                            avatar = me?.avatar ?: raw.avatar,
+                            avatarEntities = me?.avatarEntities ?: raw.avatarEntities,
+                        )
+                        repo.saveSession(merged)
+                        // 登录页内可能已切换/新增实例，刷新地址簿
+                        config = repo.loadConfig()
+                        FinanceAutoPrefs.configure(context, baseUrl, merged.token)
+                        WsForegroundService.start(context)
+                        session = merged
+                        route = Dest.Shell.route
+                    }
+                },
+            )
         }
 
         Dest.Shell.route -> {

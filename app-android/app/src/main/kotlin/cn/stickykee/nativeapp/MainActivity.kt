@@ -13,6 +13,7 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.service.GpsTracker
+import cn.stickykee.nativeapp.security.CredentialVault
 import cn.stickykee.nativeapp.ui.nav.NavGraph
 import cn.stickykee.nativeapp.ui.theme.StickyKeeTheme
 
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
         val kvStore = KeyValueStore(applicationContext)
         val repo = ServerConfigRepository(kvStore)
         val store = EntityStateStore()
+        val vault = CredentialVault(kvStore)
 
         // 高德隐私合规：必须在任何地图对象创建前完成（应用级一次性）
         com.amap.api.maps.MapsInitializer.updatePrivacyShow(applicationContext, true, true)
@@ -51,7 +53,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             StickyKeeTheme {
-                NavGraph(repo = repo, store = store)
+                NavGraph(repo = repo, store = store, vault = vault)
             }
         }
     }

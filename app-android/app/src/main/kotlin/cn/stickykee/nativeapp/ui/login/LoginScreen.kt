@@ -1,6 +1,19 @@
 package cn.stickykee.nativeapp.ui.login
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,13 +21,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,108 +50,907 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import cn.stickykee.nativeapp.common.api.ApiException
 import cn.stickykee.nativeapp.common.api.AuthApi
+import cn.stickykee.nativeapp.common.model.Addr
+import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
-import cn.stickykee.nativeapp.ui.components.GlassCard
-import cn.stickykee.nativeapp.ui.components.GlassField
+import cn.stickykee.nativeapp.common.model.activeAddr
+import cn.stickykee.nativeapp.common.model.rootUrl
+import cn.stickykee.nativeapp.common.server.ServerConfigRepository
+import cn.stickykee.nativeapp.security.CredentialVault
+import cn.stickykee.nativeapp.ui.components.EmptyState
+import cn.stickykee.nativeapp.ui.components.GlassConfirm
+import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
-import cn.stickykee.nativeapp.ui.components.SectionHeader
+import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * 登录页：用户名 + 密码登录。
- * 事件回调中 suspend 调用用 rememberCoroutineScope + launch 封装（Compose 硬性规则）。
- */
 @Composable
 fun LoginScreen(
-    onLoginSuccess: (UserSession) -> Unit,
-    authApi: AuthApi,
+    repo: ServerConfigRepository,
+    vault: CredentialVault,
+    apiFor: (String) -> AuthApi,
+    onLoginSuccess: (UserSession, String) -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    Scaffold(containerColor = p.bgBase) { padding ->
+    var config by remember { mutableStateOf<ServerConfig?>(null) }
+    var activeId by remember { mutableStateOf<String?>(null) }
+    var urlInput by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var rememberMe by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
+    var editingAddrId by remember { mutableStateOf<String?>(null) }
+    var editName by remember { mutableStateOf("") }
+    var editUrl by remember { mutableStateOf("") }
+    var editType by remember { mutableStateOf(0) }
+    var invalidUrl by remember { mutableStateOf(false) }
+    var invalidUser by remember { mutableStateOf(false) }
+    var invalidPass by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val cfg = repo.loadConfig()
+        config = cfg
+        val act = cfg.activeAddr()
+        activeId = act?.id
+        if (act != null) {
+            urlInput = act.url
+            if (vault.rememberEnabled()) {
+                val cred = vault.get(act.id)
+                if (cred != null) {
+                    username = cred.username
+                    password = cred.password
+                }
+            }
+        }
+        rememberMe = vault.rememberEnabled()
+    }
+
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            delay(2200L)
+            toast = null
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(
+                    colors = listOf(p.washTop, p.washBottom),
+                    start = Offset.Zero,
+                    end = Offset.Infinite,
+                ))
+        )
+
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = t.space3),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = t.space4, vertical = t.space4)
         ) {
-            Text(text = "Sticky Kee 登录", style = t.fontXL.copy(color = p.textHi))
-
-            GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = t.space4) {
-                SectionHeader(title = "账号")
-                Spacer(modifier = Modifier.height(t.space2))
-                GlassField(
-                    value = username,
-                    onValueChange = { username = it },
-                    placeholder = "用户名",
-                    modifier = Modifier.fillMaxWidth(),
+            Rise(index = 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(t.strokeWidth)
+                        .background(Brush.horizontalGradient(listOf(p.accent, p.accentSoft, Color.Transparent)))
                 )
-                Spacer(modifier = Modifier.height(t.space2))
-                GlassField(
-                    value = password,
-                    onValueChange = { password = it },
-                    placeholder = "密码",
-                    modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                )
-                Spacer(modifier = Modifier.height(t.space2))
+            }
 
-                if (error != null) {
-                    // 状态双线索：图标 + 文字
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(t.space1),
+            Spacer(modifier = Modifier.height(t.space4))
+
+            Rise(index = 1) {
+                Text(text = "登录", style = t.fontXL.copy(color = p.textHi))
+            }
+
+            Spacer(modifier = Modifier.height(t.space2))
+
+            Rise(index = 2) {
+                Text(
+                    text = "选择要连接的实例，然后输入 Home Assistant 账号。",
+                    style = t.fontMD.copy(color = p.textMid),
+                    softWrap = true
+                )
+            }
+
+            Spacer(modifier = Modifier.height(t.space4))
+
+            Rise(index = 3) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(t.space1)
+                            .background(p.accent, RoundedCornerShape(t.radiusPill))
+                    )
+                    Spacer(modifier = Modifier.width(t.space2))
+                    Text(
+                        text = "服务器实例",
+                        style = t.fontSM.copy(color = p.textHi),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "管理",
+                        style = t.fontSM.copy(color = p.textMid),
+                        modifier = Modifier
+                            .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }) {
+                                sheetOpen = true
+                            }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(t.space3))
+
+            Rise(index = 4) {
+                val cfg = config
+                if (cfg == null || cfg.addresses.isEmpty()) {
+                    EmptyState(
+                        title = "还没有实例",
+                        hint = "添加一个 Home Assistant 地址后登录",
+                        actionLabel = "添加服务器实例",
+                        onAction = {
+                            editingAddrId = null
+                            editName = ""
+                            editUrl = ""
+                            editType = 0
+                            sheetOpen = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
+                        cfg.addresses.forEach { addr ->
+                            val selected = addr.id == activeId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(t.rowHeight)
+                                    .padding(horizontal = t.space2)
+                                    .then(
+                                        if (selected) {
+                                            Modifier
+                                                .shadow(t.accentElevation, RoundedCornerShape(t.radiusChip))
+                                                .border(BorderStroke(t.strokeWidth, p.accent), RoundedCornerShape(t.radiusChip))
+                                                .background(p.accentSoft, RoundedCornerShape(t.radiusChip))
+                                        } else {
+                                            Modifier
+                                                .border(BorderStroke(t.strokeWidth, p.hairline), RoundedCornerShape(t.radiusChip))
+                                                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
+                                        }
+                                    )
+                                    .clickable(role = Role.RadioButton, interactionSource = remember { MutableInteractionSource() }) {
+                                        activeId = addr.id
+                                        urlInput = addr.url
+                                        invalidUrl = false
+                                        scope.launch {
+                                            val newCfg = config?.copy(activeId = addr.id) ?: return@launch
+                                            repo.saveConfig(newCfg)
+                                            config = newCfg
+                                            if (rememberMe) {
+                                                val cred = vault.get(addr.id)
+                                                if (cred != null) {
+                                                    username = cred.username
+                                                    password = cred.password
+                                                } else {
+                                                    username = ""
+                                                    password = ""
+                                                }
+                                            } else {
+                                                username = ""
+                                                password = ""
+                                            }
+                                        }
+                                    },
+                                horizontalArrangement = Arrangement.spacedBy(t.space2),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(t.glyphSize)
+                                        .background(if (selected) p.bgGlass2 else p.hairline, RoundedCornerShape(t.radiusChip)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (addr.type == "lan") Icons.Outlined.Home else Icons.Outlined.Business,
+                                        contentDescription = null,
+                                        tint = if (selected) p.accent else p.textMid,
+                                        modifier = Modifier.size(t.iconSize)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = addr.name,
+                                        style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi)
+                                    )
+                                    Text(
+                                        text = "${if (addr.type == "lan") "本地网络" else "远程访问"} · 已保存",
+                                        style = t.fontXS.copy(color = p.textLow, fontFamily = t.moneyFont)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(t.space4)
+                                        .border(
+                                            BorderStroke(t.strokeWidth, if (selected) p.accent else p.hairlineHi),
+                                            RoundedCornerShape(t.radiusPill)
+                                        )
+                                        .then(if (selected) Modifier.background(p.accent, RoundedCornerShape(t.radiusPill)) else Modifier),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = p.onAccent,
+                                            modifier = Modifier.size(t.space2)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(t.space3))
+
+            Rise(index = 5) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(t.minTouch)
+                        .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }) {
+                            editingAddrId = null
+                            editName = ""
+                            editUrl = ""
+                            editType = 0
+                            sheetOpen = true
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(t.space2),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(t.space4)
+                            .border(BorderStroke(t.strokeWidth, p.hairlineHi), RoundedCornerShape(t.radiusChip)),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = "错误",
-                            tint = p.err,
-                            modifier = Modifier.size(t.iconSize),
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = p.textMid,
+                            modifier = Modifier.size(t.space2)
                         )
-                        Text(text = error!!, style = t.fontSM.copy(color = p.err))
                     }
-                    Spacer(modifier = Modifier.height(t.space2))
+                    Text(text = "添加服务器实例", style = t.fontSM.copy(color = p.textMid))
                 }
+            }
 
-                PrimaryButton(
-                    text = "登录",
+            Spacer(modifier = Modifier.height(t.space4))
+
+            Rise(index = 6) {
+                FieldBlock(
+                    label = "服务器地址",
+                    value = urlInput,
+                    onValueChange = { v ->
+                        urlInput = v
+                        invalidUrl = false
+                    },
+                    placeholder = "",
+                    leadingIcon = Icons.Outlined.Public,
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Next,
+                    useMonospace = true,
+                    invalid = invalidUrl,
+                    invalidMessage = "请输入有效的服务器地址"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(t.space3))
+
+            Rise(index = 7) {
+                FieldBlock(
+                    label = "用户名",
+                    value = username,
+                    onValueChange = { v ->
+                        username = v
+                        invalidUser = false
+                    },
+                    placeholder = "输入 Home Assistant 用户名",
+                    leadingIcon = null,
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next,
+                    useMonospace = false,
+                    invalid = invalidUser,
+                    invalidMessage = "请输入用户名"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(t.space3))
+
+            Rise(index = 8) {
+                PasswordFieldBlock(
+                    value = password,
+                    onValueChange = { v ->
+                        password = v
+                        invalidPass = false
+                    },
+                    showPassword = showPassword,
+                    onToggleShow = { showPassword = !showPassword },
+                    invalid = invalidPass,
+                    invalidMessage = "请输入密码"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(t.space3))
+
+            Rise(index = 9) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(t.buttonHeight)
+                        .clickable(role = Role.Checkbox, interactionSource = remember { MutableInteractionSource() }) {
+                            val next = !rememberMe
+                            rememberMe = next
+                            scope.launch {
+                                vault.setRemember(next)
+                                if (next) {
+                                    if (username.isNotBlank() && password.isNotBlank() && activeId != null) {
+                                        vault.put(activeId!!, username, password)
+                                    }
+                                    toast = "已记住密码"
+                                } else {
+                                    if (activeId != null) {
+                                        vault.remove(activeId!!)
+                                    }
+                                    toast = "已清除保存的密码"
+                                }
+                            }
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(t.space3),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(t.space4)
+                            .border(
+                                BorderStroke(t.strokeWidth, if (rememberMe) p.accent else p.hairlineHi),
+                                RoundedCornerShape(t.radiusChip)
+                            )
+                            .then(if (rememberMe) Modifier.background(p.accent, RoundedCornerShape(t.radiusChip)) else Modifier),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (rememberMe) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = p.onAccent,
+                                modifier = Modifier.size(t.space2)
+                            )
+                        }
+                    }
+                    Text(text = "记住密码", style = t.fontMD.copy(color = p.textHi))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(t.space4))
+
+            Rise(index = 10) {
+                LoginButton(
+                    loading = loading,
+                    done = done,
+                    enabled = !loading && urlInput.isNotBlank() && username.isNotBlank() && password.isNotBlank(),
                     onClick = {
-                        if (loading) return@PrimaryButton
+                        if (username.isBlank() || password.isBlank()) {
+                            if (username.isBlank()) invalidUser = true
+                            if (password.isBlank()) invalidPass = true
+                            toast = "请输入用户名和密码"
+                            return@LoginButton
+                        }
                         loading = true
-                        error = null
+                        done = false
                         scope.launch {
                             try {
-                                val session = authApi.login(username.trim(), password)
-                                onLoginSuccess(session)
+                                val root = urlInput.trim().rootUrl()
+                                val session = apiFor(root).login(username.trim(), password)
+                                done = true
+                                val name = config?.addresses?.firstOrNull { it.id == activeId }?.name ?: root
+                                toast = "已连接到「$name」"
+                                onLoginSuccess(session, root)
                             } catch (e: ApiException) {
-                                error = e.message ?: "登录失败"
+                                toast = e.message ?: "登录失败"
                             } catch (e: Exception) {
-                                error = "网络错误: ${e.message}"
+                                toast = e.message ?: "登录失败"
                             } finally {
                                 loading = false
                             }
                         }
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(t.space4))
+
+            Rise(index = 11) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(t.space2),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = p.textLow,
+                        modifier = Modifier.size(t.space2)
+                    )
+                    Text(text = "账号信息仅用于连接当前实例", style = t.fontXS.copy(color = p.textLow))
+                }
+            }
+        }
+
+        if (toast != null) {
+            Toast(text = toast!!, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+
+        if (sheetOpen) {
+            GlassSheet(title = "服务器实例", onDismissRequest = { sheetOpen = false }) {
+                Column(modifier = Modifier.padding(t.space3)) {
+                    FieldBlock(
+                        label = "名称",
+                        value = editName,
+                        onValueChange = { editName = it },
+                        placeholder = "例如：家庭主节点",
+                        leadingIcon = null,
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Next,
+                        useMonospace = false,
+                        invalid = false,
+                        invalidMessage = ""
+                    )
+                    Spacer(modifier = Modifier.height(t.space3))
+                    FieldBlock(
+                        label = "地址",
+                        value = editUrl,
+                        onValueChange = { editUrl = it },
+                        placeholder = "http://192.168.1.100:8123",
+                        leadingIcon = Icons.Outlined.Public,
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                        useMonospace = true,
+                        invalid = false,
+                        invalidMessage = ""
+                    )
+                    Spacer(modifier = Modifier.height(t.space3))
+                    SegmentedControl(
+                        options = listOf("本地网络", "远程访问"),
+                        selectedIndex = editType,
+                        onSelect = { editType = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(t.space3))
+                    PrimaryButton(
+                        text = "保存实例",
+                        onClick = {
+                            if (editName.isBlank() || editUrl.isBlank()) {
+                                toast = "请输入实例名称和地址"
+                                return@PrimaryButton
+                            }
+                            scope.launch {
+                                val cur = config ?: return@launch
+                                val id = editingAddrId ?: newId()
+                                val typeStr = if (editType == 0) "lan" else "wan"
+                                val existing = cur.addresses.firstOrNull { it.id == id }
+                                val newAddr = Addr(
+                                    id = id,
+                                    name = editName.trim(),
+                                    url = editUrl.trim(),
+                                    type = typeStr
+                                )
+                                val newAddresses = if (existing != null) {
+                                    cur.addresses.map { if (it.id == id) newAddr else it }
+                                } else {
+                                    cur.addresses + newAddr
+                                }
+                                val newActive = if (cur.activeId == null) id else cur.activeId
+                                val newCfg = cur.copy(addresses = newAddresses, activeId = newActive)
+                                repo.saveConfig(newCfg)
+                                config = newCfg
+                                if (newActive == id) {
+                                    activeId = id
+                                    urlInput = newAddr.url
+                                }
+                                sheetOpen = false
+                                toast = "实例已保存"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = true,
+                        loading = false,
+                        fullWidth = true
+                    )
+
+                    Spacer(modifier = Modifier.height(t.space4))
+
+                    val cfg = config
+                    if (cfg != null && cfg.addresses.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(t.space2)) {
+                            cfg.addresses.forEach { addr ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(t.rowHeight)
+                                        .padding(horizontal = t.space2)
+                                        .border(BorderStroke(t.strokeWidth, p.hairline), RoundedCornerShape(t.radiusChip))
+                                        .background(p.bgGlass1, RoundedCornerShape(t.radiusChip)),
+                                    horizontalArrangement = Arrangement.spacedBy(t.space2),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(text = addr.name, style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi))
+                                        Text(
+                                            text = "${if (addr.type == "lan") "本地网络" else "远程访问"} · ${addr.url}",
+                                            style = t.fontXS.copy(color = p.textLow, fontFamily = t.moneyFont)
+                                        )
+                                    }
+                                    IconButtonSlot(
+                                        icon = Icons.Filled.Delete,
+                                        contentDescription = "删除实例",
+                                        onClick = { confirmDeleteId = addr.id },
+                                        modifier = Modifier.size(t.minTouch)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (confirmDeleteId != null) {
+            val delId = confirmDeleteId!!
+            val delName = config?.addresses?.firstOrNull { it.id == delId }?.name ?: ""
+            GlassConfirm(
+                title = "删除实例",
+                text = "删除「$delName」及其已保存的凭据？",
+                confirmText = "删除",
+                dismissText = "取消",
+                onConfirm = {
+                    scope.launch {
+                        val cur = config ?: return@launch
+                        val remaining = cur.addresses.filter { it.id != delId }
+                        val newActive = if (cur.activeId == delId) remaining.firstOrNull()?.id else cur.activeId
+                        val newCfg = cur.copy(addresses = remaining, activeId = newActive)
+                        repo.saveConfig(newCfg)
+                        vault.remove(delId)
+                        config = newCfg
+                        if (newActive != null) {
+                            activeId = newActive
+                            val actAddr = newCfg.addresses.firstOrNull { it.id == newActive }
+                            if (actAddr != null) {
+                                urlInput = actAddr.url
+                            }
+                        } else {
+                            activeId = null
+                            urlInput = ""
+                        }
+                        confirmDeleteId = null
+                        toast = "实例已删除"
+                    }
+                },
+                onDismiss = { confirmDeleteId = null }
+            )
+        }
+    }
+}
+
+/** 新实例 id：本地生成（不依赖服务端）。 */
+private fun newId(): String = "a" + System.currentTimeMillis().toString(36)
+
+@Composable
+private fun FieldBlock(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    leadingIcon: ImageVector?,
+    keyboardType: KeyboardType,
+    imeAction: ImeAction,
+    useMonospace: Boolean,
+    invalid: Boolean,
+    invalidMessage: String
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    var focused by remember { mutableStateOf(false) }
+
+    Column {
+        Text(text = label, style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi))
+        Spacer(modifier = Modifier.height(t.space2))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(t.buttonHeight)
+                .padding(horizontal = t.space3)
+                .border(
+                    BorderStroke(t.strokeWidth, when {
+                        invalid -> p.err
+                        focused -> p.accent
+                        else -> p.hairline
+                    }),
+                    RoundedCornerShape(t.radiusChip)
+                )
+                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip)),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = p.textLow,
+                    modifier = Modifier.size(t.iconSize)
+                )
+                Spacer(modifier = Modifier.width(t.space2))
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                textStyle = t.fontMD.copy(
+                    color = p.textHi,
+                    fontFamily = if (useMonospace) t.moneyFont else null
+                ),
+                cursorBrush = SolidColor(p.accent),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        inner()
+                        if (value.isEmpty() && placeholder.isNotEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = t.fontMD.copy(color = p.textLow),
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focused = it.isFocused }
+            )
+        }
+        if (invalid && invalidMessage.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(t.space1))
+            Text(text = invalidMessage, style = t.fontXS.copy(color = p.err))
+        }
+    }
+}
+
+@Composable
+private fun PasswordFieldBlock(
+    value: String,
+    onValueChange: (String) -> Unit,
+    showPassword: Boolean,
+    onToggleShow: () -> Unit,
+    invalid: Boolean,
+    invalidMessage: String
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    var focused by remember { mutableStateOf(false) }
+
+    Column {
+        Text(text = "密码", style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi))
+        Spacer(modifier = Modifier.height(t.space2))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(t.buttonHeight)
+                .padding(horizontal = t.space3)
+                .border(
+                    BorderStroke(t.strokeWidth, when {
+                        invalid -> p.err
+                        focused -> p.accent
+                        else -> p.hairline
+                    }),
+                    RoundedCornerShape(t.radiusChip)
+                )
+                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip)),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                textStyle = t.fontMD.copy(color = p.textHi),
+                cursorBrush = SolidColor(p.accent),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        inner()
+                        if (value.isEmpty()) {
+                            Text(text = "输入密码", style = t.fontMD.copy(color = p.textLow))
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focused = it.isFocused }
+            )
+            Box(
+                modifier = Modifier
+                    .size(t.minTouch)
+                    .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }) {
+                        onToggleShow()
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !loading && username.isNotBlank() && password.isNotBlank(),
-                    loading = loading,
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = if (showPassword) "隐藏密码" else "显示密码",
+                    tint = p.textMid,
+                    modifier = Modifier.size(t.iconSize)
                 )
             }
         }
+        if (invalid && invalidMessage.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(t.space1))
+            Text(text = invalidMessage, style = t.fontXS.copy(color = p.err))
+        }
+    }
+}
+
+@Composable
+private fun LoginButton(
+    loading: Boolean,
+    done: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val infiniteTransition = rememberInfiniteTransition(label = "spinner")
+    val angle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "angle"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(t.buttonHeight)
+            .scale(if (pressed) 0.99f else 1f)
+            .shadow(t.accentElevation, RoundedCornerShape(t.radiusChip))
+            .background(if (done) p.ok else p.accent, RoundedCornerShape(t.radiusChip))
+            .clickable(
+                role = Role.Button,
+                indication = null,
+                interactionSource = interactionSource,
+                enabled = enabled
+            ) {
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(t.space2),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (loading) {
+                Box(
+                    modifier = Modifier
+                        .size(t.spinnerSize)
+                        .drawBehind {
+                            drawArc(
+                                color = p.onAccent,
+                                startAngle = angle,
+                                sweepAngle = 240f,
+                                useCenter = false,
+                                style = Stroke(width = t.strokeWidth.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
+                )
+            }
+            Text(
+                text = when {
+                    done -> "已连接"
+                    loading -> "连接中…"
+                    else -> "登录"
+                },
+                style = t.fontLG.copy(fontWeight = FontWeight.Bold, color = p.onAccent)
+            )
+        }
+    }
+}
+
+@Composable
+private fun Toast(text: String, modifier: Modifier) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val alpha by animateFloatAsState(targetValue = if (shown) 1f else 0f, animationSpec = tween(180), label = "toastAlpha")
+    val offsetY by animateFloatAsState(targetValue = if (shown) 0f else 14f, animationSpec = tween(180), label = "toastY")
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                this.alpha = alpha
+                translationY = offsetY
+            }
+            .fillMaxWidth()
+            .padding(horizontal = t.space4),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = t.space2, horizontal = t.space3)
+                .border(BorderStroke(t.strokeWidth, p.hairlineHi), RoundedCornerShape(t.radiusChip))
+                .background(p.bgGlass2, RoundedCornerShape(t.radiusChip)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = text, style = t.fontSM.copy(color = p.textHi))
+        }
+    }
+}
+
+@Composable
+private fun Rise(index: Int, content: @Composable () -> Unit) {
+    val t = DesignTokens
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(index * 40L)
+        visible = true
+    }
+    val alpha by animateFloatAsState(targetValue = if (visible) 1f else 0f, animationSpec = tween(300), label = "riseAlpha")
+    val offsetY by animateFloatAsState(targetValue = if (visible) 0f else 14f, animationSpec = tween(300), label = "riseY")
+
+    Box(
+        modifier = Modifier.graphicsLayer {
+            this.alpha = alpha
+            translationY = offsetY
+        }
+    ) {
+        content()
     }
 }
