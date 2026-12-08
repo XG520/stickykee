@@ -1,40 +1,51 @@
 package cn.stickykee.nativeapp.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
-// 深色主题：对齐现有 Web 端默认主题（--c-primary: 245 166 35 ≈ #F5A623）
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFF5A623),
-    onPrimary = Color(0xFF0E0F12),
-    background = Color(0xFF0E0F12),
-    surface = Color(0xFF1E1F22),
-    onBackground = Color(0xFFF2F0EB),
-    onSurface = Color(0xFFE8E5DD),
-    error = Color(0xFFE85D4C),
+// 语义色上的文字（状态色块/描边内部使用），不进入调色板
+private val statusOn = Color(0xFFFFFFFF)
+
+// 把 DesignTokens 调色板映射到 Material3 colorScheme（组件仍统一从 LocalPalette 取色，
+// 这里只是为了让 MaterialTheme 内部的组件（ripple、ripple 颜色、文本默认色）与 token 一致）
+private fun schemeOf(p: Palette): ColorScheme = ColorScheme(
+    primary = p.accent,
+    onPrimary = p.onAccent,
+    primaryContainer = p.accentSoft,
+    onPrimaryContainer = p.textHi,
+    secondary = p.accentSoft,
+    onSecondary = p.textHi,
+    secondaryContainer = p.bgGlass2,
+    onSecondaryContainer = p.textMid,
+    tertiary = p.info,
+    onTertiary = statusOn,
+    background = p.bgBase,
+    onBackground = p.textHi,
+    surface = p.bgGlass1,
+    onSurface = p.textMid,
+    surfaceVariant = p.bgGlass2,
+    onSurfaceVariant = p.textLow,
+    error = p.err,
+    onError = statusOn,
+    outline = p.hairline,
+    outlineVariant = p.hairlineHi,
 )
 
-// 浅色主题（预留，S1 默认深色）
-private val LightColors = lightColorScheme(
-    primary = Color(0xFFF5A623),
-    onPrimary = Color(0xFF0E0F12),
-)
-
-/**
- * 应用主题入口。S1 默认深色，未来接 Web 端 9 套预设主题时在此扩展。
- */
 @Composable
 fun StickyKeeTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit,
+    content: @Composable () -> Unit
 ) {
-    val colors = if (darkTheme) DarkColors else LightColors
-    MaterialTheme(
-        colorScheme = colors,
-        content = content,
-    )
+    // 不用 DynamicColors：跨端（Web 端主题）颜色必须稳定
+    val palette = if (darkTheme) DesignTokens.dark else DesignTokens.light
+
+    MaterialTheme(colorScheme = schemeOf(palette)) {
+        CompositionLocalProvider(LocalPalette provides palette) {
+            content()
+        }
+    }
 }

@@ -1,0 +1,106 @@
+package cn.stickykee.nativeapp.ui.theme
+
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+// 调色板：视觉颜色的唯一来源（明暗两套字段完全对齐）
+data class Palette(
+    val bgBase: Color,
+    val bgGlass1: Color,
+    val bgGlass2: Color,
+    val hairline: Color,
+    val hairlineHi: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val onAccent: Color,
+    val textHi: Color,
+    val textMid: Color,
+    val textLow: Color,
+    val ok: Color,
+    val warn: Color,
+    val err: Color,
+    val info: Color,
+)
+
+object DesignTokens {
+
+    val dark = Palette(
+        bgBase = Color(0xFF0B0C0F),
+        bgGlass1 = Color(0xB314161A),
+        bgGlass2 = Color(0xFF1B1E23),
+        hairline = Color(0xFF2A2E35),
+        hairlineHi = Color(0xFF3B4149),
+        accent = Color(0xFFF5A623),
+        accentSoft = Color(0x33F5A623),
+        onAccent = Color(0xFF0B0C0F),
+        textHi = Color(0xFFF2F0EB),
+        textMid = Color(0xFFA9AEB6),
+        textLow = Color(0xFF6C727B),
+        ok = Color(0xFF4FB477),
+        warn = Color(0xFFE6B33E),
+        err = Color(0xFFE85D4C),
+        info = Color(0xFF5B8DEF),
+    )
+
+    val light = Palette(
+        bgBase = Color(0xFFF6F5F2),
+        bgGlass1 = Color(0xD9FFFFFF),
+        bgGlass2 = Color(0xFFFFFFFF),
+        hairline = Color(0xFFE2E0DA),
+        hairlineHi = Color(0xFFC8C5BD),
+        accent = Color(0xFFE0911A),
+        accentSoft = Color(0x33E0911A),
+        onAccent = Color(0xFFFFFFFF),
+        textHi = Color(0xFF14161A),
+        textMid = Color(0xFF5A5F66),
+        textLow = Color(0xFF8B9098),
+        ok = Color(0xFF4FB477),
+        warn = Color(0xFFE6B33E),
+        err = Color(0xFFE85D4C),
+        info = Color(0xFF5B8DEF),
+    )
+
+    // 圆角（4 档，禁止其它值）
+    val radiusCard: Dp = 20.dp
+    val radiusSheet: Dp = 28.dp
+    val radiusChip: Dp = 14.dp
+    val radiusPill: Dp = 999.dp
+
+    // 间距（8pt 基准，6 档）
+    val space0: Dp = 4.dp
+    val space1: Dp = 8.dp
+    val space2: Dp = 12.dp
+    val space3: Dp = 16.dp
+    val space4: Dp = 20.dp
+    val space5: Dp = 24.dp
+
+    // 字号（5 档）
+    val fontXL = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    val fontLG = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    val fontMD = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal)
+    val fontSM = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp)
+    val fontXS = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp)
+
+    // 材质与尺寸
+    val cardElevation: Dp = 6.dp
+    val accentElevation: Dp = 3.dp
+    val strokeWidth: Dp = 1.dp
+    val hairlineHighlight: Dp = 1.dp
+    val progressThickness: Dp = 6.dp
+    val leadingSlotSize: Dp = 24.dp
+    val trailingSlotSize: Dp = 24.dp
+    val minTouch: Dp = 44.dp
+    val buttonHeight: Dp = 48.dp
+    val rowHeight: Dp = 56.dp
+    val iconSize: Dp = 22.dp
+    val spinnerSize: Dp = 20.dp
+    val glyphSize: Dp = 40.dp
+}
+
+// 当前调色板（由 StickyKeeTheme 注入，组件通过 LocalPalette.current 取值）
+val LocalPalette = compositionLocalOf<Palette> { DesignTokens.dark }
