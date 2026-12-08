@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +46,9 @@ import cn.stickykee.nativeapp.ui.components.ListItemRow
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
+import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.ACCENTS
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeState
 import kotlinx.coroutines.launch
@@ -62,6 +66,7 @@ fun SettingsScreen(
     instances: List<InstanceInfo>,
     activeInstanceId: Long?,
     wsStatus: WsStatus,
+    theme: ThemeState,
     onSwitchInstance: (Long) -> Unit,
     onChangeServer: () -> Unit,
     onLogout: () -> Unit,
@@ -69,11 +74,12 @@ fun SettingsScreen(
     val context = LocalContext.current
     val p = LocalPalette.current
     val t = DesignTokens
+    val scope = rememberCoroutineScope()
     var autoEnabled by remember { mutableStateOf(FinanceAutoPrefs.isEnabled(context)) }
     var pending by remember { mutableStateOf(FinanceAutoUploader.pendingCount(context)) }
 
     Scaffold(
-        containerColor = p.bgBase,
+        containerColor = Color.Transparent,
         topBar = { GlassTopBar(title = "设置") },
     ) { padding ->
         Column(
@@ -94,6 +100,44 @@ fun SettingsScreen(
                         else -> "无"
                     },
                 )
+            }
+
+            Section("外观主题") {
+                SegmentedControl(
+                    options = listOf("浅色", "深色", "跟随系统"),
+                    selectedIndex = when (theme.config.mode) {
+                        "dark" -> 1
+                        "system" -> 2
+                        else -> 0
+                    },
+                    onSelect = { i ->
+                        val mode = listOf("light", "dark", "system")[i]
+                        if (mode != theme.config.mode) {
+                            scope.launch { theme.save(theme.config.copy(mode = mode)) }
+                        }
+                    },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                    ACCENTS.forEach { option ->
+                        val swatch = if (theme.config.mode == "dark") option.dark else option.light
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(swatch)
+                                .border(
+                                    t.strokeWidth,
+                                    if (theme.config.accent == option.key) p.textHi else p.hairline,
+                                    CircleShape,
+                                )
+                                .clickable {
+                                    if (option.key != theme.config.accent) {
+                                        scope.launch { theme.save(theme.config.copy(accent = option.key)) }
+                                    }
+                                },
+                        )
+                    }
+                }
             }
 
             Section("服务器") {

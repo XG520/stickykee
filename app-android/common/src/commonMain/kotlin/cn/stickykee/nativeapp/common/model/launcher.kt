@@ -1,0 +1,29 @@
+package cn.stickykee.nativeapp.common.model
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 桌面元素：设备图标（icon）或小组件（widget，引用卡片定义）。
+ * 图标占 1 格；小组件按 w × h 占格（4 列网格内）。
+ */
+@Serializable
+data class LauncherItem(
+    val kind: String = "icon",                 // icon / widget
+    val entityId: String = "",
+    val cardId: String = "",
+    val w: Int = 1,
+    val h: Int = 1,
+)
+
+@Serializable
+data class LauncherPage(val id: String, val name: String, val items: List<LauncherItem>)
+
+@Serializable
+data class LauncherLayout(val version: Int = 1, val pages: List<LauncherPage> = emptyList())
+
+/** 元素唯一键（图标用实体 id，小组件用卡片 id）。 */
+fun itemKey(item: LauncherItem): String = item.entityId.ifBlank { item.cardId }
+
+/** 夹紧占格：4 列网格内 w ≤ 4，h 1–4。 */
+fun normalizeLauncherItem(item: LauncherItem, columns: Int = 4): LauncherItem =
+    item.copy(w = item.w.coerceIn(1, columns), h = item.h.coerceIn(1, 4))

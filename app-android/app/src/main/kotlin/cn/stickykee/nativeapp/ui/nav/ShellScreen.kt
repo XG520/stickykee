@@ -33,6 +33,7 @@ import cn.stickykee.nativeapp.common.api.ApiException
 import cn.stickykee.nativeapp.common.api.CardApi
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.FinanceApi
+import cn.stickykee.nativeapp.common.api.LauncherApi
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.api.InstanceApi
 import cn.stickykee.nativeapp.common.api.InstanceInfo
@@ -41,7 +42,6 @@ import cn.stickykee.nativeapp.common.api.RecurringApi
 import cn.stickykee.nativeapp.common.api.SceneApi
 import cn.stickykee.nativeapp.common.api.TrackApi
 import cn.stickykee.nativeapp.common.model.CardLayout
-import cn.stickykee.nativeapp.common.model.CardPage
 import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
@@ -52,6 +52,7 @@ import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
+import cn.stickykee.nativeapp.ui.card.CardLayoutStore
 import cn.stickykee.nativeapp.ui.cardeditor.CardEditorScreen
 import cn.stickykee.nativeapp.ui.finance.AccountsScreen
 import cn.stickykee.nativeapp.ui.finance.AddTransactionScreen
@@ -62,7 +63,8 @@ import cn.stickykee.nativeapp.ui.finance.FinanceHomeScreen
 import cn.stickykee.nativeapp.ui.finance.RecurringScreen
 import cn.stickykee.nativeapp.ui.finance.ReportsScreen
 import cn.stickykee.nativeapp.ui.finance.TransactionsScreen
-import cn.stickykee.nativeapp.ui.home.HomeScreen
+import cn.stickykee.nativeapp.ui.launcher.LauncherLayoutStore
+import cn.stickykee.nativeapp.ui.launcher.LauncherScreen
 import cn.stickykee.nativeapp.ui.im.ChatScreen
 import cn.stickykee.nativeapp.ui.im.ConversationsScreen
 import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
@@ -138,9 +140,12 @@ fun ShellScreen(
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
     }
 
+    // 桌面布局同样按设备隔离，走通用 /prefs
+    val launcherApi = remember(apiClient, deviceId) { LauncherApi(apiClient, deviceId) }
     // 原生卡片布局（按设备隔离，走通用 /prefs）
     val cardApi = remember(apiClient, deviceId) { CardApi(apiClient, deviceId) }
-    var homeLayout by remember { mutableStateOf<CardLayout?>(null) }
+    val cardLayout = remember(cardApi) { CardLayoutStore(cardApi) }
+    val launcherLayout = remember(launcherApi) { LauncherLayoutStore(launcherApi) }
 
     // ---- 语音通话：装配 CallApi + 绑定 CallManager 生命周期 ----
     val callApi = remember(apiClient) { CallApi(apiClient) }
@@ -250,11 +255,10 @@ fun ShellScreen(
 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
-    // 进入编辑器时确保布局已加载（主页与编辑器共用同一份内存布局，避免重复请求）
-    LaunchedEffect(cardApi, stack.size) {
-        if (homeLayout == null) {
-            homeLayout = runCatching { cardApi.loadLayout() }.getOrNull()
-        }
+    // 首次进入时加载布局（主页与编辑器共用同一份状态，避免重复请求）
+    LaunchedEffect(cardLayout, launcherLayout, stack.size) {
+        if (cardLayout.layout == null) cardLayout.reload()
+        if (launcherLayout.layout == null) launcherLayout.reload()
     }
 
     val canViewFinance = session.isAdmin || session.financeView == true
@@ -266,19 +270,10 @@ fun ShellScreen(
     }
 
     fun persistCard(pageId: String, card: NativeCard) {
-        val layout = homeLayout ?: CardLayout()
-        val pages = layout.pages.ifEmpty { listOf(CardPage(id = "p1", name = "首页")) }
-        val targetId = pageId.ifBlank { pages.first().id }
-        val updated = pages.map { page ->
-            if (page.id != targetId) return@map page
-            if (page.cards.any { it.id == card.id }) page.copy(cards = page.cards.map { if (it.id == card.id) card else it })
-            else page.copy(cards = page.cards + card)
-        }
-        val next = layout.copy(pages = updated)
-        homeLayout = next
+        // 新建卡片时 id 为空：在这里补一个稳定 id，后续保存走替换分支
+        val target = card.copy(id = card.id.ifBlank { "c" + System.currentTimeMillis().toString(36) })
         scope.launch {
-            runCatching { cardApi.saveLayout(next) }
-                .onFailure { snackbar.showSnackbar("卡片保存失败：${it.message}") }
+            cardLayout.saveCard(pageId, target)?.let { snackbar.showSnackbar("卡片保存失败：$it") }
         }
     }
 
@@ -298,8 +293,9 @@ fun ShellScreen(
                     }
 
                     else -> when (tab) {
-                        Tab.Home -> HomeScreen(
-                            cardApi = cardApi,
+                        Tab.Home -> LauncherScreen(
+                            launcher = launcherLayout,
+                            cardLayout = cardLayout,
                             entityApi = entityApi,
                             store = store,
                             theme = theme.config,
@@ -341,6 +337,7 @@ fun ShellScreen(
                             instances = instances,
                             activeInstanceId = instanceId,
                             wsStatus = wsStatus,
+                            theme = theme,
                             onSwitchInstance = { id ->
                                 scope.launch {
                                     runCatching { instanceApi.switch(id) }
@@ -417,7 +414,7 @@ fun ShellScreen(
                 cardApi = cardApi,
                 entityApi = entityApi,
                 store = store,
-                card = cardOf(homeLayout, detail.pageId, detail.cardId),
+                card = cardOf(cardLayout.layout, detail.pageId, detail.cardId),
                 onSave = { card -> persistCard(detail.pageId, card) },
                 onBack = ::pop,
             )

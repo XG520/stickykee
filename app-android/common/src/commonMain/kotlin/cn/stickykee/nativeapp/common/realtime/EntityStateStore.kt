@@ -5,6 +5,7 @@ import cn.stickykee.nativeapp.common.model.DomainOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.time.TimeSource
 
 /**
  * HA 实体状态同步状态机——移植自 Web 端 app/src/store/index.js 经多轮修复验证的机制。
@@ -112,6 +113,60 @@ class EntityStateStore {
         _states.value = current.filterKeys { it !in ids.toSet() }
     }
 
+    // ---------- 乐观预写（点击即反馈，不等网络往返） ----------
+
+    private data class Expected(val state: String, val mark: TimeSource.Monotonic.ValueTimeMark)
+
+    private val optimistic = HashMap<String, Expected>()
+    private val optimisticTtlMs = 5_000L
+
+    /**
+     * 乐观预写：实体已在缓存时把 state 就地改成期望值，UI 在点击帧内立即反映。
+     * 实体不在缓存时返回 false（无从预写，只能等权威帧）。
+     */
+    fun applyOptimistic(entityId: String, expected: String): Boolean {
+        val current = _states.value
+        val prev = current[entityId] ?: return false
+        optimistic[entityId] = Expected(expected, TimeSource.Monotonic.markNow())
+        _states.value = current + (entityId to prev.copy(state = expected))
+        return true
+    }
+
+    /** 当前期望值（未过期），UI 可据此显示「执行中」。过期后自动解除。 */
+    fun optimisticFor(entityId: String): String? {
+        val exp = optimistic[entityId] ?: return null
+        if (exp.mark.elapsedNow().inWholeMilliseconds > optimisticTtlMs) {
+            optimistic.remove(entityId)
+            return null
+        }
+        return exp.state
+    }
+
+    /** 执行失败：立即解除期望值，UI 回落到权威状态。 */
+    fun dropOptimistic(entityId: String) {
+        optimistic.remove(entityId)
+    }
+
+    /**
+     * 权威帧状态的取舍：
+     *  - 与期望一致 → 解除期望，正常收敛；
+     *  - TTL 内不一致 → 保留期望值。HA 的命令回显常常先推一次旧状态，直接采纳会把
+     *    已经变亮的灯打回灭；超时后由后续权威帧纠正；
+     *  - TTL 外 → 采纳权威值。
+     */
+    private fun resolveState(entityId: String, incoming: String): String {
+        val exp = optimistic[entityId] ?: return incoming
+        if (incoming == exp.state) {
+            optimistic.remove(entityId)
+            return incoming
+        }
+        if (exp.mark.elapsedNow().inWholeMilliseconds > optimisticTtlMs) {
+            optimistic.remove(entityId)
+            return incoming
+        }
+        return exp.state
+    }
+
     // ---------- seq / stale / 生命周期 ----------
 
     /**
@@ -147,6 +202,7 @@ class EntityStateStore {
     /** 丢弃全部实体缓存（实例切换 / 退出登录）。重置所有状态机水位。 */
     fun clear() {
         _states.value = emptyMap()
+        optimistic.clear()
         authoritativeApplied = false
         lastSeq = 0L
         stale = false
@@ -157,8 +213,10 @@ class EntityStateStore {
 
     /** 防御性归一化：补齐 domain（与 Web 端 split('.')[0] 对齐）。 */
     private fun normalize(e: DisplayEntity): DisplayEntity {
-        if (e.domain.isNotBlank()) return e
-        return e.copy(domain = DomainOf(e.entityId))
+        val domain = e.domain.ifBlank { DomainOf(e.entityId) }
+        val state = resolveState(e.entityId, e.state)
+        if (domain == e.domain && state == e.state) return e
+        return e.copy(domain = domain, state = state)
     }
 
     /** 增量合并：增量帧非空字段覆盖 prev，空字段保留 prev。 */

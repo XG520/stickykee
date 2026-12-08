@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Offset
+import androidx.compose.ui.geometry.Offset
 
 /**
  * 全 app 统一背景：与登录页完全一致的对角渐变（washTop → washBottom），

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.security.InvalidKeyException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -47,8 +48,7 @@ class CredentialVault(private val store: KeyValueStore) {
             val nonce = Base64.getDecoder().decode(raw.substring(0, dotIdx))
             if (nonce.size != NONCE_LEN) throw IllegalArgumentException("bad nonce len")
             val ct = Base64.getDecoder().decode(raw.substring(dotIdx + 1))
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, getKey(), GCMParameterSpec(TAG_BITS, nonce))
+            val cipher = cipherFor(Cipher.DECRYPT_MODE, nonce)
             val payload = json.decodeFromString(Payload.serializer(), cipher.doFinal(ct).decodeToString())
             StoredCredential(payload.u, payload.p)
         }.onFailure {
@@ -64,8 +64,7 @@ class CredentialVault(private val store: KeyValueStore) {
      */
     suspend fun put(addrId: String, username: String, password: String) {
         withContext(Dispatchers.IO) {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, getKey())
+            val cipher = cipherFor(Cipher.ENCRYPT_MODE)
             val plain = json.encodeToString(Payload.serializer(), Payload(username, password)).toByteArray()
             val ct = cipher.doFinal(plain)
             val value = Base64.getEncoder().encodeToString(cipher.iv) + "." + Base64.getEncoder().encodeToString(ct)
@@ -101,16 +100,55 @@ class CredentialVault(private val store: KeyValueStore) {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val existing = ks.getKey(ALIAS, null) as? SecretKey
         if (existing != null) return existing
+        return generateKey()
+    }
 
+    /**
+     * 生成密钥时必须声明 GCM 与 NoPadding：AndroidKeyStore 只允许用「授权过的
+     * 分块模式/填充方式」初始化 Cipher，缺省会导致 Cipher.init 抛
+     * InvalidKeyException，表现为保存凭据永远失败（记住密码失效）。
+     */
+    private fun generateKey(): SecretKey {
         val spec = KeyGenParameterSpec.Builder(
             ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .build()
         val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
         // KeyGenerator.generateKey(spec) 无此重载：必须先 init(spec) 再生成
         generator.init(spec)
         return generator.generateKey()
+    }
+
+    /**
+     * 按指定模式初始化 Cipher。[iv] 为空时由 Cipher 自行生成 IV（加密用）。
+     * 旧版本生成的密钥缺少 GCM 授权，首次使用会抛 InvalidKeyException：
+     * 此时删除该别名并重建密钥重试一次，避免升级后「记住密码」永久失效。
+     */
+    private fun cipherFor(mode: Int, iv: ByteArray? = null): Cipher {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        try {
+            initCipher(cipher, mode, getKey(), iv)
+        } catch (e: InvalidKeyException) {
+            resetKey()
+            initCipher(cipher, mode, getKey(), iv)
+        }
+        return cipher
+    }
+
+    private fun initCipher(cipher: Cipher, mode: Int, key: SecretKey, iv: ByteArray?) {
+        if (iv == null) cipher.init(mode, key)
+        else cipher.init(mode, key, GCMParameterSpec(TAG_BITS, iv))
+    }
+
+    /** 删除 KeyStore 中当前别名的密钥（旧规格密钥不可用时重建）。 */
+    private fun resetKey() {
+        runCatching {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS)
+        }
     }
 }

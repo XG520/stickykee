@@ -1,0 +1,166 @@
+package cn.stickykee.nativeapp.ui.launcher
+
+import cn.stickykee.nativeapp.common.model.DisplayEntity
+import cn.stickykee.nativeapp.common.model.LauncherItem
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** 桌面可展示的设备域（其余域不进桌面）。 */
+val LAUNCHER_DOMAINS = listOf(
+    "light", "switch", "fan", "humidifier", "climate",
+    "cover", "lock", "binary_sensor", "sensor", "weather",
+)
+
+/** 有标准 turn_on / turn_off 的域 —— 图标上的快捷开关只对这类域出现。 */
+val QUICK_DOMAINS = setOf("light", "switch", "fan", "humidifier", "lock")
+
+/** 域字形（与卡片元素集同源的字形符号，避免引入图标字体）。 */
+val DOMAIN_GLYPHS = mapOf(
+    "light" to "✳",
+    "switch" to "⌁",
+    "fan" to "◌",
+    "humidifier" to "◍",
+    "climate" to "❄",
+    "cover" to "▤",
+    "lock" to "▣",
+    "binary_sensor" to "▢",
+    "sensor" to "◈",
+    "weather" to "☂",
+)
+
+val OFF_STATES = setOf("off", "closed", "locked", "idle", "unavailable", "unknown")
+
+/** 域可用服务（抽屉里的控制入口）；无控制能力的只读域返回空表。 */
+fun actionsFor(domain: String): List<String> = when (domain) {
+    "light", "switch", "fan", "humidifier" -> listOf("turn_on", "turn_off")
+    "lock" -> listOf("lock", "unlock")
+    "cover" -> listOf("open_cover", "close_cover")
+    "climate" -> listOf("turn_on", "turn_off", "set_temperature")
+    else -> emptyList()
+}
+
+fun isOn(e: DisplayEntity): Boolean = !OFF_STATES.contains(e.state)
+
+/** 状态短文本（桌面副行 / 抽屉状态行）。 */
+fun stateText(e: DisplayEntity): String {
+    val s = e.state
+    return when (s) {
+        "" -> "—"
+        "on" -> "开"
+        "off" -> "关"
+        "open" -> "开"
+        "closed" -> "合"
+        "locked" -> "上锁"
+        "unlocked" -> "解锁"
+        "unavailable" -> "离线"
+        "unknown" -> "未知"
+        else -> s + e.unit.orEmpty()
+    }
+}
+
+fun displayName(e: DisplayEntity): String =
+    e.friendlyName.ifBlank { e.entityId.substringAfter('.') }
+
+/** 从 attributes 取字符串值（非原始值取 content 的转义串）。 */
+fun attrString(e: DisplayEntity, key: String): String? {
+    val obj = e.attributes as? JsonObject ?: return null
+    val v = obj[key] ?: return null
+    return runCatching { v.jsonPrimitive.content }.getOrNull()
+}
+
+/** attributes.entity_id 可能是单值或数组；取出引用列表。 */
+private fun entityRefs(e: DisplayEntity): List<String> {
+    val obj = e.attributes as? JsonObject ?: return emptyList()
+    val ref = obj["entity_id"] ?: return emptyList()
+    return when (ref) {
+        is JsonArray -> runCatching { ref.map { it.jsonPrimitive.content } }.getOrDefault(emptyList())
+        else -> listOf(runCatching { ref.jsonPrimitive.content }.getOrNull().orEmpty())
+    }
+}
+
+/** 找到挂在同一设备上的传感器（如电量、信号），按 device_class 匹配。 */
+fun linkedSensor(entities: Map<String, DisplayEntity>, entityId: String, deviceClass: String): DisplayEntity? {
+    val byId = entities[entityId]
+    val refs = entityRefs(byId ?: return null)
+    for (id in refs) {
+        val s = entities[id] ?: continue
+        if (s.deviceClass == deviceClass) return s
+    }
+    // 回退：属性里带 entity_id 的同域传感器
+    return entities.values.firstOrNull {
+        it.deviceClass == deviceClass && entityRefs(it).contains(entityId) && it.entityId != entityId
+    }
+}
+
+data class DeviceInfo(
+    val battery: String?,
+    val signal: String?,
+    val area: String?,
+    val updated: String,
+)
+
+fun deviceInfo(e: DisplayEntity, entities: Map<String, DisplayEntity>): DeviceInfo {
+    val battery = linkedSensor(entities, e.entityId, "battery")
+    val signal = linkedSensor(entities, e.entityId, "signal_strength")
+    val raw = e.lastUpdated
+    val time = raw.substringAfter('T', raw).substringBefore('Z').take(5)
+    return DeviceInfo(
+        battery = battery?.let { it.state + it.unit.orEmpty() },
+        signal = signal?.let { it.state + it.unit.orEmpty() },
+        area = e.area?.takeIf { it.isNotBlank() },
+        updated = time.ifBlank { "—" },
+    )
+}
+
+/** 网格占格单元：行优先找第一个能放下 w × h 的空位。 */
+data class LauncherCell(val item: LauncherItem, val row: Int, val col: Int)
+
+private fun blockFits(occ: HashSet<Long>, row: Int, col: Int, w: Int, h: Int, columns: Int): Boolean {
+    if (col + w > columns) return false
+    for (r in row until row + h) {
+        for (c in col until col + w) {
+            if (occ.contains(r * 64L + c)) return false
+        }
+    }
+    return true
+}
+
+/** 排布元素：返回与 items 等长的格子列表（顺序与 items 一致），行数由实际占用决定。 */
+fun placeCells(items: List<LauncherItem>, columns: Int): List<LauncherCell> {
+    val occ = HashSet<Long>()
+    val cells = ArrayList<LauncherCell>(items.size)
+    for (raw in items) {
+        val item = raw.copy(w = raw.w.coerceIn(1, columns), h = raw.h.coerceIn(1, 4))
+        var placed = false
+        var row = 0
+        while (!placed) {
+            for (col in 0 until columns) {
+                if (blockFits(occ, row, col, item.w, item.h, columns)) {
+                    for (r in row until row + item.h) {
+                        for (c in col until col + item.w) occ.add(r * 64L + c)
+                    }
+                    cells += LauncherCell(item, row, col)
+                    placed = true
+                    break
+                }
+            }
+            row += 1
+            if (row > 512) break // 防御：极端布局下的死循环保护
+        }
+        if (!placed) cells += LauncherCell(item, 0, 0)
+    }
+    return cells
+}
+
+fun maxRow(cells: List<LauncherCell>): Int =
+    cells.maxOfOrNull { it.row + it.item.h - 1 } ?: 0
+
+/** 首次进入（无布局）时的默认排布：只取桌面域，按区域 → 名称排序。 */
+fun defaultItems(entities: Map<String, DisplayEntity>, limit: Int = 24): List<LauncherItem> {
+    return entities.values
+        .filter { LAUNCHER_DOMAINS.contains(it.domain) }
+        .sortedWith(compareBy({ it.area.orEmpty().lowercase() }, { displayName(it).lowercase() }))
+        .take(limit)
+        .map { LauncherItem(kind = "icon", entityId = it.entityId) }
+}

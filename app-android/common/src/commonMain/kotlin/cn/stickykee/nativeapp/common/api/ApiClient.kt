@@ -20,6 +20,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.http.content.TextContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -101,7 +102,13 @@ class ApiClient(
                 token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
                 if (body != null) {
                     contentType(ContentType.Application.Json)
-                    setBody(body)
+                    // JsonElement 没有运行时序列化器（Ktor 会按 JsonLiteral 查找）：
+                    // 显式序列化后以原文发送，避免卡片/桌面布局保存失败
+                    val payload = if (body is JsonElement) TextContent(
+                        stickyJson.encodeToString(JsonElement.serializer(), body),
+                        ContentType.Application.Json,
+                    ) else body
+                    setBody(payload)
                 }
             }
         } catch (e: SerializationException) {

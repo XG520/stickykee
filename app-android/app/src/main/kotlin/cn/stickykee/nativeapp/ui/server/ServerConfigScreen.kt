@@ -15,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import cn.stickykee.nativeapp.common.model.Addr
 import cn.stickykee.nativeapp.common.model.ServerConfig
+import cn.stickykee.nativeapp.common.model.activeAddr
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassField
@@ -51,6 +53,12 @@ fun ServerConfigScreen(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    // 回填已保存的地址（登出后重新配置时不该是空框）
+    LaunchedEffect(repo) {
+        val act = repo.loadConfig().activeAddr()
+        if (act != null) url = act.url
+    }
 
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
@@ -104,12 +112,22 @@ fun ServerConfigScreen(
                         error = null
                         scope.launch {
                             try {
-                                val config = ServerConfig(
-                                    addresses = listOf(
-                                        Addr(id = "default", name = "默认", url = trimmed, type = "lan"),
-                                    ),
-                                    activeId = "default",
+                                val cur = repo.loadConfig()
+                                // 凭据按地址 id 加密存储（cred:<addrId>）：同一地址必须复用原 id，
+                                // 否则换 id 后之前记住的账号密码就查不到了
+                                val existing = cur.addresses.firstOrNull { it.url.trimEnd('/') == trimmed }
+                                val addr = existing?.copy(url = trimmed) ?: Addr(
+                                    id = "a" + System.currentTimeMillis().toString(36),
+                                    name = "默认",
+                                    url = trimmed,
+                                    type = "lan",
                                 )
+                                val addresses = if (existing != null) {
+                                    cur.addresses.map { if (it.id == addr.id) addr else it }
+                                } else {
+                                    cur.addresses + addr
+                                }
+                                val config = cur.copy(addresses = addresses, activeId = addr.id)
                                 repo.saveConfig(config)
                                 onConfigSaved(config)
                             } catch (e: Exception) {

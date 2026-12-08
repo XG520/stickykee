@@ -2,18 +2,6 @@ package cn.stickykee.nativeapp.ui.nav
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import cn.stickykee.nativeapp.common.model.ServerConfig
-import cn.stickykee.nativeapp.common.model.UserSession
-import cn.stickykee.nativeapp.common.realtime.EntityStateStore
-import cn.stickykee.nativeapp.common.server.ServerConfigRepository
-import cn.stickykee.nativeapp.common.storage.KeyValueStore
-import cn.stickykee.nativeapp.common.storage.SessionVault
-import cn.stickykee.nativeapp.ui.login.LoginScreen
-import cn.stickykee.nativeapp.ui.server.ServerConfigScreen
-import cn.stickykee.nativeapp.ui.theme.LocalPalette
-import cn.stickykee.nativeapp.ui.theme.StickyKeeTheme
-import cn.stickykee.nativeapp.ui.theme.appBackground
-import cn.stickykee.nativeapp.ui.theme.rememberThemeState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +12,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import cn.stickykee.nativeapp.common.api.ApiClient
+import cn.stickykee.nativeapp.common.api.AuthApi
+import cn.stickykee.nativeapp.common.model.ServerConfig
+import cn.stickykee.nativeapp.common.model.UserSession
+import cn.stickykee.nativeapp.common.realtime.EntityStateStore
+import cn.stickykee.nativeapp.common.server.ServerConfigRepository
+import cn.stickykee.nativeapp.common.storage.KeyValueStore
+import cn.stickykee.nativeapp.security.CredentialVault
+import cn.stickykee.nativeapp.ui.login.LoginScreen
+import cn.stickykee.nativeapp.ui.server.ServerConfigScreen
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.StickyKeeTheme
+import cn.stickykee.nativeapp.ui.theme.appBackground
+import cn.stickykee.nativeapp.ui.theme.rememberThemeState
 import kotlinx.coroutines.launch
 
 /**
@@ -34,7 +36,7 @@ import kotlinx.coroutines.launch
 fun NavGraph(
     repo: ServerConfigRepository,
     store: EntityStateStore,
-    vault: SessionVault,
+    vault: CredentialVault,
     kv: KeyValueStore,
     modifier: Modifier = Modifier,
 ) {
@@ -50,9 +52,7 @@ fun NavGraph(
 
         LaunchedEffect(repo) {
             config = repo.loadConfig()
-            val token = vault.getToken()
-            val saved = runCatching { repo.loadSession() }.getOrNull()
-            session = if (token.isNotEmpty() && saved != null) saved else null
+            session = runCatching { repo.loadSession() }.getOrNull()
             route = when {
                 config.addresses.isEmpty() -> Dest.ServerConfig.route
                 session == null -> Dest.Login.route
@@ -69,22 +69,25 @@ fun NavGraph(
             } else {
                 when (route) {
                     Dest.ServerConfig.route -> ServerConfigScreen(
-                        repo = repo,
-                        onDone = { cfg ->
+                        onConfigSaved = { cfg ->
                             config = cfg
                             route = Dest.Login.route
                         },
+                        repo = repo,
                     )
 
                     Dest.Login.route -> LoginScreen(
                         repo = repo,
-                        config = config,
                         vault = vault,
-                        onLoggedIn = { user ->
+                        apiFor = { root -> AuthApi(ApiClient(root)) },
+                        onLoginSuccess = { user, root ->
+                            // 登录用的地址可能不是 active 项：设为 active，保证外壳 baseUrl 一致
+                            val addr = config.addresses.firstOrNull { it.url == root }
+                            if (addr != null) config = config.copy(activeId = addr.id)
                             session = user
+                            scope.launch { repo.saveSession(user) }
                             route = Dest.Shell.route
                         },
-                        onBack = { route = Dest.ServerConfig.route },
                     )
 
                     Dest.Shell.route -> ShellScreen(
@@ -94,7 +97,7 @@ fun NavGraph(
                         session = session!!,
                         theme = theme,
                         onLogout = {
-                            scope.launch { vault.clear() }
+                            scope.launch { repo.clearSession() }
                             session = null
                             route = Dest.Login.route
                         },

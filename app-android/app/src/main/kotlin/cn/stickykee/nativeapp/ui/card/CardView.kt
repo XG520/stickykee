@@ -294,7 +294,7 @@ private fun Sparkline(node: CardNode, card: NativeCard, canvas: CardCanvas, valu
         val path = Path()
         points.forEachIndexed { i, v ->
             val x = i * size.width / (points.size - 1)
-            val y = size.height * (27.0 - (v - min) / span * 24.0) / 30.0
+            val y = (size.height * (27.0 - (v - min) / span * 24.0) / 30.0).toFloat()
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         drawPath(path, stroke, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
@@ -307,8 +307,8 @@ private fun Gauge(node: CardNode, card: NativeCard, canvas: CardCanvas, values: 
     val pct = if (raw != null && node.max > node.min)
         ((raw - node.min) / (node.max - node.min)).coerceIn(0.0, 1.0) else 0.0
     val stroke = canvasTone(canvas, node.tone, card.color)
-    Box(modifier = Modifier.width(70.dp).height(46.dp), contentAlignment = Alignment.Bottom) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(46.dp)) {
+    Column(modifier = Modifier.width(70.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Canvas(modifier = Modifier.width(70.dp).height(46.dp)) {
             val center = Offset(size.width / 2, size.height - 10.dp.toPx())
             val r = 28.dp.toPx()
             drawArc(canvas.track, 180f, 180f, useCenter = false,
@@ -323,7 +323,6 @@ private fun Gauge(node: CardNode, card: NativeCard, canvas: CardCanvas, values: 
             color = canvas.ink,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 4.dp).align(Alignment.CenterHorizontally),
         )
     }
 }
