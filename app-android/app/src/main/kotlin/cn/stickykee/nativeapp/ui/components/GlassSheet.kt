@@ -48,7 +48,9 @@ fun GlassSheet(
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = t.space3, vertical = t.space2),
+                .padding(horizontal = t.space3, vertical = t.space2)
+                // 消费卡片自身区域的触摸，避免点击卡片内空白穿透到下方遮罩而误关
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             shape = RoundedCornerShape(t.radiusSheet),
             contentPadding = t.space4
         ) {

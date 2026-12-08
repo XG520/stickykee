@@ -114,14 +114,20 @@ fun LoginScreen(
     var editName by remember { mutableStateOf("") }
     var editUrl by remember { mutableStateOf("") }
     var editType by remember { mutableStateOf(0) }
-    var invalidUrl by remember { mutableStateOf(false) }
     var invalidUser by remember { mutableStateOf(false) }
     var invalidPass by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val cfg = repo.loadConfig()
-        config = cfg
-        val act = cfg.activeAddr()
+        // 无活跃实例但地址簿非空时，自动选中第一个，保证登录一定基于已保存实例
+        var act = cfg.activeAddr()
+        var resolved = cfg
+        if (act == null && cfg.addresses.isNotEmpty()) {
+            act = cfg.addresses.first()
+            resolved = cfg.copy(activeId = act.id, lastConnectedId = act.id)
+            repo.saveConfig(resolved)
+        }
+        config = resolved
         activeId = act?.id
         if (act != null) {
             urlInput = act.url
@@ -130,6 +136,9 @@ fun LoginScreen(
                 if (cred != null) {
                     username = cred.username
                     password = cred.password
+                } else {
+                    username = ""
+                    password = ""
                 }
             }
         }
@@ -142,6 +151,10 @@ fun LoginScreen(
             toast = null
         }
     }
+
+    // v2：登录只基于已选中的实例，未选中时账号区锁定
+    val active = config?.addresses?.firstOrNull { it.id == activeId }
+    val hasActive = active != null
 
     // 渐变铺满整个窗口（含状态栏/手势区），内容层单独处理安全区
     Box(
@@ -368,29 +381,22 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(t.space4))
 
-            Rise(index = 6) {
-                FieldBlock(
-                    label = "服务器地址",
-                    value = urlInput,
-                    onValueChange = { v ->
-                        urlInput = v
-                        invalidUrl = false
-                    },
-                    placeholder = "",
-                    leadingIcon = Icons.Outlined.Public,
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next,
-                    useMonospace = true,
-                    invalid = invalidUrl,
-                    invalidMessage = "请输入有效的服务器地址"
+            if (!hasActive) {
+                Text(
+                    text = "请先选择一个服务器实例",
+                    style = t.fontXS.copy(color = p.textLow),
                 )
+                Spacer(modifier = Modifier.height(t.space2))
             }
 
-            Spacer(modifier = Modifier.height(t.space3))
-
-            Rise(index = 7) {
+            // 账号区：未选中实例时整体置灰锁定（v2 不再提供地址输入框）
+            Column(
+                modifier = Modifier.graphicsLayer { alpha = if (hasActive) 1f else 0.42f }
+            ) {
+            Rise(index = 6) {
                 FieldBlock(
                     label = "用户名",
+                    readOnly = !hasActive,
                     value = username,
                     onValueChange = { v ->
                         username = v
@@ -411,6 +417,7 @@ fun LoginScreen(
             Rise(index = 8) {
                 PasswordFieldBlock(
                     value = password,
+                    readOnly = !hasActive,
                     onValueChange = { v ->
                         password = v
                         invalidPass = false
@@ -479,8 +486,13 @@ fun LoginScreen(
                 LoginButton(
                     loading = loading,
                     done = done,
-                    enabled = !loading && urlInput.isNotBlank() && username.isNotBlank() && password.isNotBlank(),
+                    enabled = hasActive && !loading && username.isNotBlank() && password.isNotBlank(),
                     onClick = {
+                        val target = active
+                        if (target == null) {
+                            toast = "请先选择一个服务器实例"
+                            return@LoginButton
+                        }
                         if (username.isBlank() || password.isBlank()) {
                             if (username.isBlank()) invalidUser = true
                             if (password.isBlank()) invalidPass = true
@@ -494,8 +506,11 @@ fun LoginScreen(
                                 val root = urlInput.trim().rootUrl()
                                 val session = apiFor(root).login(username.trim(), password)
                                 done = true
-                                val name = config?.addresses?.firstOrNull { it.id == activeId }?.name ?: root
-                                toast = "已连接到「$name」"
+                                // 记住密码：登录成功后落库（之前只在勾选瞬间存，重进不回填）
+                                if (rememberMe) {
+                                    vault.put(target.id, username.trim(), password)
+                                }
+                                toast = "已连接到「${target.name}」"
                                 onLoginSuccess(session, root)
                             } catch (e: ApiException) {
                                 toast = e.message ?: "登录失败"
@@ -524,6 +539,7 @@ fun LoginScreen(
                     )
                     Text(text = "账号信息仅用于连接当前实例", style = t.fontXS.copy(color = p.textLow))
                 }
+            }
             }
         }
 
@@ -618,9 +634,9 @@ fun LoginScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(t.rowHeight)
-                                        .padding(horizontal = t.space2)
                                         .border(BorderStroke(t.strokeWidth, p.hairline), RoundedCornerShape(t.radiusChip))
-                                        .background(p.bgGlass1, RoundedCornerShape(t.radiusChip)),
+                                        .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
+                                        .padding(horizontal = t.space2),
                                     horizontalArrangement = Arrangement.spacedBy(t.space2),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -696,7 +712,8 @@ private fun FieldBlock(
     imeAction: ImeAction,
     useMonospace: Boolean,
     invalid: Boolean,
-    invalidMessage: String
+    invalidMessage: String,
+    readOnly: Boolean = false
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -739,6 +756,7 @@ private fun FieldBlock(
                 ),
                 cursorBrush = SolidColor(p.accent),
                 singleLine = true,
+                readOnly = readOnly,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
@@ -770,7 +788,8 @@ private fun PasswordFieldBlock(
     showPassword: Boolean,
     onToggleShow: () -> Unit,
     invalid: Boolean,
-    invalidMessage: String
+    invalidMessage: String,
+    readOnly: Boolean = false
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -802,6 +821,7 @@ private fun PasswordFieldBlock(
                 textStyle = t.fontMD.copy(color = p.textHi),
                 cursorBrush = SolidColor(p.accent),
                 singleLine = true,
+                readOnly = readOnly,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {

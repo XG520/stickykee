@@ -56,7 +56,8 @@ fun GlassConfirm(
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(t.space3),
+                .padding(t.space3)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             shape = RoundedCornerShape(t.radiusSheet),
             contentPadding = t.space4
         ) {
