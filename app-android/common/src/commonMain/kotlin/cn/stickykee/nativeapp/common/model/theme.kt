@@ -1,0 +1,15 @@
+package cn.stickykee.nativeapp.common.model
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 外观主题偏好（持久化在本地 KeyValueStore 的 `theme` 键，与 Web 端 user_prefs.theme 对齐）。
+ *
+ *  - mode   : light | dark | system（system 跟随系统明暗）
+ *  - accent : 强调色 key，见 ui/theme/ThemeAccents.kt
+ */
+@Serializable
+data class ThemeConfig(
+    val mode: String = "light",
+    val accent: String = "amber",
+)

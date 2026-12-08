@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.model.ShoppingItem
@@ -86,7 +87,7 @@ fun ShoppingScreen(
     }
 
     Scaffold(
-        containerColor = p.bgBase,
+        containerColor = Color.Transparent,
         topBar = {
             GlassTopBar(
                 title = "购物清单",

@@ -157,14 +157,11 @@ fun LoginScreen(
     val hasActive = active != null
 
     // 渐变铺满整个窗口（含状态栏/手势区），内容层单独处理安全区
+    // 全 app 统一背景：与 NavGraph 外壳同一份 appBackground 实现
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(
-                colors = listOf(p.washTop, p.washBottom),
-                start = Offset.Zero,
-                end = Offset.Infinite,
-            ))
+            .appBackground(p)
     ) {
         Column(
             modifier = Modifier

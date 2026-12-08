@@ -23,12 +23,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.ApiException
+import cn.stickykee.nativeapp.common.api.CardApi
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.ImApi
@@ -38,6 +40,9 @@ import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.api.RecurringApi
 import cn.stickykee.nativeapp.common.api.SceneApi
 import cn.stickykee.nativeapp.common.api.TrackApi
+import cn.stickykee.nativeapp.common.model.CardLayout
+import cn.stickykee.nativeapp.common.model.CardPage
+import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.model.activeAddr
@@ -47,6 +52,7 @@ import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
+import cn.stickykee.nativeapp.ui.cardeditor.CardEditorScreen
 import cn.stickykee.nativeapp.ui.finance.AccountsScreen
 import cn.stickykee.nativeapp.ui.finance.AddTransactionScreen
 import cn.stickykee.nativeapp.ui.finance.AutoFinanceScreen
@@ -56,6 +62,7 @@ import cn.stickykee.nativeapp.ui.finance.FinanceHomeScreen
 import cn.stickykee.nativeapp.ui.finance.RecurringScreen
 import cn.stickykee.nativeapp.ui.finance.ReportsScreen
 import cn.stickykee.nativeapp.ui.finance.TransactionsScreen
+import cn.stickykee.nativeapp.ui.home.HomeScreen
 import cn.stickykee.nativeapp.ui.im.ChatScreen
 import cn.stickykee.nativeapp.ui.im.ConversationsScreen
 import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
@@ -64,6 +71,8 @@ import cn.stickykee.nativeapp.ui.settings.SettingsScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.ThemeState
+import cn.stickykee.nativeapp.ui.theme.appBackground
 import cn.stickykee.nativeapp.ui.web.WebEditorHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -87,6 +96,7 @@ fun ShellScreen(
     store: EntityStateStore,
     config: ServerConfig,
     session: UserSession,
+    theme: ThemeState,
     onLogout: () -> Unit,
     onChangeServer: () -> Unit,
 ) {
@@ -127,6 +137,10 @@ fun ShellScreen(
     val deviceId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
     }
+
+    // 原生卡片布局（按设备隔离，走通用 /prefs）
+    val cardApi = remember(apiClient, deviceId) { CardApi(apiClient, deviceId) }
+    var homeLayout by remember { mutableStateOf<CardLayout?>(null) }
 
     // ---- 语音通话：装配 CallApi + 绑定 CallManager 生命周期 ----
     val callApi = remember(apiClient) { CallApi(apiClient) }
@@ -236,13 +250,42 @@ fun ShellScreen(
 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
+    // 进入编辑器时确保布局已加载（主页与编辑器共用同一份内存布局，避免重复请求）
+    LaunchedEffect(cardApi, stack.size) {
+        if (homeLayout == null) {
+            homeLayout = runCatching { cardApi.loadLayout() }.getOrNull()
+        }
+    }
+
     val canViewFinance = session.isAdmin || session.financeView == true
     val canOperateFinance = session.isAdmin || session.financeOperate == true
 
-    Box(Modifier.fillMaxSize().background(LocalPalette.current.bgBase)) {
+    fun cardOf(layout: CardLayout?, pageId: String, cardId: String): NativeCard {
+        val page = layout?.pages?.firstOrNull { it.id == pageId } ?: layout?.pages?.firstOrNull()
+        return page?.cards?.firstOrNull { it.id == cardId } ?: NativeCard()
+    }
+
+    fun persistCard(pageId: String, card: NativeCard) {
+        val layout = homeLayout ?: CardLayout()
+        val pages = layout.pages.ifEmpty { listOf(CardPage(id = "p1", name = "首页")) }
+        val targetId = pageId.ifBlank { pages.first().id }
+        val updated = pages.map { page ->
+            if (page.id != targetId) return@map page
+            if (page.cards.any { it.id == card.id }) page.copy(cards = page.cards.map { if (it.id == card.id) card else it })
+            else page.copy(cards = page.cards + card)
+        }
+        val next = layout.copy(pages = updated)
+        homeLayout = next
+        scope.launch {
+            runCatching { cardApi.saveLayout(next) }
+                .onFailure { snackbar.showSnackbar("卡片保存失败：${it.message}") }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().appBackground(LocalPalette.current)) {
         when (val detail = stack.lastOrNull()) {
         null -> Scaffold(
-            containerColor = LocalPalette.current.bgBase,
+            containerColor = Color.Transparent,
             bottomBar = {
                 GlassBottomBar(current = tab, onSelect = { tab = it })
             },
@@ -255,21 +298,14 @@ fun ShellScreen(
                     }
 
                     else -> when (tab) {
-                        Tab.Home -> WebEditorHost(
-                            url = "$baseUrl/apk/",
-                            token = session.token,
-                            serverUrl = baseUrl,
-                            onBack = {},
-                            onServerUrlChange = { newUrl ->
-                                scope.launch {
-                                    val active = config.activeAddr()
-                                    val cfg = config.copy(
-                                        addresses = config.addresses.map {
-                                            if (it.id == active?.id) it.copy(url = newUrl) else it
-                                        },
-                                    )
-                                    repo.saveConfig(cfg)
-                                }
+                        Tab.Home -> HomeScreen(
+                            cardApi = cardApi,
+                            entityApi = entityApi,
+                            store = store,
+                            theme = theme.config,
+                            snackbar = snackbar,
+                            onEditCard = { pageId, cardId ->
+                                push(Detail.CardEditor(pageId, cardId))
                             },
                         )
 
@@ -374,6 +410,15 @@ fun ShellScreen(
                 url = "$baseUrl/apk/devices",
                 token = session.token,
                 serverUrl = baseUrl,
+                onBack = ::pop,
+            )
+
+            is Detail.CardEditor -> CardEditorScreen(
+                cardApi = cardApi,
+                entityApi = entityApi,
+                store = store,
+                card = cardOf(homeLayout, detail.pageId, detail.cardId),
+                onSave = { card -> persistCard(detail.pageId, card) },
                 onBack = ::pop,
             )
 

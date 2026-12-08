@@ -15,7 +15,6 @@ import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.service.GpsTracker
 import cn.stickykee.nativeapp.security.CredentialVault
 import cn.stickykee.nativeapp.ui.nav.NavGraph
-import cn.stickykee.nativeapp.ui.theme.StickyKeeTheme
 
 /**
  * 应用入口：组装依赖（KeyValueStore → ServerConfigRepository → EntityStateStore），
@@ -52,9 +51,8 @@ class MainActivity : ComponentActivity() {
         com.amap.api.maps.MapsInitializer.updatePrivacyAgree(applicationContext, true)
 
         setContent {
-            StickyKeeTheme {
-                NavGraph(repo = repo, store = store, vault = vault)
-            }
+            // 主题（含持久化）与统一背景在 NavGraph 内注入
+            NavGraph(repo = repo, store = store, vault = vault, kv = kvStore)
         }
     }
 

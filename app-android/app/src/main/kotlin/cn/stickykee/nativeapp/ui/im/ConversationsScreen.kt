@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Conversation
 import cn.stickykee.nativeapp.ui.components.Chip
@@ -51,7 +52,7 @@ fun ConversationsScreen(
     }
 
     Scaffold(
-        containerColor = p.bgBase,
+        containerColor = Color.Transparent,
         topBar = {
             GlassTopBar(
                 title = "消息",

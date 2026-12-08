@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.model.FinCategory
@@ -107,7 +108,7 @@ fun CategoriesScreen(
     val parentName = if (parentId.value == 0L) "顶级" else tree.value.firstOrNull { it.id == parentId.value }?.name ?: "顶级"
 
     Scaffold(
-        containerColor = p.bgBase,
+        containerColor = Color.Transparent,
         topBar = {
             GlassTopBar(
                 title = "分类管理",

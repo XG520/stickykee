@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.model.FinAccount
@@ -84,7 +85,7 @@ fun AddTransactionScreen(
         (type == "transfer" || categoryId != null) &&
         (type != "transfer" || toAccountId != null)
 
-    Scaffold(containerColor = p.bgBase, topBar = { GlassTopBar(title = "记一笔", navigationContent = { IconButtonSlot(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = onSaved) }) }) { padding ->
+    Scaffold(containerColor = Color.Transparent, topBar = { GlassTopBar(title = "记一笔", navigationContent = { IconButtonSlot(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = onSaved) }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             SegmentedControl(options = typeOptions.map { it.second }, selectedIndex = selectedTabIndex, onSelect = { idx -> type = typeOptions[idx].first }, modifier = Modifier.fillMaxWidth().padding(horizontal = t.space3))
             Spacer(Modifier.height(t.space2))

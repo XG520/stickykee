@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.SceneApi
 import cn.stickykee.nativeapp.common.model.DisplayEntity
@@ -104,7 +105,7 @@ fun DevicesScreen(
     LaunchedEffect(entityApi) { reload() }
 
     Scaffold(
-        containerColor = p.bgBase,
+        containerColor = Color.Transparent,
         topBar = { GlassTopBar(title = "设备·场景") },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->

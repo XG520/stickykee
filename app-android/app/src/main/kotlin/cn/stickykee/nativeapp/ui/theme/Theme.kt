@@ -7,6 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import cn.stickykee.nativeapp.common.model.ThemeConfig
 
 // 语义色上的文字（状态色块/描边内部使用），不进入调色板
 private val statusOn = Color(0xFFFFFFFF)
@@ -42,14 +43,16 @@ private fun schemeOf(p: Palette, dark: Boolean): ColorScheme {
 
 @Composable
 fun StickyKeeTheme(
-    // 全局默认浅色（浅蓝-白对角渐变是设计基线）；调用方可显式传 darkTheme 走暗色
-    darkTheme: Boolean = false,
+    // 全局主题偏好（mode + accent），调用方从本地存储读取后注入
+    config: ThemeConfig = ThemeConfig(),
     content: @Composable () -> Unit
 ) {
     // 不用 DynamicColors：跨端（Web 端主题）颜色必须稳定
-    val palette = if (darkTheme) DesignTokens.dark else DesignTokens.light
+    val dark = config.mode == "dark" ||
+        (config.mode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
+    val palette = paletteFor(if (dark) DesignTokens.dark else DesignTokens.light, config.accent, dark)
 
-    MaterialTheme(colorScheme = schemeOf(palette, darkTheme)) {
+    MaterialTheme(colorScheme = schemeOf(palette, dark)) {
         CompositionLocalProvider(LocalPalette provides palette) {
             content()
         }

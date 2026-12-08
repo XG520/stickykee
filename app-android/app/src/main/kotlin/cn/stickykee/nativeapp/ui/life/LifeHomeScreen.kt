@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
 import cn.stickykee.nativeapp.ui.components.GridTile
@@ -54,7 +55,7 @@ fun LifeHomeScreen(
     }
 
     Scaffold(
-        containerColor = p.bgBase,
+        containerColor = Color.Transparent,
         topBar = { GlassTopBar(title = "生活") },
     ) { innerPadding ->
         LazyVerticalGrid(

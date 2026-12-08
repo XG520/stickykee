@@ -1,6 +1,5 @@
 package cn.stickykee.nativeapp.ui.finance
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +44,7 @@ import cn.stickykee.nativeapp.ui.components.SecondaryButton
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.appBackground
 import kotlinx.coroutines.launch
 
 
@@ -95,7 +95,7 @@ fun AccountsScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(p.bgBase)) {
+    Box(modifier = Modifier.fillMaxSize().appBackground(p)) {
         ScaffoldLike(
             topBar = {
                 GlassTopBar(
