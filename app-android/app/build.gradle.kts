@@ -22,7 +22,7 @@ val versionText = if (versionFile.exists()) versionFile.readText() else ""
 val appVersionCode: Int =
     Regex("\"versionCode\"\\s*:\\s*(\\d+)").find(versionText)?.groupValues?.get(1)?.toIntOrNull() ?: 1
 val appVersionName: String =
-    Regex("\"versionName\"\\s*:\\s*\"([^\"]+)\"").find(versionText)?.groupValues?.get(1) ?: "2.0.0"
+    Regex("\"versionName\"\\s*:\\s*\"([^\"]+)\"").find(versionText)?.groupValues?.get(1) ?: "0.0.1"
 
 // 独立签名（app-android/keystore/keystore.properties，缺失时产出未签名 release 包）
 val keystoreProps = Properties().apply {

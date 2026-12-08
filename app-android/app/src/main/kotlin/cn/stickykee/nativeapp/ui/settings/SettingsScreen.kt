@@ -164,7 +164,7 @@ fun SettingsScreen(
             }
 
             Section("关于") {
-                LabeledValue("客户端版本", "2.0.0（原生）")
+                LabeledValue("客户端版本", "0.0.1（原生）")
                 LabeledValue("包名", context.packageName)
             }
 

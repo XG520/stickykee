@@ -149,9 +149,9 @@ class StickyKeeNativeBridge(
 
     @JavascriptInterface
     fun getAppVersion(): String = try {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.0.0"
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.0.1"
     } catch (e: Exception) {
-        "2.0.0"
+        "0.0.1"
     }
 
     @JavascriptInterface
