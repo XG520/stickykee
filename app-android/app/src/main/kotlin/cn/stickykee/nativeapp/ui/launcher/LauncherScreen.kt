@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.launcher
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -42,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -140,6 +142,12 @@ fun LauncherScreen(
         if (drawerKey != null) drawerClosing = true
     }
 
+    // 磨玻璃半径：打开 20dp、关闭回到 0，沿用抽屉的 popMs / dismissMs 与同一条曲线
+    val blurRadius by animateDpAsState(
+        targetValue = if (drawerKey == null || drawerClosing) 0.dp else m.blurMax,
+        animationSpec = tween(if (drawerClosing) m.dismissMs else m.popMs, easing = popEasing),
+    )
+
     fun resetPending() {
         pendingIndex = -1
         pendingSlot = -1
@@ -182,11 +190,17 @@ fun LauncherScreen(
     // 顶栏已移除：状态栏留白统一由外层 Scaffold 的 content padding 处理，
     // 这里不再叠加 statusBarsPadding，页面顶部与状态栏直接衔接
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        // 桌面内容整层被模糊；抽屉卸载后立刻不挂 blur，避免常态每帧开销
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (drawerKey != null) Modifier.blur(blurRadius) else Modifier),
+        ) {
             if (pages.isEmpty()) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .pointerInput(editing) {
                             detectTapGestures(onLongPress = {
                                 if (editing) {
@@ -202,8 +216,9 @@ fun LauncherScreen(
                     EmptyState(
                         title = if (launcher.loading) "正在读取桌面" else (launcher.error ?: "桌面是空的"),
                         hint = "编辑模式长按空白格添加图标，或把已有卡片作为小组件放上来",
-                        actionLabel = "添加图标",
-                        onAction = { showAdd = true },
+                        // 非编辑模式不显示操作按钮：入口是长按空白处
+                        actionLabel = if (editing) "添加图标" else null,
+                        onAction = if (editing) { { openAdd(0) } } else null,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -388,37 +403,45 @@ fun LauncherScreen(
                     }
                 }
 
-                if (editing) {
-                    Text(
-                        text = "长按空白格添加 · 拖图标重排 · 返回键完成",
-                        style = t.fontXS.copy(color = p.textLow),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = t.space3),
-                    )
-                }
+            }
 
-                // 页指示点（Xiaomi 桌面分页）
+            // 编辑模式操作条：只在编辑模式渲染，非编辑模式不占用界面空间
+            if (editing) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = t.space2),
-                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = t.space3, vertical = t.space1),
+                    horizontalArrangement = Arrangement.spacedBy(t.space1),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    pages.forEachIndexed { i, page ->
-                        val active = pagerState.currentPage == i
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .size(m.pageDot)
-                                .clip(RoundedCornerShape(m.pageDot / 2))
-                                .background(if (active) p.accent else p.hairlineHi),
-                        )
-                        if (pages.size == 1) {
-                            Text(
-                                text = page.name.ifBlank { "桌面" },
-                                style = t.fontXS.copy(color = p.textLow),
-                                modifier = Modifier.padding(start = 4.dp),
-                            )
-                        }
-                    }
+                    Chip("完成", true, { editing = false; resetPending() }, tone = ChipTone.Accent)
+                    Chip("添加图标", false, { openAdd(0) })
+                    Chip("添加小组件", false, { openAdd(1) })
+                }
+                Text(
+                    text = "长按空白格插入 · 拖图标重排 · 返回键完成",
+                    style = t.fontXS.copy(color = p.textLow),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = t.space3, end = t.space3, bottom = t.space1),
+                )
+            }
+
+            // 页指示点（Xiaomi 桌面分页）
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = t.space2),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pages.forEachIndexed { i, _ ->
+                    val active = pagerState.currentPage == i
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .size(m.pageDot)
+                            .clip(RoundedCornerShape(m.pageDot / 2))
+                            .background(if (active) p.accent else p.hairlineHi),
+                    )
                 }
             }
         }
@@ -428,6 +451,7 @@ fun LauncherScreen(
                 entities = entities,
                 cards = cardLayout.layout?.pages?.flatMap { it.cards }.orEmpty(),
                 target = if (pendingSlot >= 0) "插入到长按的空白格" else "追加到桌面末尾",
+                initialTab = addTab,
                 onAdd = { item ->
                     val pageId = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
                     val index = pendingIndex
@@ -454,13 +478,14 @@ private fun AddSheet(
     entities: Map<String, DisplayEntity>,
     cards: List<NativeCard>,
     target: String,
+    initialTab: Int,
     onAdd: (LauncherItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
 
-    var which by remember { mutableStateOf(0) }
+    var which by remember { mutableStateOf(initialTab) }
     var q by remember { mutableStateOf("") }
     var domain by remember { mutableStateOf("") }
 

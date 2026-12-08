@@ -44,7 +44,8 @@ import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
-private val popEasing = CubicBezierEasing(0.20f, 0.80f, 0.20f, 1.00f)
+// 与桌面磨玻璃动画共用同一条曲线
+internal val popEasing = CubicBezierEasing(0.20f, 0.80f, 0.20f, 1.00f)
 
 private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
@@ -105,7 +106,7 @@ fun DeviceDrawer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(p.scrim.copy(alpha = 0.35f * progress))
+                .background(p.scrim.copy(alpha = 0.45f * progress))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

@@ -34,6 +34,9 @@ object LauncherMetrics {
     val popMs: Int = 220
     val dismissMs: Int = 180
 
+    // 抽屉打开时桌面内容的磨玻璃半径
+    val blurMax: Dp = 20.dp
+
     val pageDot: Dp = 5.dp
 
     val wobbleDeg: Float = 2.2f
