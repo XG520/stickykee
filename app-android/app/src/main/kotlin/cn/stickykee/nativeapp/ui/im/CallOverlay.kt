@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CallEnd
-import androidx.compose.material.icons.outlined.CallReceived
+import androidx.compose.material.icons.automirrored.outlined.CallReceived
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -92,7 +92,7 @@ private fun IncomingUI(
             )
             // 接听（绿色）
             IconButtonSlot(
-                icon = Icons.Outlined.CallReceived,
+                icon = Icons.AutoMirrored.Outlined.CallReceived,
                 contentDescription = "接听",
                 onClick = onAccept,
                 tint = LocalPalette.current.ok,
