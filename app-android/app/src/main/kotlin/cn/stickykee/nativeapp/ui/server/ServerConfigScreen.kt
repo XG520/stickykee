@@ -2,16 +2,17 @@ package cn.stickykee.nativeapp.ui.server
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,10 +22,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import cn.stickykee.nativeapp.common.model.Addr
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
+import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.GlassField
+import cn.stickykee.nativeapp.ui.components.PrimaryButton
+import cn.stickykee.nativeapp.ui.components.SectionHeader
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 
 /**
@@ -36,70 +44,84 @@ fun ServerConfigScreen(
     onConfigSaved: (ServerConfig) -> Unit,
     repo: ServerConfigRepository,
 ) {
+    val p = LocalPalette.current
+    val t = DesignTokens
     var url by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    Column(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = "配置服务器",
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        Spacer(Modifier.height(32.dp))
-
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("服务器地址（如 http://192.168.0.66:18480）") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(20.dp))
-
-        error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(8.dp))
-        }
-
-        Button(
-            onClick = {
-                if (loading) return@Button
-                val trimmed = url.trim().trimEnd('/')
-                if (trimmed.isEmpty()) {
-                    error = "请输入服务器地址"
-                    return@Button
-                }
-                loading = true
-                error = null
-                scope.launch {
-                    try {
-                        val config = ServerConfig(
-                            addresses = listOf(
-                                Addr(id = "default", name = "默认", url = trimmed, type = "lan"),
-                            ),
-                            activeId = "default",
-                        )
-                        repo.saveConfig(config)
-                        onConfigSaved(config)
-                    } catch (e: Exception) {
-                        error = "保存失败: ${e.message}"
-                    } finally {
-                        loading = false
-                    }
-                }
-            },
-            enabled = !loading,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+    Scaffold(containerColor = p.bgBase) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = t.space3),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            if (loading) {
-                CircularProgressIndicator(modifier = Modifier.height(20.dp), strokeWidth = 2.dp)
-            } else {
-                Text("保存并连接")
+            Text(text = "配置服务器", style = t.fontXL.copy(color = p.textHi))
+
+            GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = t.space4) {
+                SectionHeader(title = "服务器地址")
+                Spacer(modifier = Modifier.height(t.space2))
+                GlassField(
+                    value = url,
+                    onValueChange = { url = it },
+                    placeholder = "如 http://192.168.0.66:18480",
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardType = KeyboardType.URI,
+                    imeAction = ImeAction.Go,
+                )
+                Spacer(modifier = Modifier.height(t.space2))
+
+                if (error != null) {
+                    // 状态双线索：图标 + 文字
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(t.space1),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = "错误",
+                            tint = p.err,
+                            modifier = Modifier.size(t.iconSize),
+                        )
+                        Text(text = error!!, style = t.fontSM.copy(color = p.err))
+                    }
+                    Spacer(modifier = Modifier.height(t.space2))
+                }
+
+                PrimaryButton(
+                    text = "保存并连接",
+                    onClick = {
+                        if (loading) return@PrimaryButton
+                        val trimmed = url.trim().trimEnd('/')
+                        if (trimmed.isEmpty()) {
+                            error = "请输入服务器地址"
+                            return@PrimaryButton
+                        }
+                        loading = true
+                        error = null
+                        scope.launch {
+                            try {
+                                val config = ServerConfig(
+                                    addresses = listOf(
+                                        Addr(id = "default", name = "默认", url = trimmed, type = "lan"),
+                                    ),
+                                    activeId = "default",
+                                )
+                                repo.saveConfig(config)
+                                onConfigSaved(config)
+                            } catch (e: Exception) {
+                                error = "保存失败: ${e.message}"
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !loading,
+                    loading = loading,
+                )
             }
         }
     }
