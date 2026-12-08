@@ -44,7 +44,7 @@
         android:fullBackupContent="false"
         android:usesCleartextTraffic="true"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.StickyKee">
 
         <!-- 高德地图 Key（从 local.properties 注入，自编译时用户自己申请） -->
         <meta-data
@@ -72,7 +72,7 @@
             android:name=".scan.BarcodeScannerActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:theme="@style/Theme.StickyKee.Scanner" />
 
         <!-- 应用内更新：把下载的 APK 以 content:// 暴露给系统安装器 -->
         <provider

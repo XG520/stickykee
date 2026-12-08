@@ -77,7 +77,6 @@ import cn.stickykee.nativeapp.common.model.activeAddr
 import cn.stickykee.nativeapp.common.model.rootUrl
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.security.CredentialVault
-import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
@@ -144,20 +143,20 @@ fun LoginScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.linearGradient(
-                    colors = listOf(p.washTop, p.washBottom),
-                    start = Offset.Zero,
-                    end = Offset.Infinite,
-                ))
-        )
-
+    // 渐变铺满整个窗口（含状态栏/手势区），内容层单独处理安全区
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.linearGradient(
+                colors = listOf(p.washTop, p.washBottom),
+                start = Offset.Zero,
+                end = Offset.Infinite,
+            ))
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = t.space4, vertical = t.space4)
         ) {
@@ -217,19 +216,27 @@ fun LoginScreen(
             Rise(index = 4) {
                 val cfg = config
                 if (cfg == null || cfg.addresses.isEmpty()) {
-                    EmptyState(
-                        title = "还没有实例",
-                        hint = "添加一个 Home Assistant 地址后登录",
-                        actionLabel = "添加服务器实例",
-                        onAction = {
-                            editingAddrId = null
-                            editName = ""
-                            editUrl = ""
-                            editType = 0
-                            sheetOpen = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    // 纯文字空态（原型无占位方块）
+                    Column {
+                        Text(text = "还没有实例", style = t.fontLG.copy(color = p.textHi))
+                        Spacer(modifier = Modifier.height(t.space1))
+                        Text(
+                            text = "添加一个 Home Assistant 地址后登录",
+                            style = t.fontSM.copy(color = p.textMid),
+                            softWrap = true
+                        )
+                        Spacer(modifier = Modifier.height(t.space3))
+                        PrimaryButton(
+                            text = "添加服务器实例",
+                            onClick = {
+                                editingAddrId = null
+                                editName = ""
+                                editUrl = ""
+                                editType = 0
+                                sheetOpen = true
+                            }
+                        )
+                    }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
                         cfg.addresses.forEach { addr ->
@@ -238,7 +245,6 @@ fun LoginScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(t.rowHeight)
-                                    .padding(horizontal = t.space2)
                                     .then(
                                         if (selected) {
                                             Modifier
@@ -251,6 +257,7 @@ fun LoginScreen(
                                                 .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
                                         }
                                     )
+                                    .padding(horizontal = t.space2)
                                     .clickable(role = Role.RadioButton, interactionSource = remember { MutableInteractionSource() }) {
                                         activeId = addr.id
                                         urlInput = addr.url
@@ -521,7 +528,7 @@ fun LoginScreen(
         }
 
         if (toast != null) {
-            Toast(text = toast!!, modifier = Modifier.align(Alignment.BottomCenter))
+            Toast(text = toast!!, modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
         }
 
         if (sheetOpen) {
@@ -702,7 +709,6 @@ private fun FieldBlock(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(t.buttonHeight)
-                .padding(horizontal = t.space3)
                 .border(
                     BorderStroke(t.strokeWidth, when {
                         invalid -> p.err
@@ -711,7 +717,8 @@ private fun FieldBlock(
                     }),
                     RoundedCornerShape(t.radiusChip)
                 )
-                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip)),
+                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
+                .padding(horizontal = t.space3),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leadingIcon != null) {
@@ -776,7 +783,6 @@ private fun PasswordFieldBlock(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(t.buttonHeight)
-                .padding(horizontal = t.space3)
                 .border(
                     BorderStroke(t.strokeWidth, when {
                         invalid -> p.err
@@ -785,7 +791,8 @@ private fun PasswordFieldBlock(
                     }),
                     RoundedCornerShape(t.radiusChip)
                 )
-                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip)),
+                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
+                .padding(horizontal = t.space3),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BasicTextField(
