@@ -111,6 +111,7 @@ fun LauncherScreen(
     store: EntityStateStore,
     theme: ThemeConfig,
     snackbar: SnackbarHostState,
+    onOpenApp: (String) -> Unit,
     onEditCard: (String, String) -> Unit,
 ) {
     val p = LocalPalette.current
@@ -160,6 +161,13 @@ fun LauncherScreen(
         launcher.loadFromCache()
         // 后台同步服务端：成功顺带刷新本地缓存；服务端变更另经 WS prefs 广播自动热刷
         launcher.reload()
+    }
+
+    LaunchedEffect(launcher.layout, launcher.loading, launcher.error, entities) {
+        val layout = launcher.layout ?: return@LaunchedEffect
+        if (!launcher.loading && launcher.error == null && layout.pages.all { it.items.isEmpty() }) {
+            launcher.seedEmptyPage(defaultItems(entities))
+        }
     }
 
     val pages = launcher.layout?.pages.orEmpty()
@@ -478,7 +486,7 @@ fun LauncherScreen(
                                                 }
                                             }
                                         } else {
-                                            val entity = entities[item.entityId]
+                                            val entity = if (item.kind == "app") null else entities[item.entityId]
                                             Box(
                                                 modifier = Modifier
                                                     .offset(x = x, y = y)
@@ -486,6 +494,7 @@ fun LauncherScreen(
                                             ) {
                                                 LauncherIcon(
                                                     key = key,
+                                                    appId = item.appId,
                                                     entity = entity,
                                                     cellWidth = cellW,
                                                     cellHeight = boxH,
@@ -500,6 +509,7 @@ fun LauncherScreen(
                                                         drawerPageId = page.id
                                                         drawerClosing = false
                                                     },
+                                                    onOpenApp = onOpenApp,
                                                     onEnterEdit = { editing = true },
                                                     onRemove = { k ->
                                                         scope.launch { report(launcher.removeItem(page.id, k)) }
@@ -794,7 +804,7 @@ private fun AddSheet(
         )
 
         SegmentedControl(
-            options = listOf("设备", "小组件"),
+            options = listOf("设备", "小组件", "功能"),
             selectedIndex = which,
             onSelect = { which = it },
             modifier = Modifier.fillMaxWidth(),
@@ -841,12 +851,15 @@ private fun AddSheet(
                 .map { LauncherItem(kind = "icon", entityId = it.entityId) }
                 .filterNot { itemKey(it) in existingKeys }
                 .take(12)
-        } else {
+        } else if (which == 1) {
             cards.map { normalizeCard(it) }
                 .filter { q.isBlank() || it.title.lowercase().contains(q.lowercase()) }
                 .map { LauncherItem(kind = "widget", cardId = it.id, w = it.w, h = it.h) }
                 .filterNot { itemKey(it) in existingKeys }
                 .take(12)
+        } else {
+            APP_ENTRIES.map { LauncherItem(kind = "app", appId = it.appId) }
+                .filterNot { itemKey(it) in existingKeys }
         }
 
         Column(
@@ -862,17 +875,18 @@ private fun AddSheet(
                     text = when {
                         which == 0 && entities.values.none { LAUNCHER_DOMAINS.contains(it.domain) } -> "没有可添加的设备实体"
                         which == 0 -> "没有可添加的设备"
-                        cards.isEmpty() -> "还没有卡片，先去卡片编辑器新建"
-                        else -> "没有可添加的小组件"
+                        which == 1 && cards.isEmpty() -> "还没有卡片，先去卡片编辑器新建"
+                        which == 1 -> "没有可添加的小组件"
+                        else -> "功能入口已全部添加"
                     },
                     style = t.fontMD.copy(color = p.textMid),
                 )
             } else {
                 list.forEach { item ->
-                    val label = if (item.kind == "icon") {
-                        entities[item.entityId]?.let { displayName(it) } ?: item.entityId
-                    } else {
-                        cards.firstOrNull { it.id == item.cardId }?.title.orEmpty().ifBlank { item.cardId }
+                    val label = when (item.kind) {
+                        "icon" -> entities[item.entityId]?.let { displayName(it) } ?: item.entityId
+                        "app" -> APP_ENTRIES.firstOrNull { it.appId == item.appId }?.label ?: item.appId
+                        else -> cards.firstOrNull { it.id == item.cardId }?.title.orEmpty().ifBlank { item.cardId }
                     }
                     Row(
                         modifier = Modifier

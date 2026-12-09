@@ -189,11 +189,13 @@ fun placeCells(items: List<LauncherItem>, columns: Int): List<LauncherCell> {
 fun maxRow(cells: List<LauncherCell>): Int =
     cells.maxOfOrNull { it.row + it.item.h - 1 } ?: 0
 
-/** 首次进入（无布局）时的默认排布：只取桌面域，按区域 → 名称排序。 */
+/** 首次进入（无布局）时先铺功能入口，再按区域 → 名称补充设备实体。 */
 fun defaultItems(entities: Map<String, DisplayEntity>, limit: Int = 24): List<LauncherItem> {
-    return entities.values
+    val apps = APP_ENTRIES.map { LauncherItem(kind = "app", appId = it.appId) }
+    val icons = entities.values
         .filter { LAUNCHER_DOMAINS.contains(it.domain) }
         .sortedWith(compareBy({ it.area.orEmpty().lowercase() }, { displayName(it).lowercase() }))
-        .take(limit)
+        .take((limit - apps.size).coerceAtLeast(0))
         .map { LauncherItem(kind = "icon", entityId = it.entityId) }
+    return apps + icons
 }

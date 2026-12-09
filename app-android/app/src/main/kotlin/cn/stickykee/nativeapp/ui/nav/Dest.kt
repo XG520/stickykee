@@ -19,6 +19,11 @@ enum class Tab(val label: String) {
 
 /** 外壳内的详情页（覆盖在底栏之上，系统返回键退栈）。 */
 sealed interface Detail {
+    data object Map : Detail
+    data object Devices : Detail
+    data object Conversations : Detail
+    data object Life : Detail
+    data object Settings : Detail
     data object Transactions : Detail
     data object AddTransaction : Detail
     data object FinanceReports : Detail

@@ -65,6 +65,7 @@ import cn.stickykee.nativeapp.ui.theme.LocalPalette
 @Composable
 fun LauncherIcon(
     key: String,
+    appId: String = "",
     entity: DisplayEntity?,
     cellWidth: Dp,
     cellHeight: Dp,
@@ -73,6 +74,7 @@ fun LauncherIcon(
     dragPx: Offset,
     onCenter: (String, Offset) -> Unit,
     onTap: (String) -> Unit,
+    onOpenApp: (String) -> Unit = {},
     onEnterEdit: () -> Unit,
     onRemove: (String) -> Unit,
     onDrag: (String, Offset) -> Unit,
@@ -85,11 +87,12 @@ fun LauncherIcon(
     val pressed = interaction.collectIsPressedAsState().value
     val scale = if (dragPx != Offset.Zero) 1.02f else if (pressed) 0.96f else 1f
 
-    val name = entity?.let(::displayName) ?: key.removePrefix("icon:")
+    val app = APP_ENTRIES.firstOrNull { it.appId == appId }
+    val name = app?.label ?: entity?.let(::displayName) ?: key.removePrefix("icon:")
     val on = entity != null && isOn(entity)
     val domain = entity?.domain.orEmpty()
     val highlightActive = domain in CONTROL_DOMAINS && on
-    val glyph = launcherImage(domain)
+    val glyph = app?.glyph ?: launcherImage(domain)
     val tint = launcherTint(domain, p)
     val shape = RoundedCornerShape(m.radius)
 
@@ -105,7 +108,7 @@ fun LauncherIcon(
         Modifier.combinedClickable(
             interactionSource = interaction,
             indication = null,
-            onClick = { onTap(key) },
+            onClick = { if (appId.isNotBlank()) onOpenApp(appId) else onTap(key) },
             onLongClick = onEnterEdit,
         )
     }

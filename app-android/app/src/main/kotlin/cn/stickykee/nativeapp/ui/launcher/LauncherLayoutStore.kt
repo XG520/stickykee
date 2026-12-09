@@ -133,6 +133,16 @@ class LauncherLayoutStore(
         }
     }
 
+    /** 仅在账号布局为空时一次性播种桌面默认入口，不覆盖已有用户排布。 */
+    suspend fun seedEmptyPage(items: List<LauncherItem>): String? {
+        val base = layout ?: return "桌面布局尚未加载"
+        if (base.pages.any { it.items.isNotEmpty() }) return null
+        val page = base.pages.firstOrNull() ?: LauncherPage("p1", "仪表盘", emptyList())
+        return mutate(page.id) { current ->
+            if (current.items.isEmpty()) current.copy(items = items) else current
+        }
+    }
+
     /** 删除元素。返回错误信息，null 表示成功。删除后若该页空了且还有其他页，自动删掉空页。 */
     suspend fun removeItem(pageId: String, key: String): String? {
         val err = mutate(pageId) { page ->

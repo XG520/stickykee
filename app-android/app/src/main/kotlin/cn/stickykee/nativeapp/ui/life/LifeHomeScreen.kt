@@ -18,11 +18,13 @@ import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.Scaffold
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.GridTile
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -37,7 +39,8 @@ fun LifeHomeScreen(
     onHomeCanvasClick: () -> Unit,
     onFloorplanClick: () -> Unit,
     onAutomationClick: () -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onBack: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -56,7 +59,18 @@ fun LifeHomeScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
-        topBar = { GlassTopBar(title = "生活") },
+        topBar = {
+            GlassTopBar(
+                title = "生活",
+                navigationContent = {
+                    IconButtonSlot(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回桌面",
+                        onClick = onBack,
+                    )
+                },
+            )
+        },
     ) { innerPadding ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),

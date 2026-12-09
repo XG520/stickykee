@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Scaffold
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -41,6 +43,7 @@ import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassToggle
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.ListItemRow
 import cn.stickykee.nativeapp.ui.components.SearchField
 import cn.stickykee.nativeapp.ui.components.SectionHeader
@@ -80,6 +83,7 @@ fun DevicesScreen(
     entityApi: EntityApi,
     sceneApi: SceneApi,
     store: EntityStateStore,
+    onBack: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -106,7 +110,20 @@ fun DevicesScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
-        topBar = { GlassTopBar(title = "设备·场景") },
+        topBar = {
+            GlassTopBar(
+                title = "设备·场景",
+                navigationContent = {
+                    onBack?.let {
+                        IconButtonSlot(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "返回桌面",
+                            onClick = it,
+                        )
+                    }
+                },
+            )
+        },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {

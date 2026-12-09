@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +44,7 @@ import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassToggle
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.ListItemRow
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
@@ -70,6 +73,7 @@ fun SettingsScreen(
     onSwitchInstance: (Long) -> Unit,
     onChangeServer: () -> Unit,
     onLogout: () -> Unit,
+    onBack: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalPalette.current
@@ -80,7 +84,18 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
-        topBar = { GlassTopBar(title = "设置") },
+        topBar = {
+            GlassTopBar(
+                title = "设置",
+                navigationContent = {
+                    IconButtonSlot(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回桌面",
+                        onClick = onBack,
+                    )
+                },
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier

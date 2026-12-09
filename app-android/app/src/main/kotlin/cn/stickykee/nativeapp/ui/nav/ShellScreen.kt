@@ -259,7 +259,6 @@ fun ShellScreen(
         }
     }
 
-    var tab by remember { mutableStateOf(Tab.Home) }
     val stack = remember { mutableStateListOf<Detail>() }
     val snackbar = remember { SnackbarHostState() }
 
@@ -303,9 +302,6 @@ fun ShellScreen(
         when (val detail = stack.lastOrNull()) {
         null -> Scaffold(
             containerColor = Color.Transparent,
-            bottomBar = {
-                GlassBottomBar(current = tab, onSelect = { tab = it })
-            },
             snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
@@ -314,71 +310,65 @@ fun ShellScreen(
                         CircularProgressIndicator()
                     }
 
-                    else -> when (tab) {
-                        Tab.Home -> LauncherScreen(
+                    else -> LauncherScreen(
                             launcher = launcherLayout,
                             cardLayout = cardLayout,
                             entityApi = entityApi,
                             store = store,
                             theme = theme.config,
                             snackbar = snackbar,
+                            onOpenApp = { appId ->
+                                when (appId) {
+                                    "map" -> push(Detail.Map)
+                                    "floorplan" -> push(Detail.Floorplan)
+                                    "devices" -> push(Detail.Devices)
+                                    "messages" -> push(Detail.Conversations)
+                                    "life" -> push(Detail.Life)
+                                    "settings" -> push(Detail.Settings)
+                                }
+                            },
                             onEditCard = { pageId, cardId ->
                                 push(Detail.CardEditor(pageId, cardId))
                             },
                         )
-
-                        Tab.Space -> MapScreen(onBack = {}, entityStore = store, trackApi = trackApi)
-
-                        Tab.Devices -> DevicesScreen(
-                            entityApi = entityApi,
-                            sceneApi = sceneApi,
-                            store = store,
-                        )
-
-                        Tab.Messages -> ConversationsScreen(
-                            api = imApi,
-                            onOpenChat = { push(Detail.Chat(it)) },
-                            onBack = {},
-                        )
-
-                        Tab.Life -> LifeHomeScreen(
-                            financeVisible = canViewFinance,
-                            onFinanceClick = { push(Detail.FinanceHome) },
-                            onStockClick = { push(Detail.Stock) },
-                            onShoppingClick = { push(Detail.Shopping) },
-                            onMapClick = { tab = Tab.Space },
-                            onHomeCanvasClick = { tab = Tab.Home },
-                            onFloorplanClick = { push(Detail.Floorplan) },
-                            onAutomationClick = { push(Detail.AutomationEditor) },
-                            onSettingsClick = { tab = Tab.Settings },
-                        )
-
-                        Tab.Settings -> SettingsScreen(
-                            session = session,
-                            serverUrl = baseUrl,
-                            instances = instances,
-                            activeInstanceId = instanceId,
-                            wsStatus = wsStatus,
-                            theme = theme,
-                            onSwitchInstance = { id ->
-                                scope.launch {
-                                    runCatching { instanceApi.switch(id) }
-                                        .onSuccess {
-                                            instanceId = id
-                                            tab = Tab.Devices
-                                        }
-                                        .onFailure { snackbar.showSnackbar("切换失败：${it.message}") }
-                                }
-                            },
-                            onChangeServer = onChangeServer,
-                            onLogout = onLogout,
-                        )
-                    }
                 }
             }
         }
 
         else -> when (detail) {
+            Detail.Map -> MapScreen(onBack = ::pop, entityStore = store, trackApi = trackApi)
+            Detail.Devices -> DevicesScreen(entityApi = entityApi, sceneApi = sceneApi, store = store, onBack = ::pop)
+            Detail.Conversations -> ConversationsScreen(api = imApi, onOpenChat = { push(Detail.Chat(it)) }, onBack = ::pop)
+            Detail.Life -> LifeHomeScreen(
+                financeVisible = canViewFinance,
+                onFinanceClick = { push(Detail.FinanceHome) },
+                onStockClick = { push(Detail.Stock) },
+                onShoppingClick = { push(Detail.Shopping) },
+                onMapClick = { push(Detail.Map) },
+                onHomeCanvasClick = ::pop,
+                onFloorplanClick = { push(Detail.Floorplan) },
+                onAutomationClick = { push(Detail.AutomationEditor) },
+                onSettingsClick = { push(Detail.Settings) },
+                onBack = ::pop,
+            )
+            Detail.Settings -> SettingsScreen(
+                session = session,
+                serverUrl = baseUrl,
+                instances = instances,
+                activeInstanceId = instanceId,
+                wsStatus = wsStatus,
+                theme = theme,
+                onSwitchInstance = { id ->
+                    scope.launch {
+                        runCatching { instanceApi.switch(id) }
+                            .onSuccess { instanceId = id; stack.clear() }
+                            .onFailure { snackbar.showSnackbar("切换失败：${it.message}") }
+                    }
+                },
+                onChangeServer = onChangeServer,
+                onLogout = onLogout,
+                onBack = ::pop,
+            )
             Detail.FinanceHome -> FinanceHomeScreen(
                 canOperate = canOperateFinance,
                 onTransactions = { push(Detail.Transactions) },
