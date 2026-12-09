@@ -54,6 +54,13 @@ object LauncherMetrics {
 
     val pageDot: Dp = 5.dp
 
+    // ---------- 底部固定 dock（跨页不动，最多 5 个图标） ----------
+    /** dock 槽位数上限 */
+    val dockSlots: Int = 5
+    /** dock 行高（图标块随预设缩放，预留区同步） */
+    val dockHeight: Dp
+        get() = preset.tile + 10.dp
+
     val wobbleDeg: Float = 2.2f
     val wobbleMs: Int = 900
 

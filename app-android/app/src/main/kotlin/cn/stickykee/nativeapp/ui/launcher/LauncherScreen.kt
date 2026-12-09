@@ -159,6 +159,16 @@ fun LauncherScreen(
     var stageSize by remember { mutableStateOf(IntSize.Zero) }
     // 整屏范围（遮罩覆盖整页，抽屉落点夹取用整屏尺寸）
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    // 底部固定 dock 行：根坐标（拖放判定）与每个已占槽的 x 中心（拖放插入位置）
+    var dockTop by remember { mutableStateOf(0f) }
+    var dockWidth by remember { mutableStateOf(0f) }
+    var dockXs by remember { mutableStateOf<List<Float>>(emptyList()) }
+    // dock 里已占用的元素 key 集合（网格渲染时跳过，避免双重绘制）
+    val dockKeys = remember(launcher.layout?.dock) {
+        launcher.layout?.dock
+            ?.filter { it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank() }
+            ?.map(::itemKey)?.toSet() ?: emptySet()
+    }
 
     LaunchedEffect(launcher) {
         // 先读本地缓存（DataStore，极快）：命中则立刻渲染，避免「空」闪现
@@ -317,29 +327,25 @@ fun LauncherScreen(
                     ) { pageIndex ->
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val page = pages[pageIndex.coerceIn(0, pages.lastIndex)]
-                            val layoutItems = remember(page.items, widgetSizes) {
-                                page.items.map { item ->
+                            val layoutItems = remember(page.items, widgetSizes, dockKeys) {
+                                page.items.filterNot { itemKey(it) in dockKeys }.map { item ->
                                     val size = if (item.kind == "widget") widgetSizes[item.cardId] else null
                                     if (size == null) item else item.copy(w = size.first, h = size.second)
                                 }
                             }
                             val cells = placeCells(layoutItems, m.columns)
-                            // 可见行数取「实际占用行」与「屏内可容纳行」的较大值，保证空白处也能长按
-                            val visibleRows = floor(
-                                ((maxHeight - m.edge * 2 + m.gapV) / (m.cellHeight + m.gapV)).toDouble(),
-                            ).toInt().coerceAtLeast(1)
                             val contentRows = (maxRow(cells) + 1).coerceAtLeast(1)
-                            // 编辑态「缩小桌面」：把全部行等比压进当前可视高度，悬浮操作条落在预留区互不遮挡；
-                            // 非编辑态按预设行高铺满一屏，无纵向滚动
-                            val availH = (maxHeight - m.edge * 2 - m.gapV * (contentRows - 1).coerceAtLeast(0))
-                            val cellH = if (editing && availH > 0.dp) {
-                                (availH / contentRows).coerceIn(48.dp, m.cellHeight)
+                            // 整屏均匀分布（小米式）：行数取「预设行数」与「内容行数」的较大值，
+                            // 行高 = 可用高度 ÷ 行数，自动铺满全屏、不留大块空白；屏越大间距越舒展
+                            val rows = maxOf(contentRows, m.ROWS_PER_PAGE)
+                            val availH = (maxHeight - m.edge * 2 - m.gapV * (rows - 1)).coerceAtLeast(0.dp)
+                            val cellH = if (availH > 0.dp) {
+                                availH / rows
                             } else m.cellHeight
-                            val rows = maxOf(contentRows, visibleRows.coerceAtMost(m.ROWS_PER_PAGE))
                             val cellW = (maxWidth - m.edge * 2 - m.gapH * (m.columns - 1)) / m.columns
                             // 本页是否已占满一屏（占用格数 ≥ 可见格数）：满则新增图标自动开新页。
                             // 用占用格数而非行数判定，避免图标堆到滚出屏外、或第一页未铺满就提前翻页
-                            // 本页容量固定 20（5 行 × 4 列）：满则自动开新页；超出行数的旧 slot 由 placeCells 忽略
+                            // 本页容量 = 预设列×行（4×6=24 / 4×7=28 / 5×9=45）：满则自动开新页
                             val capacity = m.PAGE_CAPACITY
                             LaunchedEffect(layoutItems, capacity) {
                                 val used = layoutItems.sumOf { it.w * it.h }
@@ -413,17 +419,24 @@ fun LauncherScreen(
                                                             val origin = centers[dragKey]
                                                             val now = origin?.let { it + (dragDelta[dragKey] ?: Offset.Zero) }
                                                             if (now != null && (dragDelta[dragKey] ?: Offset.Zero).getDistanceSquared() > 900f) {
-                                                                val target = page.items.asSequence()
-                                                                    .map(::itemKey)
-                                                                    .filter { it != key }
-                                                                    .mapNotNull { candidate ->
-                                                                        centers[page.id to candidate]?.let { candidate to it }
-                                                                    }
-                                                                    .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
-                                                                    ?.first
-                                                                if (target != null) {
-                                                                    scope.launch {
-                                                                        report(launcher.moveItem(page.id, key, target, widgetSizes))
+                                                                // 落点在底部 dock 行：小组件也可拖进常驻条，按 x 坐标算插入位置
+                                                                val rootNow = now + stageOrigin
+                                                                if (editing && dockWidth > 0f && rootNow.y >= dockTop) {
+                                                                    val insertAt = dockXs.count { it < rootNow.x }
+                                                                    scope.launch { report(launcher.moveItemToDock(page.id, key, insertAt)) }
+                                                                } else {
+                                                                    val target = page.items.asSequence()
+                                                                        .map(::itemKey)
+                                                                        .filter { it != key }
+                                                                        .mapNotNull { candidate ->
+                                                                            centers[page.id to candidate]?.let { candidate to it }
+                                                                        }
+                                                                        .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
+                                                                        ?.first
+                                                                    if (target != null) {
+                                                                        scope.launch {
+                                                                            report(launcher.moveItem(page.id, key, target, widgetSizes))
+                                                                        }
                                                                     }
                                                                 }
                                                             }
@@ -581,17 +594,24 @@ fun LauncherScreen(
                                                         val origin = centers[page.id to k]
                                                         val now = origin?.let { it + (dragDelta[page.id to k] ?: Offset.Zero) }
                                                         if (now != null && (dragDelta[page.id to k] ?: Offset.Zero).getDistanceSquared() > 900f) {
-                                                            val target = page.items.asSequence()
-                                                                .map(::itemKey)
-                                                                .filter { it != k }
-                                                                .mapNotNull { candidate ->
-                                                                    centers[page.id to candidate]?.let { candidate to it }
-                                                                }
-                                                                .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
-                                                                ?.first
-                                                            if (target != null) {
-                                                                scope.launch {
-                                                                    report(launcher.moveItem(page.id, k, target, widgetSizes))
+                                                            // 落点在底部 dock 行：按 x 坐标算插入位置（放哪算哪），拖进常驻条
+                                                            val rootNow = now + stageOrigin
+                                                            if (editing && dockWidth > 0f && rootNow.y >= dockTop) {
+                                                                val insertAt = dockXs.count { it < rootNow.x }
+                                                                scope.launch { report(launcher.moveItemToDock(page.id, k, insertAt)) }
+                                                            } else {
+                                                                val target = page.items.asSequence()
+                                                                    .map(::itemKey)
+                                                                    .filter { it != k }
+                                                                    .mapNotNull { candidate ->
+                                                                        centers[page.id to candidate]?.let { candidate to it }
+                                                                    }
+                                                                    .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
+                                                                    ?.first
+                                                                if (target != null) {
+                                                                    scope.launch {
+                                                                        report(launcher.moveItem(page.id, k, target, widgetSizes))
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -638,6 +658,30 @@ fun LauncherScreen(
                     )
                 }
             }
+
+            // 底部固定 dock 行（跨页常驻、最多 5 个、数量自适应间距、可拖入拖出）
+            val dockSlots = launcher.layout?.dock.orEmpty()
+            DockBar(
+                slots = dockSlots,
+                entities = entities,
+                now = clockNow,
+                editing = editing,
+                onOpenApp = onOpenApp,
+                onOpenDrawer = { k ->
+                    drawerKey = k
+                    drawerPageId = pages.firstOrNull()?.id.orEmpty()
+                    drawerClosing = false
+                },
+                onEditCard = { cid -> onEditCard(pages.firstOrNull()?.id.orEmpty(), cid) },
+                onRemove = { slot -> scope.launch { report(launcher.removeFromDock(slot)) } },
+                onDragOut = { slot ->
+                    val curId = pages.firstOrNull()?.id.orEmpty()
+                    scope.launch { report(launcher.moveItemFromDock(curId, slot)) }
+                },
+                onSwap = { a, b -> scope.launch { launcher.swapDockItems(a, b) } },
+                onCellXs = { xs -> dockXs = xs },
+                onRecordRect = { top, w -> dockTop = top; dockWidth = w },
+            )
 
         }
 
