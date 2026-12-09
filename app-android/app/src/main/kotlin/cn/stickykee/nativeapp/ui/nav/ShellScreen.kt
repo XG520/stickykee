@@ -271,9 +271,16 @@ fun ShellScreen(
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
     // 首次进入时加载布局（主页与编辑器共用同一份状态，避免重复请求）
+    // 先读本地缓存立刻渲染，再后台同步服务端；已有缓存则不闪 spinner
     LaunchedEffect(cardLayout, launcherLayout, stack.size) {
-        if (cardLayout.layout == null) cardLayout.reload()
-        if (launcherLayout.layout == null) launcherLayout.reload()
+        if (cardLayout.layout == null) {
+            cardLayout.loadFromCache()
+            cardLayout.reload()
+        }
+        if (launcherLayout.layout == null) {
+            launcherLayout.loadFromCache()
+            launcherLayout.reload()
+        }
     }
 
     val canViewFinance = session.isAdmin || session.financeView == true

@@ -69,9 +69,10 @@ class CardLayoutStore(
         return loadOk
     }
 
-    /** 服务端同步：成功时顺带更新本地缓存；失败时不动缓存（保留离线数据）。 */
+    /** 服务端同步：成功时顺带更新本地缓存；失败时不动缓存（保留离线数据）。
+     *  已有缓存数据时不重新显示 loading spinner（避免后台同步造成 UI 闪烁）。 */
     suspend fun reload() {
-        loading = true
+        if (layout == null) loading = true
         runCatching { cardApi.loadLayout() }
             .onSuccess {
                 layout = it

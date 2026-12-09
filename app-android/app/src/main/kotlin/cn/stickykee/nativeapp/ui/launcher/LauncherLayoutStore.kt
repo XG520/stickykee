@@ -81,9 +81,10 @@ class LauncherLayoutStore(
     /**
      * 服务端同步：从服务端拉取最新布局；成功时同步写入本地缓存。
      * 失败时不覆盖本地缓存（保留离线数据）。
+     * 已有缓存数据时不重新显示 loading spinner（避免后台同步造成 UI 闪烁）。
      */
     suspend fun reload() {
-        loading = true
+        if (layout == null) loading = true
         runCatching { launcherApi.loadLayout() }
             .onSuccess { loaded ->
                 val cleaned = loaded.copy(
