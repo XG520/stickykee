@@ -55,8 +55,26 @@ class SlotRegistry {
     var tile = 0f
     var badgeR = 0f
     var dockBandUp = 0f
+    // 编辑态整层内容被 editScale 缩放：graphicsLayer 只改变绘制，onGloballyPositioned 仍是
+    // 布局坐标。所以命中判定必须把根坐标换算回布局坐标，否则看到的红 × 与命中区对不上。
+    var editScale = 1f
+    var contentPivot = Offset.Zero
 
-    private fun originOf(e: SlotEntry): Offset = when (e.zone) {
+    /** 根坐标（手指按在屏幕上的位置）→ 内容的布局坐标 */
+    fun layoutPoint(pRoot: Offset): Offset {
+        if (editScale == 1f) return pRoot
+        val v = pRoot - contentPivot
+        return contentPivot + Offset(v.x / editScale, v.y / editScale)
+    }
+
+    /** 布局坐标 → 根坐标：根层拖拽层不受 editScale 影响，按屏幕位置绘制 */
+    fun rootPoint(p: Offset): Offset {
+        if (editScale == 1f) return p
+        val v = p - contentPivot
+        return contentPivot + Offset(v.x * editScale, v.y * editScale)
+    }
+
+    fun originOf(e: SlotEntry): Offset = when (e.zone) {
         SlotZone.DOCK -> dockOrigin
         SlotZone.ROOT -> rootOrigin
         else -> gridOrigin
@@ -64,13 +82,14 @@ class SlotRegistry {
 
     /** 根坐标命中元素：dock 优先（dock 是最后一行，交接区与网格重叠时以 dock 为准） */
     fun entryAt(pRoot: Offset): SlotEntry? {
-        dockEntries.firstOrNull { inside(it, pRoot - dockOrigin) }?.let { return it }
-        return gridEntries.firstOrNull { inside(it, pRoot - gridOrigin) }
+        val p = layoutPoint(pRoot)
+        dockEntries.firstOrNull { inside(it, p - dockOrigin) }?.let { return it }
+        return gridEntries.firstOrNull { inside(it, p - gridOrigin) }
     }
 
     /** 编辑态删除徽标（格右上角）命中 */
     fun badgeAt(e: SlotEntry, pRoot: Offset, r: Float): Boolean {
-        val p = pRoot - originOf(e)
+        val p = layoutPoint(pRoot) - originOf(e)
         val dx = p.x - (e.x + e.w - r)
         val dy = p.y - (e.y + r)
         return dx * dx + dy * dy <= r * r
@@ -79,8 +98,9 @@ class SlotRegistry {
     /** 根坐标 → 网格槽位（行优先）；落在网格范围外返回 -1 */
     fun gridSlotAt(pRoot: Offset): Int {
         if (cellW <= 0f || cellH <= 0f || rows <= 0) return -1
-        val lx = pRoot.x - gridOrigin.x
-        val ly = pRoot.y - gridOrigin.y
+        val p = layoutPoint(pRoot)
+        val lx = p.x - gridOrigin.x
+        val ly = p.y - gridOrigin.y
         if (lx < -gapH / 2f || ly < -gapV / 2f) return -1
         val col = floor((lx + gapH / 2f) / (cellW + gapH)).toInt()
         val row = floor((ly + gapV / 2f) / (cellH + gapV)).toInt()
@@ -91,18 +111,21 @@ class SlotRegistry {
     /** 根坐标 → dock 插入位置（排在它之前的元素个数） */
     fun dockIndexAt(pRoot: Offset, exclude: String?): Int {
         if (tile <= 0f) return -1
-        val lx = pRoot.x - dockOrigin.x
+        val lx = layoutPoint(pRoot).x - dockOrigin.x
         return dockEntries.count { it.key != exclude && it.x + it.blockW / 2f < lx }
     }
 
     /** 是否落在 dock 行（含上拉带：从 dock 行向上多算一段，拖出 dock 不会立刻掉回网格） */
-    fun inDock(pRoot: Offset): Boolean =
-        dockOrigin.y > 0f && pRoot.y >= dockOrigin.y - dockBandUp
+    fun inDock(pRoot: Offset): Boolean {
+        val p = layoutPoint(pRoot)
+        return dockOrigin.y > 0f && p.y >= dockOrigin.y - dockBandUp
+    }
 
     /** 抽屉锚点：元素视觉块中心（根坐标） */
     fun anchorFor(key: String): Offset {
         val e = dockEntries.firstOrNull { it.key == key } ?: gridEntries.firstOrNull { it.key == key }
-        return if (e == null) Offset.Zero else originOf(e) + Offset(e.x + e.blockW / 2f, e.y + e.blockH / 2f)
+        if (e == null) return Offset.Zero
+        return rootPoint(originOf(e) + Offset(e.x + e.blockW / 2f, e.y + e.blockH / 2f))
     }
 }
 
@@ -121,7 +144,8 @@ class DragState {
     var blockW by mutableStateOf(0f)
     var blockH by mutableStateOf(0f)
 
-    fun begin(entry: SlotEntry, pageId: String, pressRoot: Offset) {
+    /** 抓取：块中心与抓取点都用根坐标，保证抬起瞬间图标不跳位 */
+    fun begin(entry: SlotEntry, pageId: String, pressRoot: Offset, reg: SlotRegistry) {
         key = entry.key
         item = entry.item
         this.pageId = pageId
@@ -130,7 +154,7 @@ class DragState {
         fromDock = entry.slot < 0
         blockW = entry.blockW
         blockH = entry.blockH
-        center = Offset(entry.x + entry.blockW / 2f, entry.y + entry.blockH / 2f)
+        center = reg.rootPoint(reg.originOf(entry) + Offset(entry.x + entry.blockW / 2f, entry.y + entry.blockH / 2f))
         grab = center - pressRoot
         liveSlot = entry.slot
         liveIndex = entry.index

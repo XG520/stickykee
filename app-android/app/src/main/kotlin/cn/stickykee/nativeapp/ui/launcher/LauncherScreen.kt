@@ -315,7 +315,9 @@ fun LauncherScreen(
                 reg.rootSize = coords.size
             }
             // 根层唯一手势层：点按 / 长按 / 长按拖动都从这里出发，跨网格与 dock 不断手
-            .pointerInput(editing, showAdd, drawerKey, reg) {
+            // key 固定为 Unit：手势内部读 editing / showAdd / drawerKey 的当前值，
+            // 若把它们当 key，长按进入编辑会重启手势作用域、打断正在进行的拖拽
+            .pointerInput(Unit) {
                 val longMs = viewConfiguration.longPressTimeoutMillis
                 awaitPointerEventScope {
                     while (true) {
@@ -327,44 +329,65 @@ fun LauncherScreen(
                         val start = reg.rootOrigin + ch.position
                         val hit = reg.entryAt(start)
                         val badge = hit != null && editing && reg.badgeAt(hit, start, reg.badgeR)
-                        val t0 = System.currentTimeMillis()
                         var held = false
                         var moved = false
                         var dragging = false
+                        // 本次长按只是「进入编辑模式」，不算打开功能
+                        var enteredEditing = false
+                        var pressed = true
+                        val t0 = System.currentTimeMillis()
+                        // awaitPointerEvent 只在有事件时返回：手指静止不动就没有事件，所以另开计时，
+                        // 到长按时限立刻进入编辑模式（与小米桌面一致）
+                        val longTimer = scope.launch {
+                            delay(longMs)
+                            if (!pressed) return@launch
+                            held = true
+                            // 长按时限到就进入编辑模式（图标或空白格都一样）
+                            if (!badge && !editing) {
+                                editing = true
+                                if (hit != null) enteredEditing = true
+                                Log.d("LauncherDrag", "held ${hit?.key} editing=$editing at ${System.currentTimeMillis() - t0}ms")
+                            }
+                        }
                         while (true) {
                             val ev = awaitPointerEvent(PointerEventPass.Initial)
                             val c = ev.changes.firstOrNull() ?: continue
-                            if (!c.pressed) break
+                            if (!c.pressed) {
+                                pressed = false
+                                longTimer.cancel()
+                                break
+                            }
                             val pos = reg.rootOrigin + c.position
                             if ((pos - start).getDistanceSquared() > slopPx * slopPx) moved = true
-                            if (!held && System.currentTimeMillis() - t0 >= longMs) {
-                                held = true
-                                if (hit != null && !badge && !editing) editing = true
-                            }
                             if (held && hit != null && !badge && moved) {
                                 if (!dragging) {
                                     dragging = true
-                                    drag.begin(hit, currentPageId(), start)
+                                    drag.begin(hit, currentPageId(), start, reg)
                                     Log.d("LauncherDrag", "begin ${hit.key} slot=${hit.slot} index=${hit.index}")
                                 }
                                 drag.update(pos, reg)
                                 c.consume()
                             }
                         }
+                        Log.d("LauncherDrag", "up after ${System.currentTimeMillis() - t0}ms")
                         if (dragging) {
                             commitDrop()
                             drag.end()
                         } else if (badge && hit != null) {
                             val pageId = currentPageId()
                             val key = hit.key
+                            Log.d("LauncherDrag", "badge tap ${hit.key} p=$start hit_p=${reg.layoutPoint(start)}")
                             scope.launch {
                                 if (hit.zone == SlotZone.DOCK) report(launcher.removeFromDock(hit.index))
                                 else report(launcher.removeItem(pageId, key))
                             }
-                        } else if (hit != null) {
-                            openEntry(hit)
-                        } else if (held) {
+                        } else if (enteredEditing) {
+                            // 长按图标 = 进入编辑模式，不打开该图标的功能
+                        } else if (held && hit == null) {
                             openAddAt(start)
+                        } else if (hit != null && !editing) {
+                            // 编辑模式下单击图标无反应（删除只走右上角 ×）
+                            openEntry(hit)
                         }
                     }
                 }
@@ -380,6 +403,13 @@ fun LauncherScreen(
                     scaleX = editScale
                     scaleY = editScale
                     transformOrigin = TransformOrigin(0.5f, 0f)
+                }
+                // 记录缩放原点与缩放比例：graphicsLayer 只改绘制，onGloballyPositioned 给出的是
+                // 布局坐标，手势层要靠这两个值把手指位置换算回布局坐标
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInRoot()
+                    reg.contentPivot = Offset(pos.x + coords.size.width / 2f, pos.y)
+                    reg.editScale = editScale
                 }
                 .then(if (drawerKey != null) Modifier.blur(blurRadius) else Modifier),
         ) {
@@ -472,7 +502,7 @@ fun LauncherScreen(
                                 reg.gapH = gapHpx
                                 reg.gapV = gapVpx
                                 reg.tile = tilePx
-                                reg.badgeR = with(d) { 11.dp.toPx() }
+                                reg.badgeR = with(d) { 14.dp.toPx() }
                                 reg.dockBandUp = with(d) { m.dockBandUp.toPx() }
                             }
 
@@ -559,21 +589,23 @@ fun LauncherScreen(
 
         // 根层拖拽悬浮层：被抬起的图标画在最上层，位置 = 指针 + 抓取偏移（完全跟手）
         if (drag.key != null && drag.item != null) {
+            val overlay = drag.overlayEntry(reg)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(10f),
                 contentAlignment = Alignment.TopStart,
             ) {
+                // 组件只按 translate 定位：这里直接给跟手位置（不经动画，完全跟手）
                 LauncherIcon(
-                    entry = drag.overlayEntry(reg),
+                    entry = overlay,
                     entities = entities,
                     now = clockNow,
                     canvas = canvas,
                     cardOf = cardLookup,
                     editing = editing,
                     wobbleDeg = 0f,
-                    translate = Offset.Zero,
+                    translate = Offset(overlay.x, overlay.y),
                     lift = true,
                 )
             }

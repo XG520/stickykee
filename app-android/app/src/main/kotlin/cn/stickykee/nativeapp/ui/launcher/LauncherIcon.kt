@@ -106,7 +106,8 @@ fun LauncherIcon(
                 transformOrigin = TransformOrigin(0.5f, 0.5f)
             }
             .zIndex(if (lift) 6f else 0f),
-        contentAlignment = Alignment.Center,
+        // 根层拖拽层（lift）从块左上角开始排布：块中心正好落在指针上，名称行垂在下方
+        contentAlignment = if (lift) Alignment.TopStart else Alignment.Center,
     ) {
         if (entry.ghost) {
             Box(
