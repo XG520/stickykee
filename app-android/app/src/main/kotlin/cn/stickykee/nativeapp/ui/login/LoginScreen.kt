@@ -74,7 +74,7 @@ import cn.stickykee.nativeapp.common.model.Addr
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.model.activeAddr
-import cn.stickykee.nativeapp.common.model.rootUrl
+import cn.stickykee.nativeapp.common.model.normalizedServerUrl
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.security.CredentialVault
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
@@ -120,14 +120,17 @@ fun LoginScreen(
 
     LaunchedEffect(Unit) {
         val cfg = repo.loadConfig()
+        // 历史地址可能缺协议（如 192.168.0.66:18480）：补 http:// 后回写，
+        // 否则 Ktor 把它当作相对路径，请求会落到 localhost:80
+        val fixedUrls = cfg.addresses.map { it.copy(url = it.url.normalizedServerUrl()) }
+        var resolved = if (fixedUrls != cfg.addresses) cfg.copy(addresses = fixedUrls) else cfg
         // 无活跃实例但地址簿非空时，自动选中第一个，保证登录一定基于已保存实例
-        var act = cfg.activeAddr()
-        var resolved = cfg
-        if (act == null && cfg.addresses.isNotEmpty()) {
-            act = cfg.addresses.first()
-            resolved = cfg.copy(activeId = act.id, lastConnectedId = act.id)
-            repo.saveConfig(resolved)
+        var act = resolved.activeAddr()
+        if (act == null && resolved.addresses.isNotEmpty()) {
+            act = resolved.addresses.first()
+            resolved = resolved.copy(activeId = act.id, lastConnectedId = act.id)
         }
+        if (resolved != cfg) repo.saveConfig(resolved)
         config = resolved
         activeId = act?.id
         if (act != null) {
@@ -487,11 +490,15 @@ fun LoginScreen(
                             toast = "请输入用户名和密码"
                             return@LoginButton
                         }
+                        val root = urlInput.normalizedServerUrl()
+                        if (root.isEmpty()) {
+                            toast = "实例地址缺少协议，请填如 http://192.168.0.66:18480"
+                            return@LoginButton
+                        }
                         loading = true
                         done = false
                         scope.launch {
                             try {
-                                val root = urlInput.trim().rootUrl()
                                 val session = apiFor(root).login(username.trim(), password)
                                 done = true
                                 // 记住密码：登录成功后落库（之前只在勾选瞬间存，重进不回填）
@@ -501,6 +508,8 @@ fun LoginScreen(
                                 }
                                 toast = "已连接到「${target.name}」"
                                 onLoginSuccess(session, root)
+                            } catch (e: ApiException.Network) {
+                                toast = "无法连接 $root（需含协议与端口）· ${e.message ?: "网络错误"}"
                             } catch (e: ApiException) {
                                 toast = e.message ?: "登录失败"
                             } catch (e: Exception) {
@@ -587,7 +596,7 @@ fun LoginScreen(
                                 val newAddr = Addr(
                                     id = id,
                                     name = editName.trim(),
-                                    url = editUrl.trim(),
+                                    url = editUrl.normalizedServerUrl(),
                                     type = typeStr
                                 )
                                 val newAddresses = if (existing != null) {

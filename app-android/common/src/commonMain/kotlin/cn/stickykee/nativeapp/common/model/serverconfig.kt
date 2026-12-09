@@ -26,5 +26,16 @@ fun ServerConfig.activeAddr(): Addr? {
     return addresses.firstOrNull { it.id == activeId } ?: addresses.first()
 }
 
-/** 规范化为根地址：末尾补斜杠（保证后续拼路径用）。 */
-fun String.rootUrl(): String = if (endsWith("/")) this else this + "/"
+/** 补全协议（缺省 http://）并去掉尾部斜杠；空值返回空串。 */
+fun String.normalizedServerUrl(): String {
+    val u = trim()
+    if (u.isEmpty()) return ""
+    val withScheme = if (u.startsWith("http://") || u.startsWith("https://")) u else "http://$u"
+    return withScheme.trimEnd('/')
+}
+
+/** 规范化为根地址：补协议 + 末尾补斜杠（保证后续拼路径用）。 */
+fun String.rootUrl(): String {
+    val base = normalizedServerUrl()
+    return if (base.isEmpty()) "" else base + "/"
+}

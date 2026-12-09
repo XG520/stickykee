@@ -16,6 +16,7 @@ import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.AuthApi
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
+import cn.stickykee.nativeapp.common.model.activeAddr
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
@@ -81,12 +82,23 @@ fun NavGraph(
                         vault = vault,
                         apiFor = { root -> AuthApi(ApiClient(root)) },
                         onLoginSuccess = { user, root ->
-                            // 登录用的地址可能不是 active 项：设为 active，保证外壳 baseUrl 一致
-                            val addr = config.addresses.firstOrNull { it.url == root }
-                            if (addr != null) config = config.copy(activeId = addr.id)
                             session = user
-                            scope.launch { repo.saveSession(user) }
-                            route = Dest.Shell.route
+                            scope.launch {
+                                // 登录页新增/切换实例只写进仓库，内存 config 还停留在启动时（首次安装为空），
+                                // 必须重读最新地址簿并设为 active，否则外壳 baseUrl 为空 → 请求打到 localhost:80
+                                val latest = repo.loadConfig()
+                                val addr = latest.addresses.firstOrNull { it.url == root }
+                                    ?: latest.activeAddr()
+                                val resolved = if (addr != null) {
+                                    latest.copy(activeId = addr.id, lastConnectedId = addr.id)
+                                } else {
+                                    latest
+                                }
+                                if (resolved != latest) repo.saveConfig(resolved)
+                                repo.saveSession(user)
+                                config = resolved
+                                route = Dest.Shell.route
+                            }
                         },
                     )
 
