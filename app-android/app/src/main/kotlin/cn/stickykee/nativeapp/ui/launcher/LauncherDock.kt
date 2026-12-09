@@ -1,6 +1,7 @@
 package cn.stickykee.nativeapp.ui.launcher
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
+import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.itemKey
+import cn.stickykee.nativeapp.common.model.normalizeCard
+import cn.stickykee.nativeapp.ui.card.CardCanvas
+import cn.stickykee.nativeapp.ui.card.CardView
+import cn.stickykee.nativeapp.ui.card.cardValues
 import java.lang.Math
 
 /**
@@ -60,6 +67,8 @@ fun DockBar(
     slots: List<LauncherItem>,
     entities: Map<String, DisplayEntity>,
     now: Long,
+    canvas: CardCanvas,
+    cardOf: (String) -> NativeCard?,
     editing: Boolean,
     wobblePhase: Float,
     onOpenApp: (String) -> Unit,
@@ -124,6 +133,8 @@ fun DockBar(
                 entity = entities[item.entityId],
                 entities = entities,
                 now = now,
+                canvas = canvas,
+                cardOf = cardOf,
                 editing = editing,
                 wobblePhase = wobblePhase,
                 liveThresholdPx = liveThresholdPx,
@@ -155,6 +166,8 @@ private fun DockCell(
     entity: DisplayEntity?,
     entities: Map<String, DisplayEntity>,
     now: Long,
+    canvas: CardCanvas,
+    cardOf: (String) -> NativeCard?,
     editing: Boolean,
     wobblePhase: Float,
     liveThresholdPx: Float,
@@ -204,6 +217,9 @@ private fun DockCell(
             .onGloballyPositioned { coords ->
                 onCellCenter(coords.boundsInRoot().center.x)
             }
+            .clip(RoundedCornerShape(m.radius))
+            .background(tint.copy(alpha = 0.12f), RoundedCornerShape(m.radius))
+            .border(1.dp, tint.copy(alpha = 0.24f), RoundedCornerShape(m.radius))
             .graphicsLayer {
                 translationX = dragX
                 translationY = dragY
@@ -265,6 +281,23 @@ private fun DockCell(
         contentAlignment = Alignment.Center,
     ) {
         when (item.kind) {
+            "widget" -> {
+                val card = item.cardId.takeIf { it.isNotBlank() }?.let(cardOf)
+                if (card != null) {
+                    CardView(
+                        card = normalizeCard(card),
+                        canvas = canvas,
+                        values = cardValues(normalizeCard(card), entities),
+                        modifier = Modifier
+                            .size(m.tile - 8.dp)
+                            .padding(2.dp),
+                        emptyMessage = "—",
+                        compactEmpty = true,
+                    )
+                } else {
+                    Text("卡", style = TextStyle(fontSize = 12.sp), color = p.textMid)
+                }
+            }
             "preset" -> {
                 if (item.presetId == "clock") {
                     Text(

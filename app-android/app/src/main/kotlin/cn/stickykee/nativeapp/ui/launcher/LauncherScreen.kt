@@ -149,6 +149,8 @@ fun LauncherScreen(
     // 图标格中心（相对舞台）：抽屉弹出定位与拖拽落点判定都依赖它
     val centers = remember { mutableStateMapOf<Pair<String, String>, Offset>() }
     val dragDelta = remember { mutableStateMapOf<Pair<String, String>, Offset>() }
+    // 网格元素格子尺寸（根层拖拽悬浮渲染用：中心 + 尺寸可还原拖动物体的落位）
+    val cellSize = remember { mutableStateMapOf<Pair<String, String>, IntSize>() }
     // 记录每页是否已占满一屏（内容超出可见行）；满页时新增自动转到下一页
     val pageFull = remember { mutableMapOf<String, Boolean>() }
 
@@ -186,6 +188,8 @@ fun LauncherScreen(
 
     val pages = launcher.layout?.pages.orEmpty()
     val pagerState = rememberPagerState(pageCount = { pages.size })
+    // 有网格元素正在拖动时，把网格整层抬到 dock 之上：拖进 dock 不被交接区遮挡（与 dock 拖出对称）
+    val gridDragActive = dragDelta.values.any { it != Offset.Zero }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -316,6 +320,7 @@ fun LauncherScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .zIndex(if (gridDragActive) 2f else 0f)
                         .onGloballyPositioned { coords ->
                             stageOrigin = coords.positionInRoot()
                             stageSize = coords.size
@@ -665,6 +670,8 @@ fun LauncherScreen(
                 slots = dockSlots,
                 entities = entities,
                 now = clockNow,
+                canvas = canvas,
+                cardOf = { id -> cardOf(cardLayout, id) },
                 editing = editing,
                 wobblePhase = wobblePhase,
                 onOpenApp = onOpenApp,
