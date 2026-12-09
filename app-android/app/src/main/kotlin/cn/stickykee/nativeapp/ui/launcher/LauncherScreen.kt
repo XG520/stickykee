@@ -12,9 +12,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,11 +31,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -45,7 +42,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,15 +51,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -93,17 +89,18 @@ import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * 小米桌面式首页：时钟信息 + 4 列图标网格 + 左右滑动分页 + 抖动编辑模式。
+ * 小米桌面式首页：4 列图标网格 + 左右滑动分页 + 抖动编辑模式 + 底部 dock。
  * 点图标开设备抽屉；长按进入整理，设备操作收在抽屉中。
  * 小组件复用卡片渲染器，点它进卡片编辑器 —— 与主页「所见即所编辑」一致。
+ *
+ * 拖拽在根层完成：手势集中在根层单一 pointerInput（Initial pass + consume），
+ * 每个槽位只是纯视觉单元，被拖物体画在根层最上层，完全跟手，松手直接落到预览槽位；
+ * dock 与网格共用同一个图标组件、同一套槽位度量 —— 就是同一份图标。
  */
 @Composable
 fun LauncherScreen(
@@ -119,6 +116,7 @@ fun LauncherScreen(
     val p = LocalPalette.current
     val t = DesignTokens
     val m = LauncherMetrics
+    val d = LocalDensity.current
     val scope = rememberCoroutineScope()
 
     val entities by store.states.collectAsState()
@@ -146,25 +144,14 @@ fun LauncherScreen(
     var addTab by remember { mutableStateOf(0) }
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // 图标格中心（相对舞台）：抽屉弹出定位与拖拽落点判定都依赖它
-    val centers = remember { mutableStateMapOf<Pair<String, String>, Offset>() }
-    val dragDelta = remember { mutableStateMapOf<Pair<String, String>, Offset>() }
-    // 网格元素格子尺寸（根层拖拽悬浮渲染用：中心 + 尺寸可还原拖动物体的落位）
-    val cellSize = remember { mutableStateMapOf<Pair<String, String>, IntSize>() }
+    // 根层槽位登记 + 拖拽状态：网格、dock、根层悬浮层共用同一套模型
+    val reg = remember { SlotRegistry() }
+    val drag = remember { DragState() }
     // 记录每页是否已占满一屏（内容超出可见行）；满页时新增自动转到下一页
     val pageFull = remember { mutableMapOf<String, Boolean>() }
 
     var drawerKey by remember { mutableStateOf<String?>(null) }
-    var drawerPageId by remember { mutableStateOf("") }
     var drawerClosing by remember { mutableStateOf(false) }
-    var stageOrigin by remember { mutableStateOf(Offset.Zero) }
-    var stageSize by remember { mutableStateOf(IntSize.Zero) }
-    // 整屏范围（遮罩覆盖整页，抽屉落点夹取用整屏尺寸）
-    var rootSize by remember { mutableStateOf(IntSize.Zero) }
-    // 底部固定 dock 行：根坐标（拖放判定）与每个已占槽的 x 中心（拖放插入位置）
-    var dockTop by remember { mutableStateOf(0f) }
-    var dockWidth by remember { mutableStateOf(0f) }
-    var dockXs by remember { mutableStateOf<List<Float>>(emptyList()) }
     // dock 里已占用的元素 key 集合（网格渲染时跳过，避免双重绘制）
     val dockKeys = remember(launcher.layout?.dock) {
         launcher.layout?.dock
@@ -188,8 +175,8 @@ fun LauncherScreen(
 
     val pages = launcher.layout?.pages.orEmpty()
     val pagerState = rememberPagerState(pageCount = { pages.size })
-    // 有网格元素正在拖动时，把网格整层抬到 dock 之上：拖进 dock 不被交接区遮挡（与 dock 拖出对称）
-    val gridDragActive = dragDelta.values.any { it != Offset.Zero }
+    fun currentPageId(): String = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
+    val cardLookup: (String) -> NativeCard? = { cardOf(cardLayout, it) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -256,12 +243,132 @@ fun LauncherScreen(
         scope.launch { snackbar.showSnackbar("保存失败：$err") }
     }
 
+    fun sized(item: LauncherItem): LauncherItem {
+        val size = if (item.kind == "widget") widgetSizes[item.cardId] else null
+        return if (size == null) item else item.copy(w = size.first, h = size.second)
+    }
+
+    // 网格里的元素（dock 里的元素只在 dock 行绘制，网格跳过避免双重绘制）
+    fun gridItems(pageId: String): List<LauncherItem> =
+        pages.firstOrNull { it.id == pageId }?.items.orEmpty()
+            .filterNot { itemKey(it) in dockKeys }
+            .map(::sized)
+
+    fun openEntry(e: SlotEntry) {
+        when (e.item.kind) {
+            "app" -> onOpenApp(e.item.appId)
+            "widget" -> onEditCard(currentPageId(), e.item.cardId)
+            "icon" -> {
+                drawerKey = e.key
+                drawerClosing = false
+            }
+        }
+    }
+
+    // 长按空白格：进入整理并在该格添加
+    fun openAddAt(p: Offset) {
+        val slot = reg.gridSlotAt(p)
+        if (slot >= 0) {
+            val row = slot / 64
+            val col = slot % 64
+            pendingSlot = slot
+            pendingIndex = reg.gridEntries.count {
+                val r = it.slot / 64
+                val c = it.slot % 64
+                it.slot >= 0 && (r < row || (r == row && c < col))
+            }
+        } else {
+            pendingSlot = -1
+            pendingIndex = -1
+        }
+        editing = true
+        showAdd = true
+    }
+
+    // 提交拖拽结果：与屏幕上的让位预览完全一致（同一个预览序），所以松手不会回弹
+    fun commitDrop() {
+        val key = drag.key ?: return
+        val item = drag.item ?: return
+        val pageId = drag.pageId
+        if (drag.liveSlot >= 0) {
+            val base = gridItems(pageId)
+            val preview = if (drag.fromDock) base + sized(item) else base
+            val cells = liveGridCells(preview, key, drag.liveSlot, drag.originSlot, m.columns)
+            val slots = cells.associate { itemKey(it.item) to it.row * 64 + it.col }
+            scope.launch { report(launcher.dropToGrid(pageId, key, slots, drag.fromDock)) }
+        } else if (drag.liveIndex >= 0) {
+            val order = liveDockOrder(launcher.dockItems, key, drag.liveIndex, item)
+            scope.launch { report(launcher.dropToDock(pageId, key, order, drag.fromDock)) }
+        }
+    }
+
+    // 系统触摸阈值（dp → px 在组合期换算，手势层直接使用）
+    val slopPx = with(d) { 9.dp.toPx() }
+
     // 顶栏已移除：状态栏留白统一由外层 Scaffold 的 content padding 处理，
     // 这里不再叠加 statusBarsPadding，页面顶部与状态栏直接衔接
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onGloballyPositioned { coords -> rootSize = coords.size },
+            .onGloballyPositioned { coords ->
+                reg.rootOrigin = coords.positionInRoot()
+                reg.rootSize = coords.size
+            }
+            // 根层唯一手势层：点按 / 长按 / 长按拖动都从这里出发，跨网格与 dock 不断手
+            .pointerInput(editing, showAdd, drawerKey, reg) {
+                val longMs = viewConfiguration.longPressTimeoutMillis
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitPointerEvent(PointerEventPass.Initial)
+                        val ch = down.changes.firstOrNull() ?: continue
+                        if (!ch.pressed) continue
+                        // 弹层内的手势交还弹层自己处理（这里不 consume）
+                        if (showAdd || drawerKey != null) continue
+                        val start = reg.rootOrigin + ch.position
+                        val hit = reg.entryAt(start)
+                        val badge = hit != null && editing && reg.badgeAt(hit, start, reg.badgeR)
+                        val t0 = System.currentTimeMillis()
+                        var held = false
+                        var moved = false
+                        var dragging = false
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val c = ev.changes.firstOrNull() ?: continue
+                            if (!c.pressed) break
+                            val pos = reg.rootOrigin + c.position
+                            if ((pos - start).getDistanceSquared() > slopPx * slopPx) moved = true
+                            if (!held && System.currentTimeMillis() - t0 >= longMs) {
+                                held = true
+                                if (hit != null && !badge && !editing) editing = true
+                            }
+                            if (held && hit != null && !badge && moved) {
+                                if (!dragging) {
+                                    dragging = true
+                                    drag.begin(hit, currentPageId(), start)
+                                    Log.d("LauncherDrag", "begin ${hit.key} slot=${hit.slot} index=${hit.index}")
+                                }
+                                drag.update(pos, reg)
+                                c.consume()
+                            }
+                        }
+                        if (dragging) {
+                            commitDrop()
+                            drag.end()
+                        } else if (badge && hit != null) {
+                            val pageId = currentPageId()
+                            val key = hit.key
+                            scope.launch {
+                                if (hit.zone == SlotZone.DOCK) report(launcher.removeFromDock(hit.index))
+                                else report(launcher.removeItem(pageId, key))
+                            }
+                        } else if (hit != null) {
+                            openEntry(hit)
+                        } else if (held) {
+                            openAddAt(start)
+                        }
+                    }
+                }
+            },
     ) {
         // 桌面内容整层被模糊；抽屉卸载后立刻不挂 blur，避免常态每帧开销
         Column(
@@ -309,7 +416,7 @@ fun LauncherScreen(
                         else (launcher.error ?: cardLayout.error ?: "仪表盘是空的"),
                         hint = "长按空白处添加设备，或把已有卡片放到桌面",
                         actionLabel = if (editing) "添加内容" else null,
-                        onAction = if (editing) { { openAdd(0) } } else null,
+                        onAction = { openAdd(0) },
                         modifier = Modifier.fillMaxSize(),
                         // 仪表盘空态不渲染占位圆块
                         showGlyph = false,
@@ -320,318 +427,98 @@ fun LauncherScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .zIndex(if (gridDragActive) 2f else 0f)
-                        .onGloballyPositioned { coords ->
-                            stageOrigin = coords.positionInRoot()
-                            stageSize = coords.size
-                        },
+                        .zIndex(if (drag.key != null) 2f else 0f),
                 ) {
                     HorizontalPager(
                         state = pagerState,
+                        // 拖拽期间锁页：让位预览只在当前页计算，翻页会让落点与预览不一致
+                        userScrollEnabled = drag.key == null,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val page = pages[pageIndex.coerceIn(0, pages.lastIndex)]
-                            val layoutItems = remember(page.items, widgetSizes, dockKeys) {
-                                page.items.filterNot { itemKey(it) in dockKeys }.map { item ->
-                                    val size = if (item.kind == "widget") widgetSizes[item.cardId] else null
-                                    if (size == null) item else item.copy(w = size.first, h = size.second)
-                                }
+                            val isCurrent = pageIndex == pagerState.currentPage
+                            val baseItems = page.items
+                                .filterNot { itemKey(it) in dockKeys }
+                                .map(::sized)
+                            // 当前页有元素被抬起时走预览序：被拖元素钉在实时落点，其余元素让位
+                            val previewItems = if (isCurrent && drag.key != null && drag.fromDock && drag.item != null) {
+                                baseItems + sized(drag.item!!)
+                            } else {
+                                baseItems
                             }
-                            val cells = placeCells(layoutItems, m.columns)
+                            val cells = if (isCurrent && drag.key != null) {
+                                liveGridCells(previewItems, drag.key, drag.liveSlot, drag.originSlot, m.columns)
+                            } else {
+                                placeCells(previewItems, m.columns)
+                            }
                             val contentRows = (maxRow(cells) + 1).coerceAtLeast(1)
                             // 整屏均匀分布（小米式）：行数取「预设行数」与「内容行数」的较大值，
                             // 行高 = 可用高度 ÷ 行数，自动铺满全屏、不留大块空白；屏越大间距越舒展
                             val rows = maxOf(contentRows, m.ROWS_PER_PAGE)
                             val availH = (maxHeight - m.edge * 2 - m.gapV * (rows - 1)).coerceAtLeast(0.dp)
-                            val cellH = if (availH > 0.dp) {
-                                availH / rows
-                            } else m.cellHeight
-                            val cellW = (maxWidth - m.edge * 2 - m.gapH * (m.columns - 1)) / m.columns
-                            // 本页是否已占满一屏（占用格数 ≥ 可见格数）：满则新增图标自动开新页。
-                            // 用占用格数而非行数判定，避免图标堆到滚出屏外、或第一页未铺满就提前翻页
-                            // 本页容量 = 预设列×行（4×6=24 / 4×7=28 / 5×9=45）：满则自动开新页
+                            val cellHdp = if (availH > 0.dp) availH / rows else m.cellHeight
+                            val cellWdp = (maxWidth - m.edge * 2 - m.gapH * (m.columns - 1)) / m.columns
+                            val cellWpx = with(d) { cellWdp.toPx() }
+                            val cellHpx = with(d) { cellHdp.toPx() }
+                            val gapHpx = with(d) { m.gapH.toPx() }
+                            val gapVpx = with(d) { m.gapV.toPx() }
+                            val tilePx = min(with(d) { m.tile.toPx() }, cellWpx)
+                            if (isCurrent) {
+                                reg.rows = rows
+                                reg.columns = m.columns
+                                reg.cellW = cellWpx
+                                reg.cellH = cellHpx
+                                reg.gapH = gapHpx
+                                reg.gapV = gapVpx
+                                reg.tile = tilePx
+                                reg.badgeR = with(d) { 11.dp.toPx() }
+                                reg.dockBandUp = with(d) { m.dockBandUp.toPx() }
+                            }
+
+                            // 本页是否已占满一屏（占用格数 ≥ 本页容量）：满则新增图标自动开新页
                             val capacity = m.PAGE_CAPACITY
-                            LaunchedEffect(layoutItems, capacity) {
-                                val used = layoutItems.sumOf { it.w * it.h }
+                            LaunchedEffect(baseItems, capacity) {
+                                val used = baseItems.sumOf { it.w * it.h }
                                 val full = used >= capacity
                                 if (pageFull[page.id] != full) pageFull[page.id] = full
                             }
 
-
-                            // 长按空白格直接进入整理并打开添加面板；插入位置对应当前格。
-                            val onBlank: (Int, Int) -> Unit = { r, c ->
-                                editing = true
-                                pendingIndex = cells.count { it.row < r || (it.row == r && it.col < c) }
-                                pendingSlot = r * 64 + c
-                                showAdd = true
+                            val entries = cells.mapIndexed { i, cell ->
+                                val key = itemKey(cell.item)
+                                val multi = cell.item.kind == "widget" || cell.item.kind == "preset"
+                                val boxW = if (multi) cellWpx * cell.item.w + gapHpx * (cell.item.w - 1) else cellWpx
+                                val boxH = if (multi) cellHpx * cell.item.h else cellHpx
+                                SlotEntry(
+                                    key = key,
+                                    item = cell.item,
+                                    x = cellWpx * cell.col + gapHpx * cell.col,
+                                    y = cellHpx * cell.row + gapVpx * cell.row,
+                                    w = boxW,
+                                    h = boxH,
+                                    blockW = if (multi) boxW else tilePx,
+                                    blockH = if (multi) boxH else tilePx,
+                                    index = i,
+                                    slot = cell.row * 64 + cell.col,
+                                    ghost = isCurrent && key == drag.key,
+                                )
                             }
+                            if (isCurrent) reg.gridEntries = entries
 
-
-
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = m.edge, vertical = m.edge)
-                                        .height(cellH * rows + m.gapV * (rows - 1)),
-                                ) {
-                                    val occupied = HashSet<Long>()
-                                    cells.forEach { cell ->
-                                        for (r in cell.row until cell.row + cell.item.h) {
-                                            for (c in cell.col until cell.col + cell.item.w) {
-                                                occupied.add(r * 64L + c)
-                                            }
-                                        }
-                                    }
-
-                                    for (r in 0 until rows) {
-                                        for (c in 0 until m.columns) {
-                                            if (occupied.contains(r * 64L + c)) continue
-                                            Box(
-                                                modifier = Modifier
-                                                    .offset(
-                                                        x = cellW * c + m.gapH * c,
-                                                        y = cellH * r + m.gapV * r,
-                                                    )
-                                                    .size(width = cellW, height = cellH)
-                                                    .pointerInput(r, c, editing) {
-                                                        detectTapGestures(onLongPress = { onBlank(r, c) })
-                                                    },
-                                            )
-                                        }
-                                    }
-
-                                    cells.forEachIndexed { index, cell ->
-                                        val item = cell.item
-                                        val key = itemKey(item)
-                                        val x = cellW * cell.col + m.gapH * cell.col
-                                        val y = cellH * cell.row + m.gapV * cell.row
-                                        val boxW = cellW * item.w + m.gapH * (item.w - 1)
-                                        val boxH = cellH * item.h
-
-                                        if (item.kind == "widget") {
-                                            val card = cardOf(cardLayout, item.cardId)
-                                            val dragKey = page.id to key
-                                            val dragPx = dragDelta[dragKey] ?: Offset.Zero
-                                            val widgetInput = if (editing) {
-                                                Modifier.pointerInput(key) {
-                                                    detectDragGesturesAfterLongPress(
-                                                        onDrag = { _, amount ->
-                                                            dragDelta[dragKey] = (dragDelta[dragKey] ?: Offset.Zero) + amount
-                                                        },
-                                                        onDragEnd = {
-                                                            val origin = centers[dragKey]
-                                                            val now = origin?.let { it + (dragDelta[dragKey] ?: Offset.Zero) }
-                                                            if (now != null && (dragDelta[dragKey] ?: Offset.Zero).getDistanceSquared() > 900f) {
-                                                                // 落点在底部 dock 行：小组件也可拖进常驻条，按 x 坐标算插入位置
-                                                                val rootNow = now + stageOrigin
-                                                                if (editing && dockWidth > 0f && rootNow.y >= dockTop) {
-                                                                    val insertAt = dockXs.count { it < rootNow.x }
-                                                                    scope.launch { report(launcher.moveItemToDock(page.id, key, insertAt)) }
-                                                                } else {
-                                                                    val target = page.items.asSequence()
-                                                                        .map(::itemKey)
-                                                                        .filter { it != key }
-                                                                        .mapNotNull { candidate ->
-                                                                            centers[page.id to candidate]?.let { candidate to it }
-                                                                        }
-                                                                        .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
-                                                                        ?.first
-                                                                    if (target != null) {
-                                                                        scope.launch {
-                                                                            report(launcher.moveItem(page.id, key, target, widgetSizes))
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                            dragDelta[dragKey] = Offset.Zero
-                                                        },
-                                                        onDragCancel = { dragDelta[dragKey] = Offset.Zero },
-                                                    )
-                                                }
-                                            } else {
-                                                Modifier.clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    onClick = { onEditCard(page.id, item.cardId) },
-                                                )
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .offset(x = x, y = y)
-                                                    .size(width = boxW, height = boxH)
-                                                    .onGloballyPositioned { coords ->
-                                                        centers[dragKey] = coords.boundsInRoot().center - dragPx - stageOrigin
-                                                    }
-                                                    .zIndex(if (dragPx != Offset.Zero) 4f else 0f)
-                                                    .graphicsLayer {
-                                                        translationX = dragPx.x
-                                                        translationY = dragPx.y
-                                                        scaleX = if (dragPx != Offset.Zero) 1.02f else 1f
-                                                        scaleY = if (dragPx != Offset.Zero) 1.02f else 1f
-                                                    }
-                                                    .clipToBounds()
-                                                    .then(widgetInput),
-                                            ) {
-                                                if (card == null) {
-                                                    Text(
-                                                        text = "小组件卡片已删除",
-                                                        style = t.fontXS.copy(color = p.textLow),
-                                                    )
-                                                } else {
-                                                    CardView(
-                                                        card = normalizeCard(card),
-                                                        canvas = canvas,
-                                                        values = cardValues(normalizeCard(card), entities),
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        emptyMessage = "暂无内容",
-                                                        compactEmpty = true,
-                                                    )
-                                                }
-                                                if (editing) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .align(Alignment.TopEnd)
-                                                            .size(44.dp)
-                                                            .clickable(
-                                                                interactionSource = remember { MutableInteractionSource() },
-                                                                onClick = {
-                                                                    scope.launch {
-                                                                        report(launcher.removeItem(page.id, key))
-                                                                    }
-                                                                },
-                                                            ),
-                                                        contentAlignment = Alignment.TopEnd,
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(22.dp)
-                                                                .clip(RoundedCornerShape(11.dp))
-                                                                .background(p.err),
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            Text(
-                                                                text = "×",
-                                                                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                                                                color = Color.White,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        } else if (item.kind == "preset") {
-                                            Box(
-                                                modifier = Modifier
-                                                    .offset(x = x, y = y)
-                                                    .size(width = boxW, height = boxH),
-                                            ) {
-                                                PresetWidgetView(
-                                                    presetId = item.presetId,
-                                                    now = clockNow,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                                if (editing) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .align(Alignment.TopEnd)
-                                                            .size(44.dp)
-                                                            .clickable(
-                                                                interactionSource = remember { MutableInteractionSource() },
-                                                                onClick = {
-                                                                    scope.launch {
-                                                                        report(launcher.removeItem(page.id, key))
-                                                                    }
-                                                                },
-                                                            ),
-                                                        contentAlignment = Alignment.TopEnd,
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(22.dp)
-                                                                .clip(RoundedCornerShape(11.dp))
-                                                                .background(p.err),
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            Text(
-                                                                text = "×",
-                                                                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                                                                color = Color.White,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            val entity = if (item.kind == "app") null else entities[item.entityId]
-                                            Box(
-                                                modifier = Modifier
-                                                    .offset(x = x, y = y)
-                                                    .size(width = cellW, height = boxH),
-                                            ) {
-                                                LauncherIcon(
-                                                    key = key,
-                                                    appId = item.appId,
-                                                    entity = entity,
-                                                    cellWidth = cellW,
-                                                    cellHeight = boxH,
-                                                    editing = editing,
-                                                    wobbleDeg = if (editing) {
-                                                        sin(((wobblePhase + index * 0.06f) * 2.0 * PI).toFloat()) * m.wobbleDeg
-                                                    } else 0f,
-                                                    dragPx = dragDelta[page.id to key] ?: Offset.Zero,
-                                                    onCenter = { k, c -> centers[page.id to k] = c - stageOrigin },
-                                                    onTap = { k ->
-                                                        drawerKey = k
-                                                        drawerPageId = page.id
-                                                        drawerClosing = false
-                                                    },
-                                                    onOpenApp = onOpenApp,
-                                                    onEnterEdit = { editing = true },
-                                                    onRemove = { k ->
-                                                        scope.launch { report(launcher.removeItem(page.id, k)) }
-                                                    },
-                                                    onDrag = { k, amount ->
-                                                        val dragKey = page.id to k
-                                                        dragDelta[dragKey] = (dragDelta[dragKey] ?: Offset.Zero) + amount
-                                                        Log.d("LauncherDrag", "onDrag k=$k amount=$amount total=${dragDelta[dragKey]}")
-                                                    },
-                                                    onDragEnd = { k ->
-                                                        val origin = centers[page.id to k]
-                                                        val now = origin?.let { it + (dragDelta[page.id to k] ?: Offset.Zero) }
-                                                        if (now != null && (dragDelta[page.id to k] ?: Offset.Zero).getDistanceSquared() > 900f) {
-                                                            // 落点在底部 dock 行：按 x 坐标算插入位置（放哪算哪），拖进常驻条
-                                                            val rootNow = now + stageOrigin
-                                                            if (editing && dockWidth > 0f && rootNow.y >= dockTop) {
-                                                                val insertAt = dockXs.count { it < rootNow.x }
-                                                                scope.launch { report(launcher.moveItemToDock(page.id, k, insertAt)) }
-                                                            } else {
-                                                                val target = page.items.asSequence()
-                                                                    .map(::itemKey)
-                                                                    .filter { it != k }
-                                                                    .mapNotNull { candidate ->
-                                                                        centers[page.id to candidate]?.let { candidate to it }
-                                                                    }
-                                                                    .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
-                                                                    ?.first
-                                                                if (target != null) {
-                                                                    scope.launch {
-                                                                        report(launcher.moveItem(page.id, k, target, widgetSizes))
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                        dragDelta[page.id to k] = Offset.Zero
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onGloballyPositioned { coords ->
+                                        if (isCurrent) reg.gridOrigin = coords.positionInRoot()
+                                    },
+                            ) {
+                                entries.forEach {
+                                    AnimatedSlot(it, entities, clockNow, canvas, cardLookup, editing, wobblePhase)
                                 }
                             }
                         }
                     }
                 }
-
             }
 
             // 卡片布局读取失败时明确提示：此时写入会被阻止，避免用空布局覆盖后端数据
@@ -664,38 +551,32 @@ fun LauncherScreen(
                 }
             }
 
-            // 底部固定 dock 行（跨页常驻、最多 5 个、数量自适应间距、可拖入拖出）
-            val dockSlots = launcher.layout?.dock.orEmpty()
-            DockBar(
-                slots = dockSlots,
-                entities = entities,
-                now = clockNow,
-                canvas = canvas,
-                cardOf = { id -> cardOf(cardLayout, id) },
-                editing = editing,
-                wobblePhase = wobblePhase,
-                onOpenApp = onOpenApp,
-                onOpenDrawer = { k ->
-                    drawerKey = k
-                    drawerPageId = pages.firstOrNull()?.id.orEmpty()
-                    drawerClosing = false
-                },
-                onEditCard = { cid -> onEditCard(pages.firstOrNull()?.id.orEmpty(), cid) },
-                onRemove = { slot -> scope.launch { report(launcher.removeFromDock(slot)) } },
-                onDragOut = { slot ->
-                    val curId = pages.firstOrNull()?.id.orEmpty()
-                    scope.launch { report(launcher.moveItemFromDock(curId, slot)) }
-                },
-                onReleaseOrder = { items ->
-                    val cur = launcher.dockItems.map(::itemKey)
-                    if (cur != items.map(::itemKey)) {
-                        scope.launch { report(launcher.setDockOrder(items)) }
-                    }
-                },
-                onCellXs = { xs -> dockXs = xs },
-                onRecordRect = { top, w -> dockTop = top; dockWidth = w },
-            )
+            // 底部固定 dock 行：与网格同一套槽位、同一个图标组件（同一尺寸、同一份样式）
+            val dockNow = launcher.dockItems
+            val dockOrder = if (drag.key != null) liveDockOrder(dockNow, drag.key, drag.liveIndex, drag.item) else dockNow
+            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobblePhase, drag.key)
+        }
 
+        // 根层拖拽悬浮层：被抬起的图标画在最上层，位置 = 指针 + 抓取偏移（完全跟手）
+        if (drag.key != null && drag.item != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(10f),
+                contentAlignment = Alignment.TopStart,
+            ) {
+                LauncherIcon(
+                    entry = drag.overlayEntry(reg),
+                    entities = entities,
+                    now = clockNow,
+                    canvas = canvas,
+                    cardOf = cardLookup,
+                    editing = editing,
+                    wobbleDeg = 0f,
+                    translate = Offset.Zero,
+                    lift = true,
+                )
+            }
         }
 
         // 编辑模式悬浮操作区：独立于网格绘制，桌面已通过底部预留区缩小，不会遮挡元素。
@@ -763,9 +644,9 @@ fun LauncherScreen(
                 actions = if (entity != null) actionsFor(entity.domain) else emptyList(),
                 busy = actions.busyEntity == entity?.entityId,
                 lastLatencyMs = actions.lastLatencyMs,
-                // 抽屉改为相对整屏定位，锚点补偿舞台原点，落点与原来一致
-                anchorPx = (centers[drawerPageId to key] ?: Offset.Zero) + stageOrigin,
-                areaPx = if (rootSize == IntSize.Zero) stageSize else rootSize,
+                // 抽屉锚点：槽位登记里的视觉块中心（根坐标），网格与 dock 同一个来源
+                anchorPx = reg.anchorFor(key),
+                areaPx = reg.rootSize,
                 closing = drawerClosing,
                 onAction = { svc, data ->
                     val id = entity?.entityId ?: return@DeviceDrawer
@@ -776,7 +657,6 @@ fun LauncherScreen(
                 onClose = { closeDrawer() },
                 onClosed = {
                     drawerKey = null
-                    drawerPageId = ""
                     drawerClosing = false
                 },
             )
@@ -824,66 +704,6 @@ fun LauncherScreen(
 
 private fun cardOf(store: CardLayoutStore, cardId: String): NativeCard? =
     store.layout?.pages?.flatMap { it.cards }?.firstOrNull { it.id == cardId }
-
-@Composable
-private fun LauncherHomeHeader(
-    pageName: String,
-    itemCount: Int,
-    now: Long,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(DesignTokens.radiusCard)
-    val time = remember(now) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
-    val date = remember(now) { SimpleDateFormat("M月d日 E", Locale.CHINA).format(Date(now)) }
-
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(p.accentPale, p.bgGlass2)), shape)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = pageName,
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                color = p.textMid,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = time,
-                    style = TextStyle(fontSize = 38.sp, fontWeight = FontWeight.Light),
-                    color = p.textHi,
-                    maxLines = 1,
-                )
-                Text(
-                    text = date,
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal),
-                    color = p.textMid,
-                    modifier = Modifier.weight(1f).padding(start = 10.dp, bottom = 6.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = itemCount.toString(),
-                style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Medium),
-                color = p.accentInk,
-            )
-            Text(
-                text = "桌面项目",
-                style = TextStyle(fontSize = 11.sp),
-                color = p.textLow,
-            )
-        }
-    }
-}
 
 @Composable
 private fun AddSheet(
@@ -966,7 +786,7 @@ private fun AddSheet(
                 .take(12)
         } else {
             APP_ENTRIES.map { LauncherItem(kind = "app", appId = it.appId) }
-                .filterNot { itemKey(it) in existingKeys }
+            .filterNot { itemKey(it) in existingKeys }
         }
 
         Column(

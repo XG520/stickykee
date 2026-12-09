@@ -57,11 +57,13 @@ object LauncherMetrics {
     // ---------- 底部固定 dock（跨页不动，最多 5 个图标） ----------
     /** dock 槽位数上限 */
     val dockSlots: Int = 5
-    /** dock 行高（图标块随预设缩放，预留区同步） */
+    /** dock 行高：与网格单元同一套度量（图标块 + 名称行 + 状态行），dock 就是最后一行图标 */
     val dockHeight: Dp
-        get() = preset.tile + 10.dp
+        get() = preset.tile + 26.dp
     /** dock 未满时图标间固定间距 */
     val dockGap: Dp = 12.dp
+    /** dock 上拉带：从 dock 行向上多算一段，拖出 dock 时不会立刻掉回网格 */
+    val dockBandUp: Dp = 22.dp
 
     val wobbleDeg: Float = 2.2f
     val wobbleMs: Int = 900

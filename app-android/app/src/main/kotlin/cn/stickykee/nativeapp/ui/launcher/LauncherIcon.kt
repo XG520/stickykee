@@ -2,15 +2,12 @@ package cn.stickykee.nativeapp.ui.launcher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,30 +19,21 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,217 +41,219 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import cn.stickykee.nativeapp.common.model.DisplayEntity
+import cn.stickykee.nativeapp.common.model.LauncherItem
+import cn.stickykee.nativeapp.common.model.NativeCard
+import cn.stickykee.nativeapp.common.model.normalizeCard
+import cn.stickykee.nativeapp.ui.card.CardCanvas
+import cn.stickykee.nativeapp.ui.card.CardView
+import cn.stickykee.nativeapp.ui.card.cardValues
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.Palette
 
 /**
- * 桌面图标格（小米桌面交互语义）：
- *  - 点图标主体 → 唤起二级抽屉；长按图标 → 进入整理模式
- *  - 编辑模式 → 长按拖拽重排 + 右上角删除徽标
- * 用 Material 线性图标与柔和色底区分设备类型；不在主图标上叠放快捷开关。
+ * 槽位：元素在「所属容器」坐标系中的渲染位置（px）。网格、dock、根层拖拽层使用
+ * 同一个结构、同一个组件 —— 小米桌面的逻辑就是 dock 即最后一行图标，与网格图标是同一个东西。
+ * 命中判定由 SlotRegistry 把根坐标换算回元素自己的坐标系。
+ */
+data class SlotEntry(
+    val key: String,
+    val item: LauncherItem,
+    val x: Float,        // 所属容器左上角为原点的 px
+    val y: Float,
+    val w: Float,        // 格尺寸（px，命中区）
+    val h: Float,
+    val blockW: Float,   // 视觉块（px）：图标 = tile，widget = 整格
+    val blockH: Float,
+    val index: Int,
+    val slot: Int = -1,  // 网格槽位（dock 单元为 -1）
+    val zone: SlotZone = SlotZone.GRID,
+    val ghost: Boolean = false,   // 本体已被抬到根层拖拽层，这里只画落点轮廓
+)
+
+/**
+ * 图标格（唯一渲染单元，网格 / dock / 根层拖拽悬浮层共用）。
+ * 本身不做手势：手势集中在根层手势层，保证拖拽完全跟手、跨区不被打断。
  */
 @Composable
 fun LauncherIcon(
-    key: String,
-    appId: String = "",
-    entity: DisplayEntity?,
-    cellWidth: Dp,
-    cellHeight: Dp,
+    entry: SlotEntry,
+    entities: Map<String, DisplayEntity>,
+    now: Long,
+    canvas: CardCanvas,
+    cardOf: (String) -> NativeCard?,
     editing: Boolean,
     wobbleDeg: Float,
-    dragPx: Offset,
-    onCenter: (String, Offset) -> Unit,
-    onTap: (String) -> Unit,
-    onOpenApp: (String) -> Unit = {},
-    onEnterEdit: () -> Unit,
-    onRemove: (String) -> Unit,
-    onDrag: (String, Offset) -> Unit,
-    onDragEnd: (String) -> Unit,
+    translate: Offset,
+    lift: Boolean = false,
 ) {
     val p = LocalPalette.current
     val m = LauncherMetrics
-
-    val interaction = remember { MutableInteractionSource() }
-    val pressed = interaction.collectIsPressedAsState().value
-    val scale = if (dragPx != Offset.Zero) 1.02f else if (pressed) 0.96f else 1f
-
-    val app = APP_ENTRIES.firstOrNull { it.appId == appId }
-    val name = app?.label ?: entity?.let(::displayName) ?: key.removePrefix("icon:")
-    val on = entity != null && isOn(entity)
-    val domain = entity?.domain.orEmpty()
-    val highlightActive = domain in CONTROL_DOMAINS && on
-    val glyph = app?.glyph ?: launcherImage(domain)
-    val tint = launcherTint(domain, p)
-    val shape = RoundedCornerShape(m.radius)
-
-    val inputModifier = if (editing) {
-        Modifier.pointerInput(key) {
-            detectDragGesturesAfterLongPress(
-                onDrag = { _, amount -> onDrag(key, amount) },
-                onDragEnd = { onDragEnd(key) },
-                onDragCancel = { onDragEnd(key) },
-            )
-        }
-    } else {
-        Modifier.combinedClickable(
-            interactionSource = interaction,
-            indication = null,
-            onClick = { if (appId.isNotBlank()) onOpenApp(appId) else onTap(key) },
-            onLongClick = onEnterEdit,
-        )
-    }
+    val d = LocalDensity.current
+    val key = entry.key
+    val entity = entities[itemEntityId(entry.item)]
 
     Box(
         modifier = Modifier
-            .size(width = cellWidth, height = cellHeight)
-            .onGloballyPositioned { coords ->
-                // 上报不含拖拽位移的中心：拖拽时目标格判定需要稳定参照
-                onCenter(key, coords.boundsInRoot().center)
-            }
-            .zIndex(if (dragPx != Offset.Zero) 4f else 0f)
+            .size(with(d) { entry.w.toDp() }, with(d) { entry.h.toDp() })
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                rotationZ = if (editing) wobbleDeg else 0f
-                translationX = dragPx.x
-                translationY = dragPx.y
+                scaleX = if (lift) 1.06f else 1f
+                scaleY = if (lift) 1.06f else 1f
+                rotationZ = wobbleDeg
+                translationX = translate.x
+                translationY = translate.y
                 transformOrigin = TransformOrigin(0.5f, 0.5f)
             }
-            .then(inputModifier),
+            .zIndex(if (lift) 6f else 0f),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (entry.ghost) {
             Box(
                 modifier = Modifier
-                    .size(m.tile)
-                    .clip(shape)
-                    .background(tint.copy(alpha = if (highlightActive) 0.22f else 0.12f), shape)
-                    .border(1.dp, tint.copy(alpha = if (highlightActive) 0.55f else 0.24f), shape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = glyph,
-                    contentDescription = name,
-                    modifier = Modifier.size(27.dp),
-                    tint = tint,
-                )
-            }
+                    .size(with(d) { entry.blockW.toDp() }, with(d) { entry.blockH.toDp() })
+                    .clip(RoundedCornerShape(m.radius))
+                    .border(1.5.dp, p.accent.copy(alpha = 0.5f), RoundedCornerShape(m.radius)),
+            )
+            return@Box
+        }
 
-            Column(modifier = Modifier.padding(top = m.labelGap)) {
-                Text(
-                    text = name,
-                    style = TextStyle(fontSize = m.labelSize.sp, fontWeight = FontWeight.Medium),
-                    color = p.textHi,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                if (entity != null) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf)
+
+            val name = iconLabel(entry.item, entity, key)
+            if (name.isNotBlank()) {
+                Column(modifier = Modifier.padding(top = m.labelGap)) {
                     Text(
-                        text = stateText(entity),
-                        style = TextStyle(fontSize = m.stateSize.sp),
-                        color = if (on) p.ok else p.textLow,
+                        text = name,
+                        style = TextStyle(fontSize = m.labelSize.sp, fontWeight = FontWeight.Medium),
+                        color = p.textHi,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
+                    if (entity != null) {
+                        Text(
+                            text = stateText(entity),
+                            style = TextStyle(fontSize = m.stateSize.sp),
+                            color = if (isOn(entity)) p.ok else p.textLow,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }
 
-        if (editing) {
-            // 热区精确到 22dp 圆形徽标本身：只有点到圆内才触发删除，圆外空白不响应；
-            // 反馈画在同一圆形节点内（半径/圆心钳制在圆边界），不会超出圆
-            val rippleT = remember { Animatable(0f) }
-            var pressPos by remember { mutableStateOf(Offset.Zero) }
-            var badgePressed by remember { mutableStateOf(false) }
-            // badgeOrigin 已废弃：awaitPointerEventScope 内 change.position 即节点局部坐标
-
-            LaunchedEffect(badgePressed) {
-                if (badgePressed) {
-                    rippleT.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
-                } else {
-                    rippleT.animateTo(0f, tween(160))
-                }
-            }
+        if (editing && !lift) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .zIndex(2f)
                     .size(22.dp)
-                    .pointerInput(key) {
-                        // 热区严格按红色圆形判定（clickable 的命中区是方形节点边界，圆外角落会误触）：
-                        // 按下与释放都落在圆内才删除；圆外按下不消费事件，交还给卡片的点击逻辑
-                        val r0 = minOf(size.width, size.height) / 2f
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        fun inside(p: Offset) = kotlin.math.hypot(p.x - cx, p.y - cy) <= r0
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull()
-                                if (change == null || !change.pressed) continue
-                                // change.position 即本节点局部坐标（awaitPointerEventScope 语义），直接判定圆内
-                                val pressLocal = change.position
-                                if (!inside(pressLocal)) continue
-                                pressPos = pressLocal
-                                badgePressed = true
-                                change.consume()
-                                var releasedInside = false
-                                while (true) {
-                                    val e = awaitPointerEvent()
-                                    val c = e.changes.firstOrNull()
-                                    if (c != null && !c.pressed) {
-                                        releasedInside = inside(c.position)
-                                        break
-                                    }
-                                }
-                                badgePressed = false
-                                if (releasedInside) onRemove(key)
-                            }
-                        }
-                    }
-                    .graphicsLayer {
-                        val k = 1f - rippleT.value * 0.08f
-                        scaleX = k
-                        scaleY = k
-                    }
                     .clip(CircleShape)
-                    .background(p.err)
-                    .drawBehind {
-                        val t = rippleT.value
-                        if (t <= 0f) return@drawBehind
-                        val r = (size.minDimension / 2f) * (0.3f + 0.7f * t)
-                        // pressPos 即圆内局部坐标（点击只可能发生在圆内），仍钳制确保不越界
-                        val maxOff = size.minDimension / 2f - r
-                        val center = if (maxOff <= 0f) {
-                            Offset(size.width / 2f, size.height / 2f)
-                        } else {
-                            val dx = pressPos.x - size.width / 2f
-                            val dy = pressPos.y - size.height / 2f
-                            val d = kotlin.math.hypot(dx, dy)
-                            if (d <= maxOff) pressPos
-                            else Offset(
-                                size.width / 2f + dx / d * maxOff,
-                                size.height / 2f + dy / d * maxOff,
-                            )
-                        }
-                        drawCircle(
-                            color = Color.White,
-                            radius = r,
-                            center = center,
-                            alpha = 0.34f * t,
-                        )
-                    },
+                    .background(p.err),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "×",
-                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                    color = Color.White,
+                Text("×", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = Color.White)
+            }
+        }
+    }
+}
+
+/** 图标本体（方块部分）：网格、dock、根层拖拽层共用同一个实现，三处观感完全一致。 */
+@Composable
+internal fun IconVisual(
+    item: LauncherItem,
+    entity: DisplayEntity?,
+    entities: Map<String, DisplayEntity>,
+    blockW: Float,
+    blockH: Float,
+    now: Long,
+    canvas: CardCanvas,
+    cardOf: (String) -> NativeCard?,
+) {
+    val p = LocalPalette.current
+    val m = LauncherMetrics
+    val d = LocalDensity.current
+    val shape = RoundedCornerShape(m.radius)
+    val blockWp = with(d) { blockW.toDp() }
+    val blockHp = with(d) { blockH.toDp() }
+    val tint = iconTint(item, entity, p)
+
+    if (item.kind == "widget") {
+        val card = item.cardId.takeIf { it.isNotBlank() }?.let(cardOf)
+        if (card == null) {
+            Box(modifier = Modifier.size(blockWp, blockHp).clip(shape).background(tint.copy(alpha = 0.12f), shape))
+            return
+        }
+        Box(modifier = Modifier.size(blockWp, blockHp).clip(shape), contentAlignment = Alignment.Center) {
+            CardView(
+                card = normalizeCard(card),
+                canvas = canvas,
+                values = cardValues(normalizeCard(card), entities),
+                modifier = Modifier.fillMaxSize(),
+                emptyMessage = "—",
+                compactEmpty = true,
+            )
+        }
+        return
+    }
+
+    val on = entity != null && isOn(entity)
+    val highlight = entity != null && entity.domain in CONTROL_DOMAINS && on
+    Box(
+        modifier = Modifier
+            .size(blockWp, blockHp)
+            .clip(shape)
+            .background(tint.copy(alpha = if (highlight) 0.22f else 0.12f), shape)
+            .border(1.dp, tint.copy(alpha = if (highlight) 0.55f else 0.24f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (item.presetId == "clock") {
+            Text(
+                text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(now)),
+                style = TextStyle(fontSize = (blockWp.value * 0.34f).sp, fontWeight = FontWeight.SemiBold),
+                color = p.textHi,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            val glyph = iconGlyph(item, entity)
+            if (glyph != null) {
+                Icon(
+                    imageVector = glyph,
+                    contentDescription = iconLabel(item, entity, ""),
+                    modifier = Modifier.size(minOf(blockWp, blockHp) * 0.52f),
+                    tint = tint,
                 )
             }
         }
     }
+}
+
+/** 元素的实体 id（图标类才有实体）。 */
+internal fun itemEntityId(item: LauncherItem): String =
+    if (item.kind == "icon") item.entityId else ""
+
+internal fun iconGlyph(item: LauncherItem, entity: DisplayEntity?): ImageVector? {
+    val app = APP_ENTRIES.firstOrNull { it.appId == item.appId }
+    return when (item.kind) {
+        "app" -> app?.glyph
+        "icon" -> launcherImage(entity?.domain.orEmpty())
+        "preset" -> PRESET_GLYPHS[item.presetId]
+        else -> null
+    }
+}
+
+internal fun iconTint(item: LauncherItem, entity: DisplayEntity?, palette: Palette) = when (item.kind) {
+    "icon" -> launcherTint(entity?.domain.orEmpty(), palette)
+    else -> palette.accentInk
+}
+
+internal fun iconLabel(item: LauncherItem, entity: DisplayEntity?, key: String): String {
+    val app = APP_ENTRIES.firstOrNull { it.appId == item.appId }
+    return app?.label ?: entity?.let(::displayName)
+        ?: PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }?.label
+        ?: key.removePrefix("icon:")
 }
 
 internal fun launcherImage(domain: String) = when (domain) {
@@ -279,7 +269,7 @@ internal fun launcherImage(domain: String) = when (domain) {
     else -> Icons.Outlined.Home
 }
 
-internal fun launcherTint(domain: String, palette: cn.stickykee.nativeapp.ui.theme.Palette) = when (domain) {
+internal fun launcherTint(domain: String, palette: Palette) = when (domain) {
     "light" -> Color(0xFFE4A21A)
     "switch" -> Color(0xFF7663D6)
     "fan", "climate" -> Color(0xFF4C91D8)

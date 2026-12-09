@@ -326,6 +326,55 @@ class LauncherLayoutStore(
 
 
     /**
+     * 提交网格拖拽结果：[slots] 为 UI 预览序（key → row * 64 + col），与屏幕上看到的让位完全一致。
+     * [fromDock] 时元素先离开 dock 再进网格。返回错误信息，null 表示成功。
+     */
+    suspend fun dropToGrid(pageId: String, key: String, slots: Map<String, Int>, fromDock: Boolean): String? {
+        if (!ensureLoaded()) return error ?: "布局未加载，已阻止写入"
+        val base = layout ?: return null
+        val page = base.pages.firstOrNull { it.id == pageId } ?: return null
+        val filled = base.dock.filter { it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank() }
+        val items = page.items.toMutableList()
+        if (fromDock) {
+            val dockItem = filled.firstOrNull { itemKey(it) == key } ?: return null
+            items += dockItem
+        } else if (!items.any { itemKey(it) == key }) return null
+        val placed = items.map { it.copy(slot = slots[itemKey(it)] ?: it.slot) }
+        val next = base.copy(
+            pages = base.pages.map { p -> if (p.id != pageId) p else p.copy(items = placed) },
+            dock = if (fromDock) filled.filterNot { itemKey(it) == key } else base.dock,
+        )
+        layout = next
+        val err = runCatching { launcherApi.saveLayout(next) }.exceptionOrNull()
+        if (err == null) { lastSelfSaveAt = System.currentTimeMillis(); saveToCache() }
+        Log.d("LauncherLayout", "dropToGrid $key slot=${slots[key]} fromDock=$fromDock")
+        return err?.message
+    }
+
+    /**
+     * 提交 dock 拖拽结果：[order] 为 UI 预览序（顺序即显示顺序）。
+     * [fromDock] 为 dock 内部换位；否则元素从网格移入 dock（满 5 个时拒绝）。
+     * 返回错误信息，null 表示成功。
+     */
+    suspend fun dropToDock(pageId: String, key: String, order: List<LauncherItem>, fromDock: Boolean): String? {
+        if (!ensureLoaded()) return error ?: "布局未加载，已阻止写入"
+        val base = layout ?: return null
+        val filled = base.dock.filter { it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank() }
+        val fromPage = base.pages.firstOrNull { it.id == pageId }
+        if (!fromDock && fromPage?.items?.none { itemKey(it) == key } == true) return null
+        if (!fromDock && order.size > dockSize) return "dock 已满（最多 $dockSize 个）"
+        val dock = order.take(dockSize).map { it.copy(slot = -1) }
+        val newPages = if (fromDock || fromPage == null) base.pages
+        else base.pages.map { p -> if (p.id != pageId) p else p.copy(items = p.items.filterNot { itemKey(it) == key }) }
+        val next = base.copy(pages = newPages, dock = dock)
+        layout = next
+        val err = runCatching { launcherApi.saveLayout(next) }.exceptionOrNull()
+        if (err == null) { lastSelfSaveAt = System.currentTimeMillis(); saveToCache() }
+        Log.d("LauncherLayout", "dropToDock reorder size=${next.dock.size}")
+        return err?.message
+    }
+
+    /**
      * 内存优先写入：先更新内存（桌面立即可见），再写服务端 + 本地缓存。
      * [transform] 只处理指定页；页不存在时建一个默认页。
      */
