@@ -4,10 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -172,18 +170,13 @@ fun LauncherIcon(
         if (editing) {
             // 热区精确到 22dp 圆形徽标本身：只有点到圆内才触发删除，圆外空白不响应；
             // 反馈画在同一圆形节点内（半径/圆心钳制在圆边界），不会超出圆
-            val badgeIs = remember { MutableInteractionSource() }
-            val pressed = badgeIs.collectIsPressedAsState().value
             val rippleT = remember { Animatable(0f) }
             var pressPos by remember { mutableStateOf(Offset.Zero) }
+            var badgePressed by remember { mutableStateOf(false) }
+            var badgeOrigin by remember { mutableStateOf(Offset.Zero) }
 
-            LaunchedEffect(badgeIs) {
-                badgeIs.interactions.collect { interaction ->
-                    if (interaction is PressInteraction.Press) pressPos = interaction.pressPosition
-                }
-            }
-            LaunchedEffect(pressed) {
-                if (pressed) {
+            LaunchedEffect(badgePressed) {
+                if (badgePressed) {
                     rippleT.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
                 } else {
                     rippleT.animateTo(0f, tween(160))
@@ -194,10 +187,11 @@ fun LauncherIcon(
                     .align(Alignment.TopEnd)
                     .zIndex(2f)
                     .size(22.dp)
+                    .onGloballyPositioned { coords -> badgeOrigin = coords.boundsInRoot().topLeft }
                     .pointerInput(key) {
                         // 热区严格按红色圆形判定（clickable 的命中区是方形节点边界，圆外角落会误触）：
                         // 按下与释放都落在圆内才删除；圆外按下不消费事件，交还给卡片的点击逻辑
-                        val r0 = min(size.width, size.height) / 2f
+                        val r0 = minOf(size.width, size.height) / 2f
                         val cx = size.width / 2f
                         val cy = size.height / 2f
                         fun inside(p: Offset) = kotlin.math.hypot(p.x - cx, p.y - cy) <= r0
@@ -205,26 +199,24 @@ fun LauncherIcon(
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull()
-                                if (change != null && change.pressed && inside(change.position)) {
-                                    val press0 = change.position
-                                    change.consume()
-                                    badgeIs.push(InteractionPressed(press0))
-                                    var releasedInside = false
-                                    while (true) {
-                                        val e = awaitPointerEvent()
-                                        val c = e.changes.firstOrNull()
-                                        if (c != null && !c.pressed) {
-                                            releasedInside = inside(c.position)
-                                            break
-                                        }
-                                    }
-                                    if (releasedInside) {
-                                        badgeIs.push(InteractionReleased())
-                                        onRemove(key)
-                                    } else {
-                                        badgeIs.push(InteractionCancelled())
+                                if (change == null || !change.pressed) continue
+                                // change.position 是 root 坐标，减去本节点左上角得到局部坐标
+                                val pressLocal = change.position - badgeOrigin
+                                if (!inside(pressLocal)) continue
+                                pressPos = pressLocal
+                                badgePressed = true
+                                change.consume()
+                                var releasedInside = false
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    val c = e.changes.firstOrNull()
+                                    if (c != null && !c.pressed) {
+                                        releasedInside = inside(c.position - badgeOrigin)
+                                        break
                                     }
                                 }
+                                badgePressed = false
+                                if (releasedInside) onRemove(key)
                             }
                         }
                     }

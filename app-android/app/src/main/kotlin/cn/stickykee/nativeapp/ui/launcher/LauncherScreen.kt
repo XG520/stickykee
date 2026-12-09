@@ -31,6 +31,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
@@ -513,19 +515,48 @@ fun LauncherScreen(
                     horizontalArrangement = Arrangement.spacedBy(t.space1),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Chip(
-                        "完成",
-                        true,
-                        { editing = false; resetPending() },
-                        modifier = Modifier.heightIn(min = t.minTouch),
-                        tone = ChipTone.Accent,
-                    )
-                    Chip(
-                        "＋ 添加内容",
-                        false,
-                        { openAdd(0) },
-                        modifier = Modifier.heightIn(min = t.minTouch),
-                    )
+                    // 完成：椭圆（胶囊）按钮，文字居中
+                    val pillShape = RoundedCornerShape(t.radiusPill)
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = t.minTouch)
+                            .clip(pillShape)
+                            .background(p.accentPale, pillShape)
+                            .border(t.strokeWidth, p.accent, pillShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { editing = false; resetPending() },
+                            )
+                            .padding(horizontal = t.space3, vertical = t.space1),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "完成",
+                            style = t.fontSM.copy(fontWeight = FontWeight.SemiBold),
+                            color = p.accentInk,
+                        )
+                    }
+                    // 添加内容：圆形按钮，中间一个 +
+                    Box(
+                        modifier = Modifier
+                            .size(t.minTouch)
+                            .clip(CircleShape)
+                            .background(p.bgGlass1, CircleShape)
+                            .border(t.strokeWidth, p.hairline, CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { openAdd(0) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "+",
+                            style = t.fontSM.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                            color = p.textMid,
+                        )
+                    }
                 }
                 Text(
                     text = "长按图标或卡片整理 · 长按空白处添加 · 拖动调整位置",
