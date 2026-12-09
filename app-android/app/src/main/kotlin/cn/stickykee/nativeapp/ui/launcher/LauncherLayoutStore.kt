@@ -76,12 +76,21 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
      * 把 [fromKey] 移动到 [toKey] 所在位置（拖拽重排）：两者格子互换，其余元素保持当前排布。
      * 目标不存在时视为追加到队尾。
      */
-    suspend fun moveItem(pageId: String, fromKey: String, toKey: String): String? =
+    suspend fun moveItem(
+        pageId: String,
+        fromKey: String,
+        toKey: String,
+        widgetSizes: Map<String, Pair<Int, Int>> = emptyMap(),
+    ): String? =
         mutate(pageId) { page ->
-            val cells = placeCells(page.items, LauncherMetrics.columns)
+            val sizedItems = page.items.map { item ->
+                val size = if (item.kind == "widget") widgetSizes[item.cardId] else null
+                if (size == null) item else item.copy(w = size.first, h = size.second)
+            }
+            val cells = placeCells(sizedItems, LauncherMetrics.columns)
             val from = cells.firstOrNull { itemKey(it.item) == fromKey } ?: return@mutate page
             val target = cells.firstOrNull { itemKey(it.item) == toKey } ?: return@mutate page
-            val next = page.items.map { item ->
+            val next = sizedItems.map { item ->
                 val key = itemKey(item)
                 val slot = when (key) {
                     fromKey -> target.row * 64 + target.col

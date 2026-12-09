@@ -1,6 +1,6 @@
 # 糯米 Sticky Kee
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-NonCommercial-orange.svg)](LICENSE)
 [![Vue 3](https://img.shields.io/badge/Vue-3.x-42b883.svg)](https://vuejs.org/)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8.svg)](https://go.dev/)
 [![Android](https://img.shields.io/badge/Android-5.1+-3DDC84.svg)](https://developer.android.com/)
@@ -211,10 +211,11 @@ location / {
 
 ## 许可证
 
-本项目以 [MIT](LICENSE) 许可证开源，可自由使用、修改与分发，请保留版权与许可声明。
+本项目以 [PolyForm Noncommercial 1.0.0](LICENSE) 许可证发布：**允许个人非商业使用、修改与再分发，禁止任何商业用途**；商业使用需获得作者书面授权。请保留版权与许可声明。
 
 - **作者 / GitHub**：[XG520](https://github.com/XG520)
 - **版权**：Copyright (c) 2026 XG520
+- **商业授权**：如需商用请联系作者
 
 ## 第三方资源
 

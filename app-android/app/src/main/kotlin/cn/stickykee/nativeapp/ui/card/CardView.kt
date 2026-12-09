@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +44,7 @@ fun CardView(
     onNodeClick: (Int) -> Unit = {},
     onNodeAction: (CardNode) -> Unit = {},
     highlightSelected: Boolean = false,
+    emptyMessage: String = "从左侧选择一个组件开始",
 ) {
     val shape = RoundedCornerShape(13.dp)
     Column(
@@ -85,11 +88,19 @@ fun CardView(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
                     .border(1.dp, canvas.line, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("从左侧选择一个组件开始", color = canvas.quiet, fontSize = 12.sp)
+                Text(
+                    text = emptyMessage,
+                    color = canvas.quiet,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
             }
         } else if (visible.isEmpty()) {
             Text(

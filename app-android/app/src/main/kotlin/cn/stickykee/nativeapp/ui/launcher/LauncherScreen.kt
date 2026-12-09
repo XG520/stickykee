@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -109,6 +110,14 @@ fun LauncherScreen(
 
     val entities by store.states.collectAsState()
     val actions = remember(entityApi, store) { LauncherActions(entityApi, store) }
+    val widgetSizes = remember(cardLayout.layout) {
+        cardLayout.layout?.pages?.flatMap { it.cards }
+            ?.associate { card ->
+                val normalized = normalizeCard(card)
+                card.id to (normalized.w to normalized.h)
+            }
+            .orEmpty()
+    }
 
     val dark = theme.mode == "dark" || (theme.mode == "system" && isSystemInDarkTheme())
     val canvas = remember(p, dark) { cardCanvas(p, dark) }
@@ -258,7 +267,13 @@ fun LauncherScreen(
                     ) { pageIndex ->
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val page = pages[pageIndex.coerceIn(0, pages.lastIndex)]
-                            val cells = placeCells(page.items, m.columns)
+                            val layoutItems = remember(page.items, widgetSizes) {
+                                page.items.map { item ->
+                                    val size = if (item.kind == "widget") widgetSizes[item.cardId] else null
+                                    if (size == null) item else item.copy(w = size.first, h = size.second)
+                                }
+                            }
+                            val cells = placeCells(layoutItems, m.columns)
                             // 可见行数取「实际占用行」与「屏内可容纳行」的较大值，保证空白处也能长按
                             val visibleRows = floor(
                                 ((maxHeight - m.edge * 2 + m.gapV) / (m.cellHeight + m.gapV)).toDouble(),
@@ -343,6 +358,7 @@ fun LauncherScreen(
                                                         canvas = canvas,
                                                         values = cardValues(normalizeCard(card), entities),
                                                         modifier = Modifier.fillMaxSize(),
+                                                        emptyMessage = "暂无内容",
                                                     )
                                                 }
                                             }
@@ -384,7 +400,9 @@ fun LauncherScreen(
                                                             .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
                                                             ?.first
                                                         if (target != null) {
-                                                            scope.launch { report(launcher.moveItem(page.id, k, target)) }
+                                                            scope.launch {
+                                                                report(launcher.moveItem(page.id, k, target, widgetSizes))
+                                                            }
                                                         }
                                                     }
                                                     dragDelta[page.id to k] = Offset.Zero
@@ -577,7 +595,7 @@ private fun AddSheet(
     var domain by remember { mutableStateOf("") }
     val existingKeys = remember(existingItems) { existingItems.map(::itemKey).toSet() }
 
-    GlassSheet(title = "添加到仪表盘", onDismissRequest = onDismiss) {
+    GlassSheet(title = "添加到仪表盘", onDismissRequest = onDismiss, scrollableContent = true) {
         Text(
             text = target,
             style = t.fontXS.copy(color = p.textLow),
@@ -599,12 +617,27 @@ private fun AddSheet(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = t.space1),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(top = t.space1),
             horizontalArrangement = Arrangement.spacedBy(t.space1),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Chip("全部", domain.isEmpty(), { domain = "" })
-            LAUNCHER_DOMAINS.take(5).forEach { d ->
-                Chip(d, domain == d, { domain = d }, tone = ChipTone.Accent)
+            Chip(
+                "全部",
+                domain.isEmpty(),
+                { domain = "" },
+                modifier = Modifier.heightIn(min = t.minTouch),
+            )
+            LAUNCHER_DOMAINS.forEach { d ->
+                Chip(
+                    domainLabel(d),
+                    domain == d,
+                    { domain = d },
+                    modifier = Modifier.heightIn(min = t.minTouch),
+                    tone = ChipTone.Accent,
+                )
             }
         }
 
@@ -626,7 +659,11 @@ private fun AddSheet(
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(top = t.space2),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = t.space2)
+                .heightIn(max = 240.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(t.space1),
         ) {
             if (list.isEmpty()) {
@@ -649,6 +686,7 @@ private fun AddSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = t.minTouch)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,

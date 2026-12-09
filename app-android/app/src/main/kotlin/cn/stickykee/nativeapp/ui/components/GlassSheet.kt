@@ -4,15 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Column
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
@@ -22,18 +27,21 @@ fun GlassSheet(
     title: String,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    scrollableContent: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(p.scrim)
             .safeDrawingPadding(),
         contentAlignment = Alignment.BottomCenter
     ) {
+        val maxSheetHeight = maxHeight * 0.92f
+
         // 遮罩区域：点击即关闭
         Box(
             modifier = Modifier
@@ -48,14 +56,22 @@ fun GlassSheet(
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (scrollableContent) Modifier.heightIn(max = maxSheetHeight) else Modifier)
                 .padding(horizontal = t.space3, vertical = t.space2)
                 // 消费卡片自身区域的触摸，避免点击卡片内空白穿透到下方遮罩而误关
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             shape = RoundedCornerShape(t.radiusSheet),
             contentPadding = t.space4
         ) {
-            SectionHeader(title = title)
-            content()
+            if (scrollableContent) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    SectionHeader(title = title)
+                    content()
+                }
+            } else {
+                SectionHeader(title = title)
+                content()
+            }
         }
     }
 }

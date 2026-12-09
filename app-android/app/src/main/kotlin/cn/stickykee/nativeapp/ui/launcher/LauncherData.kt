@@ -16,6 +16,20 @@ val LAUNCHER_DOMAINS = listOf(
 /** 桌面以更明显的色底高亮这些可控域的激活状态；操作统一放在设备抽屉中。 */
 val CONTROL_DOMAINS = setOf("light", "switch", "fan", "humidifier", "lock")
 
+fun domainLabel(domain: String): String = when (domain) {
+    "light" -> "灯光"
+    "switch" -> "开关"
+    "fan" -> "风扇"
+    "humidifier" -> "加湿器"
+    "climate" -> "空调"
+    "cover" -> "窗帘"
+    "lock" -> "门锁"
+    "binary_sensor" -> "状态传感器"
+    "sensor" -> "传感器"
+    "weather" -> "天气"
+    else -> domain
+}
+
 val OFF_STATES = setOf("off", "closed", "locked", "idle", "unavailable", "unknown")
 
 /** 域可用服务（抽屉里的控制入口）；无控制能力的只读域返回空表。 */
