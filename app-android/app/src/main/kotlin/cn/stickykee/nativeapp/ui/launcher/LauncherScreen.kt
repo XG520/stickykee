@@ -250,7 +250,8 @@ fun LauncherScreen(
                         },
                 ) {
                     EmptyState(
-                        title = if (launcher.loading) "正在读取仪表盘" else (launcher.error ?: "仪表盘是空的"),
+                        title = if (launcher.loading) "正在读取仪表盘"
+                        else (launcher.error ?: cardLayout.error ?: "仪表盘是空的"),
                         hint = "长按空白处添加设备，或把已有卡片放到桌面",
                         actionLabel = if (editing) "添加内容" else null,
                         onAction = if (editing) { { openAdd(0) } } else null,
@@ -504,6 +505,17 @@ fun LauncherScreen(
                     }
                 }
 
+            }
+
+            // 卡片布局读取失败时明确提示：此时写入会被阻止，避免用空布局覆盖后端数据
+            if (cardLayout.error != null) {
+                Text(
+                    text = "卡片布局读取失败：${cardLayout.error}",
+                    style = t.fontXS.copy(color = p.err),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = t.space3, end = t.space3, bottom = t.space1),
+                )
             }
 
             // 编辑模式操作条：只在编辑模式渲染，非编辑模式不占用界面空间

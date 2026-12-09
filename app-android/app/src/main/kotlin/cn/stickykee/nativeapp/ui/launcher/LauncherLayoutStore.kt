@@ -23,10 +23,21 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
     var error by mutableStateOf<String?>(null)
 
     private var lastSelfSaveAt = 0L
+    private var loadOk = false
 
     /** 本端刚保存过（窗口内）：WS 广播回显时跳过热重载，避免拖拽中被自触发请求打断。 */
     fun recentSelfSave(windowMs: Long = 3_000): Boolean =
         System.currentTimeMillis() - lastSelfSaveAt < windowMs
+
+    /**
+     * 写入前确认后端布局已读到：上次加载失败时先重试一次。
+     * 失败时绝不能用内存里的空布局写回，那会把后端的真实布局覆盖掉。
+     */
+    private suspend fun ensureLoaded(): Boolean {
+        if (loadOk) return true
+        reload()
+        return loadOk
+    }
 
     suspend fun reload() {
         loading = true
@@ -39,13 +50,17 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
                 )
                 layout = cleaned
                 error = null
+                loadOk = true
                 // 清理历史重复图标，避免同一实体在桌面多次绘制并共用拖拽锚点。
                 if (cleaned != loaded) {
                     runCatching { launcherApi.saveLayout(cleaned) }
                         .onSuccess { lastSelfSaveAt = System.currentTimeMillis() }
                 }
             }
-            .onFailure { error = it.message ?: "加载失败" }
+            .onFailure {
+                loadOk = false
+                error = it.message ?: "加载失败"
+            }
         loading = false
     }
 
@@ -113,6 +128,7 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         pageId: String,
         transform: (LauncherPage) -> LauncherPage,
     ): String? {
+        if (!ensureLoaded()) return error ?: "布局未加载，已阻止写入"
         val base = layout ?: LauncherLayout()
         val pages = base.pages.ifEmpty { listOf(LauncherPage(id = "p1", name = "仪表盘", items = emptyList())) }
         val targetId = pageId.ifBlank { pages.first().id }
