@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -152,7 +153,10 @@ fun LauncherScreen(
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(launcher) {
-        if (launcher.layout == null) launcher.reload()
+        // 先读本地缓存（DataStore，极快）：命中则立刻渲染，避免「空」闪现
+        launcher.loadFromCache()
+        // 后台同步服务端：成功顺带刷新本地缓存；服务端变更另经 WS prefs 广播自动热刷
+        launcher.reload()
     }
 
     val pages = launcher.layout?.pages.orEmpty()
@@ -225,6 +229,18 @@ fun LauncherScreen(
                 .fillMaxSize()
                 .then(if (drawerKey != null) Modifier.blur(blurRadius) else Modifier),
         ) {
+            // 首次布局加载完成前显示整屏加载圈，避免「0 桌面项目 + 仪表盘是空的」闪现
+            if (launcher.layout == null && launcher.loading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+                return@Column
+            }
             val currentPage = pages.getOrNull(pagerState.currentPage)
             LauncherHomeHeader(
                 pageName = currentPage?.name?.takeIf { it.isNotBlank() } ?: "我的家",

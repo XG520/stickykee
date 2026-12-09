@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.stickykee.nativeapp.common.api.ApiClient
+import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.common.api.ApiException
 import cn.stickykee.nativeapp.common.api.CardApi
 import cn.stickykee.nativeapp.common.api.EntityApi
@@ -99,6 +100,7 @@ fun ShellScreen(
     config: ServerConfig,
     session: UserSession,
     theme: ThemeState,
+    kv: KeyValueStore,
     onLogout: () -> Unit,
     onChangeServer: () -> Unit,
 ) {
@@ -144,8 +146,8 @@ fun ShellScreen(
     val launcherApi = remember(apiClient) { LauncherApi(apiClient) }
     // 原生卡片布局（账号级共享键，走通用 /prefs）
     val cardApi = remember(apiClient) { CardApi(apiClient) }
-    val cardLayout = remember(cardApi) { CardLayoutStore(cardApi) }
-    val launcherLayout = remember(launcherApi) { LauncherLayoutStore(launcherApi) }
+    val cardLayout = remember(cardApi, kv) { CardLayoutStore(cardApi, kv) }
+    val launcherLayout = remember(launcherApi, kv) { LauncherLayoutStore(launcherApi, kv) }
 
     // ---- 语音通话：装配 CallApi + 绑定 CallManager 生命周期 ----
     val callApi = remember(apiClient) { CallApi(apiClient) }

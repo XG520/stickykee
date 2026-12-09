@@ -118,6 +118,7 @@ fun NavGraph(
                         config = config,
                         session = session!!,
                         theme = theme,
+                        kv = kv,
                         onLogout = {
                             scope.launch { repo.clearSession() }
                             session = null

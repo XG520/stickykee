@@ -10,14 +10,27 @@ import cn.stickykee.nativeapp.common.model.LauncherLayout
 import cn.stickykee.nativeapp.common.model.LauncherPage
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeLauncherItem
+import cn.stickykee.nativeapp.common.model.stickyJson
+import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.ui.launcher.LauncherMetrics
 
 /**
  * 桌面布局的单一数据源（与 CardLayoutStore 同构）。
- * 改动先落内存（图标立刻重排、无等待），再写服务端；服务端失败只回报错误、不回滚内存。
+ * 改动先落内存（图标立刻重排、无等待），再写服务端 + 本地缓存；服务端失败只回报错误、不回滚内存。
  * 这样拖拽重排的视觉反馈发生在点击帧内，不受网络往返影响。
+ *
+ * 本地缓存（[loadFromCache] / [saveToCache]）：
+ *  - 冷启动先读 DataStore 缓存，立刻渲染，避免「仪表盘是空的」闪现
+ *  - 服务端变更经 WS prefs 广播热刷新（ShellScreen 观察 prefsKeys 触发 reload）
+ *  - 每次保存后同步写缓存，下次冷启动立即可用
  */
-class LauncherLayoutStore(private val launcherApi: LauncherApi) {
+class LauncherLayoutStore(
+    private val launcherApi: LauncherApi,
+    private val kv: KeyValueStore,
+) {
+    companion object {
+        private const val CACHE_KEY = "launcher_apk_cache"
+    }
 
     var layout by mutableStateOf<LauncherLayout?>(null)
     var loading by mutableStateOf(true)
@@ -31,6 +44,31 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         System.currentTimeMillis() - lastSelfSaveAt < windowMs
 
     /**
+     * 从本地缓存恢复布局（DataStore 读取，极快）。
+     * 冷启动时在 [reload] 之前调用；命中时 [layout] 立刻可用，无需等待网络。
+     */
+    suspend fun loadFromCache() {
+        if (layout != null) return  // 已有数据（来自缓存或服务端），不覆盖
+        val raw = runCatching { kv.getString(CACHE_KEY) }.getOrNull() ?: return
+        runCatching {
+            val parsed = stickyJson.decodeFromString(LauncherLayout.serializer(), raw)
+            if (parsed.pages.any { it.items.isNotEmpty() }) {
+                layout = parsed
+                loading = false
+                Log.d("LauncherLayout", "loadFromCache ok: pages=${parsed.pages.size} items=${parsed.pages.sumOf { it.items.size }}")
+            }
+        }.onFailure { Log.w("LauncherLayout", "loadFromCache parse failed: ${it.message}") }
+    }
+
+    /** 把当前 [layout] 写入本地缓存（下次冷启动立即可用）。 */
+    private suspend fun saveToCache() {
+        val l = layout ?: return
+        runCatching {
+            kv.putString(CACHE_KEY, stickyJson.encodeToString(LauncherLayout.serializer(), l))
+        }.onFailure { Log.w("LauncherLayout", "saveToCache failed: ${it.message}") }
+    }
+
+    /**
      * 写入前确认后端布局已读到：上次加载失败时先重试一次。
      * 失败时绝不能用内存里的空布局写回，那会把后端的真实布局覆盖掉。
      */
@@ -40,6 +78,10 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         return loadOk
     }
 
+    /**
+     * 服务端同步：从服务端拉取最新布局；成功时同步写入本地缓存。
+     * 失败时不覆盖本地缓存（保留离线数据）。
+     */
     suspend fun reload() {
         loading = true
         runCatching { launcherApi.loadLayout() }
@@ -63,10 +105,12 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
                         .onSuccess { lastSelfSaveAt = System.currentTimeMillis() }
                         .onFailure { Log.w("LauncherLayout", "dedupe saveLayout failed: ${it.message}") }
                 }
+                saveToCache()
             }
-            .onFailure {
+            .onFailure { e ->
+                Log.w("LauncherLayout", "reload FAILED: ${e.message ?: e}")
                 loadOk = false
-                error = it.message ?: "加载失败"
+                error = e.message ?: "加载失败"
             }
         loading = false
     }
@@ -128,7 +172,7 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         }
 
     /**
-     * 内存优先写入：先更新内存（桌面立即可见），再写服务端。
+     * 内存优先写入：先更新内存（桌面立即可见），再写服务端 + 本地缓存。
      * [transform] 只处理指定页；页不存在时建一个默认页。
      */
     private suspend fun mutate(
@@ -142,12 +186,13 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         val updated = pages.map { page ->
             if (page.id != targetId) page else transform(page)
         }
-        val next = base.copy(pages = updated)
+        val next = base.copy(pages = updated)
         layout = next
         Log.d("LauncherLayout", "mutate save key=${launcherApi.layoutKey} pages=${next.pages.size} items=${next.pages.sumOf { it.items.size }}")
         val err = runCatching { launcherApi.saveLayout(next) }.exceptionOrNull()
         if (err == null) {
             lastSelfSaveAt = System.currentTimeMillis()
+            saveToCache()
             Log.d("LauncherLayout", "mutate saveLayout ok")
         } else {
             Log.w("LauncherLayout", "mutate saveLayout FAILED: ${err.message}")
