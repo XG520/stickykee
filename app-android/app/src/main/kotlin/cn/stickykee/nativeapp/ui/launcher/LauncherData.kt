@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.launcher
 
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
+import cn.stickykee.nativeapp.common.model.itemKey
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
