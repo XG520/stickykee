@@ -173,7 +173,7 @@ fun LauncherIcon(
             val rippleT = remember { Animatable(0f) }
             var pressPos by remember { mutableStateOf(Offset.Zero) }
             var badgePressed by remember { mutableStateOf(false) }
-            var badgeOrigin by remember { mutableStateOf(Offset.Zero) }
+            // badgeOrigin 已废弃：awaitPointerEventScope 内 change.position 即节点局部坐标
 
             LaunchedEffect(badgePressed) {
                 if (badgePressed) {
@@ -187,7 +187,6 @@ fun LauncherIcon(
                     .align(Alignment.TopEnd)
                     .zIndex(2f)
                     .size(22.dp)
-                    .onGloballyPositioned { coords -> badgeOrigin = coords.boundsInRoot().topLeft }
                     .pointerInput(key) {
                         // 热区严格按红色圆形判定（clickable 的命中区是方形节点边界，圆外角落会误触）：
                         // 按下与释放都落在圆内才删除；圆外按下不消费事件，交还给卡片的点击逻辑
@@ -200,8 +199,8 @@ fun LauncherIcon(
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull()
                                 if (change == null || !change.pressed) continue
-                                // change.position 是 root 坐标，减去本节点左上角得到局部坐标
-                                val pressLocal = change.position - badgeOrigin
+                                // change.position 即本节点局部坐标（awaitPointerEventScope 语义），直接判定圆内
+                                val pressLocal = change.position
                                 if (!inside(pressLocal)) continue
                                 pressPos = pressLocal
                                 badgePressed = true
@@ -211,7 +210,7 @@ fun LauncherIcon(
                                     val e = awaitPointerEvent()
                                     val c = e.changes.firstOrNull()
                                     if (c != null && !c.pressed) {
-                                        releasedInside = inside(c.position - badgeOrigin)
+                                        releasedInside = inside(c.position)
                                         break
                                     }
                                 }
