@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.launcher
 
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -51,10 +52,16 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
                 layout = cleaned
                 error = null
                 loadOk = true
+                val itemCount = cleaned.pages.sumOf { it.items.size }
+                Log.d("LauncherLayout", "reload ok: pages=${cleaned.pages.size} items=$itemCount key=${launcherApi.layoutKey}")
+                if (itemCount == 0) {
+                    Log.w("LauncherLayout", "reload EMPTY：服务端 ${launcherApi.layoutKey} 无数据")
+                }
                 // 清理历史重复图标，避免同一实体在桌面多次绘制并共用拖拽锚点。
                 if (cleaned != loaded) {
                     runCatching { launcherApi.saveLayout(cleaned) }
                         .onSuccess { lastSelfSaveAt = System.currentTimeMillis() }
+                        .onFailure { Log.w("LauncherLayout", "dedupe saveLayout failed: ${it.message}") }
                 }
             }
             .onFailure {
@@ -135,10 +142,16 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
         val updated = pages.map { page ->
             if (page.id != targetId) page else transform(page)
         }
-        val next = base.copy(pages = updated)
+        val next = base.copy(pages = updated)
         layout = next
+        Log.d("LauncherLayout", "mutate save key=${launcherApi.layoutKey} pages=${next.pages.size} items=${next.pages.sumOf { it.items.size }}")
         val err = runCatching { launcherApi.saveLayout(next) }.exceptionOrNull()
-        if (err == null) lastSelfSaveAt = System.currentTimeMillis()
+        if (err == null) {
+            lastSelfSaveAt = System.currentTimeMillis()
+            Log.d("LauncherLayout", "mutate saveLayout ok")
+        } else {
+            Log.w("LauncherLayout", "mutate saveLayout FAILED: ${err.message}")
+        }
         return err?.message
     }
 }
