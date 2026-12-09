@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
@@ -86,7 +88,7 @@ fun GlassBottomBar(
         ) {
             Tab.entries.forEach { tab ->
                 val selected = tab == current
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -96,6 +98,7 @@ fun GlassBottomBar(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val label = if (maxWidth < 72.dp && tab == Tab.Devices) "设备" else tab.label
                     Column(
                         modifier = Modifier
                             .background(
@@ -113,7 +116,7 @@ fun GlassBottomBar(
                         )
                         Spacer(Modifier.height(t.space0))
                         Text(
-                            text = tab.label,
+                            text = label,
                             style = t.fontXS,
                             color = if (selected) p.accentInk else p.textLow,
                             maxLines = 1,

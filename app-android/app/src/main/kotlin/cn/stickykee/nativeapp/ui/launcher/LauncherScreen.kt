@@ -444,50 +444,56 @@ fun LauncherScreen(
                                             }
                                         } else {
                                             val entity = entities[item.entityId]
-                                            LauncherIcon(
-                                                key = key,
-                                                entity = entity,
-                                                cellWidth = cellW,
-                                                cellHeight = boxH,
-                                                editing = editing,
-                                                wobbleDeg = if (editing) {
-                                                    sin(((wobblePhase + index * 0.06f) * 2.0 * PI).toFloat()) * m.wobbleDeg
-                                                } else 0f,
-                                                dragPx = dragDelta[page.id to key] ?: Offset.Zero,
-                                                onCenter = { k, c -> centers[page.id to k] = c - stageOrigin },
-                                                onTap = { k ->
-                                                    drawerKey = k
-                                                    drawerPageId = page.id
-                                                    drawerClosing = false
-                                                },
-                                                onEnterEdit = { editing = true },
-                                                onRemove = { k ->
-                                                    scope.launch { report(launcher.removeItem(page.id, k)) }
-                                                },
-                                                onDrag = { k, amount ->
-                                                    val dragKey = page.id to k
-                                                    dragDelta[dragKey] = (dragDelta[dragKey] ?: Offset.Zero) + amount
-                                                },
-                                                onDragEnd = { k ->
-                                                    val now = centers[page.id to k]
-                                                    if (now != null) {
-                                                        val target = page.items.asSequence()
-                                                            .map(::itemKey)
-                                                            .filter { it != k }
-                                                            .mapNotNull { candidate ->
-                                                                centers[page.id to candidate]?.let { candidate to it }
-                                                            }
-                                                            .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
-                                                            ?.first
-                                                        if (target != null) {
-                                                            scope.launch {
-                                                                report(launcher.moveItem(page.id, k, target, widgetSizes))
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset(x = x, y = y)
+                                                    .size(width = cellW, height = boxH),
+                                            ) {
+                                                LauncherIcon(
+                                                    key = key,
+                                                    entity = entity,
+                                                    cellWidth = cellW,
+                                                    cellHeight = boxH,
+                                                    editing = editing,
+                                                    wobbleDeg = if (editing) {
+                                                        sin(((wobblePhase + index * 0.06f) * 2.0 * PI).toFloat()) * m.wobbleDeg
+                                                    } else 0f,
+                                                    dragPx = dragDelta[page.id to key] ?: Offset.Zero,
+                                                    onCenter = { k, c -> centers[page.id to k] = c - stageOrigin },
+                                                    onTap = { k ->
+                                                        drawerKey = k
+                                                        drawerPageId = page.id
+                                                        drawerClosing = false
+                                                    },
+                                                    onEnterEdit = { editing = true },
+                                                    onRemove = { k ->
+                                                        scope.launch { report(launcher.removeItem(page.id, k)) }
+                                                    },
+                                                    onDrag = { k, amount ->
+                                                        val dragKey = page.id to k
+                                                        dragDelta[dragKey] = (dragDelta[dragKey] ?: Offset.Zero) + amount
+                                                    },
+                                                    onDragEnd = { k ->
+                                                        val now = centers[page.id to k]
+                                                        if (now != null) {
+                                                            val target = page.items.asSequence()
+                                                                .map(::itemKey)
+                                                                .filter { it != k }
+                                                                .mapNotNull { candidate ->
+                                                                    centers[page.id to candidate]?.let { candidate to it }
+                                                                }
+                                                                .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
+                                                                ?.first
+                                                            if (target != null) {
+                                                                scope.launch {
+                                                                    report(launcher.moveItem(page.id, k, target, widgetSizes))
+                                                                }
                                                             }
                                                         }
-                                                    }
-                                                    dragDelta[page.id to k] = Offset.Zero
-                                                },
-                                            )
+                                                        dragDelta[page.id to k] = Offset.Zero
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }

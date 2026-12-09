@@ -23,6 +23,7 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(DesignTokens.radiusCard),
     contentPadding: Dp = DesignTokens.space3,
+    opaqueSurface: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
@@ -31,7 +32,7 @@ fun GlassCard(
     // 玻璃材质：半透明填充 + 1dp 描边 + 顶部高光线 + 阴影
     val glassModifier = Modifier
         .shadow(DesignTokens.cardElevation, shape)
-        .background(p.bgGlass1, shape)
+        .background(if (opaqueSurface) p.bgGlass2 else p.bgGlass1, shape)
         .border(BorderStroke(DesignTokens.hairlineHighlight, p.hairline), shape)
 
     val clickableModifier = if (onClick != null) {
