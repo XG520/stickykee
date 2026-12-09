@@ -143,6 +143,8 @@ fun LauncherScreen(
     // 图标格中心（相对舞台）：抽屉弹出定位与拖拽落点判定都依赖它
     val centers = remember { mutableStateMapOf<Pair<String, String>, Offset>() }
     val dragDelta = remember { mutableStateMapOf<Pair<String, String>, Offset>() }
+    // 记录每页是否已占满一屏（内容超出可见行）；满页时新增自动转到下一页
+    val pageFull = remember { mutableMapOf<String, Boolean>() }
 
     var drawerKey by remember { mutableStateOf<String?>(null) }
     var drawerPageId by remember { mutableStateOf("") }
@@ -305,6 +307,11 @@ fun LauncherScreen(
                             ).toInt().coerceAtLeast(1)
                             val rows = maxOf(maxRow(cells) + 1, visibleRows)
                             val cellW = (maxWidth - m.edge * 2 - m.gapH * (m.columns - 1)) / m.columns
+                            // 本页是否已占满一屏（内容行数超出可见行）：满则新增图标自动开新页
+                            LaunchedEffect(page.items, visibleRows) {
+                                val full = maxRow(cells) + 1 > visibleRows
+                                if (pageFull[page.id] != full) pageFull[page.id] = full
+                            }
                             val scroll = rememberScrollState()
 
                             // 长按空白格直接进入整理并打开添加面板；插入位置对应当前格。
@@ -652,11 +659,25 @@ fun LauncherScreen(
                 target = if (pendingSlot >= 0) "插入到长按的空白格" else "追加到仪表盘末尾",
                 initialTab = addTab,
                 onAdd = { item ->
-                    val pageId = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
+                    val curId = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
                     val index = pendingIndex
                     val slot = pendingSlot
                     scope.launch {
-                        val err = launcher.addItem(pageId, item.copy(slot = slot), index)
+                        // 当前页已满一屏：先开一页，新图标放到新页首格，并滑到新页
+                        if (pageFull[curId] == true) {
+                            val newId = launcher.addPage()
+                            if (newId != null) {
+                                val err = launcher.addItem(newId, item.copy(slot = 0), 0)
+                                if (err != null) snackbar.showSnackbar("保存失败：$err")
+                                else {
+                                    resetPending()
+                                    val targetIndex = launcher.layout?.pages?.indexOfFirst { it.id == newId } ?: 0
+                                    pagerState.scrollToPage(targetIndex.coerceIn(0, (launcher.layout?.pages?.size ?: 1) - 1))
+                                }
+                                return@launch
+                            }
+                        }
+                        val err = launcher.addItem(curId, item.copy(slot = slot), index)
                         if (err != null) snackbar.showSnackbar("保存失败：$err")
                         else resetPending()
                     }

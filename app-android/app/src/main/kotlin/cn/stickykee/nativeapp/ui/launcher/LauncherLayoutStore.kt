@@ -133,11 +133,20 @@ class LauncherLayoutStore(
         }
     }
 
-    /** 删除元素。返回错误信息，null 表示成功。 */
-    suspend fun removeItem(pageId: String, key: String): String? =
-        mutate(pageId) { page ->
+    /** 删除元素。返回错误信息，null 表示成功。删除后若该页空了且还有其他页，自动删掉空页。 */
+    suspend fun removeItem(pageId: String, key: String): String? {
+        val err = mutate(pageId) { page ->
             page.copy(items = page.items.filter { itemKey(it) != key })
         }
+        if (err == null) {
+            val remaining = layout?.pages?.firstOrNull { it.id == pageId }
+            val total = layout?.pages?.size ?: 0
+            if (remaining != null && remaining.items.isEmpty() && total > 1) {
+                removePage(pageId)
+            }
+        }
+        return err
+    }
 
     /**
      * 把 [fromKey] 移动到 [toKey] 所在位置（拖拽重排）：两者格子互换，其余元素保持当前排布。
@@ -171,6 +180,34 @@ class LauncherLayoutStore(
             }
             page.copy(items = next)
         }
+
+    /**
+     * 新建一个空页（图标/小组件自动分页用）。返回新页 id；写入失败返回错误。
+     * 新页 id 取时间戳避免与既有页冲突。
+     */
+    suspend fun addPage(name: String = ""): String? {
+        if (!ensureLoaded()) return error ?: "布局未加载，已阻止写入"
+        val base = layout ?: LauncherLayout()
+        val newId = "p" + System.currentTimeMillis().toString(36)
+        val newPage = LauncherPage(id = newId, name = name.ifBlank { "第${base.pages.size + 1}页" }, items = emptyList())
+        val next = base.copy(pages = base.pages + newPage)
+        layout = next
+        val err = runCatching { launcherApi.saveLayout(next) }.exceptionOrNull()
+        if (err == null) { lastSelfSaveAt = System.currentTimeMillis(); saveToCache() }
+        Log.d("LauncherLayout", "addPage ${newPage.id} -> ${next.pages.size} pages")
+        return if (err == null) newId else null
+    }
+
+    /** 删除指定页（自动分页的空页清理用）。保留至少一页。 */
+    private suspend fun removePage(pageId: String) {
+        val base = layout ?: return
+        if (base.pages.size <= 1) return // 最后一页不删
+        val next = base.copy(pages = base.pages.filter { it.id != pageId })
+        layout = next
+        runCatching { launcherApi.saveLayout(next) }
+            .onSuccess { lastSelfSaveAt = System.currentTimeMillis(); saveToCache() }
+        Log.d("LauncherLayout", "removePage $pageId -> ${next.pages.size} pages")
+    }
 
     /**
      * 内存优先写入：先更新内存（桌面立即可见），再写服务端 + 本地缓存。
