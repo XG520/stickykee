@@ -45,6 +45,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, createApp }
 import DeviceIconRenderer from './DeviceIconRenderer.vue'
 import { wallVisibleSegments, pointAlong, FURNITURE_CATALOG, LEGACY_FURNITURE_MODEL_CATALOG_IDS, catalogColor, PART_LABELS } from '@/utils/floorplanDoc'
 import { buildFloorplanFurniture } from '@/utils/floorplanFurniture3D'
+import { isTap } from '@/utils/tap'
 
 const props = defineProps({
   canvas: { type: Object, required: true },
@@ -4714,8 +4715,10 @@ async function buildScene() {
       device: it.dev,
       entity: it.entity,
       size: Math.max(28, it.dev.size * 0.8),
-      onClick: () => {
+      onClick: (ev) => {
         if (suppressIconClick) { suppressIconClick = false; return }
+        // 查看态没有拖拽分支：滑过图标补发的 click 必须按轻触口径判定，否则滑动就打开设备抽屉
+        if (!isTap(ev)) return
         emit('device-click', it.dev)
       },
       onPointerdown: (ev) => startDeviceDrag(it.dev, ev),

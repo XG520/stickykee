@@ -524,6 +524,7 @@ import MultiMoreInfo from '@/components/MultiMoreInfo.vue'
 import { saveKV, loadKV } from '@/utils/snapshotCache'
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { isApk } from '@/utils/serverConfig'
+import { isTap } from '@/utils/tap'
 import { syncCurrentLocation, locErrorMessage, trackingEnabled } from '@/utils/location'
 import CodeCard from '@/components/cards/CodeCard.vue'
 import CardEditor from '@/components/cards/CardEditor.vue'
@@ -925,6 +926,13 @@ function onCardPointerUp(e) {
 function onHolderClickCapture(e) {
   // 拖动结束 350ms 内的 click 视为拖拽副产物，吞掉一次
   if (Date.now() - lastDragEnd < 350) {
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
+  // 非编辑态的滑动手势（起点终点落在同一卡片上）也会补发 click：
+  // 按轻触口径判定，滑过的不算点击
+  if (!isTap(e)) {
     e.preventDefault()
     e.stopPropagation()
   }

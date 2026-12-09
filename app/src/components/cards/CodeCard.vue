@@ -18,6 +18,7 @@ import { renderSchemaToHtml } from './designer/blockDefs'
 import { applyRules, collectRuleEntities } from './rules'
 import { domainColorCls } from '@/utils/entities'
 import { loadIconList, replaceIconsIn } from '@/utils/hcIcons'
+import { isTap } from '@/utils/tap'
 import api from '@/api'
 import { store, entityStates, requestEntityRefresh } from '@/store'
 import { setOptimistic, clearOptimistic, effectiveOn, applyOptimistic, setServiceOptimistic } from '@/composables/useOptimistic'
@@ -396,6 +397,8 @@ function closePop(pop) {
 
 function onClick(e) {
   if (!props.interactive) return
+  // 滑过卡面（图标、格子）补发的 click 不算点击：只有真正的轻触才执行交互
+  if (!isTap(e)) return
   // 点弹窗背板（遮罩本体）关闭弹窗
   if (e.target.classList?.contains('hc-pop')) { closePop(e.target); return }
   const el = e.target.closest('[data-hc]')

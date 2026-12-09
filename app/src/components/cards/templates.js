@@ -975,6 +975,7 @@ function wxSync() {
 }
 function wxRestore() { selDay = -1; selSave(-1); wxSync() }
 function onPick(ev) {
+  if (window.hcTap && !window.hcTap(ev)) return // 滑过 7 天图标行补发的 click 不算点击
   var t = ev.target
   var d = t && t.closest ? t.closest('.fc7d') : null
   if (!d) { if (selDay >= 0) wxRestore(); return } // 点卡片空白处恢复实时

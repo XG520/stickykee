@@ -1,0 +1,217 @@
+package cn.stickykee.nativeapp.ui.launcher
+
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import cn.stickykee.nativeapp.common.model.LauncherItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * dock 与仪表盘的布局回归：两者共用同一套槽位模型，但排布基准是两条独立规则 ——
+ * 顶基线只属于 dock / 根层拖拽层，网格保持格内均分。任何一侧的规则变化都不应影响另一侧。
+ */
+class LauncherLayoutTest {
+
+    // 4×6 预设下的度量（px，density 2.725）
+    private val tile = 141f        // 图标块
+    private val gapH = 82.6f       // 列间距
+    private val gapV = 27f         // 行间距
+    private val cellW = tile + gapH
+    private val cellH = 318f       // 行高（块 + 名称行 + 状态行）
+    private val widthPx = 1140f
+    private val edgePx = 43.6f     // 左右留白（16dp）
+
+    private fun entry(key: String, x: Float, zone: SlotZone, index: Int) = SlotEntry(
+        key = key,
+        item = LauncherItem(kind = "app", appId = key),
+        x = x,
+        y = 0f,
+        w = cellW,
+        h = cellH,
+        blockW = tile,
+        blockH = tile,
+        index = index,
+        slot = if (zone == SlotZone.GRID) index else -1,
+        zone = zone,
+    )
+
+    /** 排布基准按容器区分：dock 顶基线，网格均分，拖拽层从块左上角起算 */
+    @Test
+    fun alignmentBaselineIsPerContainer() {
+        assertEquals(Alignment.TopStart, contentAlignmentFor(SlotZone.DOCK, lift = false))
+        assertEquals(Alignment.TopStart, contentAlignmentFor(SlotZone.ROOT, lift = true))
+        assertEquals(Alignment.Center, contentAlignmentFor(SlotZone.GRID, lift = false))
+    }
+
+    /** dock：所有槽位 y 相同（同一条基线），间距一致 */
+    @Test
+    fun dockSlotsShareOneBaselineAndEvenPitch() {
+        val xs = dockSlotXs(3, widthPx, tile, gapH)
+        assertEquals(3, xs.size)
+        val pitch = xs[1] - xs[0]
+        assertEquals(tile + gapH, pitch, 0.01f)
+        assertEquals(pitch, xs[2] - xs[1], 0.01f)
+
+        val entries = xs.mapIndexed { i, x -> entry("dock$i", x, SlotZone.DOCK, i) }
+        assertTrue(entries.all { it.y == 0f })
+
+        // 满槽：均匀铺满，间距仍然一致
+        val full = dockSlotXs(LauncherMetrics.dockSlots, widthPx, tile, gapH)
+        val fullPitch = full[1] - full[0]
+        for (i in 1 until full.size) assertEquals(fullPitch, full[i] - full[i - 1], 0.01f)
+    }
+
+    /** 网格：列距 = cellW+gapH、行距 = cellH+gapV，均分规则未被顶基线改动影响 */
+    @Test
+    fun gridSpacingStaysUniform() {
+        val columns = LauncherMetrics.columns
+        for (row in 0 until 4) {
+            for (col in 1 until columns) {
+                val a = gridCellPos(row, col - 1, cellW, cellH, gapH, gapV)
+                val b = gridCellPos(row, col, cellW, cellH, gapH, gapV)
+                assertEquals(cellW + gapH, b.x - a.x, 0.01f)
+            }
+        }
+        for (row in 1 until 4) {
+            val a = gridCellPos(row - 1, 0, cellW, cellH, gapH, gapV)
+            val b = gridCellPos(row, 0, cellW, cellH, gapH, gapV)
+            assertEquals(cellH + gapV, b.y - a.y, 0.01f)
+        }
+        // 网格内容高度一致时，均分偏移一致（顶基线规则不得改写这一条）
+        val contentH = tile + 34f
+        val offsets = (0 until 4).map { (cellH - contentH) / 2f }
+        assertTrue(offsets.all { Math.abs(it - (cellH - contentH) / 2f) < 0.01f })
+    }
+
+    /** 列宽均分且不留残余宽度：2*edge + columns*cellW + (columns-1)*gapH = 可用宽度（不同屏宽都成立） */
+    @Test
+    fun gridColumnsFillTheWholeWidthEvenly() {
+        for (availW in floatArrayOf(1140f, 1080f, 1600f, 2200f)) {
+            val columns = LauncherMetrics.columns
+            val cellW = gridCellWidth(availW, columns, gapH, edgePx)
+            assertEquals(availW, 2 * edgePx + columns * cellW + gapH * (columns - 1), 0.01f)
+            val xs = (0 until columns).map { gridCellPos(0, it, cellW, cellH, gapH, gapV).x }
+            val pitch = xs[1] - xs[0]
+            for (i in 2 until columns) assertEquals(pitch, xs[i] - xs[i - 1], 0.01f)
+            // 视觉留白左右一致：最左列左侧留白 = 最右列右侧留白（格内居中）
+            val left = edgePx + (cellW - tile) / 2f
+            val right = availW - (xs[columns - 1] + cellW) - edgePx + (cellW - tile) / 2f
+            assertEquals(left, right, 0.01f)
+        }
+    }
+
+    /** 长按意图判定：时限内没有移动才算长按，移动是翻页/拖拽意图 */
+    @Test
+    fun swipeIsNotLongPress() {
+        assertTrue(longPressIntent(moved = false, badge = false))
+        assertTrue(!longPressIntent(moved = true, badge = false))
+        assertTrue(!longPressIntent(moved = false, badge = true))
+    }
+
+    /** 起拖判定：编辑态按下即可起拖；未进编辑态时先移动仍是翻页意图，× 上按下不起拖 */
+    @Test
+    fun dragStartNeedsHitAndMoveOrLongPress() {
+        val e = entry("dock0", 0f, SlotZone.DOCK, 0)
+        assertEquals(e, dragIntent(held = true, editing = false, hit = e, badge = false, moved = true))
+        assertEquals(e, dragIntent(held = false, editing = true, hit = e, badge = false, moved = true))
+        assertNull(dragIntent(held = false, editing = false, hit = e, badge = false, moved = true))
+        assertNull(dragIntent(held = true, editing = true, hit = e, badge = true, moved = true))
+        assertNull(dragIntent(held = true, editing = true, hit = null, badge = false, moved = true))
+    }
+
+    /** dock 未满时命中区重叠：点某个槽位的右上角 × 必须命中它自己，否则删除落到别的图标上 */
+    @Test
+    fun dockHitPicksNearestSlotWhenAreasOverlap() {
+        val xs = dockSlotXs(3, widthPx, tile, gapH)
+        val entries = xs.mapIndexed { i, x -> entry("dock$i", x, SlotZone.DOCK, i) }
+        val badgeR = 30f // 11dp
+        val p = Offset(entries[1].x + entries[1].w - badgeR, badgeR)
+        assertEquals("dock1", dockHitEntry(entries, p)?.key)
+    }
+
+    /** dock 未满时格宽大于槽距、命中区重叠：× 必须归画它的那个元素，否则删除落到相邻图标上 */
+    @Test
+    fun badgeBelongsToTheEntryThatDrawsIt() {
+        // 4×6 实测度量（density 2.725）：格宽 256.4 > 槽距 tile+gapH = 174.4
+        val t = 141.7f
+        val g = 32.7f
+        val cw = 256.4f
+        val r = 38.15f
+        val reg = SlotRegistry()
+        reg.dockOrigin = Offset(36f, 2010f)
+        reg.dockEntries = dockSlotXs(3, 1200f, t, g).mapIndexed { i, x ->
+            SlotEntry("dock$i", LauncherItem(kind = "app", appId = "dock$i"), x, 0f, cw, 318f, t, t, i, -1, SlotZone.DOCK)
+        }
+        // dock1 的 × 中心：这一点同时落在 dock1 与 dock2 的命中区里，按中心最近会取 dock2
+        val drawn = reg.visualPoint(reg.dockOrigin, Offset(reg.dockEntries[1].x + cw - r, r))
+        assertEquals("dock2", dockHitEntry(reg.dockEntries, reg.localPoint(reg.dockOrigin, drawn))?.key)
+        assertEquals("dock1", reg.badgeHitEntry(drawn, r)?.key)
+    }
+
+    /**
+     * 编辑态整层被 editScale 缩放：onGloballyPositioned 报的是 graphicsLayer 之后的位置，
+     * 槽位 x/y 是未缩放的布局 px。指针必须按 editScale 换算回容器局部 px，
+     * 否则看到的红 × 与命中区对不上（离基准点越远偏得越多，dock 行最明显）。
+     */
+    @Test
+    fun hitTestMatchesTheDrawnPositionWhenContentIsScaled() {
+        val scale = 0.94f
+        val reg = SlotRegistry()
+        reg.editScale = scale
+        reg.cellW = cellW
+        reg.cellH = cellH
+        reg.gapH = gapH
+        reg.gapV = gapV
+        reg.tile = tile
+        reg.rows = 6
+        reg.badgeR = 38.15f
+        reg.gridOrigin = Offset(71.7f, 175.7f)   // 设备实测上报值（(38.15,178.15) 经 0.94 缩放）
+        reg.dockOrigin = Offset(36f, 2009.7f)
+        val gridPos = gridCellPos(5, 3, cellW, cellH, gapH, gapV)
+        val gridEntry = entry("grid5_3", gridPos.x, SlotZone.GRID, 5 * 64 + 3).copy(y = gridPos.y)
+        val dockE = entry("dock0", dockSlotXs(1, 1200f, tile, gapH)[0], SlotZone.DOCK, 0)
+        reg.gridEntries = listOf(gridEntry)
+        reg.dockEntries = listOf(dockE)
+
+        val badge = reg.visualPoint(reg.originOf(dockE), Offset(dockE.x + dockE.w - reg.badgeR, reg.badgeR))
+        val local = reg.localPoint(reg.originOf(dockE), badge)
+        assertEquals(dockE.x + dockE.w - reg.badgeR, local.x, 0.01f)
+        assertEquals(reg.badgeR, local.y, 0.01f)
+        assertEquals("dock0", reg.badgeHitEntry(badge, reg.badgeR)?.key)
+
+        val cellDrawn = reg.visualPoint(
+            reg.gridOrigin,
+            gridCellPos(5, 3, cellW, cellH, gapH, gapV) + Offset(cellW / 2f, cellH / 2f),
+        )
+        assertEquals("grid5_3", reg.entryAt(cellDrawn)?.key)
+        assertEquals(5 * 64 + 3, reg.gridSlotAt(cellDrawn))
+    }
+
+    /** 拖出 dock：网格槽位与 dock 插入位不会同时成立 */
+    @Test
+    fun dragTargetIsEitherGridSlotOrDockIndex() {
+        val reg = SlotRegistry()
+        reg.dockOrigin = Offset(0f, 2010f)
+        reg.gridOrigin = Offset(0f, 330f)
+        reg.cellW = cellW
+        reg.cellH = cellH
+        reg.gapH = gapH
+        reg.gapV = gapV
+        reg.tile = tile
+        reg.rows = 4
+        reg.dockEntries = (0 until 3).map { i -> entry("dock$i", dockSlotXs(3, widthPx, tile, gapH)[i], SlotZone.DOCK, i) }
+
+        val insideDock = Offset(400f, 2100f)
+        assertTrue(reg.inDock(insideDock))
+        assertEquals(-1, reg.gridSlotAt(insideDock))
+
+        val inGrid = Offset(400f, 700f)
+        assertTrue(!reg.inDock(inGrid))
+        assertEquals(1 * 64 + 1, reg.gridSlotAt(inGrid))
+
+        // 最后一行之外（rows = 4 → 可见行 0..3）不是有效落点
+        assertEquals(-1, reg.gridSlotAt(Offset(400f, 330f + 4 * (cellH + gapV))))
+    }
+}

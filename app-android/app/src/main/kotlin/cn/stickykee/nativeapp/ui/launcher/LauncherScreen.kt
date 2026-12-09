@@ -1,6 +1,5 @@
 package cn.stickykee.nativeapp.ui.launcher
 
-import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -265,8 +264,8 @@ fun LauncherScreen(
         }
     }
 
-    // 长按空白格：进入整理并在该格添加
-    fun openAddAt(p: Offset) {
+    // 长按空白格：只记录插入位置（进入编辑模式由长按计时完成，不自动弹添加抽屉）
+    fun markAddAt(p: Offset) {
         val slot = reg.gridSlotAt(p)
         if (slot >= 0) {
             val row = slot / 64
@@ -281,8 +280,6 @@ fun LauncherScreen(
             pendingSlot = -1
             pendingIndex = -1
         }
-        editing = true
-        showAdd = true
     }
 
     // 提交拖拽结果：与屏幕上的让位预览完全一致（同一个预览序），所以松手不会回弹
@@ -290,15 +287,20 @@ fun LauncherScreen(
         val key = drag.key ?: return
         val item = drag.item ?: return
         val pageId = drag.pageId
-        if (drag.liveSlot >= 0) {
+        // 落点与来源要在 drag.end() 之前定格：drag 是松手后立刻清空的状态，
+        // 若把 drag.liveSlot / drag.fromDock 留在 launch 里读，读到的永远是 end() 之后的值
+        val slot = drag.liveSlot
+        val insertIndex = drag.liveIndex
+        val fromDock = drag.fromDock
+        if (slot >= 0) {
             val base = gridItems(pageId)
-            val preview = if (drag.fromDock) base + sized(item) else base
-            val cells = liveGridCells(preview, key, drag.liveSlot, drag.originSlot, m.columns)
+            val preview = if (fromDock) base + sized(item) else base
+            val cells = liveGridCells(preview, key, slot, drag.originSlot, m.columns)
             val slots = cells.associate { itemKey(it.item) to it.row * 64 + it.col }
-            scope.launch { report(launcher.dropToGrid(pageId, key, slots, drag.fromDock)) }
-        } else if (drag.liveIndex >= 0) {
-            val order = liveDockOrder(launcher.dockItems, key, drag.liveIndex, item)
-            scope.launch { report(launcher.dropToDock(pageId, key, order, drag.fromDock)) }
+            scope.launch { report(launcher.dropToGrid(pageId, key, slots, fromDock)) }
+        } else if (insertIndex >= 0) {
+            val order = liveDockOrder(launcher.dockItems, key, insertIndex, item)
+            scope.launch { report(launcher.dropToDock(pageId, key, order, fromDock)) }
         }
     }
 
@@ -328,25 +330,27 @@ fun LauncherScreen(
                         if (showAdd || drawerKey != null) continue
                         val start = reg.rootOrigin + ch.position
                         val hit = reg.entryAt(start)
-                        val badge = hit != null && editing && reg.badgeAt(hit, start, reg.badgeR)
+                        // × 按「谁画了它」命中：dock 槽位命中区比槽距宽，未满时重叠，
+                        // 中心最近规则会把 × 归到相邻图标，删除就落到别的图标上
+                        val badgeEntry = if (editing) reg.badgeHitEntry(start, reg.badgeR) else null
+                        val badge = badgeEntry != null
                         var held = false
                         var moved = false
                         var dragging = false
                         // 本次长按只是「进入编辑模式」，不算打开功能
                         var enteredEditing = false
                         var pressed = true
-                        val t0 = System.currentTimeMillis()
                         // awaitPointerEvent 只在有事件时返回：手指静止不动就没有事件，所以另开计时，
                         // 到长按时限立刻进入编辑模式（与小米桌面一致）
                         val longTimer = scope.launch {
                             delay(longMs)
                             if (!pressed) return@launch
+                            // 时限内已经移动 = 翻页/拖拽意图，不是「长按进入编辑模式」
+                            if (!longPressIntent(moved, badge)) return@launch
                             held = true
-                            // 长按时限到就进入编辑模式（图标或空白格都一样）
-                            if (!badge && !editing) {
+                            if (!editing) {
                                 editing = true
                                 if (hit != null) enteredEditing = true
-                                Log.d("LauncherDrag", "held ${hit?.key} editing=$editing at ${System.currentTimeMillis() - t0}ms")
                             }
                         }
                         while (true) {
@@ -359,32 +363,30 @@ fun LauncherScreen(
                             }
                             val pos = reg.rootOrigin + c.position
                             if ((pos - start).getDistanceSquared() > slopPx * slopPx) moved = true
-                            if (held && hit != null && !badge && moved) {
+                            val target = dragIntent(held, editing, hit, badge, moved)
+                            if (target != null) {
                                 if (!dragging) {
                                     dragging = true
-                                    drag.begin(hit, currentPageId(), start, reg)
-                                    Log.d("LauncherDrag", "begin ${hit.key} slot=${hit.slot} index=${hit.index}")
+                                    drag.begin(target, currentPageId(), start, reg)
                                 }
                                 drag.update(pos, reg)
                                 c.consume()
                             }
                         }
-                        Log.d("LauncherDrag", "up after ${System.currentTimeMillis() - t0}ms")
                         if (dragging) {
                             commitDrop()
                             drag.end()
-                        } else if (badge && hit != null) {
+                        } else if (badgeEntry != null) {
                             val pageId = currentPageId()
-                            val key = hit.key
-                            Log.d("LauncherDrag", "badge tap ${hit.key} p=$start hit_p=${reg.layoutPoint(start)}")
+                            val key = badgeEntry.key
                             scope.launch {
-                                if (hit.zone == SlotZone.DOCK) report(launcher.removeFromDock(hit.index))
+                                if (badgeEntry.zone == SlotZone.DOCK) report(launcher.removeFromDock(badgeEntry.index))
                                 else report(launcher.removeItem(pageId, key))
                             }
                         } else if (enteredEditing) {
                             // 长按图标 = 进入编辑模式，不打开该图标的功能
-                        } else if (held && hit == null) {
-                            openAddAt(start)
+                        } else if (held && !moved && hit == null) {
+                            markAddAt(start)
                         } else if (hit != null && !editing) {
                             // 编辑模式下单击图标无反应（删除只走右上角 ×）
                             openEntry(hit)
@@ -404,11 +406,9 @@ fun LauncherScreen(
                     scaleY = editScale
                     transformOrigin = TransformOrigin(0.5f, 0f)
                 }
-                // 记录缩放原点与缩放比例：graphicsLayer 只改绘制，onGloballyPositioned 给出的是
-                // 布局坐标，手势层要靠这两个值把手指位置换算回布局坐标
-                .onGloballyPositioned { coords ->
-                    val pos = coords.positionInRoot()
-                    reg.contentPivot = Offset(pos.x + coords.size.width / 2f, pos.y)
+                // onGloballyPositioned 报的是 graphicsLayer 之后的位置（屏幕上看到的位置），
+                // 手势层用 editScale 把手指位置换算回容器局部 px
+                .onGloballyPositioned { _ ->
                     reg.editScale = editScale
                 }
                 .then(if (drawerKey != null) Modifier.blur(blurRadius) else Modifier),
@@ -488,11 +488,11 @@ fun LauncherScreen(
                             val rows = maxOf(contentRows, m.ROWS_PER_PAGE)
                             val availH = (maxHeight - m.edge * 2 - m.gapV * (rows - 1)).coerceAtLeast(0.dp)
                             val cellHdp = if (availH > 0.dp) availH / rows else m.cellHeight
-                            val cellWdp = (maxWidth - m.edge * 2 - m.gapH * (m.columns - 1)) / m.columns
-                            val cellWpx = with(d) { cellWdp.toPx() }
-                            val cellHpx = with(d) { cellHdp.toPx() }
                             val gapHpx = with(d) { m.gapH.toPx() }
                             val gapVpx = with(d) { m.gapV.toPx() }
+                            val edgePx = with(d) { m.edge.toPx() }
+                            val cellHpx = with(d) { cellHdp.toPx() }
+                            val cellWpx = gridCellWidth(with(d) { maxWidth.toPx() }, m.columns, gapHpx, edgePx)
                             val tilePx = min(with(d) { m.tile.toPx() }, cellWpx)
                             if (isCurrent) {
                                 reg.rows = rows
@@ -519,11 +519,12 @@ fun LauncherScreen(
                                 val multi = cell.item.kind == "widget" || cell.item.kind == "preset"
                                 val boxW = if (multi) cellWpx * cell.item.w + gapHpx * (cell.item.w - 1) else cellWpx
                                 val boxH = if (multi) cellHpx * cell.item.h else cellHpx
+                                val pos = gridCellPos(cell.row, cell.col, cellWpx, cellHpx, gapHpx, gapVpx)
                                 SlotEntry(
                                     key = key,
                                     item = cell.item,
-                                    x = cellWpx * cell.col + gapHpx * cell.col,
-                                    y = cellHpx * cell.row + gapVpx * cell.row,
+                                    x = pos.x,
+                                    y = pos.y,
                                     w = boxW,
                                     h = boxH,
                                     blockW = if (multi) boxW else tilePx,
@@ -537,6 +538,10 @@ fun LauncherScreen(
 
                             Box(
                                 modifier = Modifier
+                                    // edge 只参与格宽/格高的计算，之前没有真正留出边距：
+                                    // 结果是最左列贴边、剩余宽度全堆在右边。这里按计算口径留出边距，
+                                    // 列距 cellW+gapH 均分，左右对称。
+                                    .padding(m.edge)
                                     .fillMaxSize()
                                     .onGloballyPositioned { coords ->
                                         if (isCurrent) reg.gridOrigin = coords.positionInRoot()

@@ -37,6 +37,9 @@ mlkitBarcode = "17.3.0"
 # 注意：1.6.1 及以上 kopus-android 的 aar-metadata 要求 compileSdk>=36，本项目 AGP 8.7.3 上限 35，故锁 1.6（minCompileSdk=1）
 kopus = "1.6"
 
+# 单元测试（布局回归）
+junit = "4.13.2"
+
 [libraries]
 # kotlinx
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
@@ -70,6 +73,8 @@ mlkit-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version
 
 # 语音通话 Opus 编解码（KMP：Android/JVM/iOS；Android 端 JNI 自带各 ABI 的 libopus）
 kopus = { module = "eu.buney.kopus:kopus", version.ref = "kopus" }
+
+junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

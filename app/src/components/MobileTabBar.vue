@@ -18,7 +18,7 @@
         <button
           v-for="item in items"
           :key="item.key"
-          @click="handleClick(item)"
+          @click="handleClick(item, $event)"
           :class="[
             'relative flex flex-col items-center gap-0.5 shrink-0 bg-transparent border-0 cursor-pointer',
             rail ? 'w-full py-1' : 'px-3 py-1.5',
@@ -46,6 +46,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ui, imUnread, entityList, openIm } from '@/store'
 import { haptic } from '@/utils/nativeFeel'
+import { isTap } from '@/utils/tap'
 import { isApk } from '@/utils/serverConfig'
 import { orientation } from '@/utils/orientation'
 
@@ -105,7 +106,9 @@ function fillStyle(item) {
   return isActive(item) ? { fontVariationSettings: "'FILL' 1" } : {}
 }
 
-function handleClick(item) {
+function handleClick(item, e) {
+  // 滑过页签补发的 click 不算点击（只有轻触才切页）
+  if (!isTap(e)) return
   haptic('light')
   if (isApk && item.isMessage) {
     openIm()

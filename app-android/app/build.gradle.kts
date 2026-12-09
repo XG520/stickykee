@@ -169,4 +169,7 @@ dependencies {
 
     // 语音通话：Opus 编解码（Android JNI，随 APK 打包各 ABI 的 libopus）
     implementation(libs.kopus)
+
+    // 布局回归测试（dock / 网格排布规则）
+    testImplementation(libs.junit)
 }

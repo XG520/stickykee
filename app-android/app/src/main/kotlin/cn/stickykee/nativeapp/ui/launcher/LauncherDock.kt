@@ -26,6 +26,7 @@ import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.ui.card.CardCanvas
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sin
@@ -55,23 +56,23 @@ class SlotRegistry {
     var tile = 0f
     var badgeR = 0f
     var dockBandUp = 0f
-    // 编辑态整层内容被 editScale 缩放：graphicsLayer 只改变绘制，onGloballyPositioned 仍是
-    // 布局坐标。所以命中判定必须把根坐标换算回布局坐标，否则看到的红 × 与命中区对不上。
+    // 编辑态整层内容被 editScale 缩放。onGloballyPositioned 报的 positionInRoot 已经含
+    // graphicsLayer 变换（也就是屏幕上看到的位置），而槽位的 x/y 是未缩放的布局 px。
+    // 所以命中判定要把指针按 editScale 换算回容器局部 px；两者混用会让命中区比看到的位置
+    // 偏下（离基准点越远偏得越多），dock 行离得最远 —— 点红 × 无响应、拖拽落点跟着错位。
     var editScale = 1f
-    var contentPivot = Offset.Zero
 
-    /** 根坐标（手指按在屏幕上的位置）→ 内容的布局坐标 */
-    fun layoutPoint(pRoot: Offset): Offset {
-        if (editScale == 1f) return pRoot
-        val v = pRoot - contentPivot
-        return contentPivot + Offset(v.x / editScale, v.y / editScale)
+    /** 根坐标（手指按在屏幕上的位置）→ 容器局部 px（与槽位 x/y 同一坐标系） */
+    fun localPoint(origin: Offset, pRoot: Offset): Offset {
+        val v = pRoot - origin
+        if (editScale == 1f) return v
+        return Offset(v.x / editScale, v.y / editScale)
     }
 
-    /** 布局坐标 → 根坐标：根层拖拽层不受 editScale 影响，按屏幕位置绘制 */
-    fun rootPoint(p: Offset): Offset {
-        if (editScale == 1f) return p
-        val v = p - contentPivot
-        return contentPivot + Offset(v.x * editScale, v.y * editScale)
+    /** 容器局部 px → 根坐标：根层拖拽层不受 editScale 影响，按屏幕位置绘制 */
+    fun visualPoint(origin: Offset, local: Offset): Offset {
+        if (editScale == 1f) return origin + local
+        return origin + Offset(local.x * editScale, local.y * editScale)
     }
 
     fun originOf(e: SlotEntry): Offset = when (e.zone) {
@@ -80,52 +81,55 @@ class SlotRegistry {
         else -> gridOrigin
     }
 
-    /** 根坐标命中元素：dock 优先（dock 是最后一行，交接区与网格重叠时以 dock 为准） */
+    /**
+     * 根坐标命中元素：dock 优先（dock 是最后一行，交接区与网格重叠时以 dock 为准）。
+     * dock 未满时槽位间距小于格宽，命中区会重叠：取中心最近的那个，否则点第 2 个的右上角 ×
+     * 会命中第 3 个元素（删除落到别的元素上）。
+     */
     fun entryAt(pRoot: Offset): SlotEntry? {
-        val p = layoutPoint(pRoot)
-        dockEntries.firstOrNull { inside(it, p - dockOrigin) }?.let { return it }
-        return gridEntries.firstOrNull { inside(it, p - gridOrigin) }
+        dockHitEntry(dockEntries, localPoint(dockOrigin, pRoot))?.let { return it }
+        val p = localPoint(gridOrigin, pRoot)
+        return gridEntries.firstOrNull { inside(it, p) }
     }
 
-    /** 编辑态删除徽标（格右上角）命中 */
-    fun badgeAt(e: SlotEntry, pRoot: Offset, r: Float): Boolean {
-        val p = layoutPoint(pRoot) - originOf(e)
-        val dx = p.x - (e.x + e.w - r)
-        val dy = p.y - (e.y + r)
-        return dx * dx + dy * dy <= r * r
-    }
+    /**
+     * 编辑态删除徽标（格右上角）命中。× 是按元素自己画出来的，所以要按「谁画了这个 ×」判定：
+     * dock 未满时命中区重叠，entryAt 的中心最近规则会把 × 归到相邻图标，删除就落到别的图标上。
+     */
+    fun badgeHitEntry(pRoot: Offset, r: Float): SlotEntry? =
+        (dockEntries + gridEntries).firstOrNull { badgeHit(it, localPoint(originOf(it), pRoot), r) }
 
     /** 根坐标 → 网格槽位（行优先）；落在网格范围外返回 -1 */
     fun gridSlotAt(pRoot: Offset): Int {
         if (cellW <= 0f || cellH <= 0f || rows <= 0) return -1
-        val p = layoutPoint(pRoot)
-        val lx = p.x - gridOrigin.x
-        val ly = p.y - gridOrigin.y
+        val p = localPoint(gridOrigin, pRoot)
+        val lx = p.x
+        val ly = p.y
         if (lx < -gapH / 2f || ly < -gapV / 2f) return -1
         val col = floor((lx + gapH / 2f) / (cellW + gapH)).toInt()
         val row = floor((ly + gapV / 2f) / (cellH + gapV)).toInt()
-        if (col < 0 || col >= columns || row < 0 || row > rows) return -1
+        if (col < 0 || col >= columns || row < 0 || row >= rows) return -1
         return row * 64 + col
     }
 
     /** 根坐标 → dock 插入位置（排在它之前的元素个数） */
     fun dockIndexAt(pRoot: Offset, exclude: String?): Int {
         if (tile <= 0f) return -1
-        val lx = layoutPoint(pRoot).x - dockOrigin.x
+        val lx = localPoint(dockOrigin, pRoot).x
         return dockEntries.count { it.key != exclude && it.x + it.blockW / 2f < lx }
     }
 
     /** 是否落在 dock 行（含上拉带：从 dock 行向上多算一段，拖出 dock 不会立刻掉回网格） */
     fun inDock(pRoot: Offset): Boolean {
-        val p = layoutPoint(pRoot)
-        return dockOrigin.y > 0f && p.y >= dockOrigin.y - dockBandUp
+        if (dockOrigin.y <= 0f) return false
+        return localPoint(dockOrigin, pRoot).y >= -dockBandUp
     }
 
     /** 抽屉锚点：元素视觉块中心（根坐标） */
     fun anchorFor(key: String): Offset {
         val e = dockEntries.firstOrNull { it.key == key } ?: gridEntries.firstOrNull { it.key == key }
         if (e == null) return Offset.Zero
-        return rootPoint(originOf(e) + Offset(e.x + e.blockW / 2f, e.y + e.blockH / 2f))
+        return visualPoint(originOf(e), Offset(e.x + e.blockW / 2f, e.y + e.blockH / 2f))
     }
 }
 
@@ -154,7 +158,10 @@ class DragState {
         fromDock = entry.slot < 0
         blockW = entry.blockW
         blockH = entry.blockH
-        center = reg.rootPoint(reg.originOf(entry) + Offset(entry.x + entry.blockW / 2f, entry.y + entry.blockH / 2f))
+        center = reg.visualPoint(
+            reg.originOf(entry),
+            Offset(entry.x + entry.blockW / 2f, entry.y + entry.blockH / 2f),
+        )
         grab = center - pressRoot
         liveSlot = entry.slot
         liveIndex = entry.index
@@ -208,6 +215,46 @@ class DragState {
 
 private fun inside(e: SlotEntry, p: Offset) =
     p.x >= e.x && p.x <= e.x + e.w && p.y >= e.y && p.y <= e.y + e.h
+
+/** × 命中（容器局部 px）：× 画在格的右上角，与 LauncherIcon 的 TopEnd 位置一致 */
+internal fun badgeHit(e: SlotEntry, local: Offset, r: Float): Boolean {
+    val dx = local.x - (e.x + e.w - r)
+    val dy = local.y - (e.y + r)
+    return dx * dx + dy * dy <= r * r
+}
+
+/**
+ * 格内容排布基准 —— 两个组件的规则互不干扰：
+ * - dock 与根层拖拽层：顶基线一致（块顶边在同一条线上，拖拽层块中心落在指针上）
+ * - 网格：保持原有的上下均分（格内居中），行距/列距由 cellH+gapV、cellW+gapH 决定
+ * 之前把顶基线规则应用到全部容器，网格内容比格高、从顶部排布后行间距被内容吃掉，
+ * 表现就是「仪表盘图标排列紊乱、间距不均匀」。
+ */
+internal fun contentAlignmentFor(zone: SlotZone, lift: Boolean): Alignment =
+    if (zone == SlotZone.GRID && !lift) Alignment.Center else Alignment.TopStart
+
+/** 列宽（px）：可用宽度扣除左右 edge 边距与列间距后均分（列距 = cellW + gapH，左右对称） */
+internal fun gridCellWidth(availW: Float, columns: Int, gapH: Float, edge: Float): Float =
+    (availW - 2f * edge - gapH * (columns - 1)) / columns
+
+/** 网格格位（px）：行优先均分，列距 = cellW+gapH，行距 = cellH+gapV。 */
+internal fun gridCellPos(row: Int, col: Int, cellW: Float, cellH: Float, gapH: Float, gapV: Float): Offset =
+    Offset(col * (cellW + gapH), row * (cellH + gapV))
+
+/** 长按意图：时限内没有移动才算长按（移动就是翻页/拖拽意图，不应进入编辑模式） */
+internal fun longPressIntent(moved: Boolean, badge: Boolean): Boolean = !moved && !badge
+
+/**
+ * 拖拽意图判定：未进编辑态时，时限内的移动是翻页意图，只有长按起拖才算拖拽；
+ * 已在编辑态则按下即可起拖（否则「按住 dock 图标拖出去」永远等不到起拖）。
+ * 按在 × 上、或落点不在任何图标上，都不算拖拽。返回 null 表示这次移动不是拖拽。
+ */
+internal fun dragIntent(held: Boolean, editing: Boolean, hit: SlotEntry?, badge: Boolean, moved: Boolean): SlotEntry? =
+    if (moved && !badge && hit != null && (held || editing)) hit else null
+
+/** dock 命中（dock 坐标系内）：命中区重叠时取中心最近的槽位 */
+internal fun dockHitEntry(entries: List<SlotEntry>, p: Offset): SlotEntry? =
+    entries.filter { inside(it, p) }.minByOrNull { abs(p.x - (it.x + it.w / 2f)) }
 
 /**
  * dock 槽位 x（相对 dock 容器左上角）：满槽均匀铺满整行，不满时固定间距整体居中。
