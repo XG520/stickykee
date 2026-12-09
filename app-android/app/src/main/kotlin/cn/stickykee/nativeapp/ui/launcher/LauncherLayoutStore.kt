@@ -52,10 +52,11 @@ class LauncherLayoutStore(
         val raw = runCatching { kv.getString(CACHE_KEY) }.getOrNull() ?: return
         runCatching {
             val parsed = stickyJson.decodeFromString(LauncherLayout.serializer(), raw)
-            if (parsed.pages.any { it.items.isNotEmpty() }) {
-                layout = parsed
+            val merged = mergeDock(parsed)
+            if (merged.pages.any { it.items.isNotEmpty() }) {
+                layout = merged
                 loading = false
-                Log.d("LauncherLayout", "loadFromCache ok: pages=${parsed.pages.size} items=${parsed.pages.sumOf { it.items.size }}")
+                Log.d("LauncherLayout", "loadFromCache ok: pages=${merged.pages.size} items=${merged.pages.sumOf { it.items.size }}")
             }
         }.onFailure { Log.w("LauncherLayout", "loadFromCache parse failed: ${it.message}") }
     }
@@ -92,17 +93,19 @@ class LauncherLayoutStore(
                         page.copy(items = page.items.distinctBy(::itemKey))
                     },
                 )
-                layout = cleaned
+                // 一次性迁移：旧数据里住进 dock 的元素并入首页网格，清空 dock 字段
+                val layout0 = mergeDock(cleaned)
+                layout = layout0
                 error = null
                 loadOk = true
-                val itemCount = cleaned.pages.sumOf { it.items.size }
-                Log.d("LauncherLayout", "reload ok: pages=${cleaned.pages.size} items=$itemCount key=${launcherApi.layoutKey}")
+                val itemCount = layout0.pages.sumOf { it.items.size }
+                Log.d("LauncherLayout", "reload ok: pages=${layout0.pages.size} items=$itemCount key=${launcherApi.layoutKey}")
                 if (itemCount == 0) {
                     Log.w("LauncherLayout", "reload EMPTY：服务端 ${launcherApi.layoutKey} 无数据")
                 }
                 // 清理历史重复图标，避免同一实体在桌面多次绘制并共用拖拽锚点。
-                if (cleaned != loaded) {
-                    runCatching { launcherApi.saveLayout(cleaned) }
+                if (layout0 != cleaned) {
+                    runCatching { launcherApi.saveLayout(layout0) }
                         .onSuccess { lastSelfSaveAt = System.currentTimeMillis() }
                         .onFailure { Log.w("LauncherLayout", "dedupe saveLayout failed: ${it.message}") }
                 }
@@ -217,6 +220,27 @@ class LauncherLayoutStore(
         runCatching { launcherApi.saveLayout(next) }
             .onSuccess { lastSelfSaveAt = System.currentTimeMillis(); saveToCache() }
         Log.d("LauncherLayout", "removePage $pageId -> ${next.pages.size} pages")
+    }
+
+    // ---------- dock 迁移（一次性） ----------
+
+    /**
+     * 把旧版常驻 dock 里的元素并入首页网格末尾（跳过已存在的重复键），并清空 dock 字段。
+     * 幂等：dock 为空时原样返回。桌面渲染层不再使用 dock，数据全部回归普通网格行。
+     */
+    private fun mergeDock(layout: LauncherLayout): LauncherLayout {
+        val dockItems = layout.dock.filter { it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank() }
+        if (dockItems.isEmpty()) return layout.copy(dock = emptyList())
+        val pages = layout.pages
+            .ifEmpty { listOf(LauncherPage("p1", "仪表盘", emptyList())) }
+            .toMutableList()
+        val first = pages[0]
+        val existing = HashSet<String>()
+        pages.forEach { p -> p.items.forEach { existing.add(itemKey(it)) } }
+        val merged = first.items + dockItems.filter { itemKey(it) !in existing }
+        pages[0] = first.copy(items = merged)
+        Log.d("LauncherLayout", "mergeDock: ${dockItems.size} dock items -> page ${first.id}")
+        return layout.copy(pages = pages, dock = emptyList())
     }
 
     /**

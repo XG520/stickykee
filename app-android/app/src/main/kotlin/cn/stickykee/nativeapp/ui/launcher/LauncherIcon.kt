@@ -266,7 +266,7 @@ fun LauncherIcon(
     }
 }
 
-private fun launcherImage(domain: String) = when (domain) {
+internal fun launcherImage(domain: String) = when (domain) {
     "light" -> Icons.Outlined.Lightbulb
     "switch" -> Icons.Outlined.PowerSettingsNew
     "fan" -> Icons.Outlined.Air
@@ -279,7 +279,7 @@ private fun launcherImage(domain: String) = when (domain) {
     else -> Icons.Outlined.Home
 }
 
-private fun launcherTint(domain: String, palette: cn.stickykee.nativeapp.ui.theme.Palette) = when (domain) {
+internal fun launcherTint(domain: String, palette: cn.stickykee.nativeapp.ui.theme.Palette) = when (domain) {
     "light" -> Color(0xFFE4A21A)
     "switch" -> Color(0xFF7663D6)
     "fan", "climate" -> Color(0xFF4C91D8)

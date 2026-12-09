@@ -131,7 +131,11 @@ private fun blockFits(occ: HashSet<Long>, row: Int, col: Int, w: Int, h: Int, co
  * 排布元素：按唯一 key 排布，重复的设备/小组件只保留首次出现项，行数由实际占用决定。
  * 先落位指定格（slot ≥ 0，即长按空白格添加或拖拽定位的元素），剩余元素按行优先 first-fit 填空。
  */
-fun placeCells(items: List<LauncherItem>, columns: Int): List<LauncherCell> {
+fun placeCells(
+    items: List<LauncherItem>,
+    columns: Int,
+    maxRows: Int = LauncherMetrics.ROWS_PER_PAGE,
+): List<LauncherCell> {
     val occ = HashSet<Long>()
     val normalized = items
         .distinctBy(::itemKey)
@@ -146,7 +150,9 @@ fun placeCells(items: List<LauncherItem>, columns: Int): List<LauncherCell> {
         }
         val row = slot / 64
         val col = slot % 64
-        if (row < 0 || row > 512 || col < 0 || col >= columns ||
+        // 超出本页行数上限的 slot（历史拖拽残留 / 超容量旧数据）直接忽略，回退自动排布，
+        // 避免图标被排到屏幕外被悬浮操作区遮住
+        if (row < 0 || row + item.h > maxRows || col < 0 || col >= columns ||
             !blockFits(occ, row, col, item.w, item.h, columns)
         ) {
             pins += null
@@ -167,7 +173,7 @@ fun placeCells(items: List<LauncherItem>, columns: Int): List<LauncherCell> {
         }
         var placed = false
         var row = 0
-        while (!placed) {
+        while (!placed && row < maxRows) {
             for (col in 0 until columns) {
                 if (blockFits(occ, row, col, item.w, item.h, columns)) {
                     for (r in row until row + item.h) {
@@ -179,7 +185,6 @@ fun placeCells(items: List<LauncherItem>, columns: Int): List<LauncherCell> {
                 }
             }
             row += 1
-            if (row > 512) break // 防御：极端布局下的死循环保护
         }
         if (!placed) cells += LauncherCell(item, 0, 0)
     }
@@ -192,10 +197,12 @@ fun maxRow(cells: List<LauncherCell>): Int =
 /** 首次进入（无布局）时先铺功能入口，再按区域 → 名称补充设备实体。 */
 fun defaultItems(entities: Map<String, DisplayEntity>, limit: Int = 24): List<LauncherItem> {
     val apps = APP_ENTRIES.map { LauncherItem(kind = "app", appId = it.appId) }
+    // 默认铺一张全宽时钟小组件（顶部），替代原固定头部卡片
+    val clock = presetItem("clock")?.let { LauncherItem(kind = "preset", presetId = it.presetId, w = it.w, h = it.h) }
     val icons = entities.values
         .filter { LAUNCHER_DOMAINS.contains(it.domain) }
         .sortedWith(compareBy({ it.area.orEmpty().lowercase() }, { displayName(it).lowercase() }))
-        .take((limit - apps.size).coerceAtLeast(0))
+        .take((limit - apps.size - 1).coerceAtLeast(0))
         .map { LauncherItem(kind = "icon", entityId = it.entityId) }
-    return apps + icons
+    return (apps + listOfNotNull(clock)) + icons
 }

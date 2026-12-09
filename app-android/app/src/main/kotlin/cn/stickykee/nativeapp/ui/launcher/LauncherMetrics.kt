@@ -1,27 +1,42 @@
 package cn.stickykee.nativeapp.ui.launcher
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * 小米（HyperOS）桌面规格：4 列网格、52dp 图标格、14dp 圆角、12dp 横向 / 10dp 纵向间距，
- * 标签 11sp。单元格高度取 112dp（与卡片单元格系统对齐），保证小组件跨格尺寸与主页卡片一致。
+ * 小米（HyperOS）桌面规格：网格尺寸/间距/列数/行数随 [preset] 排版预设自适应
+ * （4×6 / 4×7 / 5×9，选择持久化在 ThemeConfig.gridPreset）；圆角/动画/面板等固定值不变。
  */
 object LauncherMetrics {
 
-    val columns: Int = 4
+    /** 当前生效的排版预设（由 LauncherScreen 按 ThemeConfig.gridPreset 驱动；snapshot state 触发重组） */
+    var preset: GridPreset by mutableStateOf(GridPreset.fromKey("4x6"))
+        private set
 
-    val tile: Dp = 52.dp
+    /** 按持久化的 gridPreset key 切换预设（同一 key 不重复赋值，避免无谓重组） */
+    fun applyPreset(key: String) {
+        val next = GridPreset.fromKey(key)
+        if (preset.key != next.key) preset = next
+    }
+
+    // ---------- 随预设自适应的网格参数 ----------
+    val columns: Int get() = preset.columns
+    val tile: Dp get() = preset.tile
+    val cellHeight: Dp get() = preset.cellHeight
+    val gapH: Dp get() = preset.gapH
+    val gapV: Dp get() = preset.gapV
+    val edge: Dp get() = preset.edge
+    val labelSize: Int get() = preset.labelSize
+    val ROWS_PER_PAGE: Int get() = preset.rows
+    val PAGE_CAPACITY: Int get() = preset.capacity
+
+    // ---------- 固定视觉参数 ----------
     val radius: Dp = 14.dp
 
-    val gapH: Dp = 12.dp
-    val gapV: Dp = 10.dp
-    val edge: Dp = 14.dp
-
-    val cellHeight: Dp = 112.dp
-
     val labelGap: Dp = 5.dp
-    val labelSize: Int = 11
     val stateSize: Int = 10
 
     val panelWidth: Dp = 300.dp
@@ -41,4 +56,37 @@ object LauncherMetrics {
 
     val wobbleDeg: Float = 2.2f
     val wobbleMs: Int = 900
+
+}
+
+/**
+ * 首页排版预设：4×6 / 4×7 / 5×9（列数 × 行数，即每页容量 = 列×行）。
+ * 不同预设的图标格尺寸、间距、每页容量不同：屏宽不变时列越多/行越多，格越小、间距越紧。
+ * 选择持久化在 ThemeConfig.gridPreset（与主题同一份 user_prefs.theme）。
+ */
+data class GridPreset(
+    val key: String,
+    val columns: Int,
+    val rows: Int,
+    val tile: Dp,          // 图标块尺寸
+    val cellHeight: Dp,    // 网格行高
+    val gapH: Dp,          // 横向间距
+    val gapV: Dp,          // 纵向间距
+    val edge: Dp,          // 左右留白
+    val labelSize: Int,    // 标签字号
+) {
+    val capacity: Int get() = columns * rows
+
+    companion object {
+        val PRESETS = listOf(
+            GridPreset("4x6", 4, 6, 52.dp, 96.dp, 12.dp, 10.dp, 14.dp, 11),
+            GridPreset("4x7", 4, 7, 46.dp, 80.dp, 10.dp, 8.dp, 12.dp, 10),
+            GridPreset("5x9", 5, 9, 36.dp, 64.dp, 8.dp, 6.dp, 10.dp, 9),
+        )
+
+        val LABELS = listOf("4×6", "4×7", "5×9")
+
+        fun fromKey(key: String): GridPreset =
+            PRESETS.firstOrNull { it.key == key } ?: PRESETS[0]
+    }
 }

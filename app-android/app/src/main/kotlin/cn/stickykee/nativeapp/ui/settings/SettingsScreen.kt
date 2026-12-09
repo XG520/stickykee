@@ -50,6 +50,7 @@ import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
+import cn.stickykee.nativeapp.ui.launcher.GridPreset
 import cn.stickykee.nativeapp.ui.theme.ACCENTS
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -153,6 +154,19 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            Section("桌面排版") {
+                SegmentedControl(
+                    options = GridPreset.LABELS,
+                    selectedIndex = GridPreset.PRESETS.indexOfFirst { it.key == theme.config.gridPreset }.coerceAtLeast(0),
+                    onSelect = { i ->
+                        val key = GridPreset.PRESETS[i].key
+                        if (key != theme.config.gridPreset) {
+                            scope.launch { theme.save(theme.config.copy(gridPreset = key)) }
+                        }
+                    },
+                )
             }
 
             Section("服务器") {

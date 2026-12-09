@@ -134,6 +134,8 @@ fun LauncherScreen(
 
     val dark = theme.mode == "dark" || (theme.mode == "system" && isSystemInDarkTheme())
     val canvas = remember(p, dark) { cardCanvas(p, dark) }
+    // 排版预设（4×6 / 4×7 / 5×9）：随 ThemeConfig.gridPreset 切换，网格尺寸/间距/容量全部自适应
+    LaunchedEffect(theme.gridPreset) { LauncherMetrics.applyPreset(theme.gridPreset) }
 
     var editing by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
@@ -203,7 +205,8 @@ fun LauncherScreen(
         animationSpec = tween(if (drawerClosing) m.dismissMs else m.popMs, easing = popEasing),
     )
     val editReserve by animateDpAsState(
-        targetValue = if (editing) 104.dp else 0.dp,
+        // 编辑态为悬浮操作条预留底部高度，避免遮住最后一行图标
+        targetValue = if (editing) 72.dp else 0.dp,
         animationSpec = tween(220, easing = popEasing),
         label = "launcherEditReserve",
     )
@@ -271,15 +274,7 @@ fun LauncherScreen(
                 }
                 return@Column
             }
-            val currentPage = pages.getOrNull(pagerState.currentPage)
-            LauncherHomeHeader(
-                pageName = currentPage?.name?.takeIf { it.isNotBlank() } ?: "我的家",
-                itemCount = currentPage?.items?.size ?: 0,
-                now = clockNow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = t.space3, vertical = t.space2),
-            )
+            // 顶部固定时间卡已移除：时钟改为预设小组件（preset:clock），可像其它元素一样自由添加/排布
 
             if (pages.isEmpty()) {
                 Box(
@@ -333,18 +328,25 @@ fun LauncherScreen(
                             val visibleRows = floor(
                                 ((maxHeight - m.edge * 2 + m.gapV) / (m.cellHeight + m.gapV)).toDouble(),
                             ).toInt().coerceAtLeast(1)
-                            val rows = maxOf(maxRow(cells) + 1, visibleRows)
+                            val contentRows = (maxRow(cells) + 1).coerceAtLeast(1)
+                            // 编辑态「缩小桌面」：把全部行等比压进当前可视高度，悬浮操作条落在预留区互不遮挡；
+                            // 非编辑态按预设行高铺满一屏，无纵向滚动
+                            val availH = (maxHeight - m.edge * 2 - m.gapV * (contentRows - 1).coerceAtLeast(0))
+                            val cellH = if (editing && availH > 0.dp) {
+                                (availH / contentRows).coerceIn(48.dp, m.cellHeight)
+                            } else m.cellHeight
+                            val rows = maxOf(contentRows, visibleRows.coerceAtMost(m.ROWS_PER_PAGE))
                             val cellW = (maxWidth - m.edge * 2 - m.gapH * (m.columns - 1)) / m.columns
                             // 本页是否已占满一屏（占用格数 ≥ 可见格数）：满则新增图标自动开新页。
                             // 用占用格数而非行数判定，避免图标堆到滚出屏外、或第一页未铺满就提前翻页
-                            // 本页容量固定 24（6 行 × 4 列）：图标达到 24 个自动开新页，不随屏幕高度变化
-                            val capacity = 20
+                            // 本页容量固定 20（5 行 × 4 列）：满则自动开新页；超出行数的旧 slot 由 placeCells 忽略
+                            val capacity = m.PAGE_CAPACITY
                             LaunchedEffect(layoutItems, capacity) {
                                 val used = layoutItems.sumOf { it.w * it.h }
                                 val full = used >= capacity
                                 if (pageFull[page.id] != full) pageFull[page.id] = full
                             }
-                            val scroll = rememberScrollState()
+
 
                             // 长按空白格直接进入整理并打开添加面板；插入位置对应当前格。
                             val onBlank: (Int, Int) -> Unit = { r, c ->
@@ -354,18 +356,14 @@ fun LauncherScreen(
                                 showAdd = true
                             }
 
-                            // 编辑模式也保留纵向滚动：图标 pointerInput 优先级高于父节点 verticalScroll，
-                            // 长按拖拽手势能正常胜出；24 个图标超出一屏后需要滚动才能操作到底部
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(scroll),
-                            ) {
+
+
+                            Box(modifier = Modifier.fillMaxSize()) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = m.edge, vertical = m.edge)
-                                        .height(m.cellHeight * rows + m.gapV * (rows - 1)),
+                                        .height(cellH * rows + m.gapV * (rows - 1)),
                                 ) {
                                     val occupied = HashSet<Long>()
                                     cells.forEach { cell ->
@@ -383,9 +381,9 @@ fun LauncherScreen(
                                                 modifier = Modifier
                                                     .offset(
                                                         x = cellW * c + m.gapH * c,
-                                                        y = m.cellHeight * r + m.gapV * r,
+                                                        y = cellH * r + m.gapV * r,
                                                     )
-                                                    .size(width = cellW, height = m.cellHeight)
+                                                    .size(width = cellW, height = cellH)
                                                     .pointerInput(r, c, editing) {
                                                         detectTapGestures(onLongPress = { onBlank(r, c) })
                                                     },
@@ -397,9 +395,9 @@ fun LauncherScreen(
                                         val item = cell.item
                                         val key = itemKey(item)
                                         val x = cellW * cell.col + m.gapH * cell.col
-                                        val y = m.cellHeight * cell.row + m.gapV * cell.row
+                                        val y = cellH * cell.row + m.gapV * cell.row
                                         val boxW = cellW * item.w + m.gapH * (item.w - 1)
-                                        val boxH = m.cellHeight * item.h
+                                        val boxH = cellH * item.h
 
                                         if (item.kind == "widget") {
                                             val card = cardOf(cardLayout, item.cardId)
@@ -413,7 +411,6 @@ fun LauncherScreen(
                                                         },
                                                         onDragEnd = {
                                                             val origin = centers[dragKey]
-                                                            // 释放落点 = 卡片原始中心 + 拖拽位移（dragDelta），否则换位失效
                                                             val now = origin?.let { it + (dragDelta[dragKey] ?: Offset.Zero) }
                                                             if (now != null && (dragDelta[dragKey] ?: Offset.Zero).getDistanceSquared() > 900f) {
                                                                 val target = page.items.asSequence()
@@ -504,6 +501,48 @@ fun LauncherScreen(
                                                     }
                                                 }
                                             }
+                                        } else if (item.kind == "preset") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset(x = x, y = y)
+                                                    .size(width = boxW, height = boxH),
+                                            ) {
+                                                PresetWidgetView(
+                                                    presetId = item.presetId,
+                                                    now = clockNow,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                                if (editing) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .size(44.dp)
+                                                            .clickable(
+                                                                interactionSource = remember { MutableInteractionSource() },
+                                                                onClick = {
+                                                                    scope.launch {
+                                                                        report(launcher.removeItem(page.id, key))
+                                                                    }
+                                                                },
+                                                            ),
+                                                        contentAlignment = Alignment.TopEnd,
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(22.dp)
+                                                                .clip(RoundedCornerShape(11.dp))
+                                                                .background(p.err),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                text = "×",
+                                                                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                                                                color = Color.White,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         } else {
                                             val entity = if (item.kind == "app") null else entities[item.entityId]
                                             Box(
@@ -540,9 +579,7 @@ fun LauncherScreen(
                                                     },
                                                     onDragEnd = { k ->
                                                         val origin = centers[page.id to k]
-                                                        // 释放落点 = 图标原始中心 + 拖拽位移（dragDelta），否则释放点被忽略、无法换位
                                                         val now = origin?.let { it + (dragDelta[page.id to k] ?: Offset.Zero) }
-                                                        Log.d("LauncherDrag", "onDragEnd k=$k origin=$origin delta=${dragDelta[page.id to k]} now=$now")
                                                         if (now != null && (dragDelta[page.id to k] ?: Offset.Zero).getDistanceSquared() > 900f) {
                                                             val target = page.items.asSequence()
                                                                 .map(::itemKey)
@@ -552,7 +589,6 @@ fun LauncherScreen(
                                                                 }
                                                                 .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
                                                                 ?.first
-                                                            Log.d("LauncherDrag", "onDragEnd target=$target")
                                                             if (target != null) {
                                                                 scope.launch {
                                                                     report(launcher.moveItem(page.id, k, target, widgetSizes))
@@ -586,7 +622,7 @@ fun LauncherScreen(
 
             // 页指示点（Xiaomi 桌面分页）
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = t.space2),
+                modifier = Modifier.fillMaxWidth().padding(bottom = t.space1),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -595,42 +631,37 @@ fun LauncherScreen(
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 3.dp)
-                            .width(if (active) 18.dp else m.pageDot)
+                            .width(m.pageDot)
                             .height(m.pageDot)
                             .clip(RoundedCornerShape(m.pageDot / 2))
                             .background(if (active) p.accentInk else p.hairlineHi),
                     )
                 }
             }
+
         }
 
         // 编辑模式悬浮操作区：独立于网格绘制，桌面已通过底部预留区缩小，不会遮挡元素。
         if (editing) {
-            val dockShape = RoundedCornerShape(30.dp)
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = t.space3, vertical = 8.dp)
-                    .clip(dockShape)
-                    .background(p.bgGlass1.copy(alpha = 0.96f), dockShape)
-                    .border(t.strokeWidth, p.hairline, dockShape)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = t.space3, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .heightIn(min = t.minTouch)
-                        .clip(RoundedCornerShape(t.radiusPill))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = { editing = false; resetPending() },
                         )
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("取消", style = t.fontSM, color = p.textMid)
+                    Text("取消", style = t.fontSM.copy(fontWeight = FontWeight.Medium), color = p.textMid)
                 }
                 Box(
                     modifier = Modifier
@@ -660,7 +691,7 @@ fun LauncherScreen(
                         .padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("完成", style = t.fontSM.copy(fontWeight = FontWeight.SemiBold), color = p.accentInk)
+                    Text("完成", style = t.fontSM.copy(fontWeight = FontWeight.SemiBold), color = p.onAccent)
                 }
             }
         }
