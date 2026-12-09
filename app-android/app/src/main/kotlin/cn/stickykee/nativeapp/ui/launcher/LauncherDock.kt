@@ -55,6 +55,8 @@ class SlotRegistry {
     var gapV = 0f
     var tile = 0f
     var badgeR = 0f
+    /** 可见 × 的半径（badgeSize / 2）：命中圆心必须与绘制圆心是同一点 */
+    var badgeHalf = 0f
     var dockBandUp = 0f
     // 编辑态整层内容被 editScale 缩放。onGloballyPositioned 报的 positionInRoot 已经含
     // graphicsLayer 变换（也就是屏幕上看到的位置），而槽位的 x/y 是未缩放的布局 px。
@@ -97,7 +99,9 @@ class SlotRegistry {
      * dock 未满时命中区重叠，entryAt 的中心最近规则会把 × 归到相邻图标，删除就落到别的图标上。
      */
     fun badgeHitEntry(pRoot: Offset, r: Float): SlotEntry? =
-        (dockEntries + gridEntries).firstOrNull { badgeHit(it, localPoint(originOf(it), pRoot), r) }
+        (dockEntries + gridEntries).firstOrNull {
+            badgeHit(it, localPoint(originOf(it), pRoot), r, if (badgeHalf > 0f) badgeHalf else r)
+        }
 
     /** 根坐标 → 网格槽位（行优先）；落在网格范围外返回 -1 */
     fun gridSlotAt(pRoot: Offset): Int {
@@ -216,11 +220,36 @@ class DragState {
 private fun inside(e: SlotEntry, p: Offset) =
     p.x >= e.x && p.x <= e.x + e.w && p.y >= e.y && p.y <= e.y + e.h
 
-/** × 命中（容器局部 px）：× 画在格的右上角，与 LauncherIcon 的 TopEnd 位置一致 */
-internal fun badgeHit(e: SlotEntry, local: Offset, r: Float): Boolean {
-    val dx = local.x - (e.x + e.w - r)
-    val dy = local.y - (e.y + r)
+/**
+ * × 的圆心（容器局部 px）：内容区（格）右上角，圆心距右/上边各半个徽标尺寸。
+ * 绘制（LauncherIcon 的 TopEnd + size badgeSize）与命中都走这一条规则 —— 圆心一致，
+ * 命中区只是比可见徽标略大（badgeHitR > badgeSize/2），方便指尖点准。
+ */
+internal fun badgeCenter(e: SlotEntry, half: Float): Offset = Offset(e.x + e.w - half, e.y + half)
+
+/** × 命中（容器局部 px）：以绘制圆心为圆心、r 为半径（r 略大于可见徽标半径 half，便于点准） */
+internal fun badgeHit(e: SlotEntry, local: Offset, r: Float, half: Float = r): Boolean {
+    val c = badgeCenter(e, half)
+    val dx = local.x - c.x
+    val dy = local.y - c.y
     return dx * dx + dy * dy <= r * r
+}
+
+/**
+ * 图标内容高度（px）：块 + labelGap + 名称行 + 状态行。
+ * 两类图标（功能类 / 实体类）都固定两行 label，功能类的状态行是空文本但占同一行高度，
+ * 所以内容高度只由块尺寸决定 —— 网格居分时块顶边落在同一条水平基线上。
+ */
+internal fun iconContentHeight(blockH: Float, labelGapPx: Float, labelLinePx: Float, stateLinePx: Float): Float =
+    blockH + labelGapPx + labelLinePx + stateLinePx
+
+/**
+ * 图标块在格内的绘制位置（容器局部 px）：列宽固定为格宽 → 块水平居中在格中心，
+ * 位置不再随 label 宽度变化；垂直位置由容器排布基准决定（dock / 拖拽层顶基线，网格均分）。
+ */
+internal fun iconBlockOrigin(e: SlotEntry, contentH: Float): Offset {
+    val top = if (contentAlignmentFor(e.zone, false) == Alignment.TopStart) 0f else (e.h - contentH) / 2f
+    return Offset(e.x + (e.w - e.blockW) / 2f, e.y + top)
 }
 
 /**
@@ -251,6 +280,15 @@ internal fun longPressIntent(moved: Boolean, badge: Boolean): Boolean = !moved &
  */
 internal fun dragIntent(held: Boolean, editing: Boolean, hit: SlotEntry?, badge: Boolean, moved: Boolean): SlotEntry? =
     if (moved && !badge && hit != null && (held || editing)) hit else null
+
+/**
+ * 点击意图判定：按下后没有超过触摸阈值（slop）就直接抬手才算点击。
+ * 一旦判定为滑动（超过 slop），抬手不再补发点击 —— 那次手势属于翻页/拖拽意图，
+ * 与小米桌面一致：移动超过阈值后不会补发 click。
+ * 按在 × 上、落点不在任何图标上、或已在编辑模式，都不算图标点击。
+ */
+internal fun tapIntent(hit: SlotEntry?, moved: Boolean, badge: Boolean, editing: Boolean): SlotEntry? =
+    if (hit != null && !moved && !badge && !editing) hit else null
 
 /** dock 命中（dock 坐标系内）：命中区重叠时取中心最近的槽位 */
 internal fun dockHitEntry(entries: List<SlotEntry>, p: Offset): SlotEntry? =

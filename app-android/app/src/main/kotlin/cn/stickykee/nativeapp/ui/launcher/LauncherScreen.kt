@@ -387,9 +387,11 @@ fun LauncherScreen(
                             // 长按图标 = 进入编辑模式，不打开该图标的功能
                         } else if (held && !moved && hit == null) {
                             markAddAt(start)
-                        } else if (hit != null && !editing) {
-                            // 编辑模式下单击图标无反应（删除只走右上角 ×）
-                            openEntry(hit)
+                        } else {
+                            // 只有「按下未移动直接抬手」才触发点击；滑动的抬手不补发 click
+                            // （编辑模式下单击图标无反应，删除只走右上角 ×）
+                            val tap = tapIntent(hit, moved, badge, editing)
+                            if (tap != null) openEntry(tap)
                         }
                     }
                 }
@@ -502,7 +504,8 @@ fun LauncherScreen(
                                 reg.gapH = gapHpx
                                 reg.gapV = gapVpx
                                 reg.tile = tilePx
-                                reg.badgeR = with(d) { 14.dp.toPx() }
+                                reg.badgeR = with(d) { m.badgeHitR.toPx() }
+                                reg.badgeHalf = with(d) { (m.badgeSize / 2).toPx() }
                                 reg.dockBandUp = with(d) { m.dockBandUp.toPx() }
                             }
 

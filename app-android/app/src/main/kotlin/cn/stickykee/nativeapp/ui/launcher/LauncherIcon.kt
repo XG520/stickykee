@@ -119,7 +119,13 @@ fun LauncherIcon(
             return@Box
         }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // 内容几何对两类图标必须完全一致：列宽固定为格宽（块居中在格中心），label 区固定两行
+        // （名称 + 状态）。之前列宽由 label 文字撑开 —— 实体类名称长、功能类名称短，同一个块
+        // 在格里的位置随 kind 变化，于是 dock 里两类图标的间距不一致、× 与图标的距离也不一样。
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf)
 
             val name = iconLabel(entry.item, entity, key)
@@ -133,24 +139,25 @@ fun LauncherIcon(
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
-                    if (entity != null) {
-                        Text(
-                            text = stateText(entity),
-                            style = TextStyle(fontSize = m.stateSize.sp),
-                            color = if (isOn(entity)) p.ok else p.textLow,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                    // 功能类没有实体状态，仍然保留同一行高度（空文本占位），这样两类图标的
+                    // 内容高度相同 —— 网格居分时块顶边才落在同一条水平基线上。
+                    Text(
+                        text = iconStateLine(entry.item, entity),
+                        style = TextStyle(fontSize = m.stateSize.sp),
+                        color = if (entity != null && isOn(entity)) p.ok else p.textLow,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
 
         if (editing && !lift) {
+            // × 画在内容区（格）右上角，圆心 = badgeCenter；命中区由同一个函数算出
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(22.dp)
+                    .size(m.badgeSize)
                     .clip(CircleShape)
                     .background(p.err),
                 contentAlignment = Alignment.Center,
@@ -234,6 +241,13 @@ internal fun IconVisual(
 /** 元素的实体 id（图标类才有实体）。 */
 internal fun itemEntityId(item: LauncherItem): String =
     if (item.kind == "icon") item.entityId else ""
+
+/**
+ * 状态行（label 第二行）：实体类显示实体状态，功能类返回空串但同样占一行高度。
+ * 两类图标的 label 区固定两行，内容高度才一致（见 iconContentHeight）。
+ */
+internal fun iconStateLine(item: LauncherItem, entity: DisplayEntity?): String =
+    entity?.let(::stateText).orEmpty()
 
 internal fun iconGlyph(item: LauncherItem, entity: DisplayEntity?): ImageVector? {
     val app = APP_ENTRIES.firstOrNull { it.appId == item.appId }

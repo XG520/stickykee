@@ -39,6 +39,10 @@ object LauncherMetrics {
     val labelGap: Dp = 5.dp
     val stateSize: Int = 10
 
+    /** 编辑态删除徽标（×）：绘制尺寸与命中半径同一条规则，圆心固定在图标内容区右上角 */
+    val badgeSize: Dp = 22.dp
+    val badgeHitR: Dp = 14.dp
+
     val panelWidth: Dp = 300.dp
     val panelPad: Dp = 12.dp
 

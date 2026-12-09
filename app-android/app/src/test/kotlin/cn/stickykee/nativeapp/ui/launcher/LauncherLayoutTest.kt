@@ -102,6 +102,73 @@ class LauncherLayoutTest {
         }
     }
 
+    /** 两类图标共用同一份内容几何：功能类没有实体状态，但状态行仍占同一行高度，
+     * 所以网格格内均分时块顶边落在同一条水平基线上（块位置只由格尺寸决定，与 label 宽度无关） */
+    @Test
+    fun bothKindsShareTheSameContentGeometry() {
+        val labelGap = 13.6f // 5dp @density 2.725
+        val labelLine = 36f  // 名称行（labelSize sp）
+        val stateLine = 32.7f // 状态行（stateSize sp）
+        val app = entry("app", 0f, SlotZone.GRID, 0)
+        val entity = SlotEntry(
+            key = "icon",
+            item = LauncherItem(kind = "icon", entityId = "e1"),
+            x = 0f, y = 0f, w = cellW, h = cellH, blockW = tile, blockH = tile,
+            index = 0, slot = 0, zone = SlotZone.GRID,
+        )
+        val hApp = iconContentHeight(tile, labelGap, labelLine, stateLine)
+        val hEntity = iconContentHeight(tile, labelGap, labelLine, stateLine)
+        assertEquals(hApp, hEntity, 0.01f)
+        assertEquals(iconBlockOrigin(app, hApp), iconBlockOrigin(entity, hEntity))
+        // dock 顶基线：两类图标的块顶边都在容器顶部，同一条基线
+        val dockApp = entry("app", 0f, SlotZone.DOCK, 0)
+        val dockEntity = entity.copy(zone = SlotZone.DOCK, slot = -1)
+        assertEquals(0f, iconBlockOrigin(dockApp, hApp).y, 0.01f)
+        assertEquals(0f, iconBlockOrigin(dockEntity, hEntity).y, 0.01f)
+    }
+
+    /** dock 两类图标混排：块间距只由槽距决定（列宽固定为格宽），不再被 label 宽度吃掉 */
+    @Test
+    fun mixedKindDockGapStaysUniform() {
+        val h = iconContentHeight(tile, 13.6f, 36f, 32.7f)
+        val xs = dockSlotXs(3, widthPx, tile, gapH)
+        // 实体类 label 长、功能类 label 短：块位置必须与文字宽度无关
+        val kinds = listOf("app", "icon", "app")
+        val blocks = xs.mapIndexed { i, x ->
+            val e = SlotEntry(
+                key = "dock$i",
+                item = LauncherItem(kind = kinds[i], entityId = "e$i", appId = "a$i"),
+                x = x, y = 0f, w = cellW, h = cellH, blockW = tile, blockH = tile,
+                index = i, slot = -1, zone = SlotZone.DOCK,
+            )
+            iconBlockOrigin(e, h)
+        }
+        for (i in 1 until blocks.size) assertEquals(gapH, blocks[i].x - blocks[i - 1].x - tile, 0.01f)
+    }
+
+    /** × 只有一条定位规则（内容区右上角，圆心距边半个徽标）：两类图标到图标的距离完全一致，
+     * 且命中圆心与绘制圆心是同一点 */
+    @Test
+    fun badgePositionIsTheSameRuleForBothKinds() {
+        val half = 30f    // 22dp / 2 @density 2.725（可见徽标半径）
+        val r = 38.15f    // 14dp 命中半径
+        val h = iconContentHeight(tile, 13.6f, 36f, 32.7f)
+        val app = entry("app", 0f, SlotZone.DOCK, 0)
+        val entity = SlotEntry(
+            key = "icon",
+            item = LauncherItem(kind = "icon", entityId = "e1"),
+            x = 0f, y = 0f, w = cellW, h = cellH, blockW = tile, blockH = tile,
+            index = 0, slot = -1, zone = SlotZone.DOCK,
+        )
+        val cornerApp = iconBlockOrigin(app, h) + Offset(tile, 0f)
+        val cornerEntity = iconBlockOrigin(entity, h) + Offset(tile, 0f)
+        assertEquals(cornerApp, cornerEntity)
+        assertEquals(badgeCenter(app, half), badgeCenter(entity, half))
+        val c = badgeCenter(app, half)
+        assertTrue(badgeHit(app, c, r, half))
+        assertTrue(badgeHit(entity, c, r, half))
+    }
+
     /** 长按意图判定：时限内没有移动才算长按，移动是翻页/拖拽意图 */
     @Test
     fun swipeIsNotLongPress() {
@@ -119,6 +186,17 @@ class LauncherLayoutTest {
         assertNull(dragIntent(held = false, editing = false, hit = e, badge = false, moved = true))
         assertNull(dragIntent(held = true, editing = true, hit = e, badge = true, moved = true))
         assertNull(dragIntent(held = true, editing = true, hit = null, badge = false, moved = true))
+    }
+
+    /** 点击意图：按下后未超过 slop 直接抬手才算点击；滑动的抬手不得补发点击 */
+    @Test
+    fun tapOnlyWhenPressedWithoutMove() {
+        val e = entry("dock0", 0f, SlotZone.DOCK, 0)
+        assertEquals(e, tapIntent(hit = e, moved = false, badge = false, editing = false))
+        assertNull(tapIntent(hit = e, moved = true, badge = false, editing = false))
+        assertNull(tapIntent(hit = null, moved = false, badge = false, editing = false))
+        assertNull(tapIntent(hit = e, moved = false, badge = true, editing = false))
+        assertNull(tapIntent(hit = e, moved = false, badge = false, editing = true))
     }
 
     /** dock 未满时命中区重叠：点某个槽位的右上角 × 必须命中它自己，否则删除落到别的图标上 */
