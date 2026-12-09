@@ -17,6 +17,7 @@ import cn.stickykee.nativeapp.common.api.AuthApi
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.model.activeAddr
+import cn.stickykee.nativeapp.common.model.normalizedServerUrl
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
@@ -52,7 +53,15 @@ fun NavGraph(
         val scope = rememberCoroutineScope()
 
         LaunchedEffect(repo) {
-            config = repo.loadConfig()
+            val rawConfig = repo.loadConfig()
+            // 规范化地址（缺协议补 http://）：与 LoginScreen 加载时的自愈逻辑一致，
+            // 避免冷启动跳过登录页时，历史地址簿里无协议的 URL 被 Ktor 当作相对路径
+            // 落到 localhost:80，导致全部请求失败、仪表盘显示为空
+            val normalized = rawConfig.copy(
+                addresses = rawConfig.addresses.map { it.copy(url = it.url.normalizedServerUrl()) },
+            )
+            config = normalized
+            if (normalized != rawConfig) repo.saveConfig(normalized)
             session = runCatching { repo.loadSession() }.getOrNull()
             route = when {
                 // 服务器地址统一在登录页配置，首次安装不再单开设置地址页

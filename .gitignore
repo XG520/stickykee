@@ -13,6 +13,10 @@
 !scripts/.env.example
 scripts/.env
 
+# 临时调试脚本（AI/排查用的 _*.cjs 等一次性文件）：不入版本库
+scripts/_*.cjs
+scripts/_*.js
+
 # SQLite 数据库：不入版本库，部署后由服务启动时自动建库（见 internal/store/db.go 的 migrate）
 *.db
 *.db-wal

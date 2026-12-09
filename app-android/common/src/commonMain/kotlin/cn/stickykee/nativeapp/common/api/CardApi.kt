@@ -30,19 +30,34 @@ class CardApi(
     /** 读取当前用户偏好（含布局键）。 */
     suspend fun prefs(): Map<String, String> = asPrefs(api.getJson("prefs"))
 
-    /** 读取布局：共享键 → 旧按设备键最完整候选（迁移写回共享键） → dashboard（Web 端）。 */
+    /**
+     * 读取布局：共享键 → 旧按设备键最完整候选（迁移写回共享键） → dashboard（Web 端）。
+     * 回退到 Web 端 `dashboard` 时只保留原生声明式卡片（type == "native"）：
+     * Web 端的 html/css/js 卡片（overview/map/…）与原生 [NativeCard] schema 不匹配，
+     * 若直接 coerce 会被静默降级成空卡，导致原生「首页卡片区」渲染为空。
+     * 这类 html 卡属于 WebView（WebEditorHost）范畴，不应混进原生布局。
+     */
     suspend fun loadLayout(): CardLayout {
         val raw = prefs()
         val own = raw[layoutKey].orEmpty()
         val legacy = own.ifBlank { bestLegacy(raw) }
         val json = legacy.ifBlank { raw["dashboard"].orEmpty() }
         if (json.isBlank()) return CardLayout()
+        // 回退到 Web dashboard（own 与 legacy 均为空）时，须滤掉 Web html 卡，防止污染原生布局
+        val isWebFallback = own.isBlank() && legacy.isBlank()
         val layout = runCatching { stickyJson.decodeFromString(CardLayout.serializer(), json) }
             .getOrDefault(CardLayout())
         // 只迁移原生布局；Web 端 dashboard 保持实时回退，不提前固化
         if (own.isBlank() && legacy.isNotBlank()) runCatching { saveLayout(layout) }
-        return layout
+        return if (isWebFallback) layout.keepNativeCardsOnly() else layout
     }
+
+    /** 仅保留原生声明式卡片（type == "native"），丢弃 Web html 卡（type 为 overview/map/… 或非 native）。 */
+    private fun CardLayout.keepNativeCardsOnly(): CardLayout = copy(
+        pages = pages.map { page ->
+            page.copy(cards = page.cards.filter { it.type == "native" })
+        }.filter { it.cards.isNotEmpty() },
+    )
 
     /** 保存布局（只写账号级共享布局键，不动其它偏好）。 */
     suspend fun saveLayout(layout: CardLayout) {
