@@ -64,8 +64,9 @@ fun NavGraph(
             if (normalized != rawConfig) repo.saveConfig(normalized)
             session = runCatching { repo.loadSession() }.getOrNull()
             route = when {
-                // 服务器地址统一在登录页配置，首次安装不再单开设置地址页
-                session == null -> Dest.Login.route
+                // 有登录态但没有可用地址（地址簿为空或 active 指向缺失）：回退登录/选实例页，
+                // 避免进外壳后 baseUrl 为空 → Ktor 落到 localhost:80 → 全部请求失败
+                session == null || config.activeAddr() == null -> Dest.Login.route
                 else -> Dest.Shell.route
             }
             loading = false
