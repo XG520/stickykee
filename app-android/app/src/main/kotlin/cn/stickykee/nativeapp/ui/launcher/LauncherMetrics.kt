@@ -60,6 +60,8 @@ object LauncherMetrics {
     /** dock 行高（图标块随预设缩放，预留区同步） */
     val dockHeight: Dp
         get() = preset.tile + 10.dp
+    /** dock 未满时图标间固定间距 */
+    val dockGap: Dp = 12.dp
 
     val wobbleDeg: Float = 2.2f
     val wobbleMs: Int = 900

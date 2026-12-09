@@ -229,8 +229,8 @@ class LauncherLayoutStore(
         (layout?.dock ?: emptyList()).filter { it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank() }
 
     /**
-     * 把某页的元素拖进 dock：元素从该页移除，按 [index] 插入 dock 列表（-1 或越界时追加末尾；
-     * 已满 5 个时替换最后一个）。返回错误信息，null 表示成功。
+     * 把某页的元素拖进 dock：元素从该页移除，按 [index] 插入 dock 列表（-1 或越界时追加末尾）。
+     * dock 已满 5 个时拒绝接收（元素保持原位），避免静默丢弃已有图标。返回错误信息，null 表示成功。
      */
     suspend fun moveItemToDock(pageId: String, key: String, index: Int = -1): String? {
         if (!ensureLoaded()) return error ?: "布局未加载，已阻止写入"
@@ -239,13 +239,9 @@ class LauncherLayoutStore(
         val item = srcPage.items.firstOrNull { itemKey(it) == key } ?: return null
         val dock = base.dock.filter { it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank() }.toMutableList()
         dock.removeAll { itemKey(it) == key }
-        val moved = item.copy(slot = -1)
-        if (dock.size < dockSize) {
-            val at = if (index < 0) dock.size else index.coerceIn(0, dock.size)
-            dock.add(at, moved)
-        } else {
-            dock[dock.size - 1] = moved
-        }
+        if (dock.size >= dockSize) return null // 满 5 个：不收，图标留在原位
+        val at = if (index < 0) dock.size else index.coerceIn(0, dock.size)
+        dock.add(at, item.copy(slot = -1))
         val newPages = base.pages.map { page ->
             if (page.id != pageId) page else page.copy(items = page.items.filter { itemKey(it) != key })
         }
@@ -253,7 +249,7 @@ class LauncherLayoutStore(
         layout = next
         val err = runCatching { launcherApi.saveLayout(next) }.exceptionOrNull()
         if (err == null) { lastSelfSaveAt = System.currentTimeMillis(); saveToCache() }
-        Log.d("LauncherLayout", "moveItemToDock $key -> dock[$index](size=${dock.size})")
+        Log.d("LauncherLayout", "moveItemToDock $key -> dock[$at](size=${dock.size})")
         return err?.message
     }
 
@@ -280,6 +276,19 @@ class LauncherLayoutStore(
         val err = runCatching { launcherApi.saveLayout(next) }.exceptionOrNull()
         if (err == null) { lastSelfSaveAt = System.currentTimeMillis(); saveToCache() }
         Log.d("LauncherLayout", "moveItemFromDock dock[$target] -> $pageId")
+        return err?.message
+    }
+
+    /** dock 内整体顺序提交（编辑态实时换位后松手一次性写入）。 */
+    suspend fun setDockOrder(items: List<LauncherItem>): String? {
+        if (!ensureLoaded()) return error ?: "布局未加载，已阻止写入"
+        val base = layout ?: return null
+        val dock = items.take(dockSize).map { it.copy(slot = -1) }
+        val next = base.copy(dock = dock)
+        layout = next
+        val err = runCatching { launcherApi.saveLayout(next) }.exceptionOrNull()
+        if (err == null) { lastSelfSaveAt = System.currentTimeMillis(); saveToCache() }
+        Log.d("LauncherLayout", "setDockOrder size=${dock.size}")
         return err?.message
     }
 

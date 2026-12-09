@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,20 +16,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -37,14 +44,15 @@ import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.itemKey
+import java.lang.Math
 
 /**
- * 底部固定 dock 行（小米式，跨页常驻、不随左右翻页移动）：
+ * 底部固定 dock 行（小米 HyperOS 桌面式，跨页常驻、不随左右翻页移动）：
  *  - 最多 5 个图标，紧凑列表（顺序即显示顺序）
- *  - 间距随数量自适应：≤4 个时固定间距居中排列；5 个（满）时均匀铺满整行
- *  - 非编辑态点击：实体→设备抽屉；功能→打开页面；小组件→卡片编辑器
- *  - 编辑态：右上角 × 删除；长按上拉拖出 → 移回网格；长按水平拖动 → 与相邻换位
- *  - 网格元素拖到 dock 区松手 → 按 x 坐标计算插入位置（见 [LauncherScreen]）
+ *  - 间距随数量自适应：满 5 个时均匀铺满整行；不满时固定间距、整体居中对齐
+ *  - 编辑态与网格图标同逻辑：整排轻微摆动；长按水平拖动时相邻图标实时让位换位（放哪算哪）
+ *  - 编辑态上拉拖出 → 移回网格；右上角 × 删除
+ *  - 网格图标/小组件拖到 dock 区松手 → 按 x 坐标插入对应位置（满 5 个时保持原位不收）
  *  整体透明无背景白块，与网格背景无缝衔接。
  */
 @Composable
@@ -53,88 +61,117 @@ fun DockBar(
     entities: Map<String, DisplayEntity>,
     now: Long,
     editing: Boolean,
+    wobblePhase: Float,
     onOpenApp: (String) -> Unit,
     onOpenDrawer: (String) -> Unit,
     onEditCard: (String) -> Unit,
     onRemove: (Int) -> Unit,
     onDragOut: (Int) -> Unit,
-    onSwap: (from: Int, to: Int) -> Unit,
+    onReleaseOrder: (List<LauncherItem>) -> Unit,
     onCellXs: (List<Float>) -> Unit = {},
     onRecordRect: (top: Float, width: Float) -> Unit = { _, _ -> },
 ) {
     val p = cn.stickykee.nativeapp.ui.theme.LocalPalette.current
     val m = LauncherMetrics
 
-    val filled = slots.mapIndexed { i, item -> i to item }
-        .filter { (_, item) ->
-            item.entityId.isNotBlank() || item.appId.isNotBlank() ||
-                item.cardId.isNotBlank() || item.presetId.isNotBlank()
+    // 本地实时顺序：拖动越线即与相邻互换（图标实时让位），松手统一提交
+    val order = remember { mutableStateListOf<LauncherItem>() }
+    LaunchedEffect(slots) {
+        val curKeys = order.map(::itemKey).toSet()
+        val newKeys = slots.map(::itemKey).toSet()
+        if (curKeys != newKeys || order.size != slots.size) {
+            order.clear()
+            order.addAll(slots)
         }
+    }
 
-    // 记录每个非空槽的根坐标 x 中心，供网格→dock 拖放计算插入位置
-    val xs = remember { mutableStateListOf<Float>() }
-    xs.clear()
-    xs.addAll(List(filled.size) { 0f })
+    // 每个已渲染单元格的根坐标 x 中心（snapshot state，供网格拖放计算插入位置）
+    val xs = remember { mutableStateOf<List<Float>>(emptyList()) }
+    fun reportX(index: Int, x: Float) {
+        val cur = xs.value.toMutableList()
+        while (cur.size < index + 1) cur.add(0f)
+        if (cur[index] != x) {
+            cur[index] = x
+            xs.value = cur
+        }
+    }
+
+    // 实时换位阈值：半个图标 + 半个间距（px），拖过即越线让位
+    val density = LocalDensity.current
+    val liveThresholdPx = with(density) { (m.tile * 0.5f + m.dockGap * 0.5f).toPx() }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = m.edge, vertical = 4.dp)
+            .height(m.dockHeight)
+            .padding(horizontal = m.edge)
             .onGloballyPositioned { coords ->
                 onRecordRect(coords.positionInRoot().y, coords.size.width.toFloat())
             },
-        // 数量少时居中紧凑；5 个（满）时均匀铺满整行
-        horizontalArrangement = if (filled.size >= m.dockSlots) {
+        // 数量少时居中紧凑；满 5 个时均匀铺满整行
+        horizontalArrangement = if (order.size >= m.dockSlots) {
             Arrangement.SpaceEvenly
         } else {
-            Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)
+            Arrangement.spacedBy(m.dockGap, Alignment.CenterHorizontally)
         },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        filled.forEach { (slot, item) ->
+        order.forEachIndexed { fi, item ->
             DockCell(
                 item = item,
-                slot = slot,
+                position = fi,
+                count = order.size,
                 entity = entities[item.entityId],
                 entities = entities,
                 now = now,
                 editing = editing,
+                wobblePhase = wobblePhase,
+                liveThresholdPx = liveThresholdPx,
+                onLiveSwap = { a, b ->
+                    val tmp = order[a]
+                    order[a] = order[b]
+                    order[b] = tmp
+                },
                 onOpenApp = onOpenApp,
                 onOpenDrawer = onOpenDrawer,
                 onEditCard = onEditCard,
                 onRemove = onRemove,
                 onDragOut = onDragOut,
-                onSwap = onSwap,
-                onCellCenter = { x -> if (slot < xs.size) xs[slot] = x },
+                onReleased = { onReleaseOrder(order.toList()) },
+                onCellCenter = { x -> reportX(fi, x) },
             )
         }
     }
 
-    // 把每个 dock 槽的根坐标 x 中心回报给调用方（用于网格拖放插入位置）
-    onCellXs(xs.toList())
+    // 回报每个 dock 单元格 x 中心（拖放插入位置用）
+    onCellXs(xs.value)
 }
 
 @Composable
 private fun DockCell(
     item: LauncherItem,
-    slot: Int,
+    position: Int,
+    count: Int,
     entity: DisplayEntity?,
     entities: Map<String, DisplayEntity>,
     now: Long,
     editing: Boolean,
+    wobblePhase: Float,
+    liveThresholdPx: Float,
+    onLiveSwap: (Int, Int) -> Unit,
     onOpenApp: (String) -> Unit,
     onOpenDrawer: (String) -> Unit,
     onEditCard: (String) -> Unit,
     onRemove: (Int) -> Unit,
     onDragOut: (Int) -> Unit,
-    onSwap: (from: Int, to: Int) -> Unit,
+    onReleased: () -> Unit,
     onCellCenter: (Float) -> Unit,
 ) {
     val p = cn.stickykee.nativeapp.ui.theme.LocalPalette.current
     val m = LauncherMetrics
     val key = itemKey(item)
 
-    // 编辑态自由拖拽位移（水平换位 + 上拉拖出）
+    // 编辑态自由拖拽位移（水平实时换位 + 上拉拖出）
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
 
@@ -156,6 +193,11 @@ private fun DockCell(
         else -> null
     }
 
+    // 与网格图标同相位的小米式摆动（编辑态）
+    val wobble: Float = if (editing) {
+        kotlin.math.sin((wobblePhase + position * 0.06f) * 2.0 * Math.PI).toFloat() * m.wobbleDeg
+    } else 0f
+
     Box(
         modifier = Modifier
             .size(m.tile)
@@ -165,30 +207,41 @@ private fun DockCell(
             .graphicsLayer {
                 translationX = dragX
                 translationY = dragY
+                rotationZ = wobble
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
             }
+            .zIndex(if (dragX != 0f || dragY != 0f) 4f else 0f)
             .then(
                 if (editing) {
-                    Modifier.pointerInput(slot) {
+                    Modifier.pointerInput(position) {
                         detectDragGesturesAfterLongPress(
                             onDrag = { change, amount ->
                                 change.consume()
-                                dragX += amount.x
+                                var nx = dragX + amount.x
+                                // 水平越线：相邻图标实时让位（放哪算哪），位移回卷到相邻格残量
+                                val gap = liveThresholdPx / 2f
+                                if (nx > gap && position < count - 1) {
+                                    onLiveSwap(position, position + 1)
+                                    nx -= gap
+                                } else if (nx < -gap && position > 0) {
+                                    onLiveSwap(position, position - 1)
+                                    nx += gap
+                                }
+                                dragX = nx.coerceIn(-gap, gap)
                                 dragY = (dragY + amount.y).coerceAtMost(0f)
                             },
                             onDragEnd = {
                                 if (dragY < -60f) {
                                     // 上拉拖出：移回网格
-                                    onDragOut(slot)
-                                } else if (kotlin.math.abs(dragX) > 36f) {
-                                    // 水平拖动：与相邻换位（拖过半个格即交换）
-                                    val target = if (dragX > 0) (slot + 1).coerceAtMost(m.dockSlots - 1)
-                                    else (slot - 1).coerceAtLeast(0)
-                                    if (target != slot) onSwap(slot, target)
+                                    onDragOut(position)
+                                } else {
+                                    onReleased()
                                 }
                                 dragX = 0f
                                 dragY = 0f
                             },
                             onDragCancel = {
+                                onReleased()
                                 dragX = 0f
                                 dragY = 0f
                             },
@@ -254,7 +307,7 @@ private fun DockCell(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { onRemove(slot) },
+                        onClick = { onRemove(position) },
                     ),
                 contentAlignment = Alignment.Center,
             ) {

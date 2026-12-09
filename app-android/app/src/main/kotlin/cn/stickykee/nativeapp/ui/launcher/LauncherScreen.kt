@@ -666,6 +666,7 @@ fun LauncherScreen(
                 entities = entities,
                 now = clockNow,
                 editing = editing,
+                wobblePhase = wobblePhase,
                 onOpenApp = onOpenApp,
                 onOpenDrawer = { k ->
                     drawerKey = k
@@ -678,7 +679,12 @@ fun LauncherScreen(
                     val curId = pages.firstOrNull()?.id.orEmpty()
                     scope.launch { report(launcher.moveItemFromDock(curId, slot)) }
                 },
-                onSwap = { a, b -> scope.launch { launcher.swapDockItems(a, b) } },
+                onReleaseOrder = { items ->
+                    val cur = launcher.dockItems.map(::itemKey)
+                    if (cur != items.map(::itemKey)) {
+                        scope.launch { report(launcher.setDockOrder(items)) }
+                    }
+                },
                 onCellXs = { xs -> dockXs = xs },
                 onRecordRect = { top, w -> dockTop = top; dockWidth = w },
             )
