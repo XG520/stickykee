@@ -12,22 +12,8 @@ val LAUNCHER_DOMAINS = listOf(
     "cover", "lock", "binary_sensor", "sensor", "weather",
 )
 
-/** 有标准 turn_on / turn_off 的域 —— 图标上的快捷开关只对这类域出现。 */
-val QUICK_DOMAINS = setOf("light", "switch", "fan", "humidifier", "lock")
-
-/** 域字形（与卡片元素集同源的字形符号，避免引入图标字体）。 */
-val DOMAIN_GLYPHS = mapOf(
-    "light" to "✳",
-    "switch" to "⌁",
-    "fan" to "◌",
-    "humidifier" to "◍",
-    "climate" to "❄",
-    "cover" to "▤",
-    "lock" to "▣",
-    "binary_sensor" to "▢",
-    "sensor" to "◈",
-    "weather" to "☂",
-)
+/** 桌面以更明显的色底高亮这些可控域的激活状态；操作统一放在设备抽屉中。 */
+val CONTROL_DOMAINS = setOf("light", "switch", "fan", "humidifier", "lock")
 
 val OFF_STATES = setOf("off", "closed", "locked", "idle", "unavailable", "unknown")
 
@@ -127,12 +113,14 @@ private fun blockFits(occ: HashSet<Long>, row: Int, col: Int, w: Int, h: Int, co
 }
 
 /**
- * 排布元素：返回与 items 等长的格子列表（顺序与 items 一致），行数由实际占用决定。
+ * 排布元素：按唯一 key 排布，重复的设备/小组件只保留首次出现项，行数由实际占用决定。
  * 先落位指定格（slot ≥ 0，即长按空白格添加或拖拽定位的元素），剩余元素按行优先 first-fit 填空。
  */
 fun placeCells(items: List<LauncherItem>, columns: Int): List<LauncherCell> {
     val occ = HashSet<Long>()
-    val normalized = items.map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 4)) }
+    val normalized = items
+        .distinctBy(::itemKey)
+        .map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 4)) }
     val pins = ArrayList<LauncherCell?>(normalized.size)
 
     for (item in normalized) {

@@ -31,9 +31,19 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
     suspend fun reload() {
         loading = true
         runCatching { launcherApi.loadLayout() }
-            .onSuccess {
-                layout = it
+            .onSuccess { loaded ->
+                val cleaned = loaded.copy(
+                    pages = loaded.pages.map { page ->
+                        page.copy(items = page.items.distinctBy(::itemKey))
+                    },
+                )
+                layout = cleaned
                 error = null
+                // 清理历史重复图标，避免同一实体在桌面多次绘制并共用拖拽锚点。
+                if (cleaned != loaded) {
+                    runCatching { launcherApi.saveLayout(cleaned) }
+                        .onSuccess { lastSelfSaveAt = System.currentTimeMillis() }
+                }
             }
             .onFailure { error = it.message ?: "加载失败" }
         loading = false
@@ -45,6 +55,10 @@ class LauncherLayoutStore(private val launcherApi: LauncherApi) {
      */
     suspend fun addItem(pageId: String, item: LauncherItem, index: Int = -1): String? {
         val normalized = normalizeLauncherItem(item, LauncherMetrics.columns)
+        val targetId = pageId.ifBlank { layout?.pages?.firstOrNull()?.id.orEmpty() }
+        if (layout?.pages?.firstOrNull { it.id == targetId }
+                ?.items?.any { itemKey(it) == itemKey(normalized) } == true
+        ) return null
         return mutate(pageId) { page ->
             val at = index.coerceIn(0, page.items.size)
             if (at == page.items.size) page.copy(items = page.items + normalized)
