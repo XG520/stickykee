@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.launcher
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -307,9 +308,13 @@ fun LauncherScreen(
                             ).toInt().coerceAtLeast(1)
                             val rows = maxOf(maxRow(cells) + 1, visibleRows)
                             val cellW = (maxWidth - m.edge * 2 - m.gapH * (m.columns - 1)) / m.columns
-                            // 本页是否已占满一屏（内容行数超出可见行）：满则新增图标自动开新页
-                            LaunchedEffect(page.items, visibleRows) {
-                                val full = maxRow(cells) + 1 > visibleRows
+                            // 本页是否已占满一屏（占用格数 ≥ 可见格数）：满则新增图标自动开新页。
+                            // 用占用格数而非行数判定，避免图标堆到滚出屏外、或第一页未铺满就提前翻页
+                            // 本页容量固定 24（6 行 × 4 列）：图标达到 24 个自动开新页，不随屏幕高度变化
+                            val capacity = 20
+                            LaunchedEffect(layoutItems, capacity) {
+                                val used = layoutItems.sumOf { it.w * it.h }
+                                val full = used >= capacity
                                 if (pageFull[page.id] != full) pageFull[page.id] = full
                             }
                             val scroll = rememberScrollState()
@@ -322,6 +327,8 @@ fun LauncherScreen(
                                 showAdd = true
                             }
 
+                            // 编辑模式也保留纵向滚动：图标 pointerInput 优先级高于父节点 verticalScroll，
+                            // 长按拖拽手势能正常胜出；24 个图标超出一屏后需要滚动才能操作到底部
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -378,8 +385,10 @@ fun LauncherScreen(
                                                             dragDelta[dragKey] = (dragDelta[dragKey] ?: Offset.Zero) + amount
                                                         },
                                                         onDragEnd = {
-                                                            val now = centers[dragKey]
-                                                            if (now != null) {
+                                                            val origin = centers[dragKey]
+                                                            // 释放落点 = 卡片原始中心 + 拖拽位移（dragDelta），否则换位失效
+                                                            val now = origin?.let { it + (dragDelta[dragKey] ?: Offset.Zero) }
+                                                            if (now != null && (dragDelta[dragKey] ?: Offset.Zero).getDistanceSquared() > 900f) {
                                                                 val target = page.items.asSequence()
                                                                     .map(::itemKey)
                                                                     .filter { it != key }
@@ -498,10 +507,14 @@ fun LauncherScreen(
                                                     onDrag = { k, amount ->
                                                         val dragKey = page.id to k
                                                         dragDelta[dragKey] = (dragDelta[dragKey] ?: Offset.Zero) + amount
+                                                        Log.d("LauncherDrag", "onDrag k=$k amount=$amount total=${dragDelta[dragKey]}")
                                                     },
                                                     onDragEnd = { k ->
-                                                        val now = centers[page.id to k]
-                                                        if (now != null) {
+                                                        val origin = centers[page.id to k]
+                                                        // 释放落点 = 图标原始中心 + 拖拽位移（dragDelta），否则释放点被忽略、无法换位
+                                                        val now = origin?.let { it + (dragDelta[page.id to k] ?: Offset.Zero) }
+                                                        Log.d("LauncherDrag", "onDragEnd k=$k origin=$origin delta=${dragDelta[page.id to k]} now=$now")
+                                                        if (now != null && (dragDelta[page.id to k] ?: Offset.Zero).getDistanceSquared() > 900f) {
                                                             val target = page.items.asSequence()
                                                                 .map(::itemKey)
                                                                 .filter { it != k }
@@ -510,6 +523,7 @@ fun LauncherScreen(
                                                                 }
                                                                 .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
                                                                 ?.first
+                                                            Log.d("LauncherDrag", "onDragEnd target=$target")
                                                             if (target != null) {
                                                                 scope.launch {
                                                                     report(launcher.moveItem(page.id, k, target, widgetSizes))

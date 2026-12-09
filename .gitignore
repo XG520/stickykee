@@ -5,6 +5,7 @@
 !.gitignore
 !.dockerignore
 !.gitattributes
+docs/
 
 # 例外：项目技能（hc-card-dev，AI 卡片设计规范入口）入版本库；.trae 其余内容仍忽略
 .trae/

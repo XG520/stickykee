@@ -115,7 +115,7 @@ fun LauncherIcon(
             .size(width = cellWidth, height = cellHeight)
             .onGloballyPositioned { coords ->
                 // 上报不含拖拽位移的中心：拖拽时目标格判定需要稳定参照
-                onCenter(key, coords.boundsInRoot().center - dragPx)
+                onCenter(key, coords.boundsInRoot().center)
             }
             .zIndex(if (dragPx != Offset.Zero) 4f else 0f)
             .graphicsLayer {
