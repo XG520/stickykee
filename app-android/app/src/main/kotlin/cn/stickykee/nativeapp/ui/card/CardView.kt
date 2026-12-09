@@ -45,6 +45,7 @@ fun CardView(
     onNodeAction: (CardNode) -> Unit = {},
     highlightSelected: Boolean = false,
     emptyMessage: String = "从左侧选择一个组件开始",
+    compactEmpty: Boolean = false,
 ) {
     val shape = RoundedCornerShape(13.dp)
     Column(
@@ -85,22 +86,21 @@ fun CardView(
 
         val visible = card.nodes.withIndex().filter { evalWhen(it.value.whenExpr, values) }
         if (card.nodes.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .border(1.dp, canvas.line, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = emptyMessage,
-                    color = canvas.quiet,
-                    fontSize = 12.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
+            val emptyModifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .heightIn(min = 40.dp)
+            if (!compactEmpty) {
+                Box(
+                    modifier = emptyModifier.border(1.dp, canvas.line, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyCardText(emptyMessage, canvas.quiet)
+                }
+            } else {
+                Box(modifier = emptyModifier, contentAlignment = Alignment.Center) {
+                    EmptyCardText(emptyMessage, canvas.quiet)
+                }
             }
         } else if (visible.isEmpty()) {
             Text(
@@ -126,6 +126,18 @@ fun CardView(
             }
         }
     }
+}
+
+@Composable
+private fun EmptyCardText(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 12.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+    )
 }
 
 private fun Modifier.heightInCell(h: Int): Modifier =

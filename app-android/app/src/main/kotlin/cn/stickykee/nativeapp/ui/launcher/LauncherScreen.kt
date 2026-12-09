@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -49,9 +50,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
@@ -337,15 +343,58 @@ fun LauncherScreen(
 
                                         if (item.kind == "widget") {
                                             val card = cardOf(cardLayout, item.cardId)
+                                            val dragKey = page.id to key
+                                            val dragPx = dragDelta[dragKey] ?: Offset.Zero
+                                            val widgetInput = if (editing) {
+                                                Modifier.pointerInput(key) {
+                                                    detectDragGesturesAfterLongPress(
+                                                        onDrag = { _, amount ->
+                                                            dragDelta[dragKey] = (dragDelta[dragKey] ?: Offset.Zero) + amount
+                                                        },
+                                                        onDragEnd = {
+                                                            val now = centers[dragKey]
+                                                            if (now != null) {
+                                                                val target = page.items.asSequence()
+                                                                    .map(::itemKey)
+                                                                    .filter { it != key }
+                                                                    .mapNotNull { candidate ->
+                                                                        centers[page.id to candidate]?.let { candidate to it }
+                                                                    }
+                                                                    .minByOrNull { (_, center) -> (center - now).getDistanceSquared() }
+                                                                    ?.first
+                                                                if (target != null) {
+                                                                    scope.launch {
+                                                                        report(launcher.moveItem(page.id, key, target, widgetSizes))
+                                                                    }
+                                                                }
+                                                            }
+                                                            dragDelta[dragKey] = Offset.Zero
+                                                        },
+                                                        onDragCancel = { dragDelta[dragKey] = Offset.Zero },
+                                                    )
+                                                }
+                                            } else {
+                                                Modifier.clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    onClick = { onEditCard(page.id, item.cardId) },
+                                                )
+                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .offset(x = x, y = y)
                                                     .size(width = boxW, height = boxH)
-                                                    .clickable(
-                                                        interactionSource = remember { MutableInteractionSource() },
-                                                        indication = null,
-                                                        onClick = { onEditCard(page.id, item.cardId) },
-                                                    ),
+                                                    .onGloballyPositioned { coords ->
+                                                        centers[dragKey] = coords.boundsInRoot().center - dragPx - stageOrigin
+                                                    }
+                                                    .zIndex(if (dragPx != Offset.Zero) 4f else 0f)
+                                                    .graphicsLayer {
+                                                        translationX = dragPx.x
+                                                        translationY = dragPx.y
+                                                        scaleX = if (dragPx != Offset.Zero) 1.02f else 1f
+                                                        scaleY = if (dragPx != Offset.Zero) 1.02f else 1f
+                                                    }
+                                                    .clipToBounds()
+                                                    .then(widgetInput),
                                             ) {
                                                 if (card == null) {
                                                     Text(
@@ -359,7 +408,38 @@ fun LauncherScreen(
                                                         values = cardValues(normalizeCard(card), entities),
                                                         modifier = Modifier.fillMaxSize(),
                                                         emptyMessage = "暂无内容",
+                                                        compactEmpty = true,
                                                     )
+                                                }
+                                                if (editing) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .size(44.dp)
+                                                            .clickable(
+                                                                interactionSource = remember { MutableInteractionSource() },
+                                                                onClick = {
+                                                                    scope.launch {
+                                                                        report(launcher.removeItem(page.id, key))
+                                                                    }
+                                                                },
+                                                            ),
+                                                        contentAlignment = Alignment.TopEnd,
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(22.dp)
+                                                                .clip(RoundedCornerShape(11.dp))
+                                                                .background(p.err),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                text = "×",
+                                                                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                                                                color = Color.White,
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         } else {
@@ -427,11 +507,22 @@ fun LauncherScreen(
                     horizontalArrangement = Arrangement.spacedBy(t.space1),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Chip("完成", true, { editing = false; resetPending() }, tone = ChipTone.Accent)
-                    Chip("＋ 添加内容", false, { openAdd(0) })
+                    Chip(
+                        "完成",
+                        true,
+                        { editing = false; resetPending() },
+                        modifier = Modifier.heightIn(min = t.minTouch),
+                        tone = ChipTone.Accent,
+                    )
+                    Chip(
+                        "＋ 添加内容",
+                        false,
+                        { openAdd(0) },
+                        modifier = Modifier.heightIn(min = t.minTouch),
+                    )
                 }
                 Text(
-                    text = "长按图标整理 · 长按空白处添加 · 拖动调整位置",
+                    text = "长按图标或卡片整理 · 长按空白处添加 · 拖动调整位置",
                     style = t.fontXS.copy(color = p.textLow),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -689,7 +780,6 @@ private fun AddSheet(
                             .heightIn(min = t.minTouch)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
                                 onClick = { onAdd(item) },
                             )
                             .padding(vertical = t.space1),

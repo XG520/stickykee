@@ -62,7 +62,6 @@ fun Chip(
             .border(BorderStroke(t.strokeWidth, toneColor), shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
                 onClick = onClick
             )
             .padding(horizontal = t.space2, vertical = t.space0)

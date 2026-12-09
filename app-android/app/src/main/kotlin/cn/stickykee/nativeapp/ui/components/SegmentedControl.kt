@@ -89,7 +89,6 @@ fun SegmentedControl(
                         .height(t.minTouch)
                         .clickable(
                             onClick = { onSelect(index) },
-                            indication = null,
                             interactionSource = remember { MutableInteractionSource() }
                         )
                         .padding(horizontal = t.space1),

@@ -163,22 +163,27 @@ fun LauncherIcon(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(22.dp)
+                    .size(44.dp)
                     .zIndex(2f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(p.err)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
                         onClick = { onRemove(key) },
                     ),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.TopEnd,
             ) {
-                Text(
-                    text = "×",
-                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(p.err),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "×",
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                }
             }
         }
     }
