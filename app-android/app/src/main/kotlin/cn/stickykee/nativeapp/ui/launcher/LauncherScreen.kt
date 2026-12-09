@@ -6,6 +6,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -57,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -200,6 +202,16 @@ fun LauncherScreen(
         targetValue = if (drawerKey == null || drawerClosing) 0.dp else m.blurMax,
         animationSpec = tween(if (drawerClosing) m.dismissMs else m.popMs, easing = popEasing),
     )
+    val editReserve by animateDpAsState(
+        targetValue = if (editing) 104.dp else 0.dp,
+        animationSpec = tween(220, easing = popEasing),
+        label = "launcherEditReserve",
+    )
+    val editScale by animateFloatAsState(
+        targetValue = if (editing) 0.94f else 1f,
+        animationSpec = tween(220, easing = popEasing),
+        label = "launcherEditScale",
+    )
 
     fun resetPending() {
         pendingIndex = -1
@@ -238,6 +250,13 @@ fun LauncherScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // 编辑态为悬浮操作区预留空间，桌面同时轻微缩放，避免控制按钮盖住图标。
+                .padding(bottom = editReserve)
+                .graphicsLayer {
+                    scaleX = editScale
+                    scaleY = editScale
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
                 .then(if (drawerKey != null) Modifier.blur(blurRadius) else Modifier),
         ) {
             // 首次布局加载完成前显示整屏加载圈，避免「0 桌面项目 + 仪表盘是空的」闪现
@@ -565,67 +584,6 @@ fun LauncherScreen(
                 )
             }
 
-            // 编辑模式操作条：只在编辑模式渲染，非编辑模式不占用界面空间
-            if (editing) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = t.space3, vertical = t.space1),
-                    horizontalArrangement = Arrangement.spacedBy(t.space1),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // 完成：椭圆（胶囊）按钮，文字居中
-                    val pillShape = RoundedCornerShape(t.radiusPill)
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = t.minTouch)
-                            .clip(pillShape)
-                            .background(p.accentPale, pillShape)
-                            .border(t.strokeWidth, p.accent, pillShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { editing = false; resetPending() },
-                            )
-                            .padding(horizontal = t.space3, vertical = t.space1),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "完成",
-                            style = t.fontSM.copy(fontWeight = FontWeight.SemiBold),
-                            color = p.accentInk,
-                        )
-                    }
-                    // 添加内容：圆形按钮，中间一个 +
-                    Box(
-                        modifier = Modifier
-                            .size(t.minTouch)
-                            .clip(CircleShape)
-                            .background(p.bgGlass1, CircleShape)
-                            .border(t.strokeWidth, p.hairline, CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { openAdd(0) },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "+",
-                            style = t.fontSM.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                            color = p.textMid,
-                        )
-                    }
-                }
-                Text(
-                    text = "长按图标或卡片整理 · 长按空白处添加 · 拖动调整位置",
-                    style = t.fontXS.copy(color = p.textLow),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = t.space3, end = t.space3, bottom = t.space1),
-                )
-            }
-
             // 页指示点（Xiaomi 桌面分页）
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = t.space2),
@@ -642,6 +600,67 @@ fun LauncherScreen(
                             .clip(RoundedCornerShape(m.pageDot / 2))
                             .background(if (active) p.accentInk else p.hairlineHi),
                     )
+                }
+            }
+        }
+
+        // 编辑模式悬浮操作区：独立于网格绘制，桌面已通过底部预留区缩小，不会遮挡元素。
+        if (editing) {
+            val dockShape = RoundedCornerShape(30.dp)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = t.space3, vertical = 8.dp)
+                    .clip(dockShape)
+                    .background(p.bgGlass1.copy(alpha = 0.96f), dockShape)
+                    .border(t.strokeWidth, p.hairline, dockShape)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = t.minTouch)
+                        .clip(RoundedCornerShape(t.radiusPill))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { editing = false; resetPending() },
+                        )
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("取消", style = t.fontSM, color = p.textMid)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(t.minTouch)
+                        .clip(CircleShape)
+                        .background(p.accentPale, CircleShape)
+                        .border(t.strokeWidth, p.accent, CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { openAdd(0) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("+", style = t.fontSM.copy(fontSize = 24.sp, fontWeight = FontWeight.Medium), color = p.accentInk)
+                }
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = t.minTouch)
+                        .clip(RoundedCornerShape(t.radiusPill))
+                        .background(p.accent, RoundedCornerShape(t.radiusPill))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { editing = false; resetPending() },
+                        )
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("完成", style = t.fontSM.copy(fontWeight = FontWeight.SemiBold), color = p.accentInk)
                 }
             }
         }
