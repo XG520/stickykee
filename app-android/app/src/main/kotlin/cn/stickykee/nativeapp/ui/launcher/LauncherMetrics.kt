@@ -52,6 +52,8 @@ object LauncherMetrics {
     val pressMs: Int = 120
     val popMs: Int = 220
     val dismissMs: Int = 180
+    /** 回弹时长（落点被拒绝时图标回到原位）：200–300ms 区间内取 240ms */
+    val snapBackMs: Int = 240
 
     // 抽屉打开时桌面内容的磨玻璃半径
     val blurMax: Dp = 20.dp

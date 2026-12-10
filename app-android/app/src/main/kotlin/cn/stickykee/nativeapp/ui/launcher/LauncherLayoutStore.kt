@@ -386,7 +386,8 @@ class LauncherLayoutStore(
 
     /**
      * 提交 dock 拖拽结果：[order] 为 UI 预览序（顺序即显示顺序）。
-     * [fromDock] 为 dock 内部换位；否则元素从网格移入 dock（满 5 个时拒绝）。
+     * [fromDock] 为 dock 内部换位；否则元素从网格移入 dock（满 5 个时静默拒绝 ——
+     * 满员的落点在 UI 层已被拦截，这里只是兜底，不再弹提示）。
      */
     suspend fun dropToDock(pageId: String, key: String, order: List<LauncherItem>, fromDock: Boolean): String? {
         if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
@@ -394,7 +395,7 @@ class LauncherLayoutStore(
         val filled = dockItems
         val fromPage = base.pages.firstOrNull { it.id == pageId }
         if (!fromDock && fromPage?.items?.none { itemKey(it) == key } == true) return null
-        if (!fromDock && order.size > dockSize) return "dock 已满（最多 $dockSize 个）"
+        if (!fromDock && order.size > dockSize) return null
         val dock = order.take(dockSize).map { it.copy(slot = -1) }
         val newPages = if (fromDock || fromPage == null) base.pages
         else base.pages.map { p -> if (p.id != pageId) p else p.copy(items = p.items.filterNot { itemKey(it) == key }) }

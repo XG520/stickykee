@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.launcher
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -58,6 +59,12 @@ class SlotRegistry {
     /** 可见 × 的半径（badgeSize / 2）：命中圆心必须与绘制圆心是同一点 */
     var badgeHalf = 0f
     var dockBandUp = 0f
+    /**
+     * label 区高度（labelGap + 名称行 + 状态行，px）：块 + label = 内容高度。
+     * 回弹落点必须按这条规则算块位置 —— 网格是格内均分，块顶边不在格顶边，
+     * 用格左上角当回弹目标会在松手瞬间跳一下。
+     */
+    var labelH = 0f
     // 编辑态整层内容被 editScale 缩放。onGloballyPositioned 报的 positionInRoot 已经含
     // graphicsLayer 变换（也就是屏幕上看到的位置），而槽位的 x/y 是未缩放的布局 px。
     // 所以命中判定要把指针按 editScale 换算回容器局部 px；两者混用会让命中区比看到的位置
@@ -116,9 +123,14 @@ class SlotRegistry {
         return row * 64 + col
     }
 
-    /** 根坐标 → dock 插入位置（排在它之前的元素个数） */
-    fun dockIndexAt(pRoot: Offset, exclude: String?): Int {
+    /**
+     * 根坐标 → dock 插入位置（排在它之前的元素个数）。
+     * 已满时不接收新元素（返回 -1 = 这次落点不提交）：只有 dock 内部换位仍有插入位，
+     * 所以现有图标不会被新图标挤开、重排。
+     */
+    fun dockIndexAt(pRoot: Offset, exclude: String?, fromDock: Boolean): Int {
         if (tile <= 0f) return -1
+        if (!fromDock && dockEntries.size >= LauncherMetrics.dockSlots) return -1
         val lx = localPoint(dockOrigin, pRoot).x
         return dockEntries.count { it.key != exclude && it.x + it.blockW / 2f < lx }
     }
@@ -151,6 +163,10 @@ class DragState {
     var liveIndex by mutableStateOf(-1)
     var blockW by mutableStateOf(0f)
     var blockH by mutableStateOf(0f)
+    // 落点被拒绝（dock 已满 / 落在网格与 dock 之外）：图标从松手位置回弹到拖拽前的原位
+    var returning by mutableStateOf(false)
+    /** 拖拽前图标实际绘制位置（块左上角，根坐标）= 回弹目标 */
+    var originBlockRoot by mutableStateOf(Offset.Zero)
 
     /** 抓取：块中心与抓取点都用根坐标，保证抬起瞬间图标不跳位 */
     fun begin(entry: SlotEntry, pageId: String, pressRoot: Offset, reg: SlotRegistry) {
@@ -169,6 +185,11 @@ class DragState {
         grab = center - pressRoot
         liveSlot = entry.slot
         liveIndex = entry.index
+        // 回弹目标按「这个元素被画在哪里」算：网格是格内均分，dock 是顶基线
+        originBlockRoot = reg.visualPoint(
+            reg.originOf(entry),
+            iconBlockOrigin(entry, entry.blockH + reg.labelH),
+        )
     }
 
     /** 跟手：位置直接取指针点 + 抓取偏移（不做动画，完全跟手） */
@@ -176,11 +197,21 @@ class DragState {
         center = pressRoot + grab
         if (reg.inDock(pressRoot)) {
             liveSlot = -1
-            liveIndex = reg.dockIndexAt(pressRoot, key)
+            liveIndex = reg.dockIndexAt(pressRoot, key, fromDock)
         } else {
             liveSlot = reg.gridSlotAt(pressRoot)
             liveIndex = -1
         }
+    }
+
+    /** 被拖块的左上角（根坐标）：跟手阶段的动画目标就是它 */
+    fun blockTopLeft(): Offset = center - Offset(blockW / 2f, blockH / 2f)
+
+    /** 落点不可提交：进入回弹阶段，不写入布局 */
+    fun snapBack() {
+        liveSlot = -1
+        liveIndex = -1
+        returning = true
     }
 
     /** 根层悬浮层：被拖物体在根容器中的左上角（px） */
@@ -214,6 +245,8 @@ class DragState {
         liveIndex = -1
         blockW = 0f
         blockH = 0f
+        returning = false
+        originBlockRoot = Offset.Zero
     }
 }
 
@@ -357,6 +390,9 @@ private fun covers(cell: LauncherCell, slot: Int): Boolean {
     return row in cell.row until cell.row + cell.item.h && col in cell.col until cell.col + cell.item.w
 }
 
+/** 回弹曲线：ease-out（标准 CSS 曲线），与抽屉的 popEasing 分开 —— 回弹只要减速收尾，不弹过头 */
+internal val snapBackEasing = CubicBezierEasing(0.17f, 0.17f, 0.85f, 1.0f)
+
 /** 单个槽位：同一个图标组件 + 让位动画（跨槽平滑移动，松手即落位，不回弹） */
 @Composable
 internal fun AnimatedSlot(
@@ -393,11 +429,14 @@ internal fun DockBar(
 ) {
     val m = LauncherMetrics
     val d = LocalDensity.current
-    // 与网格同一套度量：行高 = 网格行高，图标块 = 网格 tile（同一个组件、同一个尺寸）
-    val cellHpx = if (reg.cellH > 0f) reg.cellH else with(d) { m.dockHeight.toPx() }
+    // Dock 使用自身固定行高，不能读取网格 cellH：网格可用高度又依赖 Dock 高度，
+    // 二者互相读取会在返回首页时形成组合期反馈，导致 Dock 上下跳动并停在错位状态。
+    val cellHpx = with(d) { m.dockHeight.toPx() }
     val tilePx = if (reg.tile > 0f) reg.tile else with(d) { m.tile.toPx() }
     val gapPx = if (reg.gapH > 0f) reg.gapH else with(d) { m.gapH.toPx() }
-    val hitW = if (reg.cellW > 0f) reg.cellW else tilePx
+    // dockSlotXs 已按图标块均分并居中；槽宽若再套网格 cellW，LauncherIcon 会在宽槽内
+    // 二次居中，使整排右移 (cellW - tile) / 2。槽宽与图标块同宽，视觉中心和拖拽中心才一致。
+    val hitW = tilePx
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()

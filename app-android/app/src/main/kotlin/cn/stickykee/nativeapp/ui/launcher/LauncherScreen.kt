@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.launcher
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,6 +9,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -149,6 +152,21 @@ fun LauncherScreen(
     val drag = remember { DragState() }
     // 记录每页是否已占满一屏（内容超出可见行）；满页时新增自动转到下一页
     val pageFull = remember { mutableMapOf<String, Boolean>() }
+
+    // 回弹（ease-out，240ms）：跟手阶段不过动画；落点被拒绝时从松手位置平滑回到拖拽前的原位
+    val followSpec = remember { snap<Float>() }
+    val snapSpec = remember { tween<Float>(m.snapBackMs, easing = snapBackEasing) }
+    val liftScale by animateFloatAsState(
+        if (drag.returning) 1f else 1.06f,
+        if (drag.returning) snapSpec else followSpec,
+        label = "liftScale",
+    )
+    LaunchedEffect(drag.returning) {
+        if (!drag.returning) return@LaunchedEffect
+        // 动画跑完才解除拖拽状态：提前 end() 会让悬浮层在半路消失、图标跳到格位
+        delay(m.snapBackMs.toLong())
+        drag.end()
+    }
 
     var drawerKey by remember { mutableStateOf<String?>(null) }
     var drawerClosing by remember { mutableStateOf(false) }
@@ -310,10 +328,16 @@ fun LauncherScreen(
             val cells = liveGridCells(preview, key, slot, drag.originSlot, m.columns)
             val slots = cells.associate { itemKey(it.item) to it.row * 64 + it.col }
             scope.launch { report(launcher.dropToGrid(pageId, key, slots, fromDock)) }
-        } else if (insertIndex >= 0) {
+            return
+        }
+        if (insertIndex >= 0) {
             val order = liveDockOrder(launcher.dockItems, key, insertIndex, item)
             scope.launch { report(launcher.dropToDock(pageId, key, order, fromDock)) }
+            return
         }
+        // 没有可提交的落点（dock 已满时 dockIndexAt 返回 -1）：不写入，图标回弹到拖拽前的原位
+        Log.d("LauncherLayout", "drop rejected key=$key, snap back to origin")
+        drag.snapBack()
     }
 
     // 系统触摸阈值（dp → px 在组合期换算，手势层直接使用）
@@ -487,13 +511,14 @@ fun LauncherScreen(
                             val baseItems = page.items
                                 .filterNot { itemKey(it) in dockKeys }
                                 .map(::sized)
-                            // 当前页有元素被抬起时走预览序：被拖元素钉在实时落点，其余元素让位
-                            val previewItems = if (isCurrent && drag.key != null && drag.fromDock && drag.item != null) {
+                            // 当前页有元素被抬起时走预览序：被拖元素钉在实时落点，其余元素让位。
+                            // 回弹阶段不走预览序 —— 落点已被拒绝，任何让位都会让现有图标多走一步
+                            val previewItems = if (isCurrent && drag.key != null && !drag.returning && drag.fromDock && drag.item != null) {
                                 baseItems + sized(drag.item!!)
                             } else {
                                 baseItems
                             }
-                            val cells = if (isCurrent && drag.key != null) {
+                            val cells = if (isCurrent && drag.key != null && !drag.returning) {
                                 liveGridCells(previewItems, drag.key, drag.liveSlot, drag.originSlot, m.columns)
                             } else {
                                 placeCells(previewItems, m.columns)
@@ -510,8 +535,13 @@ fun LauncherScreen(
                             val cellHpx = with(d) { cellHdp.toPx() }
                             val cellWpx = gridCellWidth(with(d) { maxWidth.toPx() }, m.columns, gapHpx, edgePx)
                             val tilePx = min(with(d) { m.tile.toPx() }, cellWpx)
+                            // label 两行行高按字号 ×1.2 计（与 LauncherIcon 实际排版同一口径）
+                            val labelGapPx = with(d) { m.labelGap.toPx() }
+                            val labelLinePx = with(d) { m.labelSize.sp.toPx() } * 1.2f
+                            val stateLinePx = with(d) { m.stateSize.sp.toPx() } * 1.2f
                             if (isCurrent) {
                                 reg.rows = rows
+                                reg.labelH = labelGapPx + labelLinePx + stateLinePx
                                 reg.columns = m.columns
                                 reg.cellW = cellWpx
                                 reg.cellH = cellHpx
@@ -637,16 +667,25 @@ fun LauncherScreen(
             DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobblePhase, drag.key)
         }
 
-        // 根层拖拽悬浮层：被抬起的图标画在最上层，位置 = 指针 + 抓取偏移（完全跟手）
+        // 根层拖拽悬浮层：跟手时位置 = 指针 + 抓取偏移（完全跟手）；
+        // 落点被拒绝时（dock 已满）用 ease-out 从松手位置走回拖拽前的原位
         if (drag.key != null && drag.item != null) {
             val overlay = drag.overlayEntry(reg)
+            val target = if (drag.returning) {
+                drag.originBlockRoot - reg.rootOrigin
+            } else {
+                drag.blockTopLeft() - reg.rootOrigin
+            }
+            val spec = if (drag.returning) snapSpec else followSpec
+            val ax by animateFloatAsState(target.x, spec, label = "snapX")
+            val ay by animateFloatAsState(target.y, spec, label = "snapY")
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(10f),
                 contentAlignment = Alignment.TopStart,
             ) {
-                // 组件只按 translate 定位：这里直接给跟手位置（不经动画，完全跟手）
+                // 跟手阶段 spec 是 snap（不过动画）；回弹阶段才用 ease-out，起点就是松手位置
                 LauncherIcon(
                     entry = overlay,
                     entities = entities,
@@ -655,8 +694,9 @@ fun LauncherScreen(
                     cardOf = cardLookup,
                     editing = editing,
                     wobbleDeg = 0f,
-                    translate = Offset(overlay.x, overlay.y),
+                    translate = Offset(ax, ay),
                     lift = true,
+                    liftScale = liftScale,
                 )
             }
         }

@@ -87,6 +87,7 @@ fun LauncherIcon(
     wobbleDeg: Float,
     translate: Offset,
     lift: Boolean = false,
+    liftScale: Float = 1.06f,
 ) {
     val p = LocalPalette.current
     val m = LauncherMetrics
@@ -98,8 +99,8 @@ fun LauncherIcon(
         modifier = Modifier
             .size(with(d) { entry.w.toDp() }, with(d) { entry.h.toDp() })
             .graphicsLayer {
-                scaleX = if (lift) 1.06f else 1f
-                scaleY = if (lift) 1.06f else 1f
+                scaleX = if (lift) liftScale else 1f
+                scaleY = if (lift) liftScale else 1f
                 rotationZ = wobbleDeg
                 translationX = translate.x
                 translationY = translate.y

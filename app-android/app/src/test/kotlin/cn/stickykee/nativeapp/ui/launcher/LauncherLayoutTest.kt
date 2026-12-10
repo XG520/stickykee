@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.launcher
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import cn.stickykee.nativeapp.common.model.LauncherItem
+import cn.stickykee.nativeapp.common.model.itemKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -144,6 +145,59 @@ class LauncherLayoutTest {
             iconBlockOrigin(e, h)
         }
         for (i in 1 until blocks.size) assertEquals(gapH, blocks[i].x - blocks[i - 1].x - tile, 0.01f)
+    }
+
+    /** dock 已满（5 个）不再接收新元素：落点被拒绝时没有插入位，现有图标不会被挤开重排 */
+    @Test
+    fun fullDockDoesNotAcceptNewDrop() {
+        val reg = SlotRegistry()
+        reg.tile = tile
+        reg.dockOrigin = Offset(0f, 2010f)
+        val xs = dockSlotXs(LauncherMetrics.dockSlots, widthPx, tile, gapH)
+        val items = xs.mapIndexed { i, x -> entry("dock$i", x, SlotZone.DOCK, i) }
+        reg.dockEntries = items
+        val p = Offset(600f, 2100f)     // 落在第 3 个槽右侧（3 个块中心在它左边）
+
+        // 从网格拖入的新元素：满员 → 没有插入位（不写入、不弹提示）
+        assertEquals(-1, reg.dockIndexAt(p, "new", fromDock = false))
+        // dock 内部换位仍然有插入位（p 之前有 dock0/1/2，排除被拖的 dock2 → 2）
+        assertEquals(2, reg.dockIndexAt(p, "dock2", fromDock = true))
+        // 未满时新元素照常接收
+        reg.dockEntries = items.take(4)
+        assertEquals(3, reg.dockIndexAt(p, "new", fromDock = false))
+
+        // 落点被拒绝时的预览序就是当前序：现有图标一格都不动
+        val order = liveDockOrder(items.map { it.item }, "new", -1, LauncherItem(kind = "app", appId = "new"))
+        assertEquals(items.map { itemKey(it.item) }, order.map { itemKey(it) })
+    }
+
+    /** 回弹目标必须是图标被真正画出来的位置（网格按格内均分算块位置），不是格左上角；
+     * 且回弹只在落点不可提交时发生，落点清空后不会写入布局 */
+    @Test
+    fun snapBackTargetsThePositionTheIconWasDrawnAt() {
+        val reg = SlotRegistry()
+        reg.gridOrigin = Offset(0f, 330f)
+        reg.cellW = cellW
+        reg.cellH = cellH
+        reg.gapH = gapH
+        reg.gapV = gapV
+        reg.tile = tile
+        reg.labelH = 13.6f + 36f + 32.7f
+        val pos = gridCellPos(5, 3, cellW, cellH, gapH, gapV)
+        val e = entry("grid5_3", pos.x, SlotZone.GRID, 5 * 64 + 3).copy(y = pos.y)
+        val drag = DragState()
+        drag.begin(e, "p1", reg.visualPoint(reg.originOf(e), Offset(e.x + tile / 2f, e.y + tile / 2f)), reg)
+
+        val h = iconContentHeight(tile, 13.6f, 36f, 32.7f)
+        val target = iconBlockOrigin(e, h) + reg.gridOrigin
+        assertEquals(target.x, drag.originBlockRoot.x, 0.01f)
+        assertEquals(target.y, drag.originBlockRoot.y, 0.01f)
+
+        drag.snapBack()
+        assertTrue(drag.returning)
+        assertEquals(-1, drag.liveSlot)
+        assertEquals(-1, drag.liveIndex)
+        assertTrue(LauncherMetrics.snapBackMs in 200..300)
     }
 
     /** × 只有一条定位规则（内容区右上角，圆心距边半个徽标）：两类图标到图标的距离完全一致，
