@@ -54,6 +54,7 @@ import cn.stickykee.nativeapp.common.model.normalizeCard
 import cn.stickykee.nativeapp.ui.card.CardCanvas
 import cn.stickykee.nativeapp.ui.card.CardView
 import cn.stickykee.nativeapp.ui.card.cardValues
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Palette
 
@@ -75,6 +76,7 @@ data class SlotEntry(
     val slot: Int = -1,  // 网格槽位（dock 单元为 -1）
     val zone: SlotZone = SlotZone.GRID,
     val ghost: Boolean = false,   // 本体已被抬到根层拖拽层，这里只画落点轮廓
+    val hidden: Boolean = false,  // 本体由根层整组接管：槽位不画任何东西，原位置不留残留
 )
 
 /**
@@ -116,6 +118,10 @@ fun LauncherIcon(
         // 排布基准按容器区分：dock / 拖拽层顶基线一致，网格保持上下均分
         contentAlignment = contentAlignmentFor(entry.zone, lift),
     ) {
+        // 整组收拢后本体由根层整组接管（同一个 IconVisual、同一尺寸），槽位不画任何东西 ——
+        // 之前这里画落点轮廓，屏幕上就是「原位置残留白色占位框 + 根层小图标」两份元素
+        if (entry.hidden) return@Box
+
         if (entry.ghost) {
             Box(
                 modifier = Modifier
@@ -141,7 +147,7 @@ fun LauncherIcon(
                     Text(
                         // 主题隐藏名称时仍占同一行高度：网格居分后块顶边落在同一水平基线
                         text = if (m.iconShowLabel) name else "",
-                        style = TextStyle(fontSize = m.labelSize.sp, fontWeight = FontWeight.Medium),
+                        style = TextStyle(fontSize = m.labelSize.sp, fontWeight = FontWeight.Medium, fontFamily = DesignTokens.fontFamily),
                         color = p.textHi,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -151,7 +157,7 @@ fun LauncherIcon(
                     // 内容高度相同 —— 网格居分时块顶边才落在同一条水平基线上。
                     Text(
                         text = iconStateLine(entry.item, entity),
-                        style = TextStyle(fontSize = m.stateSize.sp),
+                        style = TextStyle(fontSize = m.stateSize.sp, fontFamily = DesignTokens.fontFamily),
                         color = if (entity != null && isOn(entity)) p.ok else p.textLow,
                         maxLines = 1,
                         textAlign = TextAlign.Center,
@@ -173,7 +179,7 @@ fun LauncherIcon(
                 contentAlignment = Alignment.Center,
             ) {
                 if (selected) {
-                    Text("✓", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = p.onAccent)
+                    Text("✓", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = DesignTokens.fontFamily), color = p.onAccent)
                 }
             }
         }
@@ -196,19 +202,26 @@ internal fun GroupStack(
     followSpec: AnimationSpec<Float>,
     mergeSpec: AnimationSpec<Float>,
 ) {
-    val p = LocalPalette.current
     val m = LauncherMetrics
     val d = LocalDensity.current
-    val blockPx = with(d) { m.tile.toPx() } * m.groupScale
+    val tilePx = with(d) { m.tile.toPx() }
+    // 原始尺寸（不缩小）：整组就是被选中的那些元素本身，步进 66% 让它们重叠成一个整体。
+    // 槽位侧（hiddenFor）已经什么都不画，所以屏幕上每个元素只有一份。
+    val maxBlock = group.selected.mapNotNull { reg.entryForKey(it) }
+        .maxOfOrNull { if (it.blockW > it.blockH) it.blockW else it.blockH } ?: tilePx
+    val step = maxBlock * m.stackStep
     // 收拢/回弹过动画，跟手阶段不过动画（与单图标拖拽同一规则）
     val spec = if (group.mergeDone && !group.returning) followSpec else mergeSpec
     Box(modifier = Modifier.fillMaxSize().zIndex(10f), contentAlignment = Alignment.TopStart) {
         group.selected.forEachIndexed { i, k ->
             val item = group.items[k] ?: return@forEachIndexed
+            val entry = reg.entryForKey(k)
+            val blockW = entry?.blockW ?: tilePx
+            val blockH = entry?.blockH ?: tilePx
             val from = group.originRoot[k] ?: Offset.Zero
             // 回弹阶段目标 = 收拢前的原位；跟手阶段目标 = 组中心 + 堆叠偏移
             val to = if (group.returning) from - reg.rootOrigin
-            else group.center + group.stackOrigin(i, blockPx) - Offset(blockPx / 2f, blockPx / 2f) - reg.rootOrigin
+            else group.center + group.stackOrigin(i, step) - Offset(blockW / 2f, blockH / 2f) - reg.rootOrigin
             key(k) {
                 val origin = from - reg.rootOrigin
                 val ax = remember(k) { Animatable(origin.x) }
@@ -219,12 +232,12 @@ internal fun GroupStack(
                 }
                 Box(
                     modifier = Modifier
-                        .size(with(d) { blockPx.toDp() })
+                        .size(with(d) { blockW.toDp() }, with(d) { blockH.toDp() })
                         .graphicsLayer { translationX = ax.value; translationY = ay.value }
                         .zIndex(6f + i),
                     contentAlignment = Alignment.Center,
                 ) {
-                    IconVisual(item, entities[itemEntityId(item)], entities, blockPx, blockPx, now, canvas, cardOf, selected = true)
+                    IconVisual(item, entities[itemEntityId(item)], entities, blockW, blockH, now, canvas, cardOf, selected = true)
                 }
             }
         }

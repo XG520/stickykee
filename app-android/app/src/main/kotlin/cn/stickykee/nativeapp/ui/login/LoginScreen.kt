@@ -935,8 +935,9 @@ private fun Toast(text: String, modifier: Modifier) {
     val t = DesignTokens
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val alpha by animateFloatAsState(targetValue = if (shown) 1f else 0f, animationSpec = tween(180), label = "toastAlpha")
-    val offsetY by animateFloatAsState(targetValue = if (shown) 0f else 14f, animationSpec = tween(180), label = "toastY")
+    val toastMs = motionMs(Motion.ms(180))
+    val alpha by animateFloatAsState(targetValue = if (shown) 1f else 0f, animationSpec = tween(toastMs), label = "toastAlpha")
+    val offsetY by animateFloatAsState(targetValue = if (shown) 0f else 14f, animationSpec = tween(toastMs), label = "toastY")
 
     Box(
         modifier = modifier
@@ -964,13 +965,14 @@ private fun Toast(text: String, modifier: Modifier) {
 @Composable
 private fun Rise(index: Int, content: @Composable () -> Unit) {
     val t = DesignTokens
+    val riseMs = motionMs(Motion.ms(300))
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(index * 40L)
+        delay(Motion.ms(40).toLong() * index)
         visible = true
     }
-    val alpha by animateFloatAsState(targetValue = if (visible) 1f else 0f, animationSpec = tween(300), label = "riseAlpha")
-    val offsetY by animateFloatAsState(targetValue = if (visible) 0f else 14f, animationSpec = tween(300), label = "riseY")
+    val alpha by animateFloatAsState(targetValue = if (visible) 1f else 0f, animationSpec = tween(riseMs), label = "riseAlpha")
+    val offsetY by animateFloatAsState(targetValue = if (visible) 0f else 14f, animationSpec = tween(riseMs), label = "riseY")
 
     Box(
         modifier = Modifier.graphicsLayer {

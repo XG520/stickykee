@@ -241,7 +241,7 @@ fun LauncherScreen(
     // 磨玻璃半径：打开 20dp、关闭回到 0，沿用抽屉的 popMs / dismissMs 与同一条曲线
     val blurRadius by animateDpAsState(
         targetValue = if (drawerKey == null || drawerClosing) 0.dp else m.blurMax,
-        animationSpec = tween(if (drawerClosing) m.dismissMs else m.popMs, easing = popEasing),
+        animationSpec = tween(if (drawerClosing) m.dismissMs else m.popMs, easing = popEasing()),
     )
     val editReserve by animateDpAsState(
         // 编辑态向中间缩小，下部留出的空间给页预览条（整组拖拽的落点），上部留给悬浮胶囊
@@ -443,6 +443,10 @@ fun LauncherScreen(
                         // 本次长按只是「进入编辑模式」，不算打开功能
                         var enteredEditing = false
                         var pressed = true
+                        // 拖拽意图一旦判定就锁存被抓取元素：之后每一帧都跟手。之前每帧都要重新命中，
+                        // 指针移到空白格或网格边界外（dock、页预览条一带）时 hit 变 null，整组在半路
+                        // 冻住、无法向下移动
+                        var grabbed: SlotEntry? = null
                         // awaitPointerEvent 只在有事件时返回：手指静止不动就没有事件，所以另开计时，
                         // 到长按时限立刻进入编辑模式（与小米桌面一致）
                         val longTimer = scope.launch {
@@ -468,15 +472,16 @@ fun LauncherScreen(
                             }
                             val pos = reg.rootOrigin + c.position
                             if ((pos - start).getDistanceSquared() > slopPx * slopPx) moved = true
-                            val target = dragIntent(held, editing, hit, badge, moved)
+                            val target = dragTarget(grabbed, held, editing, hit, badge, moved)
                             if (target != null) {
-                                if (!dragging && !groupDragging) {
+                                if (grabbed == null) {
                                     // 长按已选中的图标 = 整组收拢；单图标仍按原规则拖拽
                                     if (held && target.key in group.selected) groupDragging = true
                                     else dragging = true
+                                    grabbed = target
                                 }
                                 if (groupDragging) {
-                                    if (!group.merged) group.beginMerge(reg, target, start, reg.tile)
+                                    if (!group.merged) group.beginMerge(reg, target, start)
                                     group.update(pos, reg)
                                 } else {
                                     if (drag.key == null) drag.begin(target, currentPageId(), start, reg)
@@ -659,8 +664,10 @@ fun LauncherScreen(
                                     blockH = if (multi) boxH else tilePx,
                                     index = i,
                                     slot = cell.row * 64 + cell.col,
-                                    // 聚合后本体画在根层整组上，源格只留落点轮廓
-                                    ghost = isCurrent && (key == drag.key || key in group.selected),
+                                    // 单图标拖拽：原槽位留落点轮廓；整组：原槽位什么都不画
+                                    //（本体由根层整组接管，原位置不留白色占位框）
+                                    ghost = isCurrent && key == drag.key,
+                                    hidden = isCurrent && group.hiddenFor(key),
                                 )
                             }
                             if (isCurrent) reg.gridEntries = entries
@@ -746,7 +753,7 @@ fun LauncherScreen(
             // 底部固定 dock 行：与网格同一套槽位、同一个图标组件（同一尺寸、同一份样式）
             val dockNow = launcher.dockItems
             val dockOrder = if (drag.key != null) liveDockOrder(dockNow, drag.key, drag.liveIndex, drag.item) else dockNow
-            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobblePhase, drag.key, group.selected.toSet())
+            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobblePhase, drag.key, group)
         }
 
         // 根层拖拽悬浮层：跟手时位置 = 指针 + 抓取偏移（完全跟手）；

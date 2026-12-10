@@ -62,10 +62,11 @@ object LauncherMetrics {
     val dismissMs: Int get() = ThemeRuntime.view.motion.ms(180)
     /** 回弹时长（落点被拒绝时图标回到原位）：200–300ms 区间内取 240ms（主题缩放后同量级） */
     val snapBackMs: Int get() = Motion.segment
+    /** 整组堆叠的重叠步进（块保持原始尺寸，靠步进重叠成一个整体） */
+    val stackStep: Float = 0.66f
+
     /** 聚合动画时长（选中图标收拢成一组 / 整组回弹）：与回弹同一量级 */
     val mergeMs: Int get() = Motion.segment
-    /** 聚合后单个元素的缩小比例（堆叠成一个整体，明显小于原始块以区分状态） */
-    val groupScale: Float = 0.66f
 
     // 编辑态上下留白：上胶囊（完成 + 删除）、下部空间给页预览条（拖拽落点）
     val editTopReserve: Dp = 56.dp

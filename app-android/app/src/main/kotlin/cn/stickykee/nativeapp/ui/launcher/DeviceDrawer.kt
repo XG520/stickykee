@@ -1,6 +1,5 @@
 package cn.stickykee.nativeapp.ui.launcher
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background

@@ -83,13 +83,14 @@ private fun PresetClockView(now: Long, modifier: Modifier) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
             Text(
                 text = time,
-                style = androidx.compose.ui.text.TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Light),
+                // 字号属卡片画布口径（不参与主题替换），字族跟随主题
+                style = androidx.compose.ui.text.TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Light, fontFamily = DesignTokens.fontFamily),
                 color = p.textHi,
                 maxLines = 1,
             )
             Text(
                 text = date,
-                style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal),
+                style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFamily = DesignTokens.fontFamily),
                 color = p.textMid,
                 modifier = Modifier.weight(1f).padding(start = 10.dp, bottom = 4.dp),
                 maxLines = 1,

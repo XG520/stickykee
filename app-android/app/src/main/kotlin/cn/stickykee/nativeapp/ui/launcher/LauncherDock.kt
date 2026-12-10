@@ -1,6 +1,5 @@
 package cn.stickykee.nativeapp.ui.launcher
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -117,16 +116,23 @@ class SlotRegistry {
         }
 
     /** 根坐标 → 网格槽位（行优先）；落在网格范围外返回 -1 */
-    fun gridSlotAt(pRoot: Offset): Int {
+    /**
+     * 网格落点格：落点在网格区域内就取最近格位，并把块自身尺寸（w×h）夹进可放置范围。
+     * 之前块放不下时整块被拒（row + h > rows 或 col + w > columns）—— 落点冻在上一行、
+     * 被拖元素回退到自动排布位，表现就是「行级禁锢」和「闪现跳到另一行」。
+     * 现在跨行连续跟随；区域外（dock、页预览条）仍返回 -1，由调用方按 dock / 预览条规则处理。
+     */
+    fun gridSlotAt(pRoot: Offset, w: Int = 1, h: Int = 1): Int {
         if (cellW <= 0f || cellH <= 0f || rows <= 0) return -1
         val p = localPoint(gridOrigin, pRoot)
-        val lx = p.x
-        val ly = p.y
-        if (lx < -gapH / 2f || ly < -gapV / 2f) return -1
-        val col = floor((lx + gapH / 2f) / (cellW + gapH)).toInt()
-        val row = floor((ly + gapV / 2f) / (cellH + gapV)).toInt()
+        if (p.x < -gapH || p.y < -gapV) return -1
+        val col = floor((p.x + gapH / 2f) / (cellW + gapH)).toInt()
+        val row = floor((p.y + gapV / 2f) / (cellH + gapV)).toInt()
         if (col < 0 || col >= columns || row < 0 || row >= rows) return -1
-        return row * 64 + col
+        val maxRow = min(rows, LauncherMetrics.ROWS_PER_PAGE)
+        val c = min(col, maxOf(0, columns - w))
+        val r = min(row, maxOf(0, maxRow - h))
+        return r * 64 + c
     }
 
     /**
@@ -223,7 +229,7 @@ class DragState {
             liveSlot = -1
             liveIndex = reg.dockIndexAt(pressRoot, key, fromDock)
         } else {
-            liveSlot = reg.gridSlotAt(pressRoot)
+            liveSlot = reg.gridSlotAt(pressRoot, item?.w ?: 1, item?.h ?: 1)
             liveIndex = -1
         }
     }
@@ -339,6 +345,19 @@ internal fun dragIntent(held: Boolean, editing: Boolean, hit: SlotEntry?, badge:
     if (moved && !badge && hit != null && (held || editing)) hit else null
 
 /**
+ * 拖拽意图 + 锁存：起拖后沿用首次被抓取的元素（grabbed）。指针移到空白格、dock 或页预览条
+ * 一带时 hit 变 null，若每帧重新命中，整组会在半路冻住、无法向下移动 —— 锁存后任意方向都跟手。
+ */
+internal fun dragTarget(
+    grabbed: SlotEntry?,
+    held: Boolean,
+    editing: Boolean,
+    hit: SlotEntry?,
+    badge: Boolean,
+    moved: Boolean,
+): SlotEntry? = grabbed ?: dragIntent(held, editing, hit, badge, moved)
+
+/**
  * 点击意图判定：按下后没有超过触摸阈值（slop）就直接抬手才算点击。
  * 一旦判定为滑动（超过 slop），抬手不再补发点击 —— 那次手势属于翻页/拖拽意图，
  * 与小米桌面一致：移动超过阈值后不会补发 click。
@@ -443,10 +462,16 @@ class GroupState {
     }
 
     /**
+     * 收拢后该槽位不再画任何东西：本体由根层整组接管（同一个 IconVisual、原始尺寸），
+     * 原位置不保留落点轮廓或占位框。仅选中而未收拢时本体仍画在原槽位里（描边 + 圆形标记）。
+     */
+    fun hiddenFor(key: String): Boolean = merged && key in selected
+
+    /**
      * 收拢：逐块记录当前绘制位置（与回弹同一口径 —— 网格是格内均分，块顶边不在格顶边），
      * 组中心从长按点起算，所以抬起瞬间整组不跳位。
      */
-    fun beginMerge(reg: SlotRegistry, anchorEntry: SlotEntry, pressRoot: Offset, blockPx: Float) {
+    fun beginMerge(reg: SlotRegistry, anchorEntry: SlotEntry, pressRoot: Offset) {
         for (k in selected) {
             val e = reg.entryForKey(k) ?: continue
             originRoot[k] = reg.visualPoint(
@@ -601,7 +626,7 @@ internal fun DockBar(
     editing: Boolean,
     wobblePhase: Float,
     dragKey: String?,
-    selectedKeys: Set<String> = emptySet(),
+    group: GroupState,
 ) {
     val m = LauncherMetrics
     val d = LocalDensity.current
@@ -634,7 +659,9 @@ internal fun DockBar(
                 index = i,
                 slot = -1,
                 zone = SlotZone.DOCK,
-                ghost = key == dragKey || key in selectedKeys,
+                // 单图标拖拽：原槽位留落点轮廓；整组：原槽位什么都不画（本体由根层整组接管）
+                ghost = key == dragKey,
+                hidden = group.hiddenFor(key),
             )
         }
         reg.dockEntries = entries
@@ -644,7 +671,7 @@ internal fun DockBar(
                 .onGloballyPositioned { coords -> reg.dockOrigin = coords.positionInRoot() },
             contentAlignment = Alignment.TopStart,
         ) {
-            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, wobblePhase, it.key in selectedKeys) }
+            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, wobblePhase, it.key in group.selected) }
         }
     }
 }

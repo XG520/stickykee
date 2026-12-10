@@ -416,7 +416,7 @@ class LauncherLayoutTest {
         val group = GroupState()
         group.toggle(icon.key)
         group.toggle(widget.key)
-        group.beginMerge(reg, icon, reg.visualPoint(reg.originOf(icon), Offset(icon.x + tile / 2f, icon.y + tile / 2f)), tile)
+        group.beginMerge(reg, icon, reg.visualPoint(reg.originOf(icon), Offset(icon.x + tile / 2f, icon.y + tile / 2f)))
 
         val h = iconContentHeight(tile, 13.6f, 36f, 32.7f)
         val origin = reg.visualPoint(reg.originOf(icon), iconBlockOrigin(icon, h))
@@ -437,7 +437,8 @@ class LauncherLayoutTest {
     @Test
     fun groupStackWrapsAtThreePerRow() {
         val group = GroupState()
-        val block = tile * LauncherMetrics.groupScale
+        // 块保持原始尺寸，重叠靠步进
+        val block = tile * LauncherMetrics.stackStep
         for (i in 0 until 4) group.toggle("icon:$i")
         val first = group.stackOrigin(0, block)
         val second = group.stackOrigin(1, block)

@@ -159,6 +159,8 @@ object DesignTokens {
     val toggleKnob: Dp = 18.dp
     // 金额 / 数字字族：跟随主题字体风格（默认主题下仍为等宽，保证数字对齐）
     val moneyFont: FontFamily get() = ThemeRuntime.view.type.moneyFamily
+    /** 主题字族：不走 font* 的自定义字号文本（如桌面标签）也用它，保证字体风格整体一致 */
+    val fontFamily: FontFamily get() = ThemeRuntime.view.type.family
     val bubbleMaxWidth: Float = 0.8f
 }
 
