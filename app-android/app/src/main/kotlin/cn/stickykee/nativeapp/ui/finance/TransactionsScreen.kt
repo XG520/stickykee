@@ -209,6 +209,7 @@ fun TransactionsScreen(
             GlassTopBar(
                 title = "明细",
                 topAligned = !showBack,
+                statusBarPadding = showBack, // 嵌入账本外壳时 inset 由 Scaffold 提供，避免重复让位把标题推下去
                 navigationContent = {
                     if (showBack) {
                         IconButtonSlot(
