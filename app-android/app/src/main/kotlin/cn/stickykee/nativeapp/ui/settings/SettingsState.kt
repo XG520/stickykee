@@ -1,0 +1,30 @@
+package cn.stickykee.nativeapp.ui.settings
+
+import cn.stickykee.nativeapp.common.api.InstanceInfo
+import cn.stickykee.nativeapp.common.model.UserSession
+import cn.stickykee.nativeapp.common.realtime.WsStatus
+import cn.stickykee.nativeapp.common.sync.SyncConfig
+import cn.stickykee.nativeapp.common.sync.SyncState
+import cn.stickykee.nativeapp.ui.theme.ThemeState
+
+/**
+ * 设置页共享状态与回调：主页与各二级页从同一份引用读取，避免每个 Composable 参数爆炸。
+ * 不含任何 Compose state —— 全部来自 ShellScreen 的快照状态，读取即订阅。
+ */
+data class SettingsContext(
+    val session: UserSession,
+    val serverUrl: String,
+    val instances: List<InstanceInfo>,
+    val activeInstanceId: Long?,
+    val wsStatus: WsStatus,
+    val theme: ThemeState,
+    val syncState: SyncState,
+    val syncConfig: SyncConfig,
+    // 回调
+    val onSync: (String, String) -> Unit,
+    val onSyncConfig: (SyncConfig) -> Unit,
+    val onSwitchInstance: (Long) -> Unit,
+    val onThemeStore: () -> Unit,
+    val onChangeServer: () -> Unit,
+    val onLogout: () -> Unit,
+)

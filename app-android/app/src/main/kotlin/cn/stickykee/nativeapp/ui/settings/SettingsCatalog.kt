@@ -1,0 +1,164 @@
+package cn.stickykee.nativeapp.ui.settings
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+
+/**
+ * 设置项路由 id：主页每行的唯一标识，二级页据此分发。
+ * 用字符串而非多个 Detail 变体，避免路由爆炸；ShellScreen 只增加一个带 id 的 Detail。
+ */
+object SettingIds {
+    const val ACCOUNT = "account"
+    const val DEVICES = "devices"
+    const val KEYS = "keys"
+    const val SERVER = "server"
+    const val CONNECTION = "connection"
+    const val SYNC = "sync"
+    const val APPEARANCE = "appearance"
+    const val LAYOUT = "layout"
+    const val THEME_STORE = "theme_store"
+    const val AUTO_FINANCE = "auto_finance"
+    const val NOTIFY = "notify"
+    const val ABOUT = "about"
+}
+
+/**
+ * 彩色图标：语义色 + filled 图标。小米系统设置的图标色是固定品牌色（不跟随主题强调色），
+ * 这里用一组饱和中间调，深浅主题下配白色图标都清晰。
+ */
+data class SettingGlyph(val color: Color, val icon: ImageVector)
+
+/** 一级页的一条设置项入口 */
+data class SettingEntry(
+    val id: String,
+    val title: String,
+    val sub: String? = null,
+    val value: String? = null,
+    val glyph: SettingGlyph,
+    val keywords: String = "",
+)
+
+/** 一级页的一个分组卡片 */
+data class SettingGroup(val title: String, val entries: List<SettingEntry>)
+
+private val GlyphAccount = SettingGlyph(Color(0xFFE8915C), Icons.Filled.Person)
+private val GlyphDevices = SettingGlyph(Color(0xFF4B82E0), Icons.Filled.Devices)
+private val GlyphKeys = SettingGlyph(Color(0xFFC8A03E), Icons.Filled.VpnKey)
+private val GlyphServer = SettingGlyph(Color(0xFF9C82E8), Icons.Filled.Storage)
+private val GlyphConnection = SettingGlyph(Color(0xFF3FA37A), Icons.Filled.Wifi)
+private val GlyphSync = SettingGlyph(Color(0xFF2FA6AC), Icons.Filled.Sync)
+private val GlyphAppearance = SettingGlyph(Color(0xFFE0739C), Icons.Filled.Palette)
+private val GlyphLayout = SettingGlyph(Color(0xFF5B7FE8), Icons.Filled.GridView)
+private val GlyphThemeStore = SettingGlyph(Color(0xFFB56BC2), Icons.Filled.Storefront)
+private val GlyphAuto = SettingGlyph(Color(0xFFE07A50), Icons.Filled.ReceiptLong)
+private val GlyphNotify = SettingGlyph(Color(0xFFE05C5C), Icons.Filled.Notifications)
+private val GlyphAbout = SettingGlyph(Color(0xFF78899E), Icons.Filled.Info)
+
+/**
+ * 构建主页分组。右侧 value 由调用方传入实时状态（服务器地址/连接状态/同步状态等），
+ * 保证列表里的摘要与二级页详情一致。
+ */
+fun settingGroups(
+    accountValue: String,
+    devicesValue: String,
+    serverValue: String,
+    connectionValue: String,
+    syncValue: String,
+    appearanceValue: String,
+    layoutValue: String,
+    themeStoreValue: String,
+    autoValue: String,
+): List<SettingGroup> = listOf(
+    SettingGroup("账号与设备", listOf(
+        SettingEntry(
+            SettingIds.ACCOUNT, "账号", sub = "个人信息与权限",
+            value = accountValue, glyph = GlyphAccount, keywords = "用户名 管理员 权限 account",
+        ),
+        SettingEntry(
+            SettingIds.DEVICES, "我的设备", value = devicesValue,
+            glyph = GlyphDevices, keywords = "HA 实例 设备 devices",
+        ),
+    )),
+    SettingGroup("连接与同步", listOf(
+        SettingEntry(
+            SettingIds.SERVER, "服务器", value = serverValue,
+            glyph = GlyphServer, keywords = "地址 服务器 server",
+        ),
+        SettingEntry(
+            SettingIds.CONNECTION, "实时连接", value = connectionValue,
+            glyph = GlyphConnection, keywords = "WS websocket 连接 状态",
+        ),
+        SettingEntry(
+            SettingIds.SYNC, "布局同步", value = syncValue,
+            glyph = GlyphSync, keywords = "同步 上传 下载 云端 冲突",
+        ),
+    )),
+    SettingGroup("个性化", listOf(
+        SettingEntry(
+            SettingIds.APPEARANCE, "外观主题", value = appearanceValue,
+            glyph = GlyphAppearance, keywords = "浅色 深色 强调色 主题 模式",
+        ),
+        SettingEntry(
+            SettingIds.LAYOUT, "桌面排版", value = layoutValue,
+            glyph = GlyphLayout, keywords = "网格 4x6 5x9 排版 列 行",
+        ),
+        SettingEntry(
+            SettingIds.THEME_STORE, "主题商店", value = themeStoreValue,
+            glyph = GlyphThemeStore, keywords = "主题包 自定义 导入 商店",
+        ),
+    )),
+    SettingGroup("应用", listOf(
+        SettingEntry(
+            SettingIds.AUTO_FINANCE, "自动记账", value = autoValue,
+            glyph = GlyphAuto, keywords = "支付通知 微信 支付宝 记账",
+        ),
+        SettingEntry(
+            SettingIds.ABOUT, "关于", value = "0.0.1",
+            glyph = GlyphAbout, keywords = "版本 包名 关于",
+        ),
+    )),
+)
+
+/**
+ * 搜索过滤：命中标题 / 副标题 / 状态 / 关键词（大小写不敏感），空查询返回全部分组。
+ * 过滤后丢弃空分组，空结果由界面显示空态。
+ */
+fun filterGroups(groups: List<SettingGroup>, query: String): List<SettingGroup> {
+    val q = query.trim()
+    if (q.isEmpty()) return groups
+    return groups.mapNotNull { group ->
+        val hits = group.entries.filter { entry ->
+            listOfNotNull(entry.title, entry.sub, entry.value, entry.keywords)
+                .any { it.contains(q, ignoreCase = true) }
+        }
+        if (hits.isEmpty()) null else group.copy(entries = hits)
+    }
+}
+
+/** 二级页标题：与主页行标题一致 */
+fun sectionTitle(id: String): String = when (id) {
+    SettingIds.ACCOUNT -> "账号"
+    SettingIds.DEVICES -> "我的设备"
+    SettingIds.SERVER -> "服务器"
+    SettingIds.CONNECTION -> "实时连接"
+    SettingIds.SYNC -> "布局同步"
+    SettingIds.APPEARANCE -> "外观主题"
+    SettingIds.LAYOUT -> "桌面排版"
+    SettingIds.THEME_STORE -> "主题商店"
+    SettingIds.AUTO_FINANCE -> "自动记账"
+    SettingIds.ABOUT -> "关于"
+    else -> "设置"
+}

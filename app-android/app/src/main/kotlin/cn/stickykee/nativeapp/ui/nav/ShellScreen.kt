@@ -80,6 +80,9 @@ import cn.stickykee.nativeapp.ui.im.ConversationsScreen
 import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
 import cn.stickykee.nativeapp.ui.map.MapScreen
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
+import cn.stickykee.nativeapp.ui.settings.SettingsContext
+import cn.stickykee.nativeapp.ui.settings.SettingsSectionScreen
+import cn.stickykee.nativeapp.ui.settings.SettingIds
 import cn.stickykee.nativeapp.ui.settings.ThemeStoreScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
@@ -328,6 +331,30 @@ fun ShellScreen(
         if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
     }
 
+    // 主页与各设置二级页共享的状态 + 回调，避免参数爆炸；局部函数捕获 ShellScreen 依赖。
+    fun buildSettingsCtx(onThemeStore: () -> Unit) = SettingsContext(
+        session = session,
+        serverUrl = baseUrl,
+        instances = instances,
+        activeInstanceId = instanceId,
+        wsStatus = wsStatus,
+        theme = theme,
+        syncState = syncState,
+        syncConfig = syncConfig,
+        onSync = { s, direction -> bus.publish(SyncRequested(s, direction)) },
+        onSyncConfig = { c -> sync.setConfig(c) },
+        onSwitchInstance = { id ->
+            scope.launch {
+                runCatching { instanceApi.switch(id) }
+                    .onSuccess { instanceId = id; stack.clear() }
+                    .onFailure { snackbar.showSnackbar("切换失败：${it.message}") }
+            }
+        },
+        onThemeStore = onThemeStore,
+        onChangeServer = onChangeServer,
+        onLogout = onLogout,
+    )
+
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
     // 首次进入时加载布局（主页与编辑器共用同一份状态，避免重复请求）
@@ -409,26 +436,12 @@ fun ShellScreen(
                 onBack = ::pop,
             )
             Detail.Settings -> SettingsScreen(
-                session = session,
-                serverUrl = baseUrl,
-                instances = instances,
-                activeInstanceId = instanceId,
-                wsStatus = wsStatus,
-                theme = theme,
-                syncState = syncState,
-                syncConfig = syncConfig,
-                onSync = { scope, direction -> bus.publish(SyncRequested(scope, direction)) },
-                onSyncConfig = { c -> sync.setConfig(c) },
-                onSwitchInstance = { id ->
-                    scope.launch {
-                        runCatching { instanceApi.switch(id) }
-                            .onSuccess { instanceId = id; stack.clear() }
-                            .onFailure { snackbar.showSnackbar("切换失败：${it.message}") }
-                    }
-                },
-                onThemeStore = { push(Detail.ThemeStore) },
-                onChangeServer = onChangeServer,
-                onLogout = onLogout,
+                ctx = buildSettingsCtx(onThemeStore = { push(Detail.ThemeStore) }),
+                onOpenSection = { id -> push(Detail.SettingsSection(id)) },
+            )
+            is Detail.SettingsSection -> SettingsSectionScreen(
+                id = detail.id,
+                ctx = buildSettingsCtx(onThemeStore = { push(Detail.ThemeStore) }),
                 onBack = ::pop,
             )
             Detail.ThemeStore -> ThemeStoreScreen(

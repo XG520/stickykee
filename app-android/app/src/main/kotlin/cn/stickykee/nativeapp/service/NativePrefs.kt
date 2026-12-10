@@ -14,6 +14,8 @@ object NativePrefs {
     private const val KEY_ENABLED = "finance_auto_enabled"
     private const val KEY_BASE_URL = "finance_auto_base_url"
     private const val KEY_TOKEN = "finance_auto_token"
+    private const val KEY_IM_DND = "hc_im_dnd"
+    private const val KEY_CALL_RINGTONE = "call_ringtone_uri"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -48,5 +50,24 @@ object NativePrefs {
             .putString(KEY_BASE_URL, "")
             .putString(KEY_TOKEN, "")
             .apply()
+    }
+
+    // ---------- 消息免打扰（本机开关，对齐 Web 端 hc_im_dnd） ----------
+
+    /** 开启后新消息通知走静默渠道（不响不震，仍显示）。 */
+    fun isImDnd(context: Context): Boolean = prefs(context).getBoolean(KEY_IM_DND, false)
+
+    fun setImDnd(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_IM_DND, enabled).apply()
+    }
+
+    // ---------- 通话铃声（对齐 Web 端铃声选择，存本机 URI） ----------
+
+    /** 自定义来电铃声 content:// URI；空串 = 系统默认铃声。 */
+    fun callRingtoneUri(context: Context): String =
+        prefs(context).getString(KEY_CALL_RINGTONE, "").orEmpty()
+
+    fun setCallRingtoneUri(context: Context, uri: String) {
+        prefs(context).edit().putString(KEY_CALL_RINGTONE, uri).apply()
     }
 }

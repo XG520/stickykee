@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -231,17 +230,25 @@ fun LauncherScreen(
     // 视觉效果不变。这是本次卡顿优化的核心：动画路径上没有任何 layout。
     val editAnim = remember { Animatable(0f) }
     LaunchedEffect(editing) {
-        editAnim.animateTo(if (editing) 1f else 0f, tween(m.popMs, easing = popEasing()))
+        editAnim.animateTo(
+            targetValue = if (editing) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (editing) m.editEnterMs else m.editExitMs,
+                easing = if (editing) editEnterEasing() else editExitEasing(),
+            ),
+        )
     }
     val editT = editAnim.value
-    val transitioning = editAnim.isRunning
+    // 用进度是否到位判断过渡态，而不是 isRunning：editing 翻转首帧 effect 尚未执行，
+    // isRunning 还是 false 会漏掉首帧补偿（图标先跳终点再弹回 = 闪烁）。editT 末帧精确
+    // 收敛到目标，所以这个判定首帧即生效、末帧即退出，与 effect 调度时序无关。
+    val transitioning = editTransitioning(editT, editing)
     val topPx = with(d) { m.editTopReserve.toPx() }
     val stripPx = with(d) { m.editStripReserve.toPx() }
-    val editScale by animateFloatAsState(
-        targetValue = if (editing) 0.90f else 1f,
-        animationSpec = tween(m.popMs, easing = popEasing()),
-        label = "launcherEditScale",
-    )
+    // 编辑态不再整体缩放桌面：原先的 scale(0.9) + 顶部锚点把 dock 一带上移 0.1×屏高，
+    // 而页预览条画在根层贴屏幕底、不参与缩放，两个坐标系错位 → dock 与预览条之间出现
+    // 随屏高增大的大片空白。改为纯 padding 让位（top/bottom 各留一条），dock 与预览条
+    // 回到同一未缩放坐标系，间距恒定。过渡位移仍由 GPU translationY 插值承担。
 
     fun resetPending() {
         pendingIndex = -1
@@ -509,21 +516,13 @@ fun LauncherScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                // 编辑态为悬浮操作区预留空间（过渡瞬间固化一次，不再逐帧重排），桌面同时轻微缩放。
+                // 编辑态为悬浮操作区预留空间（过渡瞬间固化一次，不再逐帧重排）。
+                // 不再对整层做 scale + 顶部锚点缩放——那会把 dock 一带上移 0.1×屏高，
+                // 而页预览条在根层贴底、不参与缩放，二者坐标系错位产生大片空白。
                 // 过渡期间的位置变化全部走 GPU：页内容由 pageBox 的 translationY 插值，dock 行由
                 // DockBar 自己的 translationY 插值（见 AnimatedSlot / editSlotDelta）。
                 .padding(top = if (editing) m.editTopReserve else 0.dp,
                     bottom = if (editing) m.editStripReserve else 0.dp)
-                .graphicsLayer {
-                    scaleX = editScale
-                    scaleY = editScale
-                    transformOrigin = TransformOrigin(0.5f, 0f)
-                }
-                // onGloballyPositioned 报的是 graphicsLayer 之后的位置（屏幕上看到的位置），
-                // 手势层用 editScale 把手指位置换算回容器局部 px
-                .onGloballyPositioned { _ ->
-                    reg.editScale = editScale
-                }
                 .then(if (drawerKey != null) Modifier.blur(blurRadius) else Modifier),
         ) {
             // 首次布局加载完成前显示整屏加载圈，避免「0 桌面项目 + 仪表盘是空的」闪现
@@ -632,10 +631,11 @@ fun LauncherScreen(
                                 reg.dockBandUp = with(d) { m.dockBandUp.toPx() }
                             }
 
-                            // 过渡插值（GPU）：cellHpx 是固化后的目标布局；视觉位置按进度在「切换前布局」
-                            // 与它之间线性插值，与原来的逐帧布局动画逐帧等价
-                            val cellHStart = if (transitioning) cellHpx + (topPx + stripPx) / rows * (if (editing) 1f else -1f) else cellHpx
-                            val cellHVisual = if (transitioning) lerpF(cellHStart, cellHpx, editT) else cellHpx
+                            // 过渡插值（GPU，不触发 layout）：以 editT 作唯一形态因子（0=非编辑，
+                            // 1=编辑，与进出方向无关），统一公式对进入/退出两端都精确收敛到 static
+                            // 格高（delta=0）；首帧即按旧形态补偿，无 isRunning 的时序空窗。
+                            val reserveStep = (topPx + stripPx) / rows
+                            val cellHVisual = if (transitioning) editVisualCellH(cellHpx, reserveStep, editT, editing) else cellHpx
 
                             // 本页是否已占满一屏（占用格数 ≥ 本页容量）：满则新增图标自动开新页
                             val capacity = m.PAGE_CAPACITY
@@ -684,7 +684,7 @@ fun LauncherScreen(
                                     .padding(m.edge)
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        translationY = if (transitioning) (if (editing) -topPx * (1f - editT) else topPx * editT) else 0f
+                                        translationY = if (transitioning) editContentDY(topPx, editT, editing) else 0f
                                     }
                                     .onGloballyPositioned { coords ->
                                         if (isCurrent) reg.gridOrigin = coords.positionInRoot()
@@ -761,7 +761,7 @@ fun LauncherScreen(
             val dockNow = launcher.dockItems
             val dockOrder = if (drag.key != null) liveDockOrder(dockNow, drag.key, drag.liveIndex, drag.item) else dockNow
             DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing,
-                if (transitioning) (if (editing) stripPx * (1f - editT) else -stripPx * editT) else 0f,
+                if (transitioning) editDockDY(stripPx, editT, editing) else 0f,
                 transitioning, drag.key, group)
         }
 

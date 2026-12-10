@@ -45,7 +45,7 @@ Shell 内：
 
 - **底部导航已移除**：`Scaffold` 无 `bottomBar` 参数，`GlassBottomBar.kt` / `Tab` 枚举为未再引用的残留文件（保留待清理，勿再接入）。
 - **详情页栈**：功能图标通过 `onOpenApp` → `push(Detail.X)`；返回键/顶栏 `pop()` 逐级退栈回桌面。
-- **Detail 全集**（`ui/nav/Dest.kt`）：`Map` / `Devices` / `Conversations` / `Life` / `Settings` / `ThemeStore` / `Floorplan` / `AutomationEditor` / `CardEditor(pageId,cardId)` / `Chat(user)`，以及财务 `FinanceHome` / `Transactions` / `AddTransaction` / `FinanceReports` / `FinanceBudget` / `FinanceAccounts` / `FinanceCategories` / `FinanceRecurring` / `FinanceAuto`，库存 `Stock` / `Shopping`。
+- **Detail 全集**（`ui/nav/Dest.kt`）：`Map` / `Devices` / `Conversations` / `Life` / `Settings` / `SettingsSection(id)` / `ThemeStore` / `Floorplan` / `AutomationEditor` / `CardEditor(pageId,cardId)` / `Chat(user)`，以及财务 `FinanceHome` / `Transactions` / `AddTransaction` / `FinanceReports` / `FinanceBudget` / `FinanceAccounts` / `FinanceCategories` / `FinanceRecurring` / `FinanceAuto`，库存 `Stock` / `Shopping`。
 - 功能入口映射：`map`→`Detail.Map`、`floorplan`→`Floorplan`、`devices`→`Devices`、`messages`→`Conversations`、`life`→`Life`、`settings`→`Settings`。
 - `WebView` 承载：`Detail.Floorplan` → `/apk/floorplan`，`Detail.AutomationEditor` → 现有自动化编辑页。
 
@@ -115,7 +115,7 @@ data class LauncherLayout(
 | 删除 | 圆形热区严格判定（按下与释放均在圆内），编辑态 × 徽标 |
 | 添加 | 长按空白格记录 `pendingSlot`（不自动弹抽屉），编辑态顶部胶囊右侧「＋」入口；半屏 `GlassSheet` 三分类 Tab |
 | 分页 | `HorizontalPager` + 页指示点（`pageDot=5dp`）；满页自动翻页（`PAGE_CAPACITY` 判定） |
-| 编辑进出动画 | 过渡走 GPU：`Animatable` + `graphicsLayer.translationY` 插值，padding 只在切换瞬间固化一次，动画路径上无 layout（见 `LauncherScreen.kt`）；`popMs` 走 `Motion.ms(220)` |
+| 编辑进出动画 | 过渡走 GPU：`Animatable` + `graphicsLayer.translationY` 插值，padding 只在切换瞬间固化一次，动画路径上无 layout（见 `LauncherScreen.kt`）。以 `editT∈[0,1]` 作唯一形态因子（0=非编辑、1=编辑，与方向无关），统一公式 `editVisualCellH`/`editContentDY`/`editDockDY` 保证首帧即补偿、末帧精确归零；过渡态用进度对齐判定（`editTransitioning`）而非 `isRunning`，消除翻转首帧的闪烁。进入 260ms/`emphasized`、退出 200ms/`decelerate`，均经 `Motion.ms` 主题缩放（见 `LauncherMetrics.editEnterMs/editExitMs`、`LauncherDock.edit*Easing()`） |
 
 ### 3.7 布局持久化与热刷新（已实现）
 
@@ -136,6 +136,16 @@ data class LauncherLayout(
 | `LauncherMetrics` | 桌面规格 + 排版预设 |
 | `LauncherData` / `LauncherPresets` | 域映射 / 排布 / 默认排布 / 预设小组件 |
 | `LauncherActions` / `LauncherApps` | 功能入口动作与图标注册表（`APP_ENTRIES`） |
+
+---
+
+## 3.9 设置页（小米 HyperOS 风格，已实现）
+
+- **主页**（`ui/settings/SettingsScreen.kt`）：顶部大标题「设置」+ 搜索框，主体为分组卡片列表，点击行进入二级详情页（分级钻取）。搜索框按标题/副标题/状态值/关键词实时过滤（`filterGroups`，大小写不敏感），无结果显示空态。
+- **分组**（`SettingsCatalog.kt`）：账号与设备（账号/我的设备）、连接与同步（服务器/实时连接/布局同步）、个性化（外观主题/桌面排版/主题商店）、应用（自动记账/关于），共 10 项。每行右侧状态摘要与二级页详情同源。
+- **行组件**（`ui/components/SettingEntryRow.kt`）：左侧彩色圆角方块图标（固定语义色 + filled 图标，深浅主题配白图标）+ 标题 + 副标题 + 状态值 + chevron；沿用 MD3 状态层口径（按压 10% / 悬停 8%，emphasized 曲线，无 ripple/scale）、行高 54/68dp、分割线左 inset 16dp。
+- **二级页**（`SettingsSections.kt`，路由 `Detail.SettingsSection(id)`）：账号、我的设备（HA 实例切换）、服务器、实时连接、布局同步（状态/按类型上传下载/冲突策略/超时/离线写入/热刷新）、外观主题（深浅模式/强调色/主题商店入口）、桌面排版（网格预设）、自动记账（开关/通知使用权）、关于（版本/包名/退出登录）。主题商店仍走既有 `Detail.ThemeStore` 独立页。
+- **状态传递**（`SettingsState.kt`）：`SettingsContext` 汇总 session/服务器/实例/WS/主题/同步状态与回调，主页与各二级页共享，避免参数爆炸；由 `ShellScreen` 的局部函数 `buildSettingsCtx` 构建。
 
 ---
 
@@ -178,7 +188,7 @@ app（运行时视图 + UI）
 
 ### 4.4 主题商店（已实现）
 
-`ThemeStoreScreen.kt`：分类 / 热门 / 检索 / 预览 / 一键应用 + **自定义主题**（配色 + 字体/图标/动效三维，保存后可一键应用）+ **主题包导入**（`.theme.json` 与含 `theme.json` 的压缩包，解析→入库→版本管理，可应用/删除）。入口在 `SettingsScreen`「外观主题」分组（`HyperActionRow` 显示当前主题 id）；应用后发布 `EventBus.ThemeApplied` 跨屏通知。
+`ThemeStoreScreen.kt`：分类 / 热门 / 检索 / 预览 / 一键应用 + **自定义主题**（配色 + 字体/图标/动效三维，保存后可一键应用）+ **主题包导入**（`.theme.json` 与含 `theme.json` 的压缩包，解析→入库→版本管理，可应用/删除）。入口在设置主页「个性化 → 外观主题」二级页内（`HyperActionRow` 显示当前主题 id）；应用后发布 `EventBus.ThemeApplied` 跨屏通知。
 
 **主题包格式**（`ThemePackageParser.PACKAGE_ENTRY`）：文件名 `theme.json`，也接受内含 `theme.json` 的 `.zip`：
 
@@ -203,7 +213,7 @@ app（运行时视图 + UI）
 2. **字号**：只用 `t.fontXL…fontXS`（含主题字族与缩放），禁止硬编 `fontSize`、`FontWeight`、`FontFamily`；数字/金额用 `moneyFont`。结构口径字号允许保留，但须带 `fontFamily = DesignTokens.fontFamily`。
 3. **形状**：桌面图标走 `ThemeRuntime.view.icon.shape`（`LauncherMetrics.iconShape`），卡片/chip 圆角走 `DesignTokens.radius*`，禁止硬编 `RoundedCornerShape(12.dp)`。
 4. **动效时长**：走 `Motion.*`（自定义基准用 `Motion.ms(220)`）并叠加 reduced-motion（`tween(motionMs(...))`），禁止硬编 `tween(180)`。
-5. **缓动**：走 `Motion.easing`，需要专属曲线时只在主题未指定时兜底，不得硬编 `CubicBezierEasing`（已用 `popEasing()` / `snapBackEasing()` 收敛）。
+5. **缓动**：走 `Motion.easing`，需要专属曲线时只在主题未指定时兜底，不得硬编 `CubicBezierEasing`（已用 `popEasing()` / `snapBackEasing()` / `editEnterEasing()` / `editExitEasing()` 收敛，后两者分别取 `Motion.emphasized` / `Motion.decelerate` token）。
 6. **结构度量**：间距/行高/控件尺寸/卡片圆角不按主题调整；`iconScale` 只作用于字形。
 7. **主题预览**：商店行预览须用 `resolveTheme(specConfig)` + `ThemeRuntime.palette(...)` 渲染主题自身。
 8. **不缓存主题值**：组件每次读取即订阅；`remember` 的 key 不含主题。
@@ -245,8 +255,8 @@ MD3 emphasized-decelerating `cubic-bezier(0.05, 0.7, 0.1, 1)`（`Motion.emphasiz
 ## 6. 测试与验证
 
 - `common`（`commonTest`）：主题系统（ARGB 解析、夹取、主题包解析、目录、版本判断、持久化往返、自定义主题导入）。
-- `app`（JUnit4）：`LauncherLayoutTest`（拖动落点跨行连续、块尺寸夹取、冲突让位）、`LauncherSelectionTest`（多选/整组）、`HyperStyleTest`（圆角档位、阴影层级、状态层、连续曲率、emphasized 曲线）、`ThemeRuntimeTest`（实时生效、moneyFont、reduced-motion、缓动、palette 覆盖）。
-- 合计 **59 项** `@Test`。运行：
+- `app`（JUnit4）：`LauncherLayoutTest`（拖动落点跨行连续、块尺寸夹取、冲突让位、编辑过渡逐帧等价）、`LauncherEditReserveTest`（各预设 dock↔预览条间距恒 8dp）、`LauncherEditTransitionTest`（进出过渡首帧补偿/末帧归零、退出方向、时长配对）、`LauncherSelectionTest`（多选/整组）、`SettingsCatalogTest`（设置搜索过滤、分组结构、id 唯一性）、`HyperStyleTest`（圆角档位、阴影层级、状态层、连续曲率、emphasized 曲线）、`ThemeRuntimeTest`（实时生效、moneyFont、reduced-motion、缓动、palette 覆盖）。
+- 合计 **71 项** `@Test`（common 14 + app 57）。运行：
 
 ```
 .\gradlew :common:testDebugUnitTest :app:testDebugUnitTest --offline

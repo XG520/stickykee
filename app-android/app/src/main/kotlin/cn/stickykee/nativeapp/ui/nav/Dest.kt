@@ -24,6 +24,8 @@ sealed interface Detail {
     data object Conversations : Detail
     data object Life : Detail
     data object Settings : Detail
+    /** 设置二级页：按 id 分发到账号/设备/服务器/同步/外观/排版/关于等详情页 */
+    data class SettingsSection(val id: String) : Detail
     /** 主题商店：分类 / 热门 / 检索 / 预览 / 一键应用 / 自定义主题 / 主题包导入 */
     data object ThemeStore : Detail
     data object Transactions : Detail

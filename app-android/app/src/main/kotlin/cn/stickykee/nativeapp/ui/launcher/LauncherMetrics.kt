@@ -60,6 +60,12 @@ object LauncherMetrics {
     val pressMs: Int get() = Motion.pressIn
     val popMs: Int get() = ThemeRuntime.view.motion.ms(220)
     val dismissMs: Int get() = ThemeRuntime.view.motion.ms(180)
+    /**
+     * 编辑态进出时长（配对但不等长，符合操作直觉）：进入 260ms 用 emphasized 展开、看清布局让位；
+     * 退出 200ms 用 decelerate 快速落位。二者都经主题缩放，reduced-motion 下归零。
+     */
+    val editEnterMs: Int get() = Motion.ms(260)
+    val editExitMs: Int get() = Motion.ms(200)
     /** 回弹时长（落点被拒绝时图标回到原位）：200–300ms 区间内取 240ms（主题缩放后同量级） */
     val snapBackMs: Int get() = Motion.segment
     /** 整组堆叠的重叠步进（块保持原始尺寸，靠步进重叠成一个整体） */
@@ -70,7 +76,13 @@ object LauncherMetrics {
 
     // 编辑态上下留白：上胶囊（完成 + 删除）、下部空间给页预览条（拖拽落点）
     val editTopReserve: Dp = 56.dp
-    val editStripReserve: Dp = 100.dp
+    /**
+     * 编辑态底部预留 = 页预览条实际高度 + 一个 space1 间距。
+     * 预览条高度 = ROWS_PER_PAGE × thumbCell + 24dp（卡内 padding 3dp×2 + 边框 ≈2dp + 上下 space1 16dp）。
+     * 按预设行数动态计算：固定值会在多行数预设（4×7 / 5×9）下与预览条高度不符，
+     * 让 dock 与预览条之间出现空白或重叠。
+     */
+    val editStripReserve: Dp get() = thumbCell * ROWS_PER_PAGE + 32.dp
 
     /** 页预览格：按当前预设的列数/行数等比缩小，所以预览图与真实排布同构 */
     val thumbCell: Dp = 11.dp

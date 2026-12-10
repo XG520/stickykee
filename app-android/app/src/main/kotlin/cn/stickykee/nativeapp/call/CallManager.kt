@@ -14,6 +14,7 @@ import cn.stickykee.nativeapp.common.api.CallApi
 import cn.stickykee.nativeapp.common.realtime.CallState
 import cn.stickykee.nativeapp.common.realtime.CallStateHolder
 import cn.stickykee.nativeapp.common.realtime.WsClient
+import cn.stickykee.nativeapp.service.NativePrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -319,7 +320,10 @@ object CallManager {
     private fun startRingtone() {
         val ctx = appContext ?: return
         runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            // 自定义铃声优先（设置 → 通知与提醒），未设置回退系统默认
+            val custom = NativePrefs.callRingtoneUri(ctx)
+            val uri = if (custom.isNotBlank()) android.net.Uri.parse(custom)
+            else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ringtone = RingtoneManager.getRingtone(ctx, uri).apply {
                 streamType = AudioManager.STREAM_RING
                 isLooping = true

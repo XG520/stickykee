@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.launcher
 
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -71,10 +72,10 @@ class SlotRegistry {
      * 用格左上角当回弹目标会在松手瞬间跳一下。
      */
     var labelH = 0f
-    // 编辑态整层内容被 editScale 缩放。onGloballyPositioned 报的 positionInRoot 已经含
-    // graphicsLayer 变换（也就是屏幕上看到的位置），而槽位的 x/y 是未缩放的布局 px。
-    // 所以命中判定要把指针按 editScale 换算回容器局部 px；两者混用会让命中区比看到的位置
-    // 偏下（离基准点越远偏得越多），dock 行离得最远 —— 点红 × 无响应、拖拽落点跟着错位。
+    // 编辑态坐标系缩放系数：>1 时 onGloballyPositioned 报的 positionInRoot 含 graphicsLayer
+    // 变换（屏幕上看到的位置），而槽位 x/y 是未缩放的布局 px，命中判定需按此系数换算回局部 px。
+    // 当前编辑态已取消整层 scale（改为纯 padding 让位，dock 与页预览条不再坐标系错位），
+    // 故该值恒为 1、换算走恒等分支；保留字段与换算以兼容未来重新引入缩放的场景。
     var editScale = 1f
 
     /** 根坐标（手指按在屏幕上的位置）→ 容器局部 px（与槽位 x/y 同一坐标系） */
@@ -609,8 +610,52 @@ private fun firstFree(used: Array<BooleanArray>, item: LauncherItem, columns: In
 /** 回弹曲线跟随主题缓动 —— 回弹只要减速收尾，不弹过头 */
 internal fun snapBackEasing() = Motion.easing
 
+/**
+ * 编辑态进入曲线：MD3 emphasized-decelerating（快起稳收）。
+ * 状态层切换 / 转场用它，起步干脆、收尾稳，比 STANDARD 的慢起步更贴合桌面整理手感。
+ */
+internal fun editEnterEasing(): Easing = Motion.emphasized
+
+/**
+ * 编辑态退出曲线：MD3 decelerate（稳起稳收、更快落位）。
+ * 退出要利落，不用 emphasized 的强起步，避免「完成」后仍有拖尾感。
+ */
+internal fun editExitEasing(): Easing = Motion.decelerate
+
 /** 线性插值：过渡期间位置按缓动进度插值，与逐帧布局动画逐帧等价 */
 internal fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+/**
+ * 编辑态过渡是否进行中 —— 以「进度是否到达目标」判定，不能用 Animatable.isRunning：
+ * editing 翻转的那一帧 animateTo 还没启动（isRunning 仍为 false），若据此关闭补偿，
+ * padding 已瞬间切换而视觉没跟上 → 图标先跳到终点、下一帧又弹回起点 = 闪烁。
+ * editT 首帧仍是旧值、末帧精确等于目标（Animatable 保证），因此这个判定首帧即进入过渡、
+ * 末帧即退出过渡，与 effect 调度时序无关。
+ */
+internal fun editTransitioning(editT: Float, editing: Boolean): Boolean =
+    editT != (if (editing) 1f else 0f)
+
+/**
+ * 编辑态视觉格高（GPU 插值，不触发 layout）：静态格高 [cellHpx] 是 editing 终态的固化值
+ * （padding 在翻转瞬间切换一次），[reserveStep] 是上下留白摊到每行的高度差。
+ * 以 editT∈[0,1] 作唯一形态因子（0=非编辑形态，1=编辑形态，与进出方向无关）：
+ * - 进入（editing=true）：cellHEdit=cellHpx，editT=0 时回退到更大的非编辑格高，=1 收敛到静态值；
+ * - 退出（editing=false）：cellHpx 已是非编辑格高，cellHEdit=cellHpx-reserveStep，
+ *   editT=1 时呈现更小的编辑格高，=0 收敛到静态值。
+ * 两端都精确等于 cellHpx（delta=0），无需额外门控，首帧即正确补偿。
+ */
+internal fun editVisualCellH(cellHpx: Float, reserveStep: Float, editT: Float, editing: Boolean): Float {
+    val cellHEdit = if (editing) cellHpx else cellHpx - reserveStep
+    return cellHEdit + reserveStep * (1f - editT)
+}
+
+/** 页面内容纵向补偿：抵消顶部 padding 的瞬间切换。进入 -topPx×(1-editT)，退出 +topPx×editT，两端归零 */
+internal fun editContentDY(topPx: Float, editT: Float, editing: Boolean): Float =
+    if (editing) -topPx * (1f - editT) else topPx * editT
+
+/** dock 行纵向补偿：抵消底部留白的瞬间切换。进入 +stripPx×(1-editT)，退出 -stripPx×editT，两端归零 */
+internal fun editDockDY(stripPx: Float, editT: Float, editing: Boolean): Float =
+    if (editing) stripPx * (1f - editT) else -stripPx * editT
 
 /**
  * 编辑模式过渡的槽位位移（GPU 平移）：格高不能逐帧变化（那是 layout），所以按块中心表达 ——

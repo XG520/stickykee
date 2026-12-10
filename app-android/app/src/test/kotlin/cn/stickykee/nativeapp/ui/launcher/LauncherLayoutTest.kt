@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.launcher
 
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.itemKey
 import org.junit.Assert.assertEquals
@@ -613,5 +614,132 @@ class LauncherLayoutTest {
         val oldMultiCenter = 2 * (lerpF(cellHStart, cellHStatic, 0.4f) + gapV) + 2 * lerpF(cellHStart, cellHStatic, 0.4f) / 2f
         val drawnMultiCenter = 2 * (cellHStatic + gapV) + 2 * cellHStatic / 2f
         assertEquals(oldMultiCenter, drawnMultiCenter + multi, 0.01f)
+    }
+}
+
+/**
+ * 编辑态 dock 与页预览条的间距回归。
+ * 空白 bug 的根因是：整层 scale + 顶部锚点把 dock 上移 0.1×屏高，而预览条在根层贴底不缩放，
+ * 二者坐标系错位；叠加固定 100dp 预留与预览条真实高度不符。
+ * 现在预留必须 = 预览条高度 + 一个 8dp 间距，且对每种排版预设都成立（间距恒定、与屏高无关）。
+ */
+class LauncherEditReserveTest {
+    private val original = LauncherMetrics.preset.key
+
+    @org.junit.After
+    fun restore() = LauncherMetrics.applyPreset(original)
+
+    @Test
+    fun reserve_tracksPreviewHeightAcrossPresets() {
+        // 预览条实占高度：行数 × thumbCell + 24dp（卡内 padding 3dp×2 + 边框 ≈2dp + 上下 space1 16dp）
+        for (preset in GridPreset.PRESETS) {
+            LauncherMetrics.applyPreset(preset.key)
+            val previewHeight = LauncherMetrics.thumbCell * preset.rows + 24.dp
+            val gap = LauncherMetrics.editStripReserve - previewHeight
+            assertEquals(
+                "预设 ${preset.key} 的 dock↔预览条间距应为 8dp",
+                8.dp,
+                gap,
+            )
+        }
+    }
+
+    @Test
+    fun reserve_isLargerForDenserPresets() {
+        LauncherMetrics.applyPreset("4x6")
+        val r46 = LauncherMetrics.editStripReserve
+        LauncherMetrics.applyPreset("5x9")
+        val r59 = LauncherMetrics.editStripReserve
+        assertTrue("5x9 行更多，预留应更大", r59 > r46)
+    }
+}
+
+/**
+ * 编辑模式进出过渡的回归：以 editT∈[0,1] 作唯一形态因子（0=非编辑，1=编辑，与方向无关）。
+ * 修复的三个根因各有一条断言：
+ * 1) 过渡态判定用进度对齐而非 isRunning —— editing 翻转首帧 effect 未启动也必须处于过渡态；
+ * 2) 退出方向 —— 旧公式在退出时方向反了（首帧给了非编辑格高），末帧再跳回，观感生硬；
+ * 3) 进入 / 退出时长配对且都走主题缩放。两端收敛 + 首帧补偿方向由下列用例共同锁定。
+ */
+class LauncherEditTransitionTest {
+
+    private val cellHStatic = 300f      // 当前 editing 终态的静态格高
+    private val topPx = 150f
+    private val stripPx = 300f
+    private val reserveStep = (topPx + stripPx) / 6f
+
+    /** 过渡判定：首帧 editT 仍是旧值 → 过渡态；末帧 editT 精确等于目标 → 非过渡态 */
+    @Test
+    fun transitioning_isKeyedToProgressNotIsRunning() {
+        // 进入：editing 刚翻 true，editT 还在 0（effect 尚未启动）→ 必须立即处于过渡态
+        assertTrue(editTransitioning(editT = 0f, editing = true))
+        assertTrue(editTransitioning(editT = 0.4f, editing = true))
+        assertTrue(!editTransitioning(editT = 1f, editing = true)) // 末帧收敛
+
+        // 退出：editing 刚翻 false，editT 还在 1 → 必须立即处于过渡态
+        assertTrue(editTransitioning(editT = 1f, editing = false))
+        assertTrue(editTransitioning(editT = 0.6f, editing = false))
+        assertTrue(!editTransitioning(editT = 0f, editing = false)) // 末帧收敛
+
+        // 稳态（初始非编辑）：不过渡
+        assertTrue(!editTransitioning(editT = 0f, editing = false))
+    }
+
+    /** 进入：editT=0 时视觉格高 = 静态格高 + 每步留白（回到更大的非编辑形态）；editT=1 收敛到静态值 */
+    @Test
+    fun visualCellH_enterCompensatesAtFirstFrameAndConvergesAtEnd() {
+        val first = editVisualCellH(cellHStatic, reserveStep, editT = 0f, editing = true)
+        val end = editVisualCellH(cellHStatic, reserveStep, editT = 1f, editing = true)
+        assertEquals(cellHStatic + reserveStep, first, 0.01f)
+        assertEquals(cellHStatic, end, 0.01f)
+        // 单调收敛：进度越大越接近静态格高，无反向抖动
+        var prev = first
+        for (t in listOf(0.2f, 0.4f, 0.6f, 0.8f, 1f)) {
+            val h = editVisualCellH(cellHStatic, reserveStep, t, editing = true)
+            assertTrue("进入格高应单调收敛", h <= prev + 0.01f)
+            prev = h
+        }
+    }
+
+    /**
+     * 退出方向修正：editT=1（刚退出、仍编辑形态）时视觉格高必须更小 = 静态格高 - 每步留白；
+     * editT=0（退出完成、非编辑形态）收敛到静态值。旧公式这里方向相反，末帧会跳一下。
+     */
+    @Test
+    fun visualCellH_exitStartsFromCompactFormAndConverges() {
+        val first = editVisualCellH(cellHStatic, reserveStep, editT = 1f, editing = false)
+        val end = editVisualCellH(cellHStatic, reserveStep, editT = 0f, editing = false)
+        assertEquals(cellHStatic - reserveStep, first, 0.01f)
+        assertEquals(cellHStatic, end, 0.01f)
+        // 单调收敛：退出进度从 1→0，格高逐步变大回到静态值
+        var prev = first
+        for (t in listOf(0.8f, 0.6f, 0.4f, 0.2f, 0f)) {
+            val h = editVisualCellH(cellHStatic, reserveStep, t, editing = false)
+            assertTrue("退出格高应单调收敛", h >= prev - 0.01f)
+            prev = h
+        }
+    }
+
+    /** 页面与 dock 的纵向补偿：两端归零（无残留跳变），首帧方向相反（一个上移让位、一个下移让位） */
+    @Test
+    fun contentAndDockCompensation_vanishAtBothEnds() {
+        // 页面：进入首帧负（内容上移让出顶部操作区），退出首帧正，末帧都归零
+        assertEquals(-topPx, editContentDY(topPx, 0f, true), 0.01f)
+        assertEquals(0f, editContentDY(topPx, 1f, true), 0.01f)
+        assertEquals(topPx, editContentDY(topPx, 1f, false), 0.01f)
+        assertEquals(0f, editContentDY(topPx, 0f, false), 0.01f)
+        // dock：进入首帧正（下移让出底部预览条），退出首帧负，末帧都归零
+        assertEquals(stripPx, editDockDY(stripPx, 0f, true), 0.01f)
+        assertEquals(0f, editDockDY(stripPx, 1f, true), 0.01f)
+        assertEquals(-stripPx, editDockDY(stripPx, 1f, false), 0.01f)
+        assertEquals(0f, editDockDY(stripPx, 0f, false), 0.01f)
+    }
+
+    /** 进入 / 退出时长配对：都经主题缩放、都在直觉区间，且退出比进入更短（落位利落） */
+    @Test
+    fun enterAndExitDurations_arePairedAndScaled() {
+        assertTrue("进入应在 200~320ms", LauncherMetrics.editEnterMs in 200..320)
+        assertTrue("退出应在 140~260ms", LauncherMetrics.editExitMs in 140..260)
+        assertTrue("退出应比进入短", LauncherMetrics.editExitMs < LauncherMetrics.editEnterMs)
     }
 }
