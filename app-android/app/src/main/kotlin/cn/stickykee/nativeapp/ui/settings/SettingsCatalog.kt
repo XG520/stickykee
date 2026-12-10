@@ -74,6 +74,7 @@ private val GlyphAbout = SettingGlyph(Color(0xFF78899E), Icons.Filled.Info)
 fun settingGroups(
     accountValue: String,
     devicesValue: String,
+    keysValue: String,
     serverValue: String,
     connectionValue: String,
     syncValue: String,
@@ -81,15 +82,20 @@ fun settingGroups(
     layoutValue: String,
     themeStoreValue: String,
     autoValue: String,
+    notifyValue: String,
 ): List<SettingGroup> = listOf(
     SettingGroup("账号与设备", listOf(
         SettingEntry(
             SettingIds.ACCOUNT, "账号", sub = "个人信息与权限",
-            value = accountValue, glyph = GlyphAccount, keywords = "用户名 管理员 权限 account",
+            value = accountValue, glyph = GlyphAccount, keywords = "用户名 管理员 权限 密码 account",
         ),
         SettingEntry(
             SettingIds.DEVICES, "我的设备", value = devicesValue,
-            glyph = GlyphDevices, keywords = "HA 实例 设备 devices",
+            glyph = GlyphDevices, keywords = "HA 实例 设备 别名 devices",
+        ),
+        SettingEntry(
+            SettingIds.KEYS, "接口与密钥", sub = "HA Token · AI · 条码库",
+            value = keysValue, glyph = GlyphKeys, keywords = "token 密钥 HA AI 条码 高德 keys",
         ),
     )),
     SettingGroup("连接与同步", listOf(
@@ -126,6 +132,10 @@ fun settingGroups(
             glyph = GlyphAuto, keywords = "支付通知 微信 支付宝 记账",
         ),
         SettingEntry(
+            SettingIds.NOTIFY, "通知与提醒", sub = "消息免打扰 · 通话铃声",
+            value = notifyValue, glyph = GlyphNotify, keywords = "通知 免打扰 铃声 提醒 权限",
+        ),
+        SettingEntry(
             SettingIds.ABOUT, "关于", value = "0.0.1",
             glyph = GlyphAbout, keywords = "版本 包名 关于",
         ),
@@ -152,6 +162,7 @@ fun filterGroups(groups: List<SettingGroup>, query: String): List<SettingGroup> 
 fun sectionTitle(id: String): String = when (id) {
     SettingIds.ACCOUNT -> "账号"
     SettingIds.DEVICES -> "我的设备"
+    SettingIds.KEYS -> "接口与密钥"
     SettingIds.SERVER -> "服务器"
     SettingIds.CONNECTION -> "实时连接"
     SettingIds.SYNC -> "布局同步"
@@ -159,6 +170,7 @@ fun sectionTitle(id: String): String = when (id) {
     SettingIds.LAYOUT -> "桌面排版"
     SettingIds.THEME_STORE -> "主题商店"
     SettingIds.AUTO_FINANCE -> "自动记账"
+    SettingIds.NOTIFY -> "通知与提醒"
     SettingIds.ABOUT -> "关于"
     else -> "设置"
 }
