@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
@@ -37,7 +37,7 @@ fun GridTile(
             Box(
                 modifier = Modifier
                     .size(t.glyphSize)
-                    .background(p.accentPale, RoundedCornerShape(t.radiusChip)),
+                    .background(p.accentPale, HyperStyle.shape(t.radiusChip)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

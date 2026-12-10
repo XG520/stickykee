@@ -9,15 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 @Composable
@@ -41,18 +40,13 @@ fun EmptyState(
     ) {
         // 占位图形：圆角方块，玻璃质感（showGlyph=false 时不渲染）
         if (showGlyph) {
+            val glyphShape = HyperStyle.shape(tokens.radiusCard)
             Box(
                 modifier = Modifier
                     .size(tokens.glyphSize)
-                    .background(p.bgGlass2, RoundedCornerShape(tokens.radiusCard))
-                    .drawBehind {
-                        drawRect(
-                            color = p.hairline,
-                            topLeft = Offset.Zero,
-                            size = size,
-                            style = Stroke(width = tokens.strokeWidth.toPx())
-                        )
-                    }
+                    .background(p.bgGlass2, glyphShape)
+                    // 发丝描边跟随平滑圆角（原来的矩形描边与圆角不匹配）
+                    .border(BorderStroke(tokens.strokeWidth, p.hairline), glyphShape)
             )
 
             Spacer(modifier = Modifier.height(tokens.space3))

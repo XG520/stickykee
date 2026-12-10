@@ -3,16 +3,19 @@ package cn.stickykee.nativeapp.ui.theme
 import androidx.compose.animation.core.Easing
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // 调色板：视觉颜色的唯一来源（明暗两套字段完全对齐）
 //
-// 视觉语言（对齐小米 HyperOS 系统设置）：
-//   平面背景 + 纯白/纯深卡片（无描边、无阴影）+ 行内分割线（左 inset 16dp、右 0），
+// 视觉语言（HyperOS 系统设置 + HyperCeiler 质感口径）：
+//   平面背景 + 纯白/纯深卡片（发丝描边 + 1dp 层级阴影 + 平滑圆角）+ 行内分割线（左 inset 16dp、右 0），
 //   强调色只做「小面积」：分段选中段 14% 底 + 强调色文字、开关轨道。
+//   交互反馈走 MD3 状态层（按压 10% / 悬停 8% / 聚焦 12%），无 ripple。
 // 因此保留两种「强调色」：
 //   accent   —— 填充/轨道色
 //   accentInk —— 白底/深底上的强调文字，保证可读
@@ -112,11 +115,13 @@ object DesignTokens {
         toggleKnob = Color(0xFFFFFFFF),
     )
 
-    // 圆角（4 档，禁止其它值）—— HyperOS：卡片 18、分段 12、chip 12、胶囊 999
+    // 圆角（4 档，禁止其它值）—— MD3 shape scale + HyperCeiler 平滑圆角：卡片 20、弹层 24、控件 12、胶囊 999
     // 图标圆角属主题维度，走 [ThemeRuntime.view.icon]，不在此列
-    val radiusCard: Dp = 18.dp
-    val radiusSheet: Dp = 18.dp
-    val radiusChip: Dp = 12.dp
+    // 圆角按 MD3 shape scale（HyperCeiler / HyperOS 口径：卡片 20、弹层 24、控件 12、胶囊 999）
+    // 图标圆角属主题维度，走 [ThemeRuntime.view.icon]，不在此列
+    val radiusCard: Dp get() = HyperStyle.shapeLg
+    val radiusSheet: Dp get() = HyperStyle.shapeXl
+    val radiusChip: Dp get() = HyperStyle.shapeSm
     val radiusPill: Dp = 999.dp
 
     // 间距（HyperOS：页 padding 16，卡片间 12，卡内 16）—— 结构口径，不参与主题替换
@@ -136,8 +141,17 @@ object DesignTokens {
     val fontXS: TextStyle get() = ThemeRuntime.view.type.fontXS
 
     // 材质与尺寸（结构口径，不参与主题替换）
-    val cardElevation: Dp = 0.dp        // HyperOS 卡片无阴影
+    // 阴影层级按 MD3 elevation levels（HyperOS 平面口径：卡片 1、列表容器 2、弹层 6）
+    val cardElevation: Dp get() = HyperStyle.elevCard
+    val listElevation: Dp get() = HyperStyle.elevList
+    val sheetElevation: Dp get() = HyperStyle.elevSheet
     val accentElevation: Dp = 0.dp
+    /** 状态层（MD3）：按压 10% / 悬停 8% / 聚焦 12%，取色走 pressOverlay（见 HyperStyle.stateLayer） */
+    val statePressed: Float get() = HyperStyle.statePressed
+    val stateHover: Float get() = HyperStyle.stateHover
+    val stateFocus: Float get() = HyperStyle.stateFocus
+    /** 形状统一出口：HyperCeiler 的圆角是连续曲率（平滑圆角），不是普通圆弧角 */
+    fun shape(radius: Dp, d: Density): Shape = HyperStyle.shape(radius, d)
     val strokeWidth: Dp = 1.dp
     val hairlineHighlight: Dp = 1.dp
     val progressThickness: Dp = 4.dp
@@ -218,6 +232,8 @@ object Motion {
     val standard: Easing get() = ThemeRuntime.view.motion.standard
     val decelerate: Easing get() = ThemeRuntime.view.motion.decelerate
     val accelerate: Easing get() = ThemeRuntime.view.motion.accelerate
+    /** MD3 emphasized（HyperCeiler 的强调曲线）：状态层与转场用它，主题指定曲线时仍走 easing */
+    val emphasized: Easing get() = ThemeRuntime.view.motion.emphasized
 
     /** 主题指定的缓动曲线：需要「跟随主题」时用它，而不是硬编某条曲线 */
     val easing: Easing get() = ThemeRuntime.view.motion.easing

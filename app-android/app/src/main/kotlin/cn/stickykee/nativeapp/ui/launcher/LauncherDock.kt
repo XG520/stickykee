@@ -229,7 +229,9 @@ class DragState {
             liveSlot = -1
             liveIndex = reg.dockIndexAt(pressRoot, key, fromDock)
         } else {
-            liveSlot = reg.gridSlotAt(pressRoot, item?.w ?: 1, item?.h ?: 1)
+            // 网格落点跟随被拖元素的视觉中心，而不是手指坐标。用户可能按在图标边缘或标签上，
+            // 直接用手指判行会让元素中心还在上一行时占位先跳到下一行，跨行时尤其像被卡住。
+            liveSlot = reg.gridSlotAt(center, item?.w ?: 1, item?.h ?: 1)
             liveIndex = -1
         }
     }
@@ -424,7 +426,7 @@ internal fun liveGridCells(
         else cell.row * 64 + cell.col
         pinned += cell.item.copy(slot = slot)
     }
-    return placeCells(pinned, columns)
+    return placeCells(pinned, columns, pinFirstId = dragKey)
 }
 
 private fun covers(cell: LauncherCell, slot: Int): Boolean {

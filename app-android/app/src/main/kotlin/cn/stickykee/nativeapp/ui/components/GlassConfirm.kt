@@ -13,13 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 // 确认弹层：scrim 遮罩 + 居中玻璃卡；点击遮罩等价 AlertDialog 的 onDismissRequest
@@ -58,8 +58,9 @@ fun GlassConfirm(
                 .fillMaxWidth()
                 .padding(t.space3)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-            shape = RoundedCornerShape(t.radiusSheet),
-            contentPadding = t.space4
+            shape = HyperStyle.shape(t.radiusSheet),
+            contentPadding = t.space4,
+            elevation = t.sheetElevation
         ) {
             SectionHeader(title = title)
             Text(

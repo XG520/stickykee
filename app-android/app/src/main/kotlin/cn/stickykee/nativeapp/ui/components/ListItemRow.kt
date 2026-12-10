@@ -2,9 +2,9 @@ package cn.stickykee.nativeapp.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Motion
 import cn.stickykee.nativeapp.ui.theme.PagePadding
@@ -32,7 +33,7 @@ import cn.stickykee.nativeapp.ui.theme.motionMs
 
 /**
  * HyperOS 设置行：单行 54dp / 双行 68dp，分割线只在行之间（左 inset 16dp、右 0），
- * 按压只有覆盖层（120ms 进 / 160ms 出），无 ripple、无 scale。
+ * 反馈走 MD3 状态层（按压 10% / 悬停 8%，120ms 进 / 160ms 出，emphasized 曲线），无 ripple、无 scale。
  */
 @Composable
 fun ListItemRow(
@@ -48,10 +49,14 @@ fun ListItemRow(
     val t = DesignTokens
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val overlayAlpha by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 1f else 0f,
-        animationSpec = tween(if (pressed) motionMs(Motion.pressIn) else motionMs(Motion.pressOut)),
-        label = "rowPress",
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val intensity by animateFloatAsState(
+        targetValue = HyperStyle.intensity(pressed && onClick != null, hovered && onClick != null, false),
+        animationSpec = tween(
+            motionMs(if (pressed) Motion.pressIn else Motion.pressOut),
+            easing = Motion.emphasized,
+        ),
+        label = "rowStateLayer",
     )
 
     Row(
@@ -71,10 +76,7 @@ fun ListItemRow(
                     )
                 }
             }
-            .background(
-                if (overlayAlpha > 0f) p.pressOverlay.copy(alpha = p.pressOverlay.alpha * overlayAlpha)
-                else Color.Transparent,
-            )
+            .then(HyperStyle.layer(p, intensity, RectangleShape, enabled = onClick != null))
             .then(
                 if (onClick != null) {
                     Modifier.clickable(

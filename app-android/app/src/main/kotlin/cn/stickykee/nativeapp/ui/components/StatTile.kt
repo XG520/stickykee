@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 @Composable
@@ -32,15 +33,18 @@ fun StatTile(
     onClick: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(DesignTokens.radiusCard)
+    val shape = HyperStyle.shape(DesignTokens.radiusCard)
     val interaction = remember { MutableInteractionSource() }
+    val pressed = interaction.collectIsPressedAsState().value
 
     Box(
         modifier = modifier
             .shadow(DesignTokens.cardElevation, shape)
             .background(p.bgGlass1, shape)
+            // MD3 状态层（按压 10%）：无 ripple，靠状态层给反馈
+            .then(HyperStyle.layer(p, HyperStyle.intensity(pressed, false, false), shape))
             .border(BorderStroke(DesignTokens.hairlineHighlight, p.hairline), shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick, interactionSource = interaction) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick, interactionSource = interaction, indication = null) else Modifier)
             .padding(DesignTokens.space3)
     ) {
         // 顶部内高光线

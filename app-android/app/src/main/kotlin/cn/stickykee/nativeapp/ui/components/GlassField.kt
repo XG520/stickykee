@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
@@ -46,7 +46,7 @@ fun GlassField(
     val t = DesignTokens
     var isFocused by remember { mutableStateOf(false) }
 
-    val shape = RoundedCornerShape(t.radiusChip)
+    val shape = HyperStyle.shape(t.radiusChip)
 
     Box(
         modifier = modifier
@@ -54,6 +54,8 @@ fun GlassField(
             .height(t.minTouch)
             .shadow(t.cardElevation, shape)
             .background(p.bgGlass1, shape)
+            // MD3 聚焦状态层（12%）：聚焦时整域轻微抬亮，与 SearchField 一致
+            .then(HyperStyle.layer(p, HyperStyle.intensity(false, false, isFocused), shape))
             .border(BorderStroke(t.strokeWidth, if (isFocused) p.hairlineHi else p.hairline), shape)
             .padding(horizontal = t.space2),
         contentAlignment = Alignment.CenterStart,

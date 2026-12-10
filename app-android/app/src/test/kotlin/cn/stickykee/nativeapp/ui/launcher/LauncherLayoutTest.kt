@@ -347,6 +347,73 @@ class LauncherLayoutTest {
         assertEquals(-1, reg.gridSlotAt(Offset(400f, 330f + 4 * (cellH + gapV))))
     }
 
+    /**
+     * 落点跨行连续：网格区域内每一行都能解析出落点，块放不下时把块夹进可放置范围，
+     * 而不是整块被拒 —— 被拒时落点冻在上一行、被拖元素回退到自动排布位，
+     * 表现就是「行级禁锢」和「闪现跳到另一行」。
+     */
+    @Test
+    fun dropSlotIsContinuousAcrossRowsAndClampsToBlockSize() {
+        val reg = SlotRegistry()
+        reg.gridOrigin = Offset(0f, 330f)
+        reg.cellW = cellW
+        reg.cellH = cellH
+        reg.gapH = gapH
+        reg.gapV = gapV
+        reg.tile = tile
+        reg.rows = 4
+        val columns = LauncherMetrics.columns
+
+        // 逐行中心：落点行号与指针所在行一致，行与行之间不出现空洞
+        for (row in 0 until 4) {
+            val p = Offset(400f, 330f + row * (cellH + gapV) + cellH / 2f)
+            val slot = reg.gridSlotAt(p)
+            assertTrue(slot >= 0)
+            assertEquals(row, slot / 64)
+        }
+
+        // 整行扫一遍：落点单调（无回退、无跳行），且全程不为 -1
+        val slots = (0 until 400).map { reg.gridSlotAt(Offset(400f, 330f + gapV + it * 3f)) }
+        assertTrue(slots.all { it >= 0 })
+        assertEquals(slots.sorted(), slots)
+
+        // 2×2 块拖到最后一行：行被夹到 rows - h，而不是整块被拒
+        val deep = Offset(400f, 330f + 3 * (cellH + gapV) + cellH / 2f)
+        assertEquals((4 - 2) * 64 + 1, reg.gridSlotAt(deep, 2, 2))
+        // 最右列 + w=2：列被夹到 columns - w（块不会画到屏幕外）
+        val rightEdge = Offset(1140f - edgePx - cellW / 2f, 330f + cellH / 2f)
+        val clamped = reg.gridSlotAt(rightEdge, 2, 1)
+        assertEquals(columns - 2, clamped % 64)
+        assertEquals(0, clamped / 64)
+    }
+
+    /**
+     * 落点优先：块与其它 pin 冲突时，被拖元素必须保住落点。
+     * 按 items 顺序处理 pin 时，先落位的元素会占掉拖拽块里的一格，被拖元素就被拒并回退到
+     * 自动排布位 —— 表现就是拖动时的「闪现跳到另一行」。
+     */
+    @Test
+    fun draggedPinKeepsItsSlotWhenItCollidesWithOtherPins() {
+        val dragged = LauncherItem(kind = "app", appId = "a", slot = 1 * 64 + 2)
+        val earlier = LauncherItem(kind = "app", appId = "b", w = 2, h = 2, slot = 1 * 64 + 1)
+
+        val cells = placeCells(listOf(earlier, dragged), columns = 4, pinFirstId = "app:a")
+        val a = cells.firstOrNull { itemKey(it.item) == "app:a" }
+        val b = cells.firstOrNull { itemKey(it.item) == "app:b" }
+        assertTrue(a != null && b != null)
+
+        // 被拖元素保住 (1,2)；让位的是另一个元素（回退到首个可用格 (0,0)）
+        assertEquals(1, a!!.row)
+        assertEquals(2, a.col)
+        assertEquals(0, b!!.row)
+        assertEquals(0, b.col)
+
+        // 不指定优先时，先处理的 pin 会赢 —— 被拖元素被挤走（这就是原先的闪现跳行）
+        val withoutPriority = placeCells(listOf(earlier, dragged), columns = 4)
+        val a2 = withoutPriority.firstOrNull { itemKey(it.item) == "app:a" }
+        assertTrue(a2 != null && a2.row != 1)
+    }
+
     // ---- 批量选择 / 整组落点（小米口径）----
 
     /** 相对排布原样保留：整块落到目标页首个可用区，选中图标之间的相邻关系不变 */

@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 // 表单弹层：scrim 遮罩 + 底部玻璃面板；点击遮罩关闭（等价 ModalBottomSheet 的 onDismissRequest）
@@ -63,9 +64,10 @@ fun GlassSheet(
                 .padding(horizontal = t.space3, vertical = t.space2)
                 // 消费卡片自身区域的触摸，避免点击卡片内空白穿透到下方遮罩而误关
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-            shape = RoundedCornerShape(t.radiusSheet),
+            shape = HyperStyle.shape(t.radiusSheet),
             contentPadding = t.space4,
             opaqueSurface = true,
+            elevation = t.sheetElevation,
         ) {
             if (scrollableContent) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {

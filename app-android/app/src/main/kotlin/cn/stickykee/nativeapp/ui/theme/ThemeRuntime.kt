@@ -166,6 +166,8 @@ data class MotionView(
     val decelerate: Easing,
     val accelerate: Easing,
     val easing: Easing,
+    /** MD3 emphasized-decelerating（HyperCeiler 强调曲线）：状态层、转场、分段滑块 */
+    val emphasized: Easing = EMPHASIZED,
     val scale: Double = 1.0,
 ) {
     /** 组件自定义基准时长（如桌面 pop 220ms）也走同一条主题缩放规则 */
@@ -192,6 +194,8 @@ data class MotionView(
         val STANDARD = CubicBezierEasing(0.2f, 0f, 0.0f, 1f)
         val DECELERATE = CubicBezierEasing(0f, 0f, 0.2f, 1f)
         val ACCELERATE = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+        /** MD3 emphasized-decelerating：起步快、收尾稳，HyperOS 转场与状态层的观感来自它 */
+        val EMPHASIZED = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
         val DEFAULT = MotionView(120, 160, 200, 240, 240, 280, 240, STANDARD, DECELERATE, ACCELERATE, STANDARD)
 
@@ -199,6 +203,7 @@ data class MotionView(
             "decelerate" -> DECELERATE
             "accelerate" -> ACCELERATE
             "linear" -> LinearEasing
+            "emphasized" -> EMPHASIZED
             else -> STANDARD
         }
     }

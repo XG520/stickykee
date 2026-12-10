@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 @Composable
@@ -37,7 +38,7 @@ fun SearchField(
     val p = LocalPalette.current
     var isFocused by remember { mutableStateOf(false) }
 
-    val shape = RoundedCornerShape(DesignTokens.radiusChip)
+    val shape = HyperStyle.shape(DesignTokens.radiusChip)
     val borderColor = if (isFocused) p.hairlineHi else p.hairline
 
     Box(
@@ -46,6 +47,7 @@ fun SearchField(
             .height(DesignTokens.minTouch)
             .shadow(DesignTokens.cardElevation, shape)
             .background(p.bgGlass1, shape)
+            .then(HyperStyle.layer(p, HyperStyle.intensity(false, false, isFocused), shape))
             .border(BorderStroke(DesignTokens.strokeWidth, borderColor), shape)
             .padding(horizontal = DesignTokens.space2),
         contentAlignment = Alignment.CenterStart

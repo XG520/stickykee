@@ -1,12 +1,14 @@
 package cn.stickykee.nativeapp.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,13 +33,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.Motion
+import cn.stickykee.nativeapp.ui.theme.motionMs
 
-// 统一的按钮语言（对齐参考 App「鲨鱼记账」）：
-//   · 形状：胶囊（primary/secondary）或 12dp 圆角（图标按钮）
-//   · 主按钮：暖黄填充 + 深色文字，无阴影、无渐变
-//   · 次按钮：纯白填充 + 1dp 发丝描边 + 深色文字
-//   · 反馈：按下轻微缩放 + 透明度变化（不用 Material 默认阴影涟漪）
+// 统一的按钮语言（HyperOS + HyperCeiler 质感口径）：
+//   · 形状：胶囊（primary/secondary/pill）保持半圆，12dp 圆角槽位用连续曲率平滑圆角
+//   · 主按钮：暖黄填充 + 深色文字，无渐变；阴影走 MD3 elevation levels（1dp，色走 scrim）
+//   · 次按钮：容器填充 + 1dp 发丝描边 + 深色文字
+//   · 反馈：MD3 状态层（按压 10% / 悬停 8%）+ emphasized 曲线，无 ripple
 
 /** 主按钮：暖黄胶囊 + 深色文字（页面唯一的主操作）。 */
 @Composable
@@ -55,7 +60,17 @@ fun PrimaryButton(
     val isDisabled = !enabled || loading
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !isDisabled) 0.97f else 1f, label = "primaryBtnScale")
+    val hovered by interaction.collectIsHoveredAsState()
+    val scale by animateFloatAsState(
+        if (pressed && !isDisabled) 0.97f else 1f,
+        animationSpec = tween(motionMs(Motion.pressIn), easing = Motion.emphasized),
+        label = "primaryBtnScale",
+    )
+    val intensity by animateFloatAsState(
+        targetValue = HyperStyle.intensity(pressed && !isDisabled, hovered && !isDisabled, false),
+        animationSpec = tween(motionMs(if (pressed) Motion.pressIn else Motion.pressOut), easing = Motion.emphasized),
+        label = "primaryStateLayer",
+    )
 
     Box(
         modifier = modifier
@@ -63,6 +78,7 @@ fun PrimaryButton(
             .height(t.buttonHeight)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(p.accent, shape)
+            .then(HyperStyle.layer(p, intensity, shape))
             .alpha(if (isDisabled) 0.45f else if (pressed) 0.88f else 1f)
             .clickable(
                 enabled = !isDisabled,
@@ -89,7 +105,7 @@ fun PrimaryButton(
     }
 }
 
-/** 次按钮：白色胶囊 + 发丝描边 + 深色文字。 */
+/** 次按钮：容器胶囊 + 发丝描边 + 深色文字，按下走状态层而不是换底色。 */
 @Composable
 fun SecondaryButton(
     text: String,
@@ -105,15 +121,26 @@ fun SecondaryButton(
     val isDisabled = !enabled || loading
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !isDisabled) 0.97f else 1f, label = "secondaryBtnScale")
+    val hovered by interaction.collectIsHoveredAsState()
+    val scale by animateFloatAsState(
+        if (pressed && !isDisabled) 0.97f else 1f,
+        animationSpec = tween(motionMs(Motion.pressIn), easing = Motion.emphasized),
+        label = "secondaryBtnScale",
+    )
+    val intensity by animateFloatAsState(
+        targetValue = HyperStyle.intensity(pressed && !isDisabled, hovered && !isDisabled, false),
+        animationSpec = tween(motionMs(if (pressed) Motion.pressIn else Motion.pressOut), easing = Motion.emphasized),
+        label = "secondaryStateLayer",
+    )
 
     Box(
         modifier = modifier
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .height(t.buttonHeight)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (pressed) p.bgBase else p.bgGlass1, shape)
+            .background(p.bgGlass1, shape)
             .border(BorderStroke(t.strokeWidth, p.hairline), shape)
+            .then(HyperStyle.layer(p, intensity, shape))
             .alpha(if (isDisabled) 0.45f else 1f)
             .clickable(
                 enabled = !isDisabled,
@@ -141,8 +168,7 @@ fun SecondaryButton(
 }
 
 /**
- * 小胶囊按钮：图标 + 文字（参考 App 头部的「打卡」按钮）。
- * selected=true 时用暖黄填充，否则白底描边。
+ * 小胶囊按钮：图标 + 文字。selected=true 时用暖黄填充，否则容器底 + 发丝描边。
  */
 @Composable
 fun PillButton(
@@ -159,12 +185,19 @@ fun PillButton(
     val shape = RoundedCornerShape(t.radiusPill)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val intensity by animateFloatAsState(
+        targetValue = HyperStyle.intensity(pressed && enabled, hovered && enabled, false),
+        animationSpec = tween(motionMs(if (pressed) Motion.pressIn else Motion.pressOut), easing = Motion.emphasized),
+        label = "pillStateLayer",
+    )
 
     Row(
         modifier = modifier
             .height(t.buttonHeightSm)
-            .background(if (selected) p.accent else if (pressed) p.bgBase else p.bgGlass1, shape)
+            .background(if (selected) p.accent else p.bgGlass1, shape)
             .border(BorderStroke(t.strokeWidth, if (selected) p.accent else p.hairline), shape)
+            .then(HyperStyle.layer(p, intensity, shape))
             .alpha(if (enabled) 1f else 0.45f)
             .clickable(
                 enabled = enabled,
@@ -193,7 +226,7 @@ fun PillButton(
     }
 }
 
-/** 图标按钮槽位：40dp 白色圆角方块 + 发丝描边 + 深色线性图标。 */
+/** 图标按钮槽位：40dp 平滑圆角容器 + 发丝描边 + 深色线性图标，反馈走状态层。 */
 @Composable
 fun IconButtonSlot(
     icon: ImageVector,
@@ -205,15 +238,22 @@ fun IconButtonSlot(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    val shape = RoundedCornerShape(t.radiusChip)
+    val shape = HyperStyle.shape(t.radiusChip)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val intensity by animateFloatAsState(
+        targetValue = HyperStyle.intensity(pressed, hovered, false),
+        animationSpec = tween(motionMs(if (pressed) Motion.pressIn else Motion.pressOut), easing = Motion.emphasized),
+        label = "iconSlotStateLayer",
+    )
 
     Box(
         modifier = modifier
             .size(t.iconButtonSize)
-            .background(if (filled) p.accent else if (pressed) p.bgBase else p.bgGlass1, shape)
+            .background(if (filled) p.accent else p.bgGlass1, shape)
             .border(BorderStroke(t.strokeWidth, if (filled) p.accent else p.hairline), shape)
+            .then(HyperStyle.layer(p, intensity, shape))
             .clickable(
                 enabled = true,
                 indication = null,

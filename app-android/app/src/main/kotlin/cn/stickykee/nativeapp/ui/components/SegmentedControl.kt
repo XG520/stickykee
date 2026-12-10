@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Motion
 import cn.stickykee.nativeapp.ui.theme.SegmentSpec
@@ -45,7 +46,9 @@ fun SegmentedControl(
 
     val p = LocalPalette.current
     val spec = SegmentSpec
-    val shape = RoundedCornerShape(spec.radius)
+    // HyperCeiler 的圆角是连续曲率：底槽用平滑圆角，段内圆角 = 半径 - 内缩
+    val shape = HyperStyle.shape(spec.radius)
+    val segmentShape = HyperStyle.shape(spec.radius - spec.inset)
 
     // 滑块位置动画：每个选项占 (1 - 2*inset/width - gap*(n-1))/n 宽
     val fraction by animateFloatAsState(
@@ -87,13 +90,17 @@ fun SegmentedControl(
         Row(modifier = Modifier.fillMaxWidth().padding(spec.inset)) {
             options.forEachIndexed { index, label ->
                 val isSelected = index == selectedIndex
+                val interaction = remember { MutableInteractionSource() }
+                val pressed = interaction.collectIsPressedAsState().value
                 if (index > 0) Spacer(modifier = Modifier.width(spec.gap))
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(spec.height - spec.inset * 2)
+                        // MD3 状态层：无 ripple，按压时段的底色轻微加深（HyperOS 反馈口径）
+                        .then(HyperStyle.layer(p, HyperStyle.intensity(pressed, false, false), segmentShape))
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = interaction,
                             indication = null,
                             onClick = { onSelect(index) },
                         ),

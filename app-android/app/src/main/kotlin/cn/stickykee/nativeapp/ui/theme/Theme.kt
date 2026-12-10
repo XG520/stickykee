@@ -67,6 +67,9 @@ fun StickyKeeTheme(
         }.getOrDefault(1f)
     }
 
+    // 平滑圆角（Shape）只能按 px 建路径，这里把根层 density 交给 HyperStyle —— 与 ThemeRuntime.apply 同一口径
+    HyperStyle.setDensity(androidx.compose.ui.platform.LocalDensity.current)
+
     MaterialTheme(colorScheme = schemeOf(palette, dark)) {
         CompositionLocalProvider(
             LocalPalette provides palette,

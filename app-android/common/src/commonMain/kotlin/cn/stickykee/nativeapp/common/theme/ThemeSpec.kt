@@ -126,8 +126,10 @@ data class MotionStyleSpec(
         const val EASING_DECELERATE = "decelerate"
         const val EASING_ACCELERATE = "accelerate"
         const val EASING_LINEAR = "linear"
+        /** MD3 emphasized（HyperCeiler 强调曲线）：状态层 / 转场用 */
+        const val EASING_EMPHASIZED = "emphasized"
 
-        val EASINGS = listOf(EASING_STANDARD, EASING_DECELERATE, EASING_ACCELERATE, EASING_LINEAR)
+        val EASINGS = listOf(EASING_STANDARD, EASING_DECELERATE, EASING_ACCELERATE, EASING_LINEAR, EASING_EMPHASIZED)
     }
 }
 

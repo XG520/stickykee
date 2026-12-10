@@ -135,19 +135,42 @@ fun placeCells(
     items: List<LauncherItem>,
     columns: Int,
     maxRows: Int = LauncherMetrics.ROWS_PER_PAGE,
+    pinFirstId: String? = null,
 ): List<LauncherCell> {
     val occ = HashSet<Long>()
     val normalized = items
         .distinctBy(::itemKey)
         .map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 4)) }
     val pins = ArrayList<LauncherCell?>(normalized.size)
+    repeat(normalized.size) { pins += null }
 
-    for (item in normalized) {
-        val slot = item.slot
-        if (slot < 0) {
-            pins += null
-            continue
+    /**
+     * 被拖元素的落点优先：落点代表用户意图。按 items 顺序处理 pin 时，先落位的别的 pin
+     * 可能占掉拖拽块里的一格，于是拖拽块被拒、回退到自动排布 —— 表现就是「闪现跳到另一行」。
+     */
+    if (pinFirstId != null) {
+        val index = normalized.indexOfFirst { itemKey(it) == pinFirstId }
+        if (index >= 0) {
+            val item = normalized[index]
+            val slot = item.slot
+            if (slot >= 0) {
+                val row = slot / 64
+                val col = slot % 64
+                if (row >= 0 && row + item.h <= maxRows && col >= 0 && col < columns) {
+                    for (r in row until row + item.h) {
+                        for (c in col until col + item.w) occ.add(r * 64L + c)
+                    }
+                    pins[index] = LauncherCell(item, row, col)
+                }
+            }
         }
+    }
+
+    for (index in normalized.indices) {
+        val item = normalized[index]
+        if (pins[index] != null) continue
+        val slot = item.slot
+        if (slot < 0) continue
         val row = slot / 64
         val col = slot % 64
         // 超出本页行数上限的 slot（历史拖拽残留 / 超容量旧数据）直接忽略，回退自动排布，
@@ -155,13 +178,12 @@ fun placeCells(
         if (row < 0 || row + item.h > maxRows || col < 0 || col >= columns ||
             !blockFits(occ, row, col, item.w, item.h, columns)
         ) {
-            pins += null
             continue
         }
         for (r in row until row + item.h) {
             for (c in col until col + item.w) occ.add(r * 64L + c)
         }
-        pins += LauncherCell(item, row, col)
+        pins[index] = LauncherCell(item, row, col)
     }
 
     val cells = ArrayList<LauncherCell>(normalized.size)
