@@ -104,6 +104,7 @@ go run ./cmd/server/main.go    # 监听 :18480，数据库 data/stickynuo.db
 ## 详细文档
 
 - [使用手册](docs/使用手册.md) - 完整功能说明
+- [原生客户端UI现状与设计规范](docs/原生客户端UI现状与设计规范.md) - 原生 APP（app-android）桌面 / 主题 / 视觉口径的现状基线
 - [打包指南](docs/打包指南.md) - APK 打包与发版流程
 - [更新日志](docs/更新日志.md) - 版本更新记录
 - [路由架构说明](docs/路由架构说明.md) - 路由表、Web/APK 页面分支与回归清单

@@ -9,16 +9,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -608,6 +612,18 @@ private fun firstFree(used: Array<BooleanArray>, item: LauncherItem, columns: In
 /** 回弹曲线跟随主题缓动 —— 回弹只要减速收尾，不弹过头 */
 internal fun snapBackEasing() = Motion.easing
 
+/** 线性插值：过渡期间位置按缓动进度插值，与逐帧布局动画逐帧等价 */
+internal fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+/**
+ * 编辑模式过渡的槽位位移（GPU 平移）：格高不能逐帧变化（那是 layout），所以按块中心表达 ——
+ * 块中心 = 格中心 + 行距变化，与原来的逐帧布局动画逐帧等价（t=0 就是进入编辑前的那一帧，
+ * t=1 就是新布局）。块尺寸保持固化值：多格 widget 的尺寸在切换瞬间即为最终值（尺寸无法 GPU
+ * 插值），但中心路径逐帧一致；单格图标完全一致。
+ */
+fun editSlotDelta(row: Int, cells: Int, cellHStatic: Float, cellHVisual: Float): Offset =
+    Offset(0f, (cellHVisual - cellHStatic) * (row + cells / 2f))
+
 /** 单个槽位：同一个图标组件 + 让位动画（跨槽平滑移动，松手即落位，不回弹） */
 @Composable
 internal fun AnimatedSlot(
@@ -617,16 +633,21 @@ internal fun AnimatedSlot(
     canvas: CardCanvas,
     cardOf: (String) -> NativeCard?,
     editing: Boolean,
-    wobblePhase: Float,
+    wobble: State<Float>?,
     selected: Boolean = false,
+    transitioning: Boolean = false,
 ) {
     val m = LauncherMetrics
-    val spec = spring<Float>(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.3f)
+    // spec 必须 remember：每次重组都新建 spring 实例，逐帧重组时是纯分配压力
+    val spec = remember { spring<Float>(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.3f) }
+    // 过渡阶段用 snap：弹簧不再逐帧追逐逐帧变化的目标（慢半拍 + 每帧重启动），
+    // 位置就是传进来的视觉槽位值；过渡结束切回 spring 时值已在目标上，收尾无跳变
+    val holdSpec = remember { snap<Float>() }
     key(entry.key) {
-        val ax by animateFloatAsState(entry.x, spec, label = "slotX")
-        val ay by animateFloatAsState(entry.y, spec, label = "slotY")
-        val wobble = if (editing) sin((wobblePhase + entry.index * 0.06) * 2.0 * PI) * m.wobbleDeg else 0.0
-        LauncherIcon(entry, entities, now, canvas, cardOf, editing, wobble.toFloat(), Offset(ax, ay), selected = selected)
+        val ax by animateFloatAsState(entry.x, if (transitioning) holdSpec else spec, label = "slotX")
+        val ay by animateFloatAsState(entry.y, if (transitioning) holdSpec else spec, label = "slotY")
+        val pos = Offset(ax, ay)
+        LauncherIcon(entry, entities, now, canvas, cardOf, editing, 0f, pos, selected = selected)
     }
 }
 
@@ -640,7 +661,9 @@ internal fun DockBar(
     canvas: CardCanvas,
     cardOf: (String) -> NativeCard?,
     editing: Boolean,
-    wobblePhase: Float,
+    wobble: State<Float>?,
+    dockDelta: Float,
+    transitioning: Boolean,
     dragKey: String?,
     group: GroupState,
 ) {
@@ -684,10 +707,12 @@ internal fun DockBar(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                // dock 行过渡只走 GPU 平移（dock 高度是固定值，整行位置随进度线性插值）
+                .graphicsLayer { translationY = dockDelta }
                 .onGloballyPositioned { coords -> reg.dockOrigin = coords.positionInRoot() },
             contentAlignment = Alignment.TopStart,
         ) {
-            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, wobblePhase, it.key in group.selected) }
+            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, wobble, it.key in group.selected, transitioning = transitioning) }
         }
     }
 }

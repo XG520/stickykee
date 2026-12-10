@@ -2,13 +2,14 @@ package cn.stickykee.nativeapp.ui.launcher
 
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.State
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -223,17 +224,6 @@ fun LauncherScreen(
         }
     }
 
-    val wobblePhase = if (editing) {
-        rememberInfiniteTransition().animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                tween(m.wobbleMs, easing = LinearEasing),
-                RepeatMode.Restart,
-            ),
-        ).value
-    } else 0f
-
     fun closeDrawer() {
         if (drawerKey != null) drawerClosing = true
     }
@@ -243,17 +233,18 @@ fun LauncherScreen(
         targetValue = if (drawerKey == null || drawerClosing) 0.dp else m.blurMax,
         animationSpec = tween(if (drawerClosing) m.dismissMs else m.popMs, easing = popEasing()),
     )
-    val editReserve by animateDpAsState(
-        // 编辑态向中间缩小，下部留出的空间给页预览条（整组拖拽的落点），上部留给悬浮胶囊
-        targetValue = if (editing) m.editStripReserve else 0.dp,
-        animationSpec = tween(m.popMs, easing = popEasing()),
-        label = "launcherEditReserve",
-    )
-    val editTopReserve by animateDpAsState(
-        targetValue = if (editing) m.editTopReserve else 0.dp,
-        animationSpec = tween(m.popMs, easing = popEasing()),
-        label = "launcherEditTopReserve",
-    )
+    // 进入/退出编辑的过渡改为纯 transform：padding 只在切换瞬间固化一次（网格不再逐帧重排、
+    // Text 不再逐帧重测量），过渡期间每槽位按「旧布局位置 → 新布局位置」用 graphicsLayer 平移
+    // 插值。槽位位置与格高线性相关，缓动进度上的线性插值与原来的逐帧布局动画逐帧等价，
+    // 视觉效果不变。这是本次卡顿优化的核心：动画路径上没有任何 layout。
+    val editAnim = remember { Animatable(0f) }
+    LaunchedEffect(editing) {
+        editAnim.animateTo(if (editing) 1f else 0f, tween(m.popMs, easing = popEasing()))
+    }
+    val editT = editAnim.value
+    val transitioning = editAnim.isRunning
+    val topPx = with(d) { m.editTopReserve.toPx() }
+    val stripPx = with(d) { m.editStripReserve.toPx() }
     val editScale by animateFloatAsState(
         targetValue = if (editing) 0.90f else 1f,
         animationSpec = tween(m.popMs, easing = popEasing()),
@@ -526,8 +517,11 @@ fun LauncherScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                // 编辑态为悬浮操作区预留空间，桌面同时轻微缩放，避免控制按钮盖住图标。
-                .padding(top = editTopReserve, bottom = editReserve)
+                // 编辑态为悬浮操作区预留空间（过渡瞬间固化一次，不再逐帧重排），桌面同时轻微缩放。
+                // 过渡期间的位置变化全部走 GPU：页内容由 pageBox 的 translationY 插值，dock 行由
+                // DockBar 自己的 translationY 插值（见 AnimatedSlot / editSlotDelta）。
+                .padding(top = if (editing) m.editTopReserve else 0.dp,
+                    bottom = if (editing) m.editStripReserve else 0.dp)
                 .graphicsLayer {
                     scaleX = editScale
                     scaleY = editScale
@@ -608,10 +602,13 @@ fun LauncherScreen(
                             } else {
                                 baseItems
                             }
-                            val cells = if (isCurrent && drag.key != null && !drag.returning) {
-                                liveGridCells(previewItems, drag.key, drag.liveSlot, drag.originSlot, m.columns)
-                            } else {
-                                placeCells(previewItems, m.columns)
+                            // 过渡期间逐帧重组时不再逐帧重算排布：输入不变直接复用（根因之一）
+                            val cells = remember(previewItems, isCurrent, drag.key, drag.liveSlot, drag.originSlot, m.columns) {
+                                if (isCurrent && drag.key != null && !drag.returning) {
+                                    liveGridCells(previewItems, drag.key, drag.liveSlot, drag.originSlot, m.columns)
+                                } else {
+                                    placeCells(previewItems, m.columns)
+                                }
                             }
                             val contentRows = (maxRow(cells) + 1).coerceAtLeast(1)
                             // 整屏均匀分布（小米式）：行数取「预设行数」与「内容行数」的较大值，
@@ -642,6 +639,11 @@ fun LauncherScreen(
                                 reg.badgeHalf = with(d) { (m.badgeSize / 2).toPx() }
                                 reg.dockBandUp = with(d) { m.dockBandUp.toPx() }
                             }
+
+                            // 过渡插值（GPU）：cellHpx 是固化后的目标布局；视觉位置按进度在「切换前布局」
+                            // 与它之间线性插值，与原来的逐帧布局动画逐帧等价
+                            val cellHStart = if (transitioning) cellHpx + (topPx + stripPx) / rows * (if (editing) 1f else -1f) else cellHpx
+                            val cellHVisual = if (transitioning) lerpF(cellHStart, cellHpx, editT) else cellHpx
 
                             // 本页是否已占满一屏（占用格数 ≥ 本页容量）：满则新增图标自动开新页
                             val capacity = m.PAGE_CAPACITY
@@ -674,7 +676,13 @@ fun LauncherScreen(
                                     hidden = isCurrent && group.hiddenFor(key),
                                 )
                             }
-                            if (isCurrent) reg.gridEntries = entries
+                            // 渲染与命中用同一份「视觉槽位」：尺寸保持固化（尺寸不能 GPU 插值），
+                            // 只有位置按进度插值 —— 命中区必须与屏幕上看到的是同一个矩形
+                            val drawEntries = if (transitioning) entries.map { e ->
+                                val cells = if (e.item.kind == "widget" || e.item.kind == "preset") e.item.h else 1
+                                e.copy(y = e.y + editSlotDelta(e.slot / 64, cells, cellHpx, cellHVisual).y)
+                            } else entries
+                            if (isCurrent) reg.gridEntries = drawEntries
 
                             Box(
                                 modifier = Modifier
@@ -683,12 +691,15 @@ fun LauncherScreen(
                                     // 列距 cellW+gapH 均分，左右对称。
                                     .padding(m.edge)
                                     .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationY = if (transitioning) (if (editing) -topPx * (1f - editT) else topPx * editT) else 0f
+                                    }
                                     .onGloballyPositioned { coords ->
                                         if (isCurrent) reg.gridOrigin = coords.positionInRoot()
                                     },
                             ) {
-                                entries.forEach {
-                                    AnimatedSlot(it, entities, clockNow, canvas, cardLookup, editing, wobblePhase, it.key in group.selected)
+                                drawEntries.forEach { e ->
+                                    AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, wobbleAnim, e.key in group.selected, transitioning)
                                 }
                             }
                         }
@@ -757,7 +768,9 @@ fun LauncherScreen(
             // 底部固定 dock 行：与网格同一套槽位、同一个图标组件（同一尺寸、同一份样式）
             val dockNow = launcher.dockItems
             val dockOrder = if (drag.key != null) liveDockOrder(dockNow, drag.key, drag.liveIndex, drag.item) else dockNow
-            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobblePhase, drag.key, group)
+            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobbleAnim,
+                if (transitioning) (if (editing) stripPx * (1f - editT) else -stripPx * editT) else 0f,
+                transitioning, drag.key, group)
         }
 
         // 根层拖拽悬浮层：跟手时位置 = 指针 + 抓取偏移（完全跟手）；

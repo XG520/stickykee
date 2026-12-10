@@ -576,4 +576,42 @@ class LauncherLayoutTest {
         assertEquals(drawn.x + delta.x, after.x, 0.01f)
         assertEquals(drawn.y + delta.y, after.y, 0.01f)
     }
+
+    /**
+     * 进入编辑模式的过渡必须逐帧等于原来的逐帧布局动画：动画路径上不再有 layout（格高静态），
+     * 位移 = 格高差 × (行 + 格数/2) —— 这正是块中心的变化量。
+     * t=0 就是进入编辑前的那一帧，t=1 就是新布局；中间帧是两者在缓动进度上的插值。
+     * 单格图标完全一致；多格 widget 尺寸在切换瞬间即为最终值（尺寸不能 GPU 插值），中心路径仍一致。
+     */
+    @Test
+    fun editTransitionDeltaMatchesTheOldLayoutAnimationFrameForFrame() {
+        val rows = 6
+        val reservePx = 152.6f + 272.5f              // editTopReserve + editStripReserve（4×6 @density 2.725）
+        val cellHStatic = cellH                      // 进入编辑后固化的格高
+        val cellHStart = cellHStatic + reservePx / rows  // 进入前（无留白）的格高
+        val contentH = iconContentHeight(tile, 13.6f, 36f, 32.7f)
+
+        for (t in floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+            val hv = lerpF(cellHStart, cellHStatic, t)
+            for (row in 0 until rows) {
+                // 原逐帧布局动画：格高随进度变化，块在格内居中（contentH 不变）
+                val oldCenter = row * (hv + gapV) + (hv - contentH) / 2f + tile / 2f
+                // 静态格 + GPU 平移：块在静态格内居中，整格被平移 editSlotDelta
+                val drawnCenter = row * (cellHStatic + gapV) + (cellHStatic - contentH) / 2f + tile / 2f
+                assertEquals(oldCenter, drawnCenter + editSlotDelta(row, 1, cellHStatic, hv).y, 0.01f)
+            }
+        }
+
+        // 端点：t=1（新布局）位移归零；t=0 就是进入编辑前的那一帧（行差 + 半格居中偏移）
+        assertEquals(0f, editSlotDelta(3, 1, cellHStatic, cellHStatic).y, 0.01f)
+        assertEquals((cellHStart - cellHStatic) * 3.5f, editSlotDelta(3, 1, cellHStatic, cellHStart).y, 0.01f)
+        // 逐帧线性：进度一半 = 位移一半（缓动曲线由调用方给出，这里只保证插值本身是线性的）
+        val half = editSlotDelta(2, 1, cellHStatic, lerpF(cellHStart, cellHStatic, 0.5f)).y
+        assertEquals(editSlotDelta(2, 1, cellHStatic, cellHStart).y / 2f, half, 0.01f)
+        // 多格 widget：块中心仍落在原动画的同一帧（尺寸保持最终值，中心路径不变）
+        val multi = editSlotDelta(2, 2, cellHStatic, lerpF(cellHStart, cellHStatic, 0.4f)).y
+        val oldMultiCenter = 2 * (lerpF(cellHStart, cellHStatic, 0.4f) + gapV) + 2 * lerpF(cellHStart, cellHStatic, 0.4f) / 2f
+        val drawnMultiCenter = 2 * (cellHStatic + gapV) + 2 * cellHStatic / 2f
+        assertEquals(oldMultiCenter, drawnMultiCenter + multi, 0.01f)
+    }
 }

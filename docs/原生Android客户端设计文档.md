@@ -2,6 +2,7 @@
 
 > 版本：v1.0（设计评审稿） · 日期：2026-12-07
 > 本文档为**设计方案**，未经确认不进入开发。确认项见文末「待决断清单」。
+> **更新**：本文的 UI 设计、版本线（已从 `2.0.x` 改为从 `0.0.1` 起）与实现现状，请以 [原生客户端UI现状与设计规范](原生客户端UI现状与设计规范.md) 为准；KMP 架构、WS 状态同步、API 对接、构建发版等部分继续有效。
 
 ---
 
@@ -173,7 +174,7 @@ getAppVersion / deviceUid / downloadAndInstallApk
   2. `gradlew assembleRelease`（JDK17）
   3. 签名：**新建独立 keystore**（`app-android/keystore/` 入库；不复用旧壳 keystore，避免沿用其已泄露的明文密码）；因 applicationId 不同，与旧 APK 并存、无覆盖安装逻辑
   4. 产物 `app-android/release/stickykee-native.apk` + 分发目录
-- 版本号：独立线 `2.0.x`（新 applicationId 下 versionCode 自 1 起，与旧 APK 无版本比较关系）。
+- 版本号：从 `0.0.1` 起的独立版本线（versionCode 自 1 起，与旧 APK 的 1.x 线无版本比较关系）。版本号单一来源为 `app-android/version.json`，构建时由 `build.gradle.kts` 读取。
 - 发版通道：**沿用 Web 页面分发**——服务端 `/api/v1/app/download` 增加 native 分支（或新增 `/api/v1/app/download-native`），Web 端加「原生客户端」下载入口；按 applicationId/版本线区分，不影响旧 APK 下载。
 
 ---
@@ -241,7 +242,7 @@ getAppVersion / deviceUid / downloadAndInstallApk
 
 ## 12. 决策记录（已定稿）
 
-1. **版本号方案**：独立 `2.0.x` 线 + 独立 applicationId，另起炉灶、不覆盖旧 APK。
+1. **版本号方案**：独立版本线从 `0.0.1` 起（versionCode 1）+ 独立 applicationId，另起炉灶、不覆盖旧 APK。
 2. **发版通道**：沿用 Web 页面分发——服务端 `/api/v1/app/download` 增加 native 分支，Web 端加「原生客户端」下载入口。
 3. **S1 范围**：登录+设置+WS 状态机 + 设备列表最小页，交付「可登录、可看设备实时状态」的可验证壳。
 4. **UI 视觉**：沿用 Web 端主题（9 套主题变量 → Compose ColorScheme 映射），保持品牌一致。
