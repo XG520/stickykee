@@ -482,6 +482,10 @@ fun LauncherScreen(
                                 }
                                 if (groupDragging) {
                                     if (!group.merged) group.beginMerge(reg, target, start)
+                                    // 一旦移动就结束收拢阶段：整组立刻零插值跟手。
+                                    // 只有「长按不动」时才看得到收拢动画；否则拖动时还要带着
+                                    // mergeMs 的缓动拖尾（手指已到下一行，图标还在半路）
+                                    if (moved && !group.mergeDone) group.mergeDone = true
                                     group.update(pos, reg)
                                 } else {
                                     if (drag.key == null) drag.begin(target, currentPageId(), start, reg)
@@ -792,7 +796,7 @@ fun LauncherScreen(
 
         // 聚合态整组：画在根层最上层，可以跨过 dock 与页预览条，不与任何槽位手势打架
         if (group.merged) {
-            GroupStack(group, reg, entities, clockNow, canvas, cardLookup, followSpec, mergeSpec)
+            GroupStack(group, reg, entities, clockNow, canvas, cardLookup, mergeSpec)
         }
 
         // 编辑态悬浮胶囊（小米口径）：完成常驻在上部，选中后左侧弹出删除；

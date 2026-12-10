@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
@@ -199,7 +200,6 @@ internal fun GroupStack(
     now: Long,
     canvas: CardCanvas,
     cardOf: (String) -> NativeCard?,
-    followSpec: AnimationSpec<Float>,
     mergeSpec: AnimationSpec<Float>,
 ) {
     val m = LauncherMetrics
@@ -210,8 +210,8 @@ internal fun GroupStack(
     val maxBlock = group.selected.mapNotNull { reg.entryForKey(it) }
         .maxOfOrNull { if (it.blockW > it.blockH) it.blockW else it.blockH } ?: tilePx
     val step = maxBlock * m.stackStep
-    // 收拢/回弹过动画，跟手阶段不过动画（与单图标拖拽同一规则）
-    val spec = if (group.mergeDone && !group.returning) followSpec else mergeSpec
+    // 收拢 / 回弹过动画；跟手阶段直接落值（与单图标拖拽同一规则）
+    val following = group.mergeDone && !group.returning
     Box(modifier = Modifier.fillMaxSize().zIndex(10f), contentAlignment = Alignment.TopStart) {
         group.selected.forEachIndexed { i, k ->
             val item = group.items[k] ?: return@forEachIndexed
@@ -226,14 +226,27 @@ internal fun GroupStack(
                 val origin = from - reg.rootOrigin
                 val ax = remember(k) { Animatable(origin.x) }
                 val ay = remember(k) { Animatable(origin.y) }
-                LaunchedEffect(to, spec) {
-                    ax.animateTo(to.x, spec)
-                    ay.animateTo(to.y, spec)
+                // 松手瞬间这块的实际位置：回弹动画必须从这里起步，否则会从收拢点跳一下
+                val releasePos = group.center + group.stackOrigin(i, step) -
+                    Offset(blockW / 2f, blockH / 2f) - reg.rootOrigin
+                // key 里不能带 spec：tween() 每次组合都是新实例，会把协程逐帧重启，
+                // 动画进度永远从头缓动 —— 手指一动整组就慢半拍（拖尾）
+                LaunchedEffect(to, following) {
+                    // 跟手阶段完全不进动画：下面直接画 to
+                    if (following) return@LaunchedEffect
+                    if (group.returning) {
+                        ax.snapTo(releasePos.x)
+                        ay.snapTo(releasePos.y)
+                    }
+                    launch { ax.animateTo(to.x, mergeSpec) }
+                    ay.animateTo(to.y, mergeSpec)
                 }
+                // 跟手阶段位置与指针同一帧（零插值），收拢/回弹阶段才读动画值
+                val pos = if (following) to else Offset(ax.value, ay.value)
                 Box(
                     modifier = Modifier
                         .size(with(d) { blockW.toDp() }, with(d) { blockH.toDp() })
-                        .graphicsLayer { translationX = ax.value; translationY = ay.value }
+                        .graphicsLayer { translationX = pos.x; translationY = pos.y }
                         .zIndex(6f + i),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -474,6 +474,7 @@ class GroupState {
      * 组中心从长按点起算，所以抬起瞬间整组不跳位。
      */
     fun beginMerge(reg: SlotRegistry, anchorEntry: SlotEntry, pressRoot: Offset) {
+        var maxBlock = 0f
         for (k in selected) {
             val e = reg.entryForKey(k) ?: continue
             originRoot[k] = reg.visualPoint(
@@ -481,12 +482,25 @@ class GroupState {
                 iconBlockOrigin(e, min(e.blockH + reg.labelH, e.h)),
             )
             items[k] = e.item
+            maxBlock = max(maxBlock, if (e.blockW > e.blockH) e.blockW else e.blockH)
         }
         anchorKey = anchorEntry.key
         anchorSlot = anchorEntry.slot
         merged = true
-        center = pressRoot
-        grab = Offset.Zero
+        // 抓取补偿：跟手时定位的是「堆叠中心」，而手指按住的是其中某一块。
+        // 若 grab 为 0，被按住的那块被堆叠偏移推开（越靠边缘按偏得越多）—— 表现就是
+        // 手指动了、手里那块图标却不在手指下面，即「不跟手」。这里把 anchor 块中心对齐到按下点，
+        // 整组跟随时就始终以你按住的那个图标为把手。
+        val step = maxBlock * LauncherMetrics.stackStep
+        val idx = selected.indexOf(anchorEntry.key).coerceAtLeast(0)
+        // 以「实际绘制位置」为准：网格是格内居中，块中心并不在格中心
+        val anchorTopLeft = originRoot[anchorEntry.key] ?: reg.visualPoint(
+            reg.originOf(anchorEntry),
+            iconBlockOrigin(anchorEntry, min(anchorEntry.blockH + reg.labelH, anchorEntry.h)),
+        )
+        val anchorCenter = anchorTopLeft + Offset(anchorEntry.blockW / 2f, anchorEntry.blockH / 2f)
+        grab = anchorCenter - pressRoot - stackOrigin(idx, step)
+        center = pressRoot + grab
     }
 
     /** 堆叠位置：第 i 个块相对组中心的偏移（紧凑重叠，最多 3 列） */

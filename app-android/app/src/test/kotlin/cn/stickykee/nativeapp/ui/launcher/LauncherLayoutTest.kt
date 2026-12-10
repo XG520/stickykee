@@ -533,4 +533,47 @@ class LauncherLayoutTest {
         assertEquals("icon:a", reg.badgeHitEntry(drawn, reg.badgeR)?.key)
         assertNull(reg.badgeHitEntry(drawn + Offset(reg.badgeR * 2f, 0f), reg.badgeR))
     }
+
+    /**
+     * 整组跟手：手指按住的必须就是「你按住的那一块」，而不是堆叠中心。
+     * 抓取补偿后 anchor 块中心始终停在按下点，整组平移量与手指位移完全一致
+     * （之前 grab = 0，按住的那块被堆叠偏移推开，手感就是不跟手）。
+     */
+    @Test
+    fun groupGrabPinsThePressedBlockUnderTheFinger() {
+        val reg = SlotRegistry()
+        reg.gridOrigin = Offset(0f, 330f)
+        reg.cellW = cellW
+        reg.cellH = cellH
+        reg.gapH = gapH
+        reg.gapV = gapV
+        reg.tile = tile
+        reg.labelH = 13.6f + 36f + 32.7f
+        val a = entry("a", 0f, SlotZone.GRID, 0)
+        val b = entry("b", cellW + gapH, SlotZone.GRID, 1)
+        reg.gridEntries = listOf(a, b)
+
+        val group = GroupState()
+        group.toggle(a.key)
+        group.toggle(b.key)
+        // 按在 a 的右侧偏下：真实手势很少正好按在块中心
+        val press = reg.gridOrigin + Offset(a.x + tile * 0.8f, a.y + tile * 0.75f)
+        group.beginMerge(reg, a, press)
+
+        val step = tile * LauncherMetrics.stackStep
+        val h = iconContentHeight(tile, 13.6f, 36f, 32.7f)
+        val drawn = reg.visualPoint(reg.originOf(a), iconBlockOrigin(a, h))
+        val half = Offset(tile / 2f, tile / 2f)
+        val atPress = group.center + group.stackOrigin(0, step) - half
+        // a 在堆叠里的位置就是它被画出来的位置 —— 抬起瞬间不跳位，且正好在手指下
+        assertEquals(drawn.x, atPress.x, 0.01f)
+        assertEquals(drawn.y, atPress.y, 0.01f)
+
+        // 手指移动多少，整组就移动多少（不跟手 = 位移不一致）
+        val delta = Offset(-37f, 96f)
+        group.update(press + delta, reg)
+        val after = group.center + group.stackOrigin(0, step) - half
+        assertEquals(drawn.x + delta.x, after.x, 0.01f)
+        assertEquals(drawn.y + delta.y, after.y, 0.01f)
+    }
 }
