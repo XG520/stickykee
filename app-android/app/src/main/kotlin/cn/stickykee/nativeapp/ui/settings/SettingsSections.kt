@@ -74,6 +74,7 @@ import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.launcher.GridPreset
 import cn.stickykee.nativeapp.ui.theme.ACCENTS
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -368,7 +369,7 @@ private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(p.bgGlass1, androidx.compose.foundation.shape.RoundedCornerShape(t.radiusChip))
+                                    .background(p.bgGlass1, HyperStyle.shape(t.radiusChip))
                                     .padding(t.space2),
                                 verticalArrangement = Arrangement.spacedBy(t.space2),
                             ) {

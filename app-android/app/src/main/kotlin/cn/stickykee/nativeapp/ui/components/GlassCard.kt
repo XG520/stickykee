@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -55,14 +56,16 @@ fun GlassCard(
 
     Column(
         modifier = modifier
-            .background(surface, shape)
             .then(
                 if (elevation > 0.dp) {
-                    // 当前 Compose 版本的 Modifier.shadow 不接受颜色参数：层级走 token，
-                    // 阴影色按 HyperStyle.shadow 口径由框架默认投影色承担（HyperOS 阴影本身极轻）
+                    // 阴影必须先于底色绘制：写在 background 之后会被画在卡片内部（Android 上
+                    // RenderNode 阴影叠在白底上形成一片灰雾），HyperOS 卡片本就没有内阴影
                     Modifier.shadow(elevation, shape)
                 } else Modifier
             )
+            .background(surface, shape)
+            // 内容裁剪到卡片形状：行/图标的按压状态层是矩形覆盖，不裁剪会在卡片四角露出方角
+            .clip(shape)
             .then(HyperStyle.layer(p, intensity, shape, enabled = onClick != null))
             .then(
                 if (onClick != null) {

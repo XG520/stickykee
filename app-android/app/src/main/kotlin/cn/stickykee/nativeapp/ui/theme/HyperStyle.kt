@@ -44,10 +44,17 @@ object HyperStyle {
     val stateFocus = 0.12f
 
     /**
-     * 平滑圆角（连续曲率）的控制点比例。0.5523 是纯圆弧的贝塞尔近似，HyperOS/HyperCeiler
-     * 的「圆角平滑度」取 0.77 —— 同样的切点、更饱满的曲率，视觉上就是 HyperOS 卡片的那种角。
+     * 平滑圆角（连续曲率）的切线手柄比例：手柄长度 = k · r，从切点沿直边朝角内量。
+     * 0.5523 是纯圆弧的三次贝塞尔近似系数，大于它就是 HyperOS/HyperCeiler 那种「比圆弧更饱满」
+     * 的连续曲率。
+     *
+     * 注意：手柄必须从切点开始量。若从角点量（手柄 = (1-k)·r），k 越大手柄越短，曲线中间会被
+     * 压平成斜切、两端曲率突变 —— 视觉上就是「生硬切角」而不是圆角。
      */
-    val cornerSmoothness = 0.77f
+    val cornerSmoothness = 0.62f
+
+    /** 手柄比例上限：再大曲线会退化成斜切角，圆角失去圆润感（对应半径 r 时手柄不超过 0.72r） */
+    const val cornerSmoothnessMax = 0.72f
 
     /**
      * 阴影层级 → 阴影色（按主题 scrim，alpha 随层级递增）。HyperOS 的阴影很轻，质感主要来自
@@ -129,20 +136,23 @@ class SmoothCornerShape(
     /** Shape 的抽象成员是 createOutline，createPath 这里是普通方法（不是 override） */
     fun createPath(size: Size): Path {
         val r = cornerRadiusPx(radiusPx, size.width, size.height)
-        val k = smoothness.coerceIn(ARC_CONTROL, 0.95f)
+        // 手柄长度 h 从切点量起（k = ARC_CONTROL 时正好退化成圆弧）；控制点到角点的距离是 r - h
+        val h = r * cornerHandleRatio(radiusPx, size.width, size.height, smoothness)
         val path = Path()
         if (r <= 0.5f) {
             path.addRect(Rect(0f, 0f, size.width, size.height))
             return path
         }
+        val w = size.width
+        val ht = size.height
         path.moveTo(0f, r)
-        path.cubicTo(0f, r * k, r * k, 0f, r, 0f)                     // 左上
-        path.lineTo(size.width - r, 0f)
-        path.cubicTo(size.width - r + r * k, 0f, size.width, r * k, size.width, r)   // 右上
-        path.lineTo(size.width, size.height - r)
-        path.cubicTo(size.width, size.height - r * k, size.width - r * k, size.height, size.width - r, size.height) // 右下
-        path.lineTo(r, size.height)
-        path.cubicTo(r * k, size.height, 0f, size.height - r * k, 0f, size.height - r) // 左下
+        path.cubicTo(0f, r - h, r - h, 0f, r, 0f)                                              // 左上
+        path.lineTo(w - r, 0f)
+        path.cubicTo(w - r + h, 0f, w, r - h, w, r)                                            // 右上
+        path.lineTo(w, ht - r)
+        path.cubicTo(w, ht - r + h, w - r + h, ht, w - r, ht)                                  // 右下
+        path.lineTo(r, ht)
+        path.cubicTo(r - h, ht, 0f, ht - r + h, 0f, ht - r)                                    // 左下
         path.close()
         return path
     }
@@ -158,15 +168,28 @@ fun cornerRadiusPx(radiusPx: Float, width: Float, height: Float): Float =
     min(radiusPx, min(width, height) / 2f)
 
 /**
- * 单个角的曲线中点（从切点 A 到切点 B 的贝塞尔，半径 r、控制点比例 k）。
- * 用于验证「平滑圆角确实比圆弧更饱满」：k = ARC_CONTROL 时就是圆弧近似。
+ * 圆角手柄比例 k（手柄长度 = k · r）：常规圆角走 [smoothness]，并夹取在
+ * [SmoothCornerShape.ARC_CONTROL, HyperStyle.cornerSmoothnessMax] 之间；
+ * 半径被夹到半边时（胶囊 / 圆形）固定为标准半圆 —— 端头再外扩会让胶囊看起来被压扁。
+ */
+fun cornerHandleRatio(radiusPx: Float, width: Float, height: Float, smoothness: Float): Float {
+    val half = min(width, height) / 2f
+    if (cornerRadiusPx(radiusPx, width, height) >= half - 0.5f) return SmoothCornerShape.ARC_CONTROL
+    return smoothness.coerceIn(SmoothCornerShape.ARC_CONTROL, HyperStyle.cornerSmoothnessMax)
+}
+
+/**
+ * 单个角的曲线中点（从切点 A 到切点 B 的贝塞尔，半径 r、手柄比例 k；手柄长度 = k · r）。
+ * 用于验证「平滑圆角确实比圆弧更饱满」：k = ARC_CONTROL 时就是圆弧近似，
+ * k 越大曲线越贴近角点（中点离角点更近），也就是更饱满的连续曲率。
  */
 fun cornerMidpoint(smoothness: Float, r: Float): Offset {
     val k = smoothness
-    // P0 = (0, r)，C1 = (0, k*r)，C2 = (k*r, 0)，P3 = (r, 0)；t = 0.5 的伯恩斯坦权重
+    val h = k * r
+    // P0 = (0, r)，P1 = (0, r - h)，P2 = (r - h, 0)，P3 = (r, 0)；t = 0.5 的伯恩斯坦权重
     val w0 = 0.125f
     val w1 = 0.375f
     val w2 = 0.375f
     val w3 = 0.125f
-    return Offset(w2 * k * r + w3 * r, w0 * r + w1 * k * r)
+    return Offset(w2 * (r - h) + w3 * r, w0 * r + w1 * (r - h))
 }

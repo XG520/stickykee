@@ -80,7 +80,8 @@ class HyperStyleTest {
     }
 
     /**
-     * 连续曲率：同样切点下比圆弧更鼓（这就是 HyperOS 的那种角）。
+     * 连续曲率：同样切点下比圆弧更饱满（更贴近角点），但必须紧邻圆弧 —— 一旦手柄量错方向，
+     * 曲线会被压平成斜切（中点远离角点、肉眼就是生硬切角），这里两个方向都卡住。
      * Path 在 JVM 单测里是 android.graphics.Path（未 mock），所以这里只验证几何口径：
      * 曲线中点 + 半径夹取规则。
      */
@@ -89,7 +90,10 @@ class HyperStyleTest {
         val r = 40f
         val arc = cornerMidpoint(SmoothCornerShape.ARC_CONTROL, r)
         val smooth = cornerMidpoint(HyperStyle.cornerSmoothness, r)
-        assertTrue(smooth.x > arc.x && smooth.y > arc.y)
+        // 圆弧的中点在 45° 对角线上，距离角点 0.2929r；更饱满 → 中点更靠近角点
+        assertTrue(smooth.x < arc.x && smooth.y < arc.y)
+        // 但必须还在圆弧附近（手柄不超过上限时不会退化成斜切角）
+        assertTrue(arc.x - smooth.x < 0.08f * r)
 
         // 元素比圆角还小的时候半径被夹到半边，路径不会越界
         assertEquals(10f, cornerRadiusPx(r, 30f, 20f), 0.01f)
@@ -97,6 +101,22 @@ class HyperStyleTest {
         assertEquals(40f, cornerRadiusPx(r, 120f, 80f), 0.01f)
         // 圆角为 0 时就是直角（HyperOS 平面口径里仍可用）
         assertEquals(0f, cornerRadiusPx(0f, 120f, 80f), 0.01f)
+    }
+
+    /**
+     * 手柄比例：常规圆角取连续曲率，但要夹在 [圆弧系数, 上限] 之间；
+     * 胶囊 / 圆形（半径夹到半边）必须用标准半圆手柄，否则端头会被压扁。
+     */
+    @Test
+    fun cornerHandleRatioKeepsArcForPillsAndClampsRange() {
+        // 28dp 图标方块 + 10dp 圆角：走连续曲率
+        assertEquals(HyperStyle.cornerSmoothness, cornerHandleRatio(30f, 84f, 84f, HyperStyle.cornerSmoothness), 0.001f)
+        // 胶囊 / 圆形（半径 >= 半边）：标准半圆
+        assertEquals(SmoothCornerShape.ARC_CONTROL, cornerHandleRatio(999f, 600f, 108f, HyperStyle.cornerSmoothness), 0.001f)
+        assertEquals(SmoothCornerShape.ARC_CONTROL, cornerHandleRatio(54f, 600f, 108f, HyperStyle.cornerSmoothness), 0.001f)
+        // 越界值被夹取：过小回到圆弧，过大不超过上限（不会退化成斜切角）
+        assertEquals(SmoothCornerShape.ARC_CONTROL, cornerHandleRatio(30f, 84f, 84f, 0.1f), 0.001f)
+        assertEquals(HyperStyle.cornerSmoothnessMax, cornerHandleRatio(30f, 84f, 84f, 0.99f), 0.001f)
     }
 
     /** 强调曲线是纯减速（无 spring、无 overshoot），与「无弹性回弹」口径一致 */

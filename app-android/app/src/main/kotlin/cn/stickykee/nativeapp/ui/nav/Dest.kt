@@ -31,12 +31,21 @@ sealed interface Detail {
     data object Transactions : Detail
     data object AddTransaction : Detail
     data object FinanceReports : Detail
+    /** 图表：任意区间聚合 + 双线趋势 + 分类占比 + 明细弹层 */
+    data object FinanceCharts : Detail
+    /** 消费计算器：连续加减表达式实时合计 + 本地历史 */
+    data object FinanceCalc : Detail
+    /** 计划：月度预算进度 + 周期账单管理 */
+    data object FinancePlan : Detail
+    /** 我的：总资产 / 账户 / 导入导出等功能入口 */
+    data object FinanceMe : Detail
     data object FinanceBudget : Detail
     data object FinanceAccounts : Detail
     data object FinanceCategories : Detail
     data object FinanceRecurring : Detail
     data object FinanceAuto : Detail
-    data object FinanceHome : Detail
+    /** 账本主外壳：底部 5 位栏（明细/图表/记一笔/计划/我的），对齐原套壳 /inventory/finance */
+    data object FinanceShell : Detail
     /** 库存页：action 支持「扫码入库」(scan) 与「盘点」(stocktake) 的快捷入口直达。 */
     data class Stock(val action: String = "") : Detail
     /** 购物清单页：openAdd=true 时进入即打开新增弹层（对齐「加购物项」快捷操作）。 */

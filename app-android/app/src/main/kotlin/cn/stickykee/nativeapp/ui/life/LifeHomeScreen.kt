@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -695,7 +694,7 @@ private fun CalendarCard(
                             .padding(2.dp)
                             .background(
                                 if (cell != null) p.bgGlass2.copy(alpha = 0.5f) else Color.Transparent,
-                                RoundedCornerShape(8.dp),
+                                HyperStyle.shape(HyperStyle.shapeXs),
                             ),
                         contentAlignment = Alignment.Center,
                     ) {

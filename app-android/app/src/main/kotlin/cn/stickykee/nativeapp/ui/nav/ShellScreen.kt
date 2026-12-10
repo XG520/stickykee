@@ -70,8 +70,12 @@ import cn.stickykee.nativeapp.ui.finance.AccountsScreen
 import cn.stickykee.nativeapp.ui.finance.AddTransactionScreen
 import cn.stickykee.nativeapp.ui.finance.AutoFinanceScreen
 import cn.stickykee.nativeapp.ui.finance.BudgetScreen
+import cn.stickykee.nativeapp.ui.finance.CalcScreen
 import cn.stickykee.nativeapp.ui.finance.CategoriesScreen
-import cn.stickykee.nativeapp.ui.finance.FinanceHomeScreen
+import cn.stickykee.nativeapp.ui.finance.ChartsScreen
+import cn.stickykee.nativeapp.ui.finance.FinanceShellScreen
+import cn.stickykee.nativeapp.ui.finance.MeScreen
+import cn.stickykee.nativeapp.ui.finance.PlanScreen
 import cn.stickykee.nativeapp.ui.finance.RecurringScreen
 import cn.stickykee.nativeapp.ui.finance.ReportsScreen
 import cn.stickykee.nativeapp.ui.finance.TransactionsScreen
@@ -448,8 +452,8 @@ fun ShellScreen(
                 canOperateFinance = canOperateFinance,
                 financeApi = financeApi,
                 inventoryApi = inventoryApi,
-                onFinanceClick = { push(Detail.FinanceHome) },
-                onLedgerClick = { push(Detail.Transactions) },
+                onFinanceClick = { push(Detail.FinanceShell) },
+                onLedgerClick = { push(Detail.FinanceShell) },
                 onStockClick = { action -> push(Detail.Stock(action)) },
                 onShoppingClick = { openAdd -> push(Detail.Shopping(openAdd)) },
                 onAddTransactionClick = { push(Detail.AddTransaction) },
@@ -474,16 +478,50 @@ fun ShellScreen(
                 onBack = ::pop,
                 bus = bus,
             )
-            Detail.FinanceHome -> FinanceHomeScreen(
+            Detail.FinanceShell -> FinanceShellScreen(
+                api = financeApi,
+                recurringApi = recurringApi,
                 canOperate = canOperateFinance,
-                onTransactions = { push(Detail.Transactions) },
                 onAdd = { push(Detail.AddTransaction) },
-                onReports = { push(Detail.FinanceReports) },
+                onOpenReports = { push(Detail.FinanceReports) },
                 onBudget = { push(Detail.FinanceBudget) },
                 onAccounts = { push(Detail.FinanceAccounts) },
                 onCategories = { push(Detail.FinanceCategories) },
                 onRecurring = { push(Detail.FinanceRecurring) },
                 onAuto = { push(Detail.FinanceAuto) },
+                onCalc = { push(Detail.FinanceCalc) },
+                onExit = ::pop,
+            )
+
+            Detail.FinanceCharts -> ChartsScreen(
+                api = financeApi,
+                onOpenReports = { push(Detail.FinanceReports) },
+                onBack = ::pop,
+            )
+
+            Detail.FinanceCalc -> CalcScreen(kv = kv, onBack = ::pop)
+
+            Detail.FinancePlan -> PlanScreen(
+                api = financeApi,
+                recurringApi = recurringApi,
+                onBudget = { push(Detail.FinanceBudget) },
+                onRecurring = { push(Detail.FinanceRecurring) },
+                onBack = ::pop,
+            )
+
+            Detail.FinanceMe -> MeScreen(
+                api = financeApi,
+                onAccounts = { push(Detail.FinanceAccounts) },
+                onCategories = { push(Detail.FinanceCategories) },
+                onRecurring = { push(Detail.FinanceRecurring) },
+                onReports = { push(Detail.FinanceReports) },
+                onAuto = { push(Detail.FinanceAuto) },
+                onCalc = { push(Detail.FinanceCalc) },
+                onBackToLife = {
+                    // 我的 → 返回生活：直接切回生活页（清空财务内部页栈）
+                    stack.clear()
+                    stack.add(Detail.Life)
+                },
                 onBack = ::pop,
             )
 

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -56,6 +55,7 @@ import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.ACCENTS
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 import cn.stickykee.nativeapp.ui.theme.ThemeState
@@ -175,7 +175,7 @@ private fun ThemeRow(
             // 预览块用主题自己的配色与图标形状，不受当前主题影响
             Box(
                 modifier = Modifier.size(44.dp)
-                    .background(preview.cardBg, RoundedCornerShape(t.radiusChip)),
+                    .background(preview.cardBg, HyperStyle.shape(t.radiusChip)),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(22.dp).background(preview.accent, view.icon.shape))
@@ -227,7 +227,7 @@ private fun CustomThemeSection(
             ACCENTS.forEach { option ->
                 Box(
                     modifier = Modifier.size(24.dp)
-                        .background(if (option.key == accent) p.accent else p.hairline, RoundedCornerShape(t.radiusChip))
+                        .background(if (option.key == accent) p.accent else p.hairline, CircleShape)
                         .padding(4.dp)
                         .background(if (option.key == accent) p.onAccent else option.light, CircleShape),
                 )

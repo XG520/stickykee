@@ -165,3 +165,60 @@ data class FinStats(
     @SerialName("by_account") val byAccount: List<FinAccount> = emptyList(), // 各账户余额
     val budgets: List<FinBudgetProgress> = emptyList(), // 各分类预算进度
 )
+
+// ==================== 报表实时聚合（图表页） ====================
+// 对齐 server/internal/store/finance_repo.go 的 ReportFilter / FinReportData：
+// 图表页按任意区间（周/月/年/自定义）直接取聚合结果，无需先保存报表。
+
+/** 报表筛选条件（日期为 yyyy-MM-dd，含首尾两天）。 */
+@Serializable
+data class FinReportFilter(
+    val start: String = "", // 开始日期
+    val end: String = "", // 结束日期
+    val types: List<String> = emptyList(), // expense / income（空=全部）
+    val categories: List<Long> = emptyList(), // 分类 id（空=不限）
+    @SerialName("no_category") val noCategory: Boolean = false, // 仅未分类流水
+)
+
+/** 报表汇总（金额单位：分）。 */
+@Serializable
+data class FinSummary(
+    val income: Long = 0, // 收入合计
+    val expense: Long = 0, // 支出合计
+    val balance: Long = 0, // 结余
+    val count: Int = 0, // 笔数
+)
+
+/** 某月收支合计（趋势按月聚合时使用）。 */
+@Serializable
+data class FinMonthStat(
+    val month: String = "", // yyyy-MM
+    val income: Long = 0, // 收入
+    val expense: Long = 0, // 支出
+)
+
+/** 分类占比（按类型分组，percent 为该类型内占比）。 */
+@Serializable
+data class FinCatStat(
+    val type: String = "", // expense / income
+    @SerialName("category_id") val categoryId: Long = 0, // 分类 id（0=未分类）
+    val name: String = "", // 分类名
+    val amount: Long = 0, // 金额（分）
+    val percent: Double = 0.0, // 占比 %
+)
+
+/** 报表完整数据（服务端已做零值填充，可直接绘图）。 */
+@Serializable
+data class FinReportData(
+    val summary: FinSummary = FinSummary(), // 汇总
+    @SerialName("by_day") val byDay: List<FinDayStat> = emptyList(), // 逐日收支
+    @SerialName("by_month") val byMonth: List<FinMonthStat> = emptyList(), // 逐月收支
+    @SerialName("by_category") val byCategory: List<FinCatStat> = emptyList(), // 分类占比
+)
+
+/** CSV 导出结果（GET /finance/export，content 为带 BOM 的 CSV 文本）。 */
+@Serializable
+data class FinExport(
+    val filename: String = "", // 建议文件名
+    val content: String = "", // CSV 内容
+)

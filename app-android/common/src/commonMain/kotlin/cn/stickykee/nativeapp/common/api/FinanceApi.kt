@@ -5,9 +5,13 @@ import cn.stickykee.nativeapp.common.model.FinAccountInput
 import cn.stickykee.nativeapp.common.model.FinBudgetInput
 import cn.stickykee.nativeapp.common.model.FinCategory
 import cn.stickykee.nativeapp.common.model.FinCategoryInput
+import cn.stickykee.nativeapp.common.model.FinExport
+import cn.stickykee.nativeapp.common.model.FinReportData
+import cn.stickykee.nativeapp.common.model.FinReportFilter
 import cn.stickykee.nativeapp.common.model.FinStats
 import cn.stickykee.nativeapp.common.model.FinTransaction
 import cn.stickykee.nativeapp.common.model.FinTransactionInput
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -112,6 +116,18 @@ class FinanceApi(private val api: ApiClient) {
     suspend fun trend(months: Int = 6): JsonElement =
         api.getJson("finance/trend", mapOf("months" to months.toString()))
 
+    /** 实时聚合报表数据（POST /finance/reports/data），供图表页按任意区间绘图。 */
+    suspend fun reportData(filter: FinReportFilter): FinReportData =
+        api.post("finance/reports/data", ReportDataRequest(filter))
+
+    /** 按筛选条件分页取流水（POST /finance/reports/transactions），供图表点选明细。 */
+    suspend fun reportTransactions(
+        filter: FinReportFilter,
+        page: Int = 1,
+        pageSize: Int = 20,
+    ): FinTransactionPage =
+        api.post("finance/reports/transactions", ReportTxRequest(filter, page, pageSize))
+
     // ==================== 预算 ====================
 
     /** 批量覆盖设置月度预算（PUT /finance/budgets?month=）。 */
@@ -136,9 +152,9 @@ class FinanceApi(private val api: ApiClient) {
             },
         )
 
-    /** 当月流水 CSV 导出（GET /finance/export?month=，返回带 BOM 的 CSV 文本）。 */
-    suspend fun exportCsv(month: String? = null): String =
-        api.getText("finance/export", mapOf("month" to month))
+    /** 当月流水 CSV 导出（GET /finance/export?month=，响应信封内是带 BOM 的 CSV 文本）。 */
+    suspend fun exportCsv(month: String? = null): FinExport =
+        api.get("finance/export", mapOf("month" to month))
 
     /** 账单图片/文本识别（POST /finance/recognize）。 */
     suspend fun recognize(image: String): JsonElement =
@@ -154,6 +170,18 @@ class FinanceApi(private val api: ApiClient) {
 
     @Serializable
     private data class BudgetPayload(val items: List<FinBudgetInput>)
+
+    /** POST /finance/reports/data 请求体。 */
+    @Serializable
+    private data class ReportDataRequest(val filters: FinReportFilter)
+
+    /** POST /finance/reports/transactions 请求体。 */
+    @Serializable
+    private data class ReportTxRequest(
+        val filters: FinReportFilter,
+        val page: Int,
+        @SerialName("page_size") val pageSize: Int,
+    )
 
     /** 流水分页响应（对齐 store.FinTransactionPage）。 */
     @Serializable
