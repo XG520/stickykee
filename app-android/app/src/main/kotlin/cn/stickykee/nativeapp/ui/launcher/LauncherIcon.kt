@@ -133,7 +133,7 @@ fun LauncherIcon(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf)
+            IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf, selected = selected)
 
             val name = iconLabel(entry.item, entity, key)
             if (name.isNotBlank()) {
@@ -205,10 +205,13 @@ internal fun GroupStack(
         group.selected.forEachIndexed { i, k ->
             val item = group.items[k] ?: return@forEachIndexed
             val from = group.originRoot[k] ?: Offset.Zero
-            val to = group.center + group.stackOrigin(i, blockPx) - Offset(blockPx / 2f, blockPx / 2f) - reg.rootOrigin
+            // 回弹阶段目标 = 收拢前的原位；跟手阶段目标 = 组中心 + 堆叠偏移
+            val to = if (group.returning) from - reg.rootOrigin
+            else group.center + group.stackOrigin(i, blockPx) - Offset(blockPx / 2f, blockPx / 2f) - reg.rootOrigin
             key(k) {
-                val ax = remember(k) { Animatable(from.x) }
-                val ay = remember(k) { Animatable(from.y) }
+                val origin = from - reg.rootOrigin
+                val ax = remember(k) { Animatable(origin.x) }
+                val ay = remember(k) { Animatable(origin.y) }
                 LaunchedEffect(to, spec) {
                     ax.animateTo(to.x, spec)
                     ay.animateTo(to.y, spec)

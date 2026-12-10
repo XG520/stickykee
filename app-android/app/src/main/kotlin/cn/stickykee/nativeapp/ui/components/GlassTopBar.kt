@@ -10,13 +10,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
- * 平面玻璃顶栏：底边 hairline 表达材质边界，不用 TopAppBar。
+ * HyperOS 顶栏：平面背景、无分隔线，17sp/500，高 48dp。
  * statusBarsPadding 保证 edge-to-edge 下标题不被状态栏遮挡。
  */
 @Composable
@@ -33,13 +31,8 @@ fun GlassTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .height(t.minTouch)
-            .background(p.bgGlass1)
-            .drawBehind {
-                val linePx = t.strokeWidth.toPx()
-                val y = size.height - linePx / 2f
-                drawLine(p.hairline, Offset(0f, y), Offset(size.width, y), linePx)
-            }
+            .height(t.topBarHeight)
+            .background(p.flatBackground)
             .padding(horizontal = t.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {

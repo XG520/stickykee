@@ -346,4 +346,123 @@ class LauncherLayoutTest {
         // 最后一行之外（rows = 4 → 可见行 0..3）不是有效落点
         assertEquals(-1, reg.gridSlotAt(Offset(400f, 330f + 4 * (cellH + gapV))))
     }
+
+    // ---- 批量选择 / 整组落点（小米口径）----
+
+    /** 相对排布原样保留：整块落到目标页首个可用区，选中图标之间的相邻关系不变 */
+    @Test
+    fun groupKeepsRelativeArrangementAtFirstFreeArea() {
+        val existing = listOf(LauncherItem(kind = "widget", cardId = "c1", w = 2, h = 2, slot = 0))
+        val moved = listOf(
+            LauncherItem(kind = "app", appId = "a", slot = 3 * 64),
+            LauncherItem(kind = "app", appId = "b", slot = 3 * 64 + 1),
+        )
+        val slots = groupSlots(existing, moved, moved.first().slot, 4, 6)
+        // 第 0 行前 2 列被 widget 占用 → 首个能整块放下的位置是 (0,2)，B 仍在 A 右侧
+        assertEquals(0 * 64 + 2, slots["app:a"])
+        assertEquals(0 * 64 + 3, slots["app:b"])
+    }
+
+    /** 整块放不下时退化为逐格追加：只保证顺序，不保证相邻 */
+    @Test
+    fun groupFallsBackToCellsWhenTheBlockDoesNotFit() {
+        // 每行只有 1、3 列可用 → 相邻两格无法作为整块放下
+        val existing = (0 until 6).flatMap { r ->
+            listOf(
+                LauncherItem(kind = "app", appId = "x$r", slot = r * 64),
+                LauncherItem(kind = "app", appId = "y$r", slot = r * 64 + 2),
+            )
+        }
+        val moved = listOf(
+            LauncherItem(kind = "app", appId = "a", slot = 0),
+            LauncherItem(kind = "app", appId = "b", slot = 1),
+        )
+        val slots = groupSlots(existing, moved, 0, 4, 6)
+        assertEquals(1, slots["app:a"])
+        assertEquals(3, slots["app:b"])
+    }
+
+    /** 目标页完全放不下：逐格返回 -1，由 UI 层开新页承接，不覆盖已有元素 */
+    @Test
+    fun groupRejectsFullTargetPage() {
+        val existing = (0 until 6).flatMap { r ->
+            (0 until 4).map { c -> LauncherItem(kind = "app", appId = "f$r$c", slot = r * 64 + c) }
+        }
+        val moved = listOf(
+            LauncherItem(kind = "app", appId = "a", slot = 0),
+            LauncherItem(kind = "app", appId = "b", slot = 1),
+        )
+        val slots = groupSlots(existing, moved, 0, 4, 6)
+        assertEquals(-1, slots["app:a"])
+        assertEquals(-1, slots["app:b"])
+    }
+
+    /** 收拢起点 = 图标真正被绘制的位置（widget 块 = 整格），否则回弹会跳一下 */
+    @Test
+    fun groupSnapBackTargetsWhereEachIconWasDrawn() {
+        val reg = SlotRegistry()
+        reg.gridOrigin = Offset(0f, 330f)
+        reg.cellW = cellW
+        reg.cellH = cellH
+        reg.gapH = gapH
+        reg.gapV = gapV
+        reg.tile = tile
+        reg.labelH = 13.6f + 36f + 32.7f
+        val pos = gridCellPos(5, 3, cellW, cellH, gapH, gapV)
+        val icon = entry("icon:a", pos.x, SlotZone.GRID, 5 * 64 + 3).copy(y = pos.y)
+        val widget = entry("widget:c1", pos.x, SlotZone.GRID, 0).copy(y = pos.y, blockW = cellW, blockH = cellH)
+        reg.gridEntries = listOf(icon, widget)
+
+        val group = GroupState()
+        group.toggle(icon.key)
+        group.toggle(widget.key)
+        group.beginMerge(reg, icon, reg.visualPoint(reg.originOf(icon), Offset(icon.x + tile / 2f, icon.y + tile / 2f)), tile)
+
+        val h = iconContentHeight(tile, 13.6f, 36f, 32.7f)
+        val origin = reg.visualPoint(reg.originOf(icon), iconBlockOrigin(icon, h))
+        val stored = group.originRoot[icon.key]!!
+        assertEquals(origin.x, stored.x, 0.01f)
+        assertEquals(origin.y, stored.y, 0.01f)
+        // widget 的视觉块就是整格：clamp 到格高后仍是格左上角
+        val widgetOrigin = group.originRoot[widget.key]!!
+        val widgetDrawn = reg.visualPoint(reg.originOf(widget), iconBlockOrigin(widget, cellH))
+        assertEquals(widgetDrawn.x, widgetOrigin.x, 0.01f)
+        assertEquals(widgetDrawn.y, widgetOrigin.y, 0.01f)
+
+        assertTrue(group.merged)
+        assertTrue(LauncherMetrics.mergeMs in 200..300)
+    }
+
+    /** 堆叠每行最多 3 个且整组居中：第 4 个必须换行，不能继续横向排 */
+    @Test
+    fun groupStackWrapsAtThreePerRow() {
+        val group = GroupState()
+        val block = tile * LauncherMetrics.groupScale
+        for (i in 0 until 4) group.toggle("icon:$i")
+        val first = group.stackOrigin(0, block)
+        val second = group.stackOrigin(1, block)
+        val fourth = group.stackOrigin(3, block)
+        assertTrue(second.x > first.x)
+        assertEquals(first.x, fourth.x, 0.01f)
+        assertTrue(fourth.y > first.y)
+    }
+
+    /** 选择圆命中只有一条规则（与绘制同一条），改样式不应改变命中几何 */
+    @Test
+    fun selectionCircleHitKeepsTheBadgeGeometry() {
+        val reg = SlotRegistry()
+        reg.dockOrigin = Offset(0f, 2010f)
+        reg.cellW = cellW
+        reg.cellH = cellH
+        reg.gapH = gapH
+        reg.gapV = gapV
+        reg.tile = tile
+        reg.badgeR = 22f
+        reg.rows = 4
+        reg.dockEntries = listOf(entry("icon:a", dockSlotXs(1, widthPx, tile, gapH)[0], SlotZone.DOCK, 0))
+        val entry = reg.dockEntries.first()
+        val drawn = reg.visualPoint(reg.originOf(entry), badgeCenter(entry, reg.badgeR))
+        assertEquals("icon:a", reg.badgeHitEntry(drawn, reg.badgeR)?.key)
+        assertNull(reg.badgeHitEntry(drawn + Offset(reg.badgeR * 2f, 0f), reg.badgeR))
+    }
 }

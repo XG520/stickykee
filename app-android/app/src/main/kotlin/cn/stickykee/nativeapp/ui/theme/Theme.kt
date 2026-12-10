@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import cn.stickykee.nativeapp.common.model.ThemeConfig
 
@@ -28,12 +29,12 @@ private fun schemeOf(p: Palette, dark: Boolean): ColorScheme {
         onSecondaryContainer = p.textMid,
         tertiary = p.info,
         onTertiary = statusOn,
-        background = p.bgBase,
+        background = p.flatBackground,
         onBackground = p.textHi,
-        surface = p.bgGlass1,
-        onSurface = p.textMid,
-        surfaceVariant = p.bgGlass2,
-        onSurfaceVariant = p.textLow,
+        surface = p.cardBg,
+        onSurface = p.textHi,
+        surfaceVariant = p.segmentTrack,
+        onSurfaceVariant = p.textMid,
         error = p.err,
         onError = statusOn,
         outline = p.hairline,
@@ -52,9 +53,30 @@ fun StickyKeeTheme(
         (config.mode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
     val palette = paletteFor(if (dark) DesignTokens.dark else DesignTokens.light, config.accent, dark)
 
+    // reduced-motion：系统「动画时长缩放」为 0 时所有动效时长置 0
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val motionScale = remember {
+        runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE,
+            )
+        }.getOrDefault(1f)
+    }
+
     MaterialTheme(colorScheme = schemeOf(palette, dark)) {
-        CompositionLocalProvider(LocalPalette provides palette) {
+        CompositionLocalProvider(
+            LocalPalette provides palette,
+            LocalMotionScale provides motionScale,
+        ) {
             content()
         }
     }
+}
+
+/** 动效时长（ms）：受系统动画缩放影响，reduced-motion 时为 0 */
+@Composable
+fun motionMs(ms: Int): Int {
+    val scale = LocalMotionScale.current
+    return if (scale <= 0f) 0 else (ms * scale).toInt()
 }

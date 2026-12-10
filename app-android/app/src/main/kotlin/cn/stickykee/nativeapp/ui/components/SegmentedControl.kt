@@ -1,16 +1,18 @@
 package cn.stickykee.nativeapp.ui.components
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,14 +24,16 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.Motion
+import cn.stickykee.nativeapp.ui.theme.SegmentSpec
+import cn.stickykee.nativeapp.ui.theme.motionMs
 
 /**
- * 分段选择器：白底 + 发丝描边外框，选中段为暖黄滑块 + 深色文字。
- * 与参考 App 的「周/月/年」切换一致：整体是一个胶囊按钮组，而不是 Material Tab。
+ * HyperOS 分段控件：底槽 40dp / 圆角 12dp / 内缩 4dp / 段间 gap 4dp，
+ * 选中段为强调色 14% 底 + 强调色文字，240ms Standard 曲线。
  */
 @Composable
 fun SegmentedControl(
@@ -41,65 +45,66 @@ fun SegmentedControl(
     if (options.isEmpty()) return
 
     val p = LocalPalette.current
-    val t = DesignTokens
-    val shape = RoundedCornerShape(t.radiusChip)
-    val inset = 3.dp
+    val spec = SegmentSpec
+    val shape = RoundedCornerShape(spec.radius)
 
-    // 滑块位置动画：index / size（每个选项占 1/size 宽，滑块宽固定 1/size）
+    // 滑块位置动画：每个选项占 (1 - 2*inset/width - gap*(n-1))/n 宽
     val fraction by animateFloatAsState(
         targetValue = if (options.size <= 1) 0f else selectedIndex.toFloat() / (options.size - 1),
-        label = "segmentedSlider"
+        animationSpec = tween(motionMs(spec.ms), easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+        label = "segmentedSlider",
     )
 
     Box(
         modifier = modifier
-            .height(t.minTouch)
-            .background(p.bgGlass1, shape)
-            .border(BorderStroke(t.strokeWidth, p.hairline), shape)
+            .height(spec.height)
+            .background(p.segmentTrack, shape)
     ) {
-        // 选中段滑块（暖黄填充，内缩 3dp 更像独立药丸）
+        // 选中段：强调色 14% 底
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .padding(inset)
+                .padding(spec.inset)
                 .drawBehind {
-                    val segW = size.width / options.size
-                    if (options.size > 1 && segW > 0f) {
-                        val left = fraction * (size.width - segW)
-                        drawRoundRect(
-                            color = p.accent,
-                            topLeft = Offset(left, 0f),
-                            size = Size(segW, size.height),
-                            cornerRadius = CornerRadius(
-                                (t.radiusChip - inset).coerceAtLeast(0.dp).toPx(),
-                                (t.radiusChip - inset).coerceAtLeast(0.dp).toPx()
+                    if (options.size > 1) {
+                        val gapPx = spec.gap.toPx()
+                        val usable = size.width - gapPx * (options.size - 1)
+                        val segW = usable / options.size
+                        if (segW > 0f) {
+                            val left = fraction * (usable - segW)
+                            drawRoundRect(
+                                color = p.accent.copy(alpha = spec.fillAlpha),
+                                topLeft = Offset(left, 0f),
+                                size = Size(segW, size.height),
+                                cornerRadius = CornerRadius(
+                                    (spec.radius - spec.inset).coerceAtLeast(0.dp).toPx(),
+                                ),
                             )
-                        )
+                        }
                     }
                 }
         )
 
-        // 选项单元格
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth().padding(spec.inset)) {
             options.forEachIndexed { index, label ->
                 val isSelected = index == selectedIndex
+                if (index > 0) Spacer(modifier = Modifier.width(spec.gap))
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(t.minTouch)
+                        .height(spec.height - spec.inset * 2)
                         .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
                             onClick = { onSelect(index) },
-                            interactionSource = remember { MutableInteractionSource() }
-                        )
-                        .padding(horizontal = t.space1),
-                    contentAlignment = Alignment.Center
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label,
-                        style = t.fontSM.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                        ),
-                        color = if (isSelected) p.onAccent else p.textMid
+                        style = DesignTokens.fontSM,
+                        color = if (isSelected) p.accentInk else p.textMid,
+                        maxLines = 1,
                     )
                 }
             }

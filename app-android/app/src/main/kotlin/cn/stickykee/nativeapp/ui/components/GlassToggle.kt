@@ -1,10 +1,9 @@
 package cn.stickykee.nativeapp.ui.components
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -19,17 +18,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.Motion
+import cn.stickykee.nativeapp.ui.theme.ToggleSpec
+import cn.stickykee.nativeapp.ui.theme.motionMs
 
 /**
- * 玻璃材质开关：轨道 + 滑块（滑块在轨道内绘制，避免叠加层对齐错位）。
- * 状态不只靠颜色：语义 role=Toggle + 状态文字描述。
+ * HyperOS 开关：44dp 触控区，轨道 44×24dp，滑块 18dp（内缩 3dp）。
+ * 轨道 200ms、滑块 240ms，Standard 曲线；无 ripple。
+ * 状态不只靠颜色：语义 role=Switch + 状态文字描述。
  */
 @Composable
 fun GlassToggle(
@@ -39,19 +43,26 @@ fun GlassToggle(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
+    val spec = ToggleSpec
     val interactionSource = remember { MutableInteractionSource() }
-    val fraction by animateFloatAsState(
+    val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+    val knobFraction by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = tween(220),
-        label = "glassToggleKnob",
+        animationSpec = tween(motionMs(spec.knobMs), easing = standard),
+        label = "toggleKnob",
+    )
+    val trackFraction by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = tween(motionMs(spec.trackMs), easing = standard),
+        label = "toggleTrack",
     )
     val stateText = if (checked) "已开启" else "已关闭"
 
     Box(
         modifier = modifier
-            .width(t.toggleW)
-            .height(t.minTouch)
+            .width(spec.touch)
+            .height(spec.touch)
             .alpha(if (enabled) 1f else 0.4f)
             .semantics {
                 role = Role.Switch
@@ -59,6 +70,7 @@ fun GlassToggle(
             }
             .clickable(
                 interactionSource = interactionSource,
+                indication = null,
                 enabled = enabled,
                 onClick = { onCheckedChange(!checked) },
             ),
@@ -66,25 +78,35 @@ fun GlassToggle(
     ) {
         Box(
             modifier = Modifier
-                .size(width = t.toggleW, height = t.toggleH)
-                .background(
-                    color = if (checked) p.accentSoft else p.bgGlass2,
-                    shape = RoundedCornerShape(t.radiusPill),
-                )
-                .border(
-                    BorderStroke(t.strokeWidth, if (checked) p.accent else p.hairline),
-                    RoundedCornerShape(t.radiusPill),
-                )
+                .size(width = spec.trackW, height = spec.trackH)
                 .drawBehind {
-                    val knobPx = t.toggleKnob.toPx()
-                    val pad = (size.height - knobPx) / 2f
-                    val left = pad + fraction * (size.width - knobPx)
+                    val knobPx = spec.knob.toPx()
+                    val inset = spec.knobInset.toPx()
+                    // 轨道：关闭态灰、开启态强调色，按 trackFraction 过渡
+                    val off = p.divider
+                    val on = p.accent
+                    drawRoundRect(
+                        color = blend(off, on, trackFraction),
+                        cornerRadius = CornerRadius(size.height / 2f),
+                    )
+                    val left = inset + knobFraction * (size.width - knobPx - inset * 2f)
                     drawCircle(
-                        color = if (checked) p.accent else p.textLow,
+                        color = p.toggleKnob,
                         radius = knobPx / 2f,
                         center = Offset(left + knobPx / 2f, size.height / 2f),
                     )
                 },
         )
     }
+}
+
+private fun blend(a: Color, b: Color, t: Float): Color {
+    if (t <= 0f) return a
+    if (t >= 1f) return b
+    return Color(
+        a.red + (b.red - a.red) * t,
+        a.green + (b.green - a.green) * t,
+        a.blue + (b.blue - a.blue) * t,
+        a.alpha + (b.alpha - a.alpha) * t,
+    )
 }

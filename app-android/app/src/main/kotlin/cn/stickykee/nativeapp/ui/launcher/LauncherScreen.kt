@@ -152,6 +152,8 @@ fun LauncherScreen(
     val drag = remember { DragState() }
     // 记录每页是否已占满一屏（内容超出可见行）；满页时新增自动转到下一页
     val pageFull = remember { mutableMapOf<String, Boolean>() }
+    // 批量选择 / 聚合：空心圆选中，长按已选中图标把整组收拢成一个可拖动整体
+    val group = remember { GroupState() }
 
     // 回弹（ease-out，240ms）：跟手阶段不过动画；落点被拒绝时从松手位置平滑回到拖拽前的原位
     val followSpec = remember { snap<Float>() }
@@ -166,6 +168,23 @@ fun LauncherScreen(
         // 动画跑完才解除拖拽状态：提前 end() 会让悬浮层在半路消失、图标跳到格位
         delay(m.snapBackMs.toLong())
         drag.end()
+    }
+
+    // 聚合：收拢动画跑完才转入完全跟手（跟手阶段不过动画）；整组回弹同样等动画跑完才解除状态
+    val mergeSpec = remember { tween<Float>(m.mergeMs, easing = snapBackEasing) }
+    LaunchedEffect(group.merged) {
+        if (!group.merged) return@LaunchedEffect
+        delay(m.mergeMs.toLong())
+        group.mergeDone = true
+    }
+    LaunchedEffect(group.returning) {
+        if (!group.returning) return@LaunchedEffect
+        delay(m.mergeMs.toLong())
+        group.end()
+    }
+    // 页预览条只在编辑态存在：退出编辑后清掉落点登记，避免残留矩形参与命中
+    LaunchedEffect(editing) {
+        if (!editing) reg.previewRects.clear()
     }
 
     var drawerKey by remember { mutableStateOf<String?>(null) }
@@ -225,13 +244,18 @@ fun LauncherScreen(
         animationSpec = tween(if (drawerClosing) m.dismissMs else m.popMs, easing = popEasing),
     )
     val editReserve by animateDpAsState(
-        // 编辑态为悬浮操作条预留底部高度，避免遮住最后一行图标
-        targetValue = if (editing) 72.dp else 0.dp,
+        // 编辑态向中间缩小，下部留出的空间给页预览条（整组拖拽的落点），上部留给悬浮胶囊
+        targetValue = if (editing) m.editStripReserve else 0.dp,
         animationSpec = tween(220, easing = popEasing),
         label = "launcherEditReserve",
     )
+    val editTopReserve by animateDpAsState(
+        targetValue = if (editing) m.editTopReserve else 0.dp,
+        animationSpec = tween(220, easing = popEasing),
+        label = "launcherEditTopReserve",
+    )
     val editScale by animateFloatAsState(
-        targetValue = if (editing) 0.94f else 1f,
+        targetValue = if (editing) 0.90f else 1f,
         animationSpec = tween(220, easing = popEasing),
         label = "launcherEditScale",
     )
@@ -250,6 +274,7 @@ fun LauncherScreen(
     BackHandler(enabled = editing) {
         editing = false
         resetPending()
+        group.clearSelection()
     }
     BackHandler(enabled = showAdd) {
         showAdd = false
@@ -340,6 +365,45 @@ fun LauncherScreen(
         drag.snapBack()
     }
 
+    // 整组落点：保留选中元素之间的相对排布，落到目标页首个可用区；整块放不下时逐格追加，
+    // 目标页没有空间的那部分自动开新页承接（与小米满页自动翻页一致）。落点无效则整组回弹。
+    fun commitGroupDrop() {
+        val moved = group.selected.mapNotNull { group.items[it] }.map(::sized)
+        if (moved.isEmpty()) return
+        val target = group.targetPage
+        if (target.isBlank()) {
+            Log.d("LauncherLayout", "group drop rejected size=${moved.size}, snap back to origin")
+            group.snapBack()
+            return
+        }
+        val sel = moved.map(::itemKey).toSet()
+        val existing = pages.firstOrNull { it.id == target }?.items.orEmpty()
+            .filterNot { itemKey(it) in sel }
+            .map(::sized)
+        val slots = groupSlots(existing, moved, group.anchorSlot, m.columns, m.ROWS_PER_PAGE)
+        val fit = moved.filter { (slots[itemKey(it)] ?: -1) >= 0 }
+        val overflow = moved.filter { (slots[itemKey(it)] ?: -1) < 0 }
+        var landed = target
+        scope.launch {
+            if (fit.isNotEmpty()) {
+                val err = launcher.placeGroupOnPage(fit, target, slots)
+                if (err != null) { report(err); return@launch }
+            }
+            if (overflow.isNotEmpty()) {
+                val newId = launcher.addPage()
+                if (newId == null) { report("没有可用页放置剩余图标"); return@launch }
+                val fresh = groupSlots(emptyList(), overflow, group.anchorSlot, m.columns, m.ROWS_PER_PAGE)
+                val err = launcher.placeGroupOnPage(overflow, newId, fresh)
+                if (err != null) { report(err); return@launch }
+                landed = newId
+            }
+            // 落到哪页就翻到哪页：批量放置的结果立刻可见（编辑态锁页，翻页由这里完成）
+            val pages0 = launcher.layout?.pages.orEmpty()
+            val at = pages0.indexOfFirst { it.id == landed }
+            if (at >= 0) pagerState.scrollToPage(at)
+        }
+    }
+
     // 系统触摸阈值（dp → px 在组合期换算，手势层直接使用）
     val slopPx = with(d) { 9.dp.toPx() }
 
@@ -366,13 +430,16 @@ fun LauncherScreen(
                         if (showAdd || drawerKey != null) continue
                         val start = reg.rootOrigin + ch.position
                         val hit = reg.entryAt(start)
-                        // × 按「谁画了它」命中：dock 槽位命中区比槽距宽，未满时重叠，
-                        // 中心最近规则会把 × 归到相邻图标，删除就落到别的图标上
-                        val badgeEntry = if (editing) reg.badgeHitEntry(start, reg.badgeR) else null
-                        val badge = badgeEntry != null
+                        // 选择圆按「谁画了它」命中（改样式不改命中几何，与原 × 同一条规则）：
+                        // dock 槽位命中区比槽距宽、未满时重叠，中心最近规则会把圆归到相邻图标，
+                        // 选择就落到别的图标上
+                        val selectEntry = if (editing) reg.badgeHitEntry(start, reg.badgeR) else null
+                        val badge = selectEntry != null
                         var held = false
                         var moved = false
                         var dragging = false
+                        // 长按已选中的图标 = 整组聚合拖动（与单图标拖拽互斥）
+                        var groupDragging = false
                         // 本次长按只是「进入编辑模式」，不算打开功能
                         var enteredEditing = false
                         var pressed = true
@@ -395,30 +462,43 @@ fun LauncherScreen(
                             if (!c.pressed) {
                                 pressed = false
                                 longTimer.cancel()
+                                // 落点按抬手位置判定（指针静止时没有事件，最后一次 update 可能早于抬手）
+                                if (groupDragging) group.targetPage = reg.previewPageAt(reg.rootOrigin + c.position)
                                 break
                             }
                             val pos = reg.rootOrigin + c.position
                             if ((pos - start).getDistanceSquared() > slopPx * slopPx) moved = true
                             val target = dragIntent(held, editing, hit, badge, moved)
                             if (target != null) {
-                                if (!dragging) {
-                                    dragging = true
-                                    drag.begin(target, currentPageId(), start, reg)
+                                if (!dragging && !groupDragging) {
+                                    // 长按已选中的图标 = 整组收拢；单图标仍按原规则拖拽
+                                    if (held && target.key in group.selected) groupDragging = true
+                                    else dragging = true
                                 }
-                                drag.update(pos, reg)
+                                if (groupDragging) {
+                                    if (!group.merged) group.beginMerge(reg, target, start, reg.tile)
+                                    group.update(pos, reg)
+                                } else {
+                                    if (drag.key == null) drag.begin(target, currentPageId(), start, reg)
+                                    drag.update(pos, reg)
+                                }
                                 c.consume()
                             }
                         }
-                        if (dragging) {
-                            commitDrop()
-                            drag.end()
-                        } else if (badgeEntry != null) {
-                            val pageId = currentPageId()
-                            val key = badgeEntry.key
-                            scope.launch {
-                                if (badgeEntry.zone == SlotZone.DOCK) report(launcher.removeFromDock(badgeEntry.index))
-                                else report(launcher.removeItem(pageId, key))
+                        if (dragging || groupDragging) {
+                            if (dragging) {
+                                commitDrop()
+                                // 回弹阶段要等动画跑完才解除：提前 end() 会让悬浮层在半路消失，
+                                // 图标直接跳到落位（真机上看不到回弹）
+                                if (!drag.returning) drag.end()
                             }
+                            if (groupDragging) {
+                                commitGroupDrop()
+                                if (!group.returning) group.end()
+                            }
+                        } else if (selectEntry != null) {
+                            // 空心圆 = 选择 / 取消选择；删除只在胶囊的删除按钮上执行（一次 commit）
+                            group.toggle(selectEntry.key)
                         } else if (enteredEditing) {
                             // 长按图标 = 进入编辑模式，不打开该图标的功能
                         } else if (held && !moved && hit == null) {
@@ -438,7 +518,7 @@ fun LauncherScreen(
             modifier = Modifier
                 .fillMaxSize()
                 // 编辑态为悬浮操作区预留空间，桌面同时轻微缩放，避免控制按钮盖住图标。
-                .padding(bottom = editReserve)
+                .padding(top = editTopReserve, bottom = editReserve)
                 .graphicsLayer {
                     scaleX = editScale
                     scaleY = editScale
@@ -502,7 +582,8 @@ fun LauncherScreen(
                     HorizontalPager(
                         state = pagerState,
                         // 拖拽期间锁页：让位预览只在当前页计算，翻页会让落点与预览不一致
-                        userScrollEnabled = drag.key == null,
+                        // 整组聚合期间锁页：落点是底部页预览条，翻页会让落点与预览不一致
+                        userScrollEnabled = drag.key == null && !group.merged,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -578,7 +659,8 @@ fun LauncherScreen(
                                     blockH = if (multi) boxH else tilePx,
                                     index = i,
                                     slot = cell.row * 64 + cell.col,
-                                    ghost = isCurrent && key == drag.key,
+                                    // 聚合后本体画在根层整组上，源格只留落点轮廓
+                                    ghost = isCurrent && (key == drag.key || key in group.selected),
                                 )
                             }
                             if (isCurrent) reg.gridEntries = entries
@@ -595,7 +677,7 @@ fun LauncherScreen(
                                     },
                             ) {
                                 entries.forEach {
-                                    AnimatedSlot(it, entities, clockNow, canvas, cardLookup, editing, wobblePhase)
+                                    AnimatedSlot(it, entities, clockNow, canvas, cardLookup, editing, wobblePhase, it.key in group.selected)
                                 }
                             }
                         }
@@ -664,7 +746,7 @@ fun LauncherScreen(
             // 底部固定 dock 行：与网格同一套槽位、同一个图标组件（同一尺寸、同一份样式）
             val dockNow = launcher.dockItems
             val dockOrder = if (drag.key != null) liveDockOrder(dockNow, drag.key, drag.liveIndex, drag.item) else dockNow
-            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobblePhase, drag.key)
+            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobblePhase, drag.key, group.selected.toSet())
         }
 
         // 根层拖拽悬浮层：跟手时位置 = 指针 + 抓取偏移（完全跟手）；
@@ -701,28 +783,70 @@ fun LauncherScreen(
             }
         }
 
-        // 编辑模式悬浮操作区：独立于网格绘制，桌面已通过底部预留区缩小，不会遮挡元素。
+        // 聚合态整组：画在根层最上层，可以跨过 dock 与页预览条，不与任何槽位手势打架
+        if (group.merged) {
+            GroupStack(group, reg, entities, clockNow, canvas, cardLookup, followSpec, mergeSpec)
+        }
+
+        // 编辑态悬浮胶囊（小米口径）：完成常驻在上部，选中后左侧弹出删除；
+        // 下部留出的空间是页预览条，也就是整组拖拽的唯一落点
         if (editing) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = t.space3, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = t.space3, vertical = t.space1)
+                    .clip(RoundedCornerShape(t.radiusPill))
+                    .background(p.bgGlass2, RoundedCornerShape(t.radiusPill))
+                    .border(t.strokeWidth, p.hairlineHi, RoundedCornerShape(t.radiusPill))
+                    .padding(horizontal = t.space1, vertical = t.space1),
+                horizontalArrangement = Arrangement.spacedBy(t.space1),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (group.selected.isNotEmpty()) {
+                    val shape = RoundedCornerShape(t.radiusPill)
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = t.minTouch)
+                            .clip(shape)
+                            .background(p.err.copy(alpha = 0.12f), shape)
+                            .border(t.strokeWidth, p.err, shape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    val keys = group.selected.toList()
+                                    scope.launch {
+                                        report(launcher.removeItems(keys))
+                                        group.clearSelection()
+                                    }
+                                },
+                            )
+                            .padding(horizontal = t.space2),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "删除 ${group.selected.size}",
+                            style = t.fontSM.copy(fontWeight = FontWeight.SemiBold),
+                            color = p.err,
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .heightIn(min = t.minTouch)
+                        .clip(RoundedCornerShape(t.radiusPill))
+                        .background(p.accent, RoundedCornerShape(t.radiusPill))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = { editing = false; resetPending() },
+                            onClick = { editing = false; resetPending(); group.clearSelection() },
                         )
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("取消", style = t.fontSM.copy(fontWeight = FontWeight.Medium), color = p.textMid)
+                    Text("完成", style = t.fontSM.copy(fontWeight = FontWeight.SemiBold), color = p.onAccent)
                 }
+                // 添加入口保留在胶囊右端（编辑态唯一的添加入口，空态与长按空白格仍走原路径）
                 Box(
                     modifier = Modifier
                         .size(t.minTouch)
@@ -738,20 +862,48 @@ fun LauncherScreen(
                 ) {
                     Text("+", style = t.fontSM.copy(fontSize = 24.sp, fontWeight = FontWeight.Medium), color = p.accentInk)
                 }
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = t.minTouch)
-                        .clip(RoundedCornerShape(t.radiusPill))
-                        .background(p.accent, RoundedCornerShape(t.radiusPill))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { editing = false; resetPending() },
-                        )
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("完成", style = t.fontSM.copy(fontWeight = FontWeight.SemiBold), color = p.onAccent)
+            }
+
+            // 下部留出的空间：所有页的缩小预览图（按当前预设的列/行等比缩小，与真实排布同构），
+            // 把整组拖到某个预览图上松手 = 批量放到那一页
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = t.space3, vertical = t.space1)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(t.space1),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pages.forEach { page ->
+                    val target = group.targetPage == page.id
+                    val current = pagerState.currentPage == pages.indexOf(page)
+                    val shape = RoundedCornerShape(t.radiusCard)
+                    Column(
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(if (target) p.accentPale else Color.Transparent, shape)
+                            .border(t.strokeWidth, if (target) p.accent else if (current) p.accentInk else p.hairlineHi, shape)
+                            .padding(3.dp)
+                            .onGloballyPositioned { coords ->
+                                reg.registerPreview(page.id, coords.positionInRoot(), coords.size.width, coords.size.height)
+                            },
+                    ) {
+                        val cells = placeCells(page.items.filterNot { itemKey(it) in dockKeys }.map(::sized), m.columns)
+                        for (r in 0 until m.ROWS_PER_PAGE) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(m.thumbGap)) {
+                                for (c in 0 until m.columns) {
+                                    val filled = cells.any { it.row == r && it.col == c }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(m.thumbCell)
+                                            .clip(CircleShape)
+                                            .background(if (filled) p.accentInk else p.hairlineHi, CircleShape),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

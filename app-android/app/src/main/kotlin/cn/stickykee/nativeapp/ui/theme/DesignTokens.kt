@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -11,12 +12,12 @@ import androidx.compose.ui.unit.sp
 
 // 调色板：视觉颜色的唯一来源（明暗两套字段完全对齐）
 //
-// 视觉语言（对齐参考 App「鲨鱼记账」）：
-//   暖黄主色铺顶部渐变 + 纯白圆角卡片 + 1dp 淡描边 + 极轻阴影，
-//   按钮一律胶囊/圆角矩形，图标一律线性（Material Outlined）。
-// 因此这里区分两种「强调色」：
-//   accent   —— 填充色（黄底），几乎只做背景
-//   accentInk —— 前景色（深金），用于白底上的强调文字/图标，保证可读
+// 视觉语言（对齐小米 HyperOS 系统设置）：
+//   平面背景 + 纯白/纯深卡片（无描边、无阴影）+ 行内分割线（左 inset 16dp、右 0），
+//   强调色只做「小面积」：分段选中段 14% 底 + 强调色文字、开关轨道。
+// 因此保留两种「强调色」：
+//   accent   —— 填充/轨道色
+//   accentInk —— 白底/深底上的强调文字，保证可读
 data class Palette(
     val bgBase: Color,
     val bgGlass1: Color,
@@ -36,66 +37,88 @@ data class Palette(
     val err: Color,
     val info: Color,
     val scrim: Color,
-    // 页面渐变背景：washTop（上）→ washBottom（下），按对角方向铺色（保持改动前的背景）
+    // 页面背景：HyperOS 为平面背景，两套 wash 取同一值即等效于无渐变
     val washTop: Color,
     val washBottom: Color,
+    // HyperOS 口径专用
+    val cardBg: Color,        // 卡片填充（无描边无阴影）
+    val divider: Color,       // 行分割线
+    val pressOverlay: Color,  // 行按压覆盖层
+    val rowIcon: Color,       // 行首图标 / chevron 色
+    val flatBackground: Color,
+    val segmentTrack: Color,  // 分段控件底槽
+    val toggleKnob: Color,    // 开关滑块（HyperOS：明=白，暗=近白）
 )
 
 object DesignTokens {
 
     val dark = Palette(
-        bgBase = Color(0xFF0B0C0F),
-        bgGlass1 = Color(0xB314161A),
-        bgGlass2 = Color(0xFF1B1E23),
-        hairline = Color(0xFF2A2E35),
-        hairlineHi = Color(0xFF3B4149),
+        bgBase = Color(0xFF101012),
+        bgGlass1 = Color(0xFF1C1D1F),
+        bgGlass2 = Color(0xFF1C1D1F),
+        hairline = Color(0xFF323438),
+        hairlineHi = Color(0xFF3B3E43),
         accent = Color(0xFFFFD84D),
-        accentSoft = Color(0x33FFD84D),
+        accentSoft = Color(0x24FFD84D),
         accentInk = Color(0xFFFFD84D),
         accentPale = Color(0xFF3A331E),
         onAccent = Color(0xFF1A1A1A),
-        textHi = Color(0xFFF2F0EB),
-        textMid = Color(0xFFA9AEB6),
-        textLow = Color(0xFF6C727B),
+        textHi = Color(0xFFF2F3F4),
+        textMid = Color(0xFFA6ABB1),
+        textLow = Color(0xFF71767C),
         ok = Color(0xFF4FB477),
         warn = Color(0xFFE6B33E),
         err = Color(0xFFE85D4C),
         info = Color(0xFF5B8DEF),
         scrim = Color(0x99000000),
-        washTop = Color(0xFF16222E),
-        washBottom = Color(0xFF0B0C0F),
+        washTop = Color(0xFF101012),
+        washBottom = Color(0xFF101012),
+        cardBg = Color(0xFF1C1D1F),
+        divider = Color(0xFF323438),
+        pressOverlay = Color(0xFF242528),
+        rowIcon = Color(0xFFA6ABB1),
+        flatBackground = Color(0xFF101012),
+        segmentTrack = Color(0xFF242528),
+        toggleKnob = Color(0xFFF2F3F4),
     )
 
     val light = Palette(
-        bgBase = Color(0xFFF6F5F2),
-        bgGlass1 = Color(0xD9FFFFFF),
+        bgBase = Color(0xFFF4F5F7),
+        bgGlass1 = Color(0xFFFFFFFF),
         bgGlass2 = Color(0xFFFFFFFF),
-        hairline = Color(0xFFE2E0DA),
-        hairlineHi = Color(0xFFC8C5BD),
+        hairline = Color(0xFFE4E6E9),
+        hairlineHi = Color(0xFFDADCE0),
         accent = Color(0xFFFFD84D),
-        accentSoft = Color(0x1FFFD84D),
+        accentSoft = Color(0x24FFD84D),
         accentInk = Color(0xFFB07C00),
         accentPale = Color(0xFFFFF6DC),
         onAccent = Color(0xFF1A1A1A),
-        textHi = Color(0xFF14161A),
-        textMid = Color(0xFF5A5F66),
-        textLow = Color(0xFF8B9098),
-        ok = Color(0xFF4FB477),
-        warn = Color(0xFFE6B33E),
-        err = Color(0xFFE85D4C),
-        info = Color(0xFF5B8DEF),
+        textHi = Color(0xFF191A1C),
+        textMid = Color(0xFF5A6066),
+        textLow = Color(0xFF868C93),
+        ok = Color(0xFF3D9A5C),
+        warn = Color(0xFFE0A33A),
+        err = Color(0xFFE0544B),
+        info = Color(0xFF4B82E0),
         scrim = Color(0x66000000),
-        washTop = Color(0xFFDCE8F2),
-        washBottom = Color(0xFFFFFFFF),
+        washTop = Color(0xFFF4F5F7),
+        washBottom = Color(0xFFF4F5F7),
+        cardBg = Color(0xFFFFFFFF),
+        divider = Color(0xFFE4E6E9),
+        pressOverlay = Color(0xFFEDEEF0),
+        rowIcon = Color(0xFF5A6066),
+        flatBackground = Color(0xFFF4F5F7),
+        segmentTrack = Color(0xFFF0F1F3),
+        toggleKnob = Color(0xFFFFFFFF),
     )
 
-    // 圆角（4 档，禁止其它值）
-    val radiusCard: Dp = 20.dp
-    val radiusSheet: Dp = 28.dp
-    val radiusChip: Dp = 14.dp
+    // 圆角（4 档，禁止其它值）—— HyperOS：卡片 18、分段 12、chip 12、胶囊 999
+    val radiusCard: Dp = 18.dp
+    val radiusSheet: Dp = 18.dp
+    val radiusChip: Dp = 12.dp
     val radiusPill: Dp = 999.dp
 
-    // 间距（8pt 基准，6 档）
+    // 间距（HyperOS：页 padding 16，卡片间 12，卡内 16）
     val space0: Dp = 4.dp
     val space1: Dp = 8.dp
     val space2: Dp = 12.dp
@@ -103,37 +126,94 @@ object DesignTokens {
     val space4: Dp = 20.dp
     val space5: Dp = 24.dp
 
-    // 字号（5 档）
-    val fontXL = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)
-    val fontLG = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    val fontMD = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal)
-    val fontSM = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp)
-    val fontXS = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp)
+    // 字号 —— HyperOS 只用 400 / 500 / 700 三档字重
+    val fontXL = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium)
+    val fontLG = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium)
+    val fontMD = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal)
+    val fontSM = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val fontXS = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
 
     // 材质与尺寸
-    val cardElevation: Dp = 6.dp
-    val accentElevation: Dp = 3.dp
+    val cardElevation: Dp = 0.dp        // HyperOS 卡片无阴影
+    val accentElevation: Dp = 0.dp
     val strokeWidth: Dp = 1.dp
     val hairlineHighlight: Dp = 1.dp
-    val progressThickness: Dp = 6.dp
+    val progressThickness: Dp = 4.dp
     val leadingSlotSize: Dp = 24.dp
     val trailingSlotSize: Dp = 24.dp
     val minTouch: Dp = 44.dp
     val barHeight: Dp = 60.dp
+    val topBarHeight: Dp = 48.dp
     val buttonHeight: Dp = 48.dp
     val buttonHeightSm: Dp = 34.dp
     val iconButtonSize: Dp = 40.dp
-    val rowHeight: Dp = 56.dp
+    val rowHeight: Dp = 54.dp           // 单行；双行见 RowSpec.double
     val iconSize: Dp = 22.dp
     val iconSizeSm: Dp = 18.dp
     val glyphSize: Dp = 44.dp
     val spinnerSize: Dp = 20.dp
-    val toggleW: Dp = 52.dp
-    val toggleH: Dp = 28.dp
-    val toggleKnob: Dp = 22.dp
+    val toggleW: Dp = 44.dp             // HyperOS 开关轨道（见 ToggleSpec）
+    val toggleH: Dp = 24.dp
+    val toggleKnob: Dp = 18.dp
     val moneyFont: FontFamily = FontFamily.Monospace
     val bubbleMaxWidth: Float = 0.8f
 }
+
+// HyperOS 行/开关/分段的几何与动效口径（集中定义，组件只引用）
+object RowSpec {
+    val single = DesignTokens.rowHeight              // 54dp
+    val double = 68.dp
+    val subLineGap = 3.dp
+    val dividerInsetStart = DesignTokens.space3      // 16dp
+    val dividerInsetEnd = 0.dp
+    val pressIn = Motion.pressIn                     // 120ms
+    val pressOut = Motion.pressOut                   // 160ms
+}
+
+object ToggleSpec {
+    val touch = DesignTokens.minTouch                // 44dp 触控区
+    val trackW = DesignTokens.toggleW                // 44dp
+    val trackH = DesignTokens.toggleH                // 24dp
+    val knob = DesignTokens.toggleKnob               // 18dp
+    val knobInset = 3.dp
+    val trackMs = Motion.toggleTrack                 // 200ms
+    val knobMs = Motion.toggleKnob                   // 240ms
+}
+
+object SegmentSpec {
+    val height = 40.dp
+    val radius = DesignTokens.radiusChip             // 12dp
+    val inset = 4.dp
+    val gap = 4.dp
+    val fillAlpha = 0.14f
+    val ms = Motion.segment                          // 240ms
+}
+
+object IconSpec {
+    val chevron = 20.dp
+}
+
+object PagePadding {
+    val horizontal = DesignTokens.space3             // 16dp
+    val cardGap = DesignTokens.space2                // 12dp
+    val titleHeight = 44.dp                          // 组标题行
+}
+
+object Motion {
+    val pressIn = 120
+    val pressOut = 160
+    val toggleTrack = 200
+    val toggleKnob = 240
+    val segment = 240
+    val pageEnter = 280
+    val pageExit = 240
+    val standard = CubicBezierEasing(0.2f, 0f, 0.0f, 1f)
+    val decelerate = CubicBezierEasing(0f, 0f, 0.2f, 1f)
+    val accelerate = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+}
+
+// 动效时长缩放：reduced-motion（系统动画缩放为 0）时置 0
+val LocalMotionScale = compositionLocalOf<Float> { 1f }
 
 // 当前调色板（由 StickyKeeTheme 注入，组件通过 LocalPalette.current 取值）
 val LocalPalette = compositionLocalOf<Palette> { DesignTokens.dark }

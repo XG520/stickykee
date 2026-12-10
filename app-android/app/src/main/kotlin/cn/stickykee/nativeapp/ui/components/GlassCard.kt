@@ -1,67 +1,73 @@
 package cn.stickykee.nativeapp.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.Motion
+import cn.stickykee.nativeapp.ui.theme.PagePadding
+import cn.stickykee.nativeapp.ui.theme.motionMs
 
+/**
+ * HyperOS 卡片：平面填充，无描边、无阴影、无顶部高光线。
+ * 可点击时只有按压覆盖层（120ms 进 / 160ms 出），无 ripple、无 scale。
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(DesignTokens.radiusCard),
-    contentPadding: Dp = DesignTokens.space3,
+    contentPadding: Dp = PagePadding.horizontal,
     opaqueSurface: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val p = LocalPalette.current
+    // HyperOS 没有半透明材质：两种入参统一为卡片填充，保留签名兼容既有调用
+    val surface = if (opaqueSurface) p.cardBg else p.cardBg
 
-    // 玻璃材质：半透明填充 + 1dp 描边 + 顶部高光线 + 阴影
-    val glassModifier = Modifier
-        .shadow(DesignTokens.cardElevation, shape)
-        .background(if (opaqueSurface) p.bgGlass2 else p.bgGlass1, shape)
-        .border(BorderStroke(DesignTokens.hairlineHighlight, p.hairline), shape)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (pressed && onClick != null) 1f else 0f,
+        animationSpec = tween(if (pressed) motionMs(Motion.pressIn) else motionMs(Motion.pressOut)),
+        label = "cardPress",
+    )
 
-    val clickableModifier = if (onClick != null) {
-        glassModifier.clickable(onClick = onClick)
-    } else {
-        glassModifier
-    }
-
-    Box(modifier = modifier.then(clickableModifier)) {
-        // 顶部内高光线，模拟玻璃反光（水平内缩，不跨越圆角）
-        Box(
-            modifier = Modifier
-                .padding(horizontal = contentPadding)
-                .fillMaxWidth()
-                .height(DesignTokens.hairlineHighlight)
-                .background(p.hairlineHi)
-        )
-
-        // 内容区域
-        Column(
-            modifier = Modifier
-                .padding(
-                    top = contentPadding + DesignTokens.hairlineHighlight,
-                    start = contentPadding,
-                    end = contentPadding,
-                    bottom = contentPadding
-                )
-        ) {
-            content()
-        }
+    Column(
+        modifier = modifier
+            .background(surface, shape)
+            .background(
+                if (overlayAlpha > 0f) p.pressOverlay.copy(alpha = p.pressOverlay.alpha * overlayAlpha)
+                else Color.Transparent,
+                shape,
+            )
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .padding(contentPadding),
+    ) {
+        content()
     }
 }

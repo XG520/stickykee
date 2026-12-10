@@ -449,7 +449,7 @@ class LauncherLayoutStore(
         val sel = moved.map(::itemKey).toSet()
         val target = base.pages.firstOrNull { it.id == targetPageId } ?: base.pages.firstOrNull()
         if (target == null) return null
-        val placed = moved.map { item -> item.copy(slot = slots[itemKey(it)] ?: it.slot) }
+        val placed = moved.map { item -> item.copy(slot = slots[itemKey(item)] ?: item.slot) }
         val pages = base.pages.map { page ->
             val kept = page.items.filterNot { itemKey(it) in sel }
             if (page.id == target.id) page.copy(items = kept + placed) else page.copy(items = kept)

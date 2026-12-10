@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +34,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /** 槽位所属容器：命中判定要把根坐标换算回元素自己的坐标系 */
@@ -152,10 +154,15 @@ class SlotRegistry {
      * 底部页预览条（根坐标矩形）：整组拖拽的唯一落点。
      * 编辑态下部留出的空间渲染所有页的缩小预览图，拖到某个预览图上松手 = 批量放到那一页。
      */
-    var previewRects: List<Pair<String, Rect>> = emptyList()
+    val previewRects = mutableStateMapOf<String, Rect>()
+
+    /** 页预览格登记（根坐标）：整组拖拽时由页预览条逐页写入，手势层只读 */
+    fun registerPreview(pageId: String, origin: Offset, w: Int, h: Int) {
+        previewRects[pageId] = Rect(origin.x, origin.y, origin.x + w, origin.y + h)
+    }
 
     fun previewPageAt(pRoot: Offset): String =
-        previewRects.firstOrNull { it.second.contains(pRoot) }?.first.orEmpty()
+        previewRects.entries.firstOrNull { it.value.contains(pRoot) }?.key.orEmpty()
 
     /** 抽屉锚点：元素视觉块中心（根坐标） */
     fun anchorFor(key: String): Offset {
@@ -449,6 +456,7 @@ class GroupState {
         }
         anchorKey = anchorEntry.key
         anchorSlot = anchorEntry.slot
+        merged = true
         center = pressRoot
         grab = Offset.Zero
     }
@@ -529,7 +537,7 @@ internal fun groupSlots(
     // 整块放不下（目标页已有内容挡住）：逐格填首个可用区
     return moved.map { item ->
         val slot = firstFree(used, item, columns, rows)
-        if (slot >= 0) markCells(used, item, columns, rows)
+        if (slot >= 0) markCells(used, item.copy(slot = slot), columns, rows)
         itemKey(item) to slot
     }.toMap()
 }
@@ -555,7 +563,6 @@ private fun firstFree(used: Array<BooleanArray>, item: LauncherItem, columns: In
     }
     return -1
 }
-
 /** 回弹曲线：ease-out（标准 CSS 曲线），与抽屉的 popEasing 分开 —— 回弹只要减速收尾，不弹过头 */
 internal val snapBackEasing = CubicBezierEasing(0.17f, 0.17f, 0.85f, 1.0f)
 
