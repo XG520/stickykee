@@ -3,14 +3,8 @@ package cn.stickykee.nativeapp.ui.launcher
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.runtime.State
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -93,9 +87,7 @@ import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import kotlin.math.PI
 import kotlin.math.min
-import kotlin.math.sin
 
 /**
  * 小米桌面式首页：4 列图标网格 + 左右滑动分页 + 抖动编辑模式 + 底部 dock。
@@ -699,7 +691,7 @@ fun LauncherScreen(
                                     },
                             ) {
                                 drawEntries.forEach { e ->
-                                    AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, wobbleAnim, e.key in group.selected, transitioning)
+                                    AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, e.key in group.selected, transitioning)
                                 }
                             }
                         }
@@ -768,7 +760,7 @@ fun LauncherScreen(
             // 底部固定 dock 行：与网格同一套槽位、同一个图标组件（同一尺寸、同一份样式）
             val dockNow = launcher.dockItems
             val dockOrder = if (drag.key != null) liveDockOrder(dockNow, drag.key, drag.liveIndex, drag.item) else dockNow
-            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing, wobbleAnim,
+            DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing,
                 if (transitioning) (if (editing) stripPx * (1f - editT) else -stripPx * editT) else 0f,
                 transitioning, drag.key, group)
         }

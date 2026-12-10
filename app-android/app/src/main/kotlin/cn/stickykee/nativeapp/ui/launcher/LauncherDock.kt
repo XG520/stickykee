@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.animation.core.snap
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -33,13 +32,11 @@ import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.ui.card.CardCanvas
 import cn.stickykee.nativeapp.ui.theme.Motion
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 /** 槽位所属容器：命中判定要把根坐标换算回元素自己的坐标系 */
 enum class SlotZone { GRID, DOCK, ROOT }
@@ -633,7 +630,6 @@ internal fun AnimatedSlot(
     canvas: CardCanvas,
     cardOf: (String) -> NativeCard?,
     editing: Boolean,
-    wobble: State<Float>?,
     selected: Boolean = false,
     transitioning: Boolean = false,
 ) {
@@ -661,7 +657,6 @@ internal fun DockBar(
     canvas: CardCanvas,
     cardOf: (String) -> NativeCard?,
     editing: Boolean,
-    wobble: State<Float>?,
     dockDelta: Float,
     transitioning: Boolean,
     dragKey: String?,
@@ -712,7 +707,7 @@ internal fun DockBar(
                 .onGloballyPositioned { coords -> reg.dockOrigin = coords.positionInRoot() },
             contentAlignment = Alignment.TopStart,
         ) {
-            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, wobble, it.key in group.selected, transitioning = transitioning) }
+            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, it.key in group.selected, transitioning = transitioning) }
         }
     }
 }
