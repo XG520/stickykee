@@ -1,14 +1,12 @@
 package cn.stickykee.nativeapp.ui.theme
 
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 // 调色板：视觉颜色的唯一来源（明暗两套字段完全对齐）
 //
@@ -18,6 +16,8 @@ import androidx.compose.ui.unit.sp
 // 因此保留两种「强调色」：
 //   accent   —— 填充/轨道色
 //   accentInk —— 白底/深底上的强调文字，保证可读
+//
+// 主题包的配色覆盖由 [ThemeRuntime.palette] 逐字段叠加，组件仍只读 LocalPalette。
 data class Palette(
     val bgBase: Color,
     val bgGlass1: Color,
@@ -113,12 +113,13 @@ object DesignTokens {
     )
 
     // 圆角（4 档，禁止其它值）—— HyperOS：卡片 18、分段 12、chip 12、胶囊 999
+    // 图标圆角属主题维度，走 [ThemeRuntime.view.icon]，不在此列
     val radiusCard: Dp = 18.dp
     val radiusSheet: Dp = 18.dp
     val radiusChip: Dp = 12.dp
     val radiusPill: Dp = 999.dp
 
-    // 间距（HyperOS：页 padding 16，卡片间 12，卡内 16）
+    // 间距（HyperOS：页 padding 16，卡片间 12，卡内 16）—— 结构口径，不参与主题替换
     val space0: Dp = 4.dp
     val space1: Dp = 8.dp
     val space2: Dp = 12.dp
@@ -127,13 +128,14 @@ object DesignTokens {
     val space5: Dp = 24.dp
 
     // 字号 —— HyperOS 只用 400 / 500 / 700 三档字重
-    val fontXL = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium)
-    val fontLG = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium)
-    val fontMD = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal)
-    val fontSM = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    val fontXS = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
+    // getter：读主题视图，主题切换后组件读到新值即立即重组（实时生效，不需要重启）
+    val fontXL: TextStyle get() = ThemeRuntime.view.type.fontXL
+    val fontLG: TextStyle get() = ThemeRuntime.view.type.fontLG
+    val fontMD: TextStyle get() = ThemeRuntime.view.type.fontMD
+    val fontSM: TextStyle get() = ThemeRuntime.view.type.fontSM
+    val fontXS: TextStyle get() = ThemeRuntime.view.type.fontXS
 
-    // 材质与尺寸
+    // 材质与尺寸（结构口径，不参与主题替换）
     val cardElevation: Dp = 0.dp        // HyperOS 卡片无阴影
     val accentElevation: Dp = 0.dp
     val strokeWidth: Dp = 1.dp
@@ -155,19 +157,21 @@ object DesignTokens {
     val toggleW: Dp = 44.dp             // HyperOS 开关轨道（见 ToggleSpec）
     val toggleH: Dp = 24.dp
     val toggleKnob: Dp = 18.dp
-    val moneyFont: FontFamily = FontFamily.Monospace
+    // 金额 / 数字字族：跟随主题字体风格（默认主题下仍为等宽，保证数字对齐）
+    val moneyFont: FontFamily get() = ThemeRuntime.view.type.moneyFamily
     val bubbleMaxWidth: Float = 0.8f
 }
 
 // HyperOS 行/开关/分段的几何与动效口径（集中定义，组件只引用）
+// 动效时长走主题视图（getter），几何仍为系统布局口径
 object RowSpec {
     val single = DesignTokens.rowHeight              // 54dp
     val double = 68.dp
     val subLineGap = 3.dp
     val dividerInsetStart = DesignTokens.space3      // 16dp
     val dividerInsetEnd = 0.dp
-    val pressIn = Motion.pressIn                     // 120ms
-    val pressOut = Motion.pressOut                   // 160ms
+    val pressIn: Int get() = Motion.pressIn
+    val pressOut: Int get() = Motion.pressOut
 }
 
 object ToggleSpec {
@@ -176,8 +180,8 @@ object ToggleSpec {
     val trackH = DesignTokens.toggleH                // 24dp
     val knob = DesignTokens.toggleKnob               // 18dp
     val knobInset = 3.dp
-    val trackMs = Motion.toggleTrack                 // 200ms
-    val knobMs = Motion.toggleKnob                   // 240ms
+    val trackMs: Int get() = Motion.toggleTrack
+    val knobMs: Int get() = Motion.toggleKnob
 }
 
 object SegmentSpec {
@@ -186,7 +190,7 @@ object SegmentSpec {
     val inset = 4.dp
     val gap = 4.dp
     val fillAlpha = 0.14f
-    val ms = Motion.segment                          // 240ms
+    val ms: Int get() = Motion.segment
 }
 
 object IconSpec {
@@ -197,19 +201,27 @@ object PagePadding {
     val horizontal = DesignTokens.space3             // 16dp
     val cardGap = DesignTokens.space2                // 12dp
     val titleHeight = 44.dp                          // 组标题行
+    val titleFont: TextStyle get() = DesignTokens.fontLG
 }
 
+// HyperOS 动效时长（短、干脆，无 spring、无 overshoot）；主题可整体缩放（缩放为 0 即关闭动效）
 object Motion {
-    val pressIn = 120
-    val pressOut = 160
-    val toggleTrack = 200
-    val toggleKnob = 240
-    val segment = 240
-    val pageEnter = 280
-    val pageExit = 240
-    val standard = CubicBezierEasing(0.2f, 0f, 0.0f, 1f)
-    val decelerate = CubicBezierEasing(0f, 0f, 0.2f, 1f)
-    val accelerate = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+    val pressIn: Int get() = ThemeRuntime.view.motion.pressIn
+    val pressOut: Int get() = ThemeRuntime.view.motion.pressOut
+    val toggleTrack: Int get() = ThemeRuntime.view.motion.toggleTrack
+    val toggleKnob: Int get() = ThemeRuntime.view.motion.toggleKnob
+    val segment: Int get() = ThemeRuntime.view.motion.segment
+    val pageEnter: Int get() = ThemeRuntime.view.motion.pageEnter
+    val pageExit: Int get() = ThemeRuntime.view.motion.pageExit
+    val standard: Easing get() = ThemeRuntime.view.motion.standard
+    val decelerate: Easing get() = ThemeRuntime.view.motion.decelerate
+    val accelerate: Easing get() = ThemeRuntime.view.motion.accelerate
+
+    /** 主题指定的缓动曲线：需要「跟随主题」时用它，而不是硬编某条曲线 */
+    val easing: Easing get() = ThemeRuntime.view.motion.easing
+
+    /** 组件自定义基准时长（如桌面 pop 220ms）也走同一条主题缩放规则 */
+    fun ms(baseMs: Int): Int = ThemeRuntime.view.motion.ms(baseMs)
 }
 
 // 动效时长缩放：reduced-motion（系统动画缩放为 0）时置 0

@@ -49,6 +49,7 @@ import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassToggle
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
+import cn.stickykee.nativeapp.ui.components.HyperActionRow
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.ListItemRow
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
@@ -82,6 +83,7 @@ fun SettingsScreen(
     onSync: (String, String) -> Unit,
     onSyncConfig: (SyncConfig) -> Unit,
     onSwitchInstance: (Long) -> Unit,
+    onThemeStore: () -> Unit,
     onChangeServer: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit = {},
@@ -165,6 +167,12 @@ fun SettingsScreen(
                         )
                     }
                 }
+                // 主题商店入口：分类 / 热门 / 检索 / 自定义主题与主题包导入
+                HyperActionRow(
+                    title = "主题商店",
+                    value = theme.store.state.appliedId.ifBlank { "未应用主题包" },
+                    onClick = onThemeStore,
+                )
             }
 
             Section("桌面排版") {

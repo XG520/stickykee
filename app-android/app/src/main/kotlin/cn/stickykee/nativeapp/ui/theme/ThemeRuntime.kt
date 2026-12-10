@@ -1,0 +1,261 @@
+package cn.stickykee.nativeapp.ui.theme
+
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.common.model.ThemeConfig
+import cn.stickykee.nativeapp.common.theme.ColorHex
+import cn.stickykee.nativeapp.common.theme.PALETTE_KEYS
+
+/**
+ * 主题运行时：把主题配置（主题包解析结果）换算成 Compose 可用的视图。
+ *
+ * DesignTokens / Motion / IconSpec 都从这里取值，因此主题切换后组件读到的就是新值 ——
+ * 实时生效，不需要重启应用。视图用 snapshot state 持有：读取即订阅，值变化触发重组。
+ *
+ * 主题可替换的四个维度：配色 / 图标样式 / 字体 / 动效（+ 背景特效）。
+ * 间距、行高、控件尺寸属结构性度量（HyperOS 布局口径），不参与主题替换。
+ */
+object ThemeRuntime {
+
+    var view: ThemeView by mutableStateOf(ThemeView.DEFAULT)
+        private set
+
+    /** 应用主题：同值不重复赋值，避免无谓重组 */
+    fun apply(config: ThemeConfig) {
+        val next = resolveTheme(config)
+        if (next != view) view = next
+    }
+
+    fun reset() {
+        view = ThemeView.DEFAULT
+    }
+
+    /**
+     * 生效调色板：先按明暗 + 强调色推导基础盘，再逐字段覆盖主题包的合法 hex。
+     * 显式覆盖优先于强调色推导（自定义主题里用户指定的颜色必须胜出）。
+     */
+    fun palette(config: ThemeConfig, base: Palette, dark: Boolean): Palette {
+        var p = paletteFor(base, config.accent, dark)
+        for ((key, value) in config.colors) {
+            val argb = ColorHex.parse(value)
+            if (key in PALETTE_KEYS && argb != null) p = overridePaletteField(p, key, Color(argb))
+        }
+        return p
+    }
+
+    private fun overridePaletteField(p: Palette, key: String, color: Color): Palette = when (key) {
+        "bgBase" -> p.copy(bgBase = color)
+        "bgGlass1" -> p.copy(bgGlass1 = color)
+        "bgGlass2" -> p.copy(bgGlass2 = color)
+        "hairline" -> p.copy(hairline = color)
+        "hairlineHi" -> p.copy(hairlineHi = color)
+        "accent" -> p.copy(accent = color)
+        "accentSoft" -> p.copy(accentSoft = color)
+        "accentInk" -> p.copy(accentInk = color)
+        "accentPale" -> p.copy(accentPale = color)
+        "onAccent" -> p.copy(onAccent = color)
+        "textHi" -> p.copy(textHi = color)
+        "textMid" -> p.copy(textMid = color)
+        "textLow" -> p.copy(textLow = color)
+        "ok" -> p.copy(ok = color)
+        "warn" -> p.copy(warn = color)
+        "err" -> p.copy(err = color)
+        "info" -> p.copy(info = color)
+        "scrim" -> p.copy(scrim = color)
+        "washTop" -> p.copy(washTop = color)
+        "washBottom" -> p.copy(washBottom = color)
+        "cardBg" -> p.copy(cardBg = color)
+        "divider" -> p.copy(divider = color)
+        "pressOverlay" -> p.copy(pressOverlay = color)
+        "rowIcon" -> p.copy(rowIcon = color)
+        "flatBackground" -> p.copy(flatBackground = color)
+        "segmentTrack" -> p.copy(segmentTrack = color)
+        "toggleKnob" -> p.copy(toggleKnob = color)
+        else -> p
+    }
+}
+
+/** 主题解析后的不可变视图：组件通过 DesignTokens / Motion / IconSpec 间接读取 */
+data class ThemeView(
+    val type: TypeView,
+    val motion: MotionView,
+    val icon: IconView,
+    val bgfx: BgfxView,
+) {
+    companion object {
+        val DEFAULT = ThemeView(TypeView.DEFAULT, MotionView.DEFAULT, IconView.DEFAULT, BgfxView.DEFAULT)
+    }
+}
+
+/** 字体风格视图：字号按 scale 等比缩放（字重口径不变），字族按 key 映射到可用字族 */
+data class TypeView(
+    val fontXL: TextStyle,
+    val fontLG: TextStyle,
+    val fontMD: TextStyle,
+    val fontSM: TextStyle,
+    val fontXS: TextStyle,
+    val family: FontFamily,
+    /** 数字/金额字族：主题未指定字族时保持等宽（数字对齐），指定后跟随主题 */
+    val moneyFamily: FontFamily = FontFamily.Monospace,
+) {
+    fun scaled(scale: Double): TypeView {
+        if (scale == 1.0) return this
+        val f = scale.toFloat()
+        return copy(
+            fontXL = fontXL.copy(fontSize = fontXL.fontSize * f),
+            fontLG = fontLG.copy(fontSize = fontLG.fontSize * f),
+            fontMD = fontMD.copy(fontSize = fontMD.fontSize * f),
+            fontSM = fontSM.copy(fontSize = fontSM.fontSize * f),
+            fontXS = fontXS.copy(fontSize = fontXS.fontSize * f),
+        )
+    }
+
+    fun withFamily(family: FontFamily): TypeView = copy(
+        family = family,
+        fontXL = fontXL.copy(fontFamily = family),
+        fontLG = fontLG.copy(fontFamily = family),
+        fontMD = fontMD.copy(fontFamily = family),
+        fontSM = fontSM.copy(fontFamily = family),
+        fontXS = fontXS.copy(fontFamily = family),
+    )
+
+    companion object {
+        val DEFAULT = TypeView(
+            fontXL = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium),
+            fontLG = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium),
+            fontMD = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal),
+            fontSM = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            fontXS = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal),
+            family = FontFamily.Default,
+        )
+
+        fun familyOf(key: String): FontFamily = when (key) {
+            "sans" -> FontFamily.SansSerif
+            "serif" -> FontFamily.Serif
+            "mono" -> FontFamily.Monospace
+            "rounded" -> FontFamily.Cursive
+            else -> FontFamily.Default
+        }
+    }
+}
+
+/** 动效视图：时长 = 基准时长 × 缩放（缩放为 0 即关闭动效，与系统 reduced-motion 同一口径） */
+data class MotionView(
+    val pressIn: Int,
+    val pressOut: Int,
+    val toggleTrack: Int,
+    val toggleKnob: Int,
+    val segment: Int,
+    val pageEnter: Int,
+    val pageExit: Int,
+    val standard: Easing,
+    val decelerate: Easing,
+    val accelerate: Easing,
+    val easing: Easing,
+    val scale: Double = 1.0,
+) {
+    /** 组件自定义基准时长（如桌面 pop 220ms）也走同一条主题缩放规则 */
+    fun ms(baseMs: Int): Int = if (scale <= 0.0) 0 else (baseMs * scale).toInt()
+
+    fun scaled(scale: Double): MotionView {
+        if (scale == 1.0) return this
+        val f = scale.toFloat()
+        return copy(
+            pressIn = (BASE[0] * f).toInt(),
+            pressOut = (BASE[1] * f).toInt(),
+            toggleTrack = (BASE[2] * f).toInt(),
+            toggleKnob = (BASE[3] * f).toInt(),
+            segment = (BASE[4] * f).toInt(),
+            pageEnter = (BASE[5] * f).toInt(),
+            pageExit = (BASE[6] * f).toInt(),
+            scale = scale,
+        )
+    }
+
+    companion object {
+        val BASE = intArrayOf(120, 160, 200, 240, 240, 280, 240)
+
+        val STANDARD = CubicBezierEasing(0.2f, 0f, 0.0f, 1f)
+        val DECELERATE = CubicBezierEasing(0f, 0f, 0.2f, 1f)
+        val ACCELERATE = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+
+        val DEFAULT = MotionView(120, 160, 200, 240, 240, 280, 240, STANDARD, DECELERATE, ACCELERATE, STANDARD)
+
+        fun easingOf(key: String): Easing = when (key) {
+            "decelerate" -> DECELERATE
+            "accelerate" -> ACCELERATE
+            "linear" -> LinearEasing
+            else -> STANDARD
+        }
+    }
+}
+
+/** 图标样式视图：形状 + 圆角 + 标签显隐（网格几何不受影响，仅视觉形状变化） */
+data class IconView(
+    val shapeKey: String,
+    val radius: Dp,
+    val scale: Double,
+    val showLabel: Boolean,
+    val shape: Shape,
+) {
+    companion object {
+        val DEFAULT = IconView("squircle", 14.dp, 1.0, true, RoundedCornerShape(14.dp))
+
+        fun shapeOf(key: String, radius: Dp): Shape = when (key) {
+            "circle" -> CircleShape
+            "square" -> RoundedCornerShape(0.dp)
+            else -> RoundedCornerShape(radius)
+        }
+    }
+}
+
+/** 背景特效视图：effect + 强度（alpha 0..1），none 时等效无特效 */
+data class BgfxView(
+    val effect: String,
+    val strength: Int,
+    val alpha: Float,
+) {
+    val active: Boolean get() = effect != "none" && alpha > 0f
+
+    companion object {
+        val DEFAULT = BgfxView("none", 0, 0f)
+    }
+}
+
+/** ThemeConfig → ThemeView（纯映射，可单测） */
+fun resolveTheme(config: ThemeConfig): ThemeView {
+    val type = TypeView.DEFAULT
+        .withFamily(TypeView.familyOf(config.fontFamily))
+        .scaled(config.fontScale)
+        .let { if (config.fontFamily == "system") it else it.copy(moneyFamily = it.family) }
+
+    val motion = MotionView.DEFAULT
+        .scaled(config.motionScale)
+        .copy(easing = MotionView.easingOf(config.motionEasing))
+
+    val radius = config.iconRadius.dp
+    val icon = IconView(
+        shapeKey = config.iconShape,
+        radius = radius,
+        scale = config.iconScale,
+        showLabel = config.iconLabel != "none",
+        shape = IconView.shapeOf(config.iconShape, radius),
+    )
+
+    val bgfx = BgfxView(config.bgfxEffect, config.bgfxStrength, config.bgfxStrength / 100f)
+    return ThemeView(type, motion, icon, bgfx)
+}

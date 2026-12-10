@@ -3,15 +3,36 @@ package cn.stickykee.nativeapp.common.model
 import kotlinx.serialization.Serializable
 
 /**
- * 外观主题偏好（持久化在本地 KeyValueStore 的 `theme` 键，与 Web 端 user_prefs.theme 对齐）。
+ * 外观主题偏好（持久化在本地存储的 `theme` 键，与 Web 端 user_prefs.theme 对齐）。
  *
  *  - mode   : light | dark | system（system 跟随系统明暗）
  *  - accent : 强调色 key，见 ui/theme/ThemeAccents.kt
  *  - gridPreset : 首页排版预设 key（4x6 / 4x7 / 5x9，见 LauncherMetrics.GridPreset）
+ *
+ * 主题系统四个维度（图标 / 字体 / 动效 / 背景特效）为新增可选字段：
+ * 旧版本写入的 JSON 缺少这些字段时按默认值解析，保证历史数据向前兼容。
  */
 @Serializable
 data class ThemeConfig(
     val mode: String = "light",
     val accent: String = "amber",
     val gridPreset: String = "4x6",
+    /** 当前应用的主题包 id（空 = 未应用任何主题包，仅用基础配色 + 强调色） */
+    val themeId: String = "",
+    // ---- 图标样式 ----
+    val iconShape: String = "squircle",
+    val iconRadius: Int = 14,
+    val iconScale: Double = 1.0,
+    val iconLabel: String = "below",
+    // ---- 字体风格 ----
+    val fontFamily: String = "system",
+    val fontScale: Double = 1.0,
+    // ---- 动效 ----
+    val motionScale: Double = 1.0,
+    val motionEasing: String = "standard",
+    // ---- 背景特效 ----
+    val bgfxEffect: String = "none",
+    val bgfxStrength: Int = 0,
+    // ---- 配色覆盖（key = Palette 字段名，value = #RRGGBB / #AARRGGBB）----
+    val colors: Map<String, String> = emptyMap(),
 )

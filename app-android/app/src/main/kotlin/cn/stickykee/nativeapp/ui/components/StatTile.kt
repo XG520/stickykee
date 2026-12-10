@@ -60,7 +60,7 @@ fun StatTile(
             Spacer(modifier = Modifier.height(DesignTokens.space1))
             Text(
                 text = value,
-                style = DesignTokens.fontXL.copy(fontFamily = FontFamily.Monospace),
+                style = DesignTokens.fontXL.copy(fontFamily = DesignTokens.moneyFont),
                 color = valueColor
             )
             if (sub != null) {

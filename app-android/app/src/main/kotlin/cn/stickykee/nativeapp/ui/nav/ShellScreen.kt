@@ -80,6 +80,7 @@ import cn.stickykee.nativeapp.ui.im.ConversationsScreen
 import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
 import cn.stickykee.nativeapp.ui.map.MapScreen
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
+import cn.stickykee.nativeapp.ui.settings.ThemeStoreScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -425,9 +426,15 @@ fun ShellScreen(
                             .onFailure { snackbar.showSnackbar("切换失败：${it.message}") }
                     }
                 },
+                onThemeStore = { push(Detail.ThemeStore) },
                 onChangeServer = onChangeServer,
                 onLogout = onLogout,
                 onBack = ::pop,
+            )
+            Detail.ThemeStore -> ThemeStoreScreen(
+                theme = theme,
+                onBack = ::pop,
+                bus = bus,
             )
             Detail.FinanceHome -> FinanceHomeScreen(
                 canOperate = canOperateFinance,

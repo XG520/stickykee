@@ -139,7 +139,8 @@ fun LauncherIcon(
             if (name.isNotBlank()) {
                 Column(modifier = Modifier.padding(top = m.labelGap)) {
                     Text(
-                        text = name,
+                        // 主题隐藏名称时仍占同一行高度：网格居分后块顶边落在同一水平基线
+                        text = if (m.iconShowLabel) name else "",
                         style = TextStyle(fontSize = m.labelSize.sp, fontWeight = FontWeight.Medium),
                         color = p.textHi,
                         maxLines = 1,
@@ -246,7 +247,8 @@ internal fun IconVisual(
     val p = LocalPalette.current
     val m = LauncherMetrics
     val d = LocalDensity.current
-    val shape = RoundedCornerShape(m.radius)
+    // 图标形状跟随主题（圆角方形 / 圆形 / 方形 + 主题圆角）
+    val shape = m.iconShape
     val blockWp = with(d) { blockW.toDp() }
     val blockHp = with(d) { blockH.toDp() }
     val tint = iconTint(item, entity, p)
@@ -311,7 +313,7 @@ internal fun IconVisual(
                 Icon(
                     imageVector = glyph,
                     contentDescription = iconLabel(item, entity, ""),
-                    modifier = Modifier.size(minOf(blockWp, blockHp) * 0.52f),
+                    modifier = Modifier.size(minOf(blockWp, blockHp) * (0.52f * m.iconScale.toFloat())),
                     tint = tint,
                 )
             }

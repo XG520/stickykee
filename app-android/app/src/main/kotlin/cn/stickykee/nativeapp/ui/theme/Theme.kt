@@ -51,7 +51,10 @@ fun StickyKeeTheme(
     // 不用 DynamicColors：跨端（Web 端主题）颜色必须稳定
     val dark = config.mode == "dark" ||
         (config.mode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
-    val palette = paletteFor(if (dark) DesignTokens.dark else DesignTokens.light, config.accent, dark)
+    // 主题四个维度写入运行时视图（DesignTokens / Motion 从这里取值），切换后读取即生效
+    remember(config) { ThemeRuntime.apply(config) }
+    val base = if (dark) DesignTokens.dark else DesignTokens.light
+    val palette = ThemeRuntime.palette(config, base, dark)
 
     // reduced-motion：系统「动画时长缩放」为 0 时所有动效时长置 0
     val context = androidx.compose.ui.platform.LocalContext.current

@@ -41,11 +41,13 @@ import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.Motion
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
 // 与桌面磨玻璃动画共用同一条曲线
-internal val popEasing = CubicBezierEasing(0.20f, 0.80f, 0.20f, 1.00f)
+/** pop 曲线跟随主题缓动（不再硬编曲线） */
+internal fun popEasing() = Motion.easing
 
 private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
@@ -79,7 +81,7 @@ fun DeviceDrawer(
 
     val progress = animateFloatAsState(
         targetValue = if (closing) 0f else if (open) 1f else 0f,
-        animationSpec = tween(if (closing) m.dismissMs else m.popMs, easing = popEasing),
+        animationSpec = tween(if (closing) m.dismissMs else m.popMs, easing = popEasing()),
     ).value
 
     LaunchedEffect(progress) {
@@ -185,7 +187,7 @@ fun DeviceDrawer(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         svcList.forEach { svc ->
-                            val btnShape = RoundedCornerShape(12.dp)
+                            val btnShape = RoundedCornerShape(DesignTokens.radiusChip)
                             val primary = svc == "turn_on" || svc == "lock" || svc == "open_cover"
                             Box(
                                 modifier = Modifier
@@ -221,7 +223,7 @@ fun DeviceDrawer(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(24.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(DesignTokens.radiusChip))
                                 .background(p.bgGlass1)
                                 .pointerInput(busy) {
                                     detectTapGestures(onPress = {

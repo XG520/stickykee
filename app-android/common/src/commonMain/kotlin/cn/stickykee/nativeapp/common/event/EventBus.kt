@@ -53,6 +53,13 @@ data class SyncStatus(
     val detail: String,
 ) : AppEvent
 
+/** 主题应用（主题商店一键应用 / 版本更新 / 自定义主题保存），携带生效配置的序列化 JSON。 */
+data class ThemeApplied(
+    override val scope: String,
+    val themeId: String,
+    val json: String,
+) : AppEvent
+
 /**
  * 非阻塞事件总线：投递用 tryEmit，发布方（UI 点击帧内的乐观更新）不会被订阅者或网络拖慢。
  * 订阅方（同步服务）在独立线程消费，UI 侧只在状态变化时更新展示。

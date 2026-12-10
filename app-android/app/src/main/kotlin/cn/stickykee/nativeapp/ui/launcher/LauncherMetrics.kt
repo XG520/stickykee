@@ -3,8 +3,11 @@ package cn.stickykee.nativeapp.ui.launcher
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.ui.theme.Motion
+import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 
 /**
  * 小米（HyperOS）桌面规格：网格尺寸/间距/列数/行数随 [preset] 排版预设自适应
@@ -34,7 +37,12 @@ object LauncherMetrics {
     val PAGE_CAPACITY: Int get() = preset.capacity
 
     // ---------- 固定视觉参数 ----------
-    val radius: Dp = 14.dp
+    // 图标形状 / 圆角 / 标签显隐跟随主题（网格几何仍按当前排版 tile 计算）
+    val radius: Dp get() = ThemeRuntime.view.icon.radius
+    val iconShape: Shape get() = ThemeRuntime.view.icon.shape
+    val iconShowLabel: Boolean get() = ThemeRuntime.view.icon.showLabel
+    /** 图标视觉缩放：只改绘制尺寸，不改网格几何与命中区（拖拽落点仍按整格计算） */
+    val iconScale: Double get() = ThemeRuntime.view.icon.scale
 
     val labelGap: Dp = 5.dp
     val stateSize: Int = 10
@@ -49,13 +57,13 @@ object LauncherMetrics {
     val pressScale: Float = 0.90f
     val entryScale: Float = 0.62f
 
-    val pressMs: Int = 120
-    val popMs: Int = 220
-    val dismissMs: Int = 180
-    /** 回弹时长（落点被拒绝时图标回到原位）：200–300ms 区间内取 240ms */
-    val snapBackMs: Int = 240
-    /** 聚合动画时长（选中图标收拢成一组 / 整组回弹）：与回弹同一量级，取 240ms */
-    val mergeMs: Int = 240
+    val pressMs: Int get() = Motion.pressIn
+    val popMs: Int get() = ThemeRuntime.view.motion.ms(220)
+    val dismissMs: Int get() = ThemeRuntime.view.motion.ms(180)
+    /** 回弹时长（落点被拒绝时图标回到原位）：200–300ms 区间内取 240ms（主题缩放后同量级） */
+    val snapBackMs: Int get() = Motion.segment
+    /** 聚合动画时长（选中图标收拢成一组 / 整组回弹）：与回弹同一量级 */
+    val mergeMs: Int get() = Motion.segment
     /** 聚合后单个元素的缩小比例（堆叠成一个整体，明显小于原始块以区分状态） */
     val groupScale: Float = 0.66f
 
@@ -84,7 +92,7 @@ object LauncherMetrics {
     val dockBandUp: Dp = 22.dp
 
     val wobbleDeg: Float = 2.2f
-    val wobbleMs: Int = 900
+    val wobbleMs: Int get() = ThemeRuntime.view.motion.ms(900)
 
 }
 

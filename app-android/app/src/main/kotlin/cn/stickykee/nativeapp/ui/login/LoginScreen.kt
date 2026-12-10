@@ -84,6 +84,8 @@ import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.Motion
+import cn.stickykee.nativeapp.ui.theme.motionMs
 import cn.stickykee.nativeapp.ui.theme.appBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -873,7 +875,7 @@ private fun LoginButton(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(700),
+            animation = tween(motionMs(Motion.ms(700))),
             repeatMode = RepeatMode.Restart
         ),
         label = "angle"

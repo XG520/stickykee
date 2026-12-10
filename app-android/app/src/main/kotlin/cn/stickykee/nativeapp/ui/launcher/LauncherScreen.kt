@@ -157,7 +157,7 @@ fun LauncherScreen(
 
     // 回弹（ease-out，240ms）：跟手阶段不过动画；落点被拒绝时从松手位置平滑回到拖拽前的原位
     val followSpec = remember { snap<Float>() }
-    val snapSpec = remember { tween<Float>(m.snapBackMs, easing = snapBackEasing) }
+    val snapSpec = tween<Float>(m.snapBackMs, easing = snapBackEasing())
     val liftScale by animateFloatAsState(
         if (drag.returning) 1f else 1.06f,
         if (drag.returning) snapSpec else followSpec,
@@ -171,7 +171,7 @@ fun LauncherScreen(
     }
 
     // 聚合：收拢动画跑完才转入完全跟手（跟手阶段不过动画）；整组回弹同样等动画跑完才解除状态
-    val mergeSpec = remember { tween<Float>(m.mergeMs, easing = snapBackEasing) }
+    val mergeSpec = tween<Float>(m.mergeMs, easing = snapBackEasing())
     LaunchedEffect(group.merged) {
         if (!group.merged) return@LaunchedEffect
         delay(m.mergeMs.toLong())
@@ -246,17 +246,17 @@ fun LauncherScreen(
     val editReserve by animateDpAsState(
         // 编辑态向中间缩小，下部留出的空间给页预览条（整组拖拽的落点），上部留给悬浮胶囊
         targetValue = if (editing) m.editStripReserve else 0.dp,
-        animationSpec = tween(220, easing = popEasing),
+        animationSpec = tween(m.popMs, easing = popEasing()),
         label = "launcherEditReserve",
     )
     val editTopReserve by animateDpAsState(
         targetValue = if (editing) m.editTopReserve else 0.dp,
-        animationSpec = tween(220, easing = popEasing),
+        animationSpec = tween(m.popMs, easing = popEasing()),
         label = "launcherEditTopReserve",
     )
     val editScale by animateFloatAsState(
         targetValue = if (editing) 0.90f else 1f,
-        animationSpec = tween(220, easing = popEasing),
+        animationSpec = tween(m.popMs, easing = popEasing()),
         label = "launcherEditScale",
     )
 

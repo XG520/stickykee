@@ -45,7 +45,7 @@ fun GlassToggle(
     val p = LocalPalette.current
     val spec = ToggleSpec
     val interactionSource = remember { MutableInteractionSource() }
-    val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val standard = Motion.easing
 
     val knobFraction by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,

@@ -29,6 +29,7 @@ import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.ui.card.CardCanvas
+import cn.stickykee.nativeapp.ui.theme.Motion
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
@@ -563,8 +564,8 @@ private fun firstFree(used: Array<BooleanArray>, item: LauncherItem, columns: In
     }
     return -1
 }
-/** 回弹曲线：ease-out（标准 CSS 曲线），与抽屉的 popEasing 分开 —— 回弹只要减速收尾，不弹过头 */
-internal val snapBackEasing = CubicBezierEasing(0.17f, 0.17f, 0.85f, 1.0f)
+/** 回弹曲线跟随主题缓动 —— 回弹只要减速收尾，不弹过头 */
+internal fun snapBackEasing() = Motion.easing
 
 /** 单个槽位：同一个图标组件 + 让位动画（跨槽平滑移动，松手即落位，不回弹） */
 @Composable

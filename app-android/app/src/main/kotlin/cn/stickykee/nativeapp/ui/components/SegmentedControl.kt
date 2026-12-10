@@ -51,7 +51,7 @@ fun SegmentedControl(
     // 滑块位置动画：每个选项占 (1 - 2*inset/width - gap*(n-1))/n 宽
     val fraction by animateFloatAsState(
         targetValue = if (options.size <= 1) 0f else selectedIndex.toFloat() / (options.size - 1),
-        animationSpec = tween(motionMs(spec.ms), easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+        animationSpec = tween(motionMs(spec.ms), easing = Motion.easing),
         label = "segmentedSlider",
     )
 
