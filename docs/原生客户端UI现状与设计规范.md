@@ -142,10 +142,20 @@ data class LauncherLayout(
 ## 3.9 设置页（小米 HyperOS 风格，已实现）
 
 - **主页**（`ui/settings/SettingsScreen.kt`）：顶部大标题「设置」+ 搜索框，主体为分组卡片列表，点击行进入二级详情页（分级钻取）。搜索框按标题/副标题/状态值/关键词实时过滤（`filterGroups`，大小写不敏感），无结果显示空态。
-- **分组**（`SettingsCatalog.kt`）：账号与设备（账号/我的设备）、连接与同步（服务器/实时连接/布局同步）、个性化（外观主题/桌面排版/主题商店）、应用（自动记账/关于），共 10 项。每行右侧状态摘要与二级页详情同源。
+- **分组**（`SettingsCatalog.kt`）：账号与设备（账号/用户管理[管理员]/我的设备/接口与密钥）、连接与同步（服务器/实时连接/布局同步）、个性化（外观主题/桌面排版/主题商店）、应用（自动记账/通知与提醒/关于），普通用户 12 项、管理员 13 项。每行右侧状态摘要与二级页详情同源。高德地图密钥已固化在打包配置，不设对应条目。
 - **行组件**（`ui/components/SettingEntryRow.kt`）：左侧彩色圆角方块图标（固定语义色 + filled 图标，深浅主题配白图标）+ 标题 + 副标题 + 状态值 + chevron；沿用 MD3 状态层口径（按压 10% / 悬停 8%，emphasized 曲线，无 ripple/scale）、行高 54/68dp、分割线左 inset 16dp。
-- **二级页**（`SettingsSections.kt`，路由 `Detail.SettingsSection(id)`）：账号、我的设备（HA 实例切换）、服务器、实时连接、布局同步（状态/按类型上传下载/冲突策略/超时/离线写入/热刷新）、外观主题（深浅模式/强调色/主题商店入口）、桌面排版（网格预设）、自动记账（开关/通知使用权）、关于（版本/包名/退出登录）。主题商店仍走既有 `Detail.ThemeStore` 独立页。
-- **状态传递**（`SettingsState.kt`）：`SettingsContext` 汇总 session/服务器/实例/WS/主题/同步状态与回调，主页与各二级页共享，避免参数爆炸；由 `ShellScreen` 的局部函数 `buildSettingsCtx` 构建。
+- **二级页**（`SettingsSections.kt`，路由 `Detail.SettingsSection(id)`）：
+  - 账号：账号信息 + **修改密码**（本地校验，成功后服务端重发会话并经 `onSessionRefresh` 刷新全局登录态）。
+  - **用户管理**（仅管理员）：新建用户（用户名/密码/管理员开关）、全部用户展开编辑——管理员开关（不能改自己）、记账查看/操作（即时生效并联动摘要）、地图 Key 策略（全局/本人）、重置密码、删除用户（`GlassConfirm` 确认）。API 见 common `UserApi`（/users 路由族）。
+  - **接口与密钥**：HA 个人 Token（状态摘要从 GET /prefs 的 `ha_token_configured` 读取，保存/清除即时生效并触发服务端 HA 重连）、AI 配置（本人/全局作用域 + base_url/model/api_key + 保存/测试连接）、快递条码库凭据（仅管理员）。序列化格式与 Web 端 `ai_config`/`barcode_config` 逐字段一致（common `PrefsApi`，回归测试锁定）。
+  - 我的设备：HA 实例切换 + **本机设备列表**（别名改名/删除，服务端尽力同步 HA 设备名）+ **传感器上报**（`GET /sensors/definitions` 清单 + 逐设备开关与上报间隔，存 prefs `sensor_config.<deviceId>`；目标设备可在已注册设备间切换，默认本机 ANDROID_ID）。**注意**：服务端要求 `sensor_config` 的值是字符串化 JSON（对象会被判 400 bad_payload）；序列化前转原生 JSON 布尔/数字（Web 端 `!!mine[key]` 判真，写字符串会误判）。间隔档位与 Web 一致：15s/30s/1m/2m/5m/15m。
+  - 服务器、实时连接、布局同步（状态/按类型上传下载/冲突策略/超时/离线写入/热刷新）、外观主题（深浅模式/强调色/主题商店入口）、桌面排版（网格预设）、自动记账（开关/通知使用权）不变。
+  - **通知与提醒**：消息免打扰（本机开关 `NativePrefs.isImDnd`，ShellScreen 的 IM 推送据此走静默渠道）、通知权限检查与跳转授权、通话铃声（系统铃声选择器，存本机 URI，`CallManager` 来电优先使用自定义铃声）。
+  - 关于：版本/包名/退出登录。
+  - 主题商店仍走既有 `Detail.ThemeStore` 独立页。
+- **状态传递**（`SettingsState.kt`）：`SettingsContext` 汇总 session/服务器/实例/WS/主题/同步状态、`apiClient`、本机 `deviceId` 与回调，主页与各二级页共享，避免参数爆炸；由 `ShellScreen` 的局部函数 `buildSettingsCtx` 构建。修改密码成功经 `onSessionRefresh` 上抛新会话（`NavGraph` 刷新并持久化 token）。
+- **圆角口径**（用户反馈调优）：大卡片 24dp（`shapeLg`）、弹层 28dp（`shapeXl`）、行图标方块 10dp/28dp（约 1/3 圆角，观感圆润）、输入/搜索域 `radiusChip` 12dp。修改密码成功经 `onSessionRefresh` 上抛新会话（`NavGraph` 刷新并持久化 token）。
+- **布尔解析口径**：服务端 prefs/users 的布尔字段统一以字符串 `"true"/"false"` 回传；解析一律用 `content == "true"`（兼容 JSON 布尔原始值），**不要**用 `booleanOrNull ?: x == "y"`——elvis 先于 `==` 结合，`true == "true"` 恒为 false（已踩坑，见 `PrefsApiTest` 注释）。
 
 ---
 
@@ -254,9 +264,9 @@ MD3 emphasized-decelerating `cubic-bezier(0.05, 0.7, 0.1, 1)`（`Motion.emphasiz
 
 ## 6. 测试与验证
 
-- `common`（`commonTest`）：主题系统（ARGB 解析、夹取、主题包解析、目录、版本判断、持久化往返、自定义主题导入）。
-- `app`（JUnit4）：`LauncherLayoutTest`（拖动落点跨行连续、块尺寸夹取、冲突让位、编辑过渡逐帧等价）、`LauncherEditReserveTest`（各预设 dock↔预览条间距恒 8dp）、`LauncherEditTransitionTest`（进出过渡首帧补偿/末帧归零、退出方向、时长配对）、`LauncherSelectionTest`（多选/整组）、`SettingsCatalogTest`（设置搜索过滤、分组结构、id 唯一性）、`HyperStyleTest`（圆角档位、阴影层级、状态层、连续曲率、emphasized 曲线）、`ThemeRuntimeTest`（实时生效、moneyFont、reduced-motion、缓动、palette 覆盖）。
-- 合计 **71 项** `@Test`（common 14 + app 57）。运行：
+- `common`（`commonTest`）：主题系统（ARGB 解析、夹取、主题包解析、目录、版本判断、持久化往返、自定义主题导入）、`PrefsApiTest`（ai_config/barcode_config 序列化与 Web 端结构逐字段对齐、prefs 键名与服务端解析分支一致）。
+- `app`（JUnit4）：`LauncherLayoutTest`（拖动落点跨行连续、块尺寸夹取、冲突让位、编辑过渡逐帧等价）、`LauncherEditReserveTest`（各预设 dock↔预览条间距恒 8dp）、`LauncherEditTransitionTest`（进出过渡首帧补偿/末帧归零、退出方向、时长配对）、`LauncherSelectionTest`（多选/整组）、`SettingsCatalogTest`（设置搜索过滤、分组结构、id 唯一性、管理员/普通用户入口差异）、`HyperStyleTest`（圆角档位、阴影层级、状态层、连续曲率、emphasized 曲线）、`ThemeRuntimeTest`（实时生效、moneyFont、reduced-motion、缓动、palette 覆盖）。
+- 合计 **75 项** `@Test`（common 18 + app 57）。运行：
 
 ```
 .\gradlew :common:testDebugUnitTest :app:testDebugUnitTest --offline

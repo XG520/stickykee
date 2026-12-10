@@ -125,6 +125,11 @@ fun NavGraph(
                             route = Dest.Login.route
                         },
                         onChangeServer = { route = Dest.ServerConfig.route },
+                        onSessionRefresh = { user ->
+                            // 修改密码后服务端重发会话：刷新全局登录态并持久化新 token
+                            session = user
+                            scope.launch { repo.saveSession(user) }
+                        },
                     )
                 }
             }

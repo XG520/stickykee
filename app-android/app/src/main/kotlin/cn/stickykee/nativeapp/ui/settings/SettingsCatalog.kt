@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
@@ -12,7 +13,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
  */
 object SettingIds {
     const val ACCOUNT = "account"
+    const val USERS = "users"
     const val DEVICES = "devices"
     const val KEYS = "keys"
     const val SERVER = "server"
@@ -55,10 +57,11 @@ data class SettingEntry(
 data class SettingGroup(val title: String, val entries: List<SettingEntry>)
 
 private val GlyphAccount = SettingGlyph(Color(0xFFE8915C), Icons.Filled.Person)
+private val GlyphUsers = SettingGlyph(Color(0xFF5CA8E8), Icons.Filled.Group)
 private val GlyphDevices = SettingGlyph(Color(0xFF4B82E0), Icons.Filled.Devices)
 private val GlyphKeys = SettingGlyph(Color(0xFFC8A03E), Icons.Filled.VpnKey)
 private val GlyphServer = SettingGlyph(Color(0xFF9C82E8), Icons.Filled.Storage)
-private val GlyphConnection = SettingGlyph(Color(0xFF3FA37A), Icons.Filled.Wifi)
+private val GlyphConnection = SettingGlyph(Color(0xFF3FA37A), Icons.Rounded.Wifi)
 private val GlyphSync = SettingGlyph(Color(0xFF2FA6AC), Icons.Filled.Sync)
 private val GlyphAppearance = SettingGlyph(Color(0xFFE0739C), Icons.Filled.Palette)
 private val GlyphLayout = SettingGlyph(Color(0xFF5B7FE8), Icons.Filled.GridView)
@@ -83,11 +86,18 @@ fun settingGroups(
     themeStoreValue: String,
     autoValue: String,
     notifyValue: String,
+    /** 用户管理仅管理员可见（对齐 Web 端 auth.isAdmin 标签门控） */
+    showUsers: Boolean = false,
 ): List<SettingGroup> = listOf(
     SettingGroup("账号与设备", listOf(
         SettingEntry(
             SettingIds.ACCOUNT, "账号", sub = "个人信息与权限",
             value = accountValue, glyph = GlyphAccount, keywords = "用户名 管理员 权限 密码 account",
+        ),
+        SettingEntry(
+            SettingIds.USERS, "用户管理", sub = "新建 · 权限 · 改密",
+            value = if (showUsers) "管理员" else "",
+            glyph = GlyphUsers, keywords = "用户 管理 新建 权限 管理员 users",
         ),
         SettingEntry(
             SettingIds.DEVICES, "我的设备", value = devicesValue,
@@ -97,7 +107,7 @@ fun settingGroups(
             SettingIds.KEYS, "接口与密钥", sub = "HA Token · AI · 条码库",
             value = keysValue, glyph = GlyphKeys, keywords = "token 密钥 HA AI 条码 高德 keys",
         ),
-    )),
+    )).let { SettingGroup(it.title, it.entries.filter { e -> e.id != SettingIds.USERS || showUsers }) },
     SettingGroup("连接与同步", listOf(
         SettingEntry(
             SettingIds.SERVER, "服务器", value = serverValue,
@@ -161,6 +171,7 @@ fun filterGroups(groups: List<SettingGroup>, query: String): List<SettingGroup> 
 /** 二级页标题：与主页行标题一致 */
 fun sectionTitle(id: String): String = when (id) {
     SettingIds.ACCOUNT -> "账号"
+    SettingIds.USERS -> "用户管理"
     SettingIds.DEVICES -> "我的设备"
     SettingIds.KEYS -> "接口与密钥"
     SettingIds.SERVER -> "服务器"

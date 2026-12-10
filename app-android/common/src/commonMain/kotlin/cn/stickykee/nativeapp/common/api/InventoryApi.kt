@@ -5,10 +5,14 @@ import cn.stickykee.nativeapp.common.model.InventoryItem
 import cn.stickykee.nativeapp.common.model.InventoryLocation
 import cn.stickykee.nativeapp.common.model.InventoryLog
 import cn.stickykee.nativeapp.common.model.ShoppingItem
+import cn.stickykee.nativeapp.common.model.stickyJson
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
 /**
@@ -16,10 +20,26 @@ import kotlinx.serialization.json.put
  */
 class InventoryApi(private val api: ApiClient) {
 
+    /**
+     * 列表端点宽松解包：Go 的 nil slice 会序列化成 `data: null`，
+     * 强类型 `api.get<List<T>>()` 会直接抛解析异常（购物清单为空时必现）。
+     * 这里按 JsonArray 解析，null / 非数组 / 单条坏数据都退化为跳过，不拖垮整页。
+     */
+    private suspend inline fun <reified T> listOrEmpty(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+    ): List<T> {
+        val element = api.getJson(path, params)
+        val array = element as? JsonArray ?: return emptyList()
+        return array.mapNotNull { item ->
+            runCatching { stickyJson.decodeFromJsonElement<T>(item) }.getOrNull()
+        }
+    }
+
     // ==================== 库位 ====================
 
     suspend fun getLocations(): List<InventoryLocation> =
-        api.get("inventory/locations")
+        listOrEmpty("inventory/locations")
 
     suspend fun createLocation(input: InventoryLocation): InventoryLocation =
         api.post("inventory/locations", input)
@@ -37,7 +57,7 @@ class InventoryApi(private val api: ApiClient) {
         locationId: Long? = null,
         category: String? = null,
         keyword: String? = null,
-    ): List<InventoryItem> = api.get(
+    ): List<InventoryItem> = listOrEmpty(
         "inventory/items",
         mapOf(
             "location" to locationId?.toString(),
@@ -87,15 +107,35 @@ class InventoryApi(private val api: ApiClient) {
     // ==================== 流水 / 统计 ====================
 
     suspend fun getLogs(limit: Int = 100): List<InventoryLog> =
-        api.get("inventory/logs", mapOf("limit" to limit.toString()))
+        listOrEmpty("inventory/logs", mapOf("limit" to limit.toString()))
 
     suspend fun stats(expiringDays: Int = 3): JsonElement =
         api.getJson("inventory/stats", mapOf("expiring_days" to expiringDays.toString()))
 
+    /**
+     * 批量盘点（POST /inventory/stocktake）：把指定位置的库存调整为目标数量。
+     * 服务端逐条写 adjust 流水，lines 内 location_id<=0 的行会被忽略。
+     */
+    suspend fun stocktake(lines: List<StocktakeLine>): JsonElement =
+        api.postJson(
+            "inventory/stocktake",
+            buildJsonObject {
+                put("lines", buildJsonArray {
+                    lines.forEach { line ->
+                        add(buildJsonObject {
+                            put("item_id", line.itemId)
+                            put("location_id", line.locationId)
+                            put("quantity", line.quantity)
+                        })
+                    }
+                })
+            },
+        )
+
     // ==================== 购物清单 ====================
 
     suspend fun getShoppingList(all: Boolean = false): List<ShoppingItem> =
-        api.get("inventory/shopping-list", if (all) mapOf("all" to "1") else emptyMap())
+        listOrEmpty("inventory/shopping-list", if (all) mapOf("all" to "1") else emptyMap())
 
     suspend fun createShoppingItem(input: ShoppingItem): ShoppingItem =
         api.post("inventory/shopping-list", input)
@@ -141,3 +181,10 @@ class InventoryApi(private val api: ApiClient) {
         @SerialName("location_id") val locationId: Long,
     )
 }
+
+/** 盘点单行：某物品在某个位置的应有数量（对齐 server/store.StocktakeLine）。 */
+data class StocktakeLine(
+    val itemId: Long,
+    val locationId: Long,
+    val quantity: Double,
+)

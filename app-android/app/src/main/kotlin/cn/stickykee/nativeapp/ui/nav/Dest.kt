@@ -37,8 +37,10 @@ sealed interface Detail {
     data object FinanceRecurring : Detail
     data object FinanceAuto : Detail
     data object FinanceHome : Detail
-    data object Stock : Detail
-    data object Shopping : Detail
+    /** 库存页：action 支持「扫码入库」(scan) 与「盘点」(stocktake) 的快捷入口直达。 */
+    data class Stock(val action: String = "") : Detail
+    /** 购物清单页：openAdd=true 时进入即打开新增弹层（对齐「加购物项」快捷操作）。 */
+    data class Shopping(val openAdd: Boolean = false) : Detail
     data object Floorplan : Detail
     data object AutomationEditor : Detail
     data class Chat(val user: String) : Detail

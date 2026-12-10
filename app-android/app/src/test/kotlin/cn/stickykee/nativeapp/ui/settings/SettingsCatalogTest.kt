@@ -70,14 +70,22 @@ class SettingsCatalogTest {
 
     @Test
     fun builtCatalog_hasUniqueIdsAndAllSectionsHaveTitles() {
-        val built = settingGroups("u", "d", "s", "c", "y", "a", "l", "t", "f")
+        val built = settingGroups("u", "d", "k", "s", "c", "y", "a", "l", "t", "f", "n")
         val ids = built.flatMap { it.entries.map { e -> e.id } }
         assertEquals(ids.size, ids.distinct().size)
         assertTrue(built.all { it.title.isNotBlank() })
         assertTrue(built.all { g -> g.entries.isNotEmpty() })
-        // 10 个设置项入口齐全
-        assertEquals(10, ids.size)
-        // 每个 id 都有二级页标题
+        // 普通用户 12 个入口（无用户管理）
+        assertEquals(12, ids.size)
         assertTrue(ids.all { sectionTitle(it).isNotBlank() })
+        // 管理员多出「用户管理」入口
+        val adminIds = settingGroups("u", "d", "k", "s", "c", "y", "a", "l", "t", "f", "n", showUsers = true)
+            .flatMap { it.entries.map { e -> e.id } }
+        assertEquals(13, adminIds.size)
+        assertTrue(adminIds.contains(SettingIds.USERS))
+        assertTrue(adminIds.contains(SettingIds.KEYS))
+        assertTrue(adminIds.contains(SettingIds.NOTIFY))
+        // 普通用户看不到用户管理
+        assertTrue(!ids.contains(SettingIds.USERS))
     }
 }

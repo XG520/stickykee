@@ -1,10 +1,17 @@
 package cn.stickykee.nativeapp.ui.settings
 
+import android.Manifest
 import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,16 +41,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import cn.stickykee.nativeapp.common.api.ApiClient
+import cn.stickykee.nativeapp.common.api.AuthApi
+import cn.stickykee.nativeapp.common.api.DeviceApi
+import cn.stickykee.nativeapp.common.api.PrefsApi
+import cn.stickykee.nativeapp.common.api.SensorApi
+import cn.stickykee.nativeapp.common.api.UserApi
 import cn.stickykee.nativeapp.common.model.UserSession
-import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.common.sync.SyncConfig
 import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
+import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.GlassConfirm
+import cn.stickykee.nativeapp.ui.components.GlassField
 import cn.stickykee.nativeapp.ui.components.GlassToggle
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
 import cn.stickykee.nativeapp.ui.components.HyperActionRow
@@ -57,13 +76,19 @@ import cn.stickykee.nativeapp.ui.theme.ACCENTS
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
  * 设置二级页分发：按 id 渲染对应详情页。所有二级页沿用 HyperOS 顶栏 + 返回，
- * 内容与改造前一一对应（功能不丢）。
+ * 功能面与 Web 端设置（APK 壳）对齐；高德地图密钥已固化在打包配置，不在此重复。
  */
 @Composable
 fun SettingsSectionScreen(
@@ -73,7 +98,9 @@ fun SettingsSectionScreen(
 ) {
     when (id) {
         SettingIds.ACCOUNT -> AccountSection(ctx, onBack)
+        SettingIds.USERS -> UsersSection(ctx, onBack)
         SettingIds.DEVICES -> DevicesSection(ctx, onBack)
+        SettingIds.KEYS -> KeysSection(ctx, onBack)
         SettingIds.SERVER -> ServerSection(ctx, onBack)
         SettingIds.CONNECTION -> ConnectionSection(ctx, onBack)
         SettingIds.SYNC -> SyncSection(ctx, onBack)
@@ -81,6 +108,7 @@ fun SettingsSectionScreen(
         SettingIds.LAYOUT -> LayoutSection(ctx, onBack)
         SettingIds.ABOUT -> AboutSection(ctx, onBack)
         SettingIds.AUTO_FINANCE -> AutoFinanceSection(ctx, onBack)
+        SettingIds.NOTIFY -> NotifySection(ctx, onBack)
         // 主题商店是既有的独立详情页，由 ShellScreen 直接路由，这里不重复实现
         else -> onBack()
     }
@@ -143,10 +171,79 @@ private fun LabeledValue(label: String, value: String) {
     )
 }
 
+/** 表单行：标签 + 输入域（支持密码掩码），接口与密钥 / 修改密码共用。 */
+@Composable
+private fun FieldRow(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    secret: Boolean = false,
+    hint: String? = null,
+) {
+    val t = DesignTokens
+    val p = LocalPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
+        Text(label, style = t.fontSM.copy(color = p.textMid))
+        GlassField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardType = if (secret) KeyboardType.Password else if (label.contains("地址") || label.contains("URL")) KeyboardType.Uri else KeyboardType.Text,
+        )
+        hint?.let { Text(it, style = t.fontXS.copy(color = p.textLow)) }
+    }
+}
+
+/** 行内结果反馈（成功 / 失败），替代 Web 端的 flash 消息。 */
+@Composable
+private fun StatusLine(text: String, isError: Boolean) {
+    if (text.isBlank()) return
+    val p = LocalPalette.current
+    Text(
+        text = text,
+        style = DesignTokens.fontXS.copy(color = if (isError) p.err else p.accentInk),
+    )
+}
+
 // ---------------- 账号 ----------------
 @Composable
 private fun AccountSection(ctx: SettingsContext, onBack: () -> Unit) {
     val s: UserSession = ctx.session
+    val scope = rememberCoroutineScope()
+    val authApi = remember(ctx.apiClient) { AuthApi(ctx.apiClient) }
+    val t = DesignTokens
+    val p = LocalPalette.current
+
+    var oldPw by remember { mutableStateOf("") }
+    var newPw by remember { mutableStateOf("") }
+    var confirmPw by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var msgErr by remember { mutableStateOf(false) }
+
+    fun submit() {
+        when {
+            oldPw.isBlank() || newPw.isBlank() -> { msg = "请填写当前密码与新密码"; msgErr = true }
+            newPw.length < 6 -> { msg = "新密码至少 6 位"; msgErr = true }
+            newPw != confirmPw -> { msg = "两次输入的新密码不一致"; msgErr = true }
+            else -> scope.launch {
+                busy = true; msg = ""; msgErr = false
+                runCatching { authApi.changePassword(oldPw, newPw) }
+                    .onSuccess { fresh ->
+                        ctx.onSessionRefresh(fresh) // 服务端重发会话，外壳刷新全局登录态
+                        oldPw = ""; newPw = ""; confirmPw = ""
+                        msg = "密码已修改，会话已更新"; msgErr = false
+                    }
+                    .onFailure {
+                        msg = it.message ?: "修改失败"; msgErr = true
+                    }
+                busy = false
+            }
+        }
+    }
+
     SectionScaffold(sectionTitle(SettingIds.ACCOUNT), onBack) {
         Section("账号信息") {
             LabeledValue("用户名", s.username)
@@ -160,13 +257,316 @@ private fun AccountSection(ctx: SettingsContext, onBack: () -> Unit) {
                 },
             )
         }
+        Section("修改密码") {
+            FieldRow("当前密码", oldPw, { oldPw = it }, "当前密码", secret = true)
+            FieldRow("新密码", newPw, { newPw = it }, "新密码（至少 6 位）", secret = true)
+            FieldRow("确认新密码", confirmPw, { confirmPw = it }, "再次输入新密码", secret = true)
+            StatusLine(msg, msgErr)
+            PrimaryButton(
+                text = if (busy) "保存中…" else "保存",
+                onClick = { if (!busy) submit() },
+                fullWidth = true,
+                enabled = !busy,
+            )
+        }
     }
 }
 
-// ---------------- 我的设备（HA 实例）----------------
+// ---------------- 用户管理（管理员） ----------------
+@Composable
+private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
+    val t = DesignTokens
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val userApi = remember(ctx.apiClient) { UserApi(ctx.apiClient) }
+    val self = ctx.session.username
+
+    var users by remember { mutableStateOf<List<UserApi.User>?>(null) }
+    var expanded by remember { mutableStateOf<String?>(null) }
+    var msg by remember { mutableStateOf("") }
+    var msgErr by remember { mutableStateOf(false) }
+
+    // 新建用户表单
+    var newUsername by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var newIsAdmin by remember { mutableStateOf(false) }
+
+    // 重置密码草稿（按用户名缓存）
+    var pwDraft by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf<UserApi.User?>(null) }
+
+    fun reload() = scope.launch {
+        runCatching { userApi.list() }
+            .onSuccess { users = it; msg = ""; msgErr = false }
+            .onFailure { msg = errText(it); msgErr = true }
+    }
+    LaunchedEffect(userApi) { reload() }
+
+    fun act(block: suspend () -> Unit) = scope.launch {
+        runCatching { block() }
+            .onSuccess { msg = ""; msgErr = false; reload() }
+            .onFailure { msg = errText(it); msgErr = true }
+    }
+
+    fun permSummary(u: UserApi.User): String = buildList {
+        if (u.isAdmin) add("管理员")
+        if (u.financeOperate) add("记账操作")
+        else if (u.financeView) add("仅查看")
+        if (u.hasHaToken) add("HA 已配置")
+    }.joinToString(" · ").ifBlank { "普通用户" }
+
+    SectionScaffold(sectionTitle(SettingIds.USERS), onBack) {
+        Section("新建用户") {
+            FieldRow("用户名", newUsername, { newUsername = it }, "用户名")
+            FieldRow("密码", newPassword, { newPassword = it }, "密码（至少 6 位）", secret = true)
+            ToggleRow(
+                title = "设为管理员",
+                sub = "管理员可管理用户、全局配置与诊断",
+                checked = newIsAdmin,
+                onChange = { newIsAdmin = it },
+            )
+            PrimaryButton(
+                text = "创建用户",
+                onClick = {
+                    if (newUsername.isBlank() || newPassword.length < 6) {
+                        msg = "请填写用户名与至少 6 位密码"; msgErr = true
+                    } else {
+                        act {
+                            userApi.create(newUsername.trim(), newPassword, newIsAdmin)
+                            newUsername = ""; newPassword = ""; newIsAdmin = false
+                        }
+                    }
+                },
+                fullWidth = true,
+            )
+        }
+
+        Section("全部用户") {
+            val list = users
+            when {
+                list == null -> Text("加载中…", style = t.fontSM.copy(color = p.textLow))
+                else -> Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
+                    list.forEach { u ->
+                        val isSelf = u.username == self
+                        ListItemRow(
+                            title = u.username + if (isSelf) "（我）" else "",
+                            sub = permSummary(u),
+                            trailingContent = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                                    SecondaryButton(
+                                        text = if (expanded == u.username) "收起" else "编辑",
+                                        onClick = {
+                                            expanded = if (expanded == u.username) null else u.username
+                                            pwDraft = ""
+                                        },
+                                        fullWidth = false,
+                                    )
+                                }
+                            },
+                        )
+                        if (expanded == u.username) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(p.bgGlass1, androidx.compose.foundation.shape.RoundedCornerShape(t.radiusChip))
+                                    .padding(t.space2),
+                                verticalArrangement = Arrangement.spacedBy(t.space2),
+                            ) {
+                                ToggleRow(
+                                    title = "管理员",
+                                    sub = if (isSelf) "不能修改自己的管理员身份" else "可管理用户与全局配置",
+                                    checked = u.isAdmin,
+                                    onChange = { on ->
+                                        if (!isSelf) act { userApi.update(u.username, null, on) }
+                                        else { msg = "不能修改自己的管理员身份"; msgErr = true }
+                                    },
+                                )
+                                ToggleRow(
+                                    title = "记账查看",
+                                    sub = "允许查看财务模块数据",
+                                    checked = u.financeView,
+                                    onChange = { act { userApi.setFinancePerm(u.username, it, u.financeOperate && it) } },
+                                )
+                                ToggleRow(
+                                    title = "记账操作",
+                                    sub = "允许新增/编辑账目（需先开查看）",
+                                    checked = u.financeOperate,
+                                    onChange = { on ->
+                                        if (on && !u.financeView) { msg = "请先开启记账查看"; msgErr = true }
+                                        else act { userApi.setFinancePerm(u.username, u.financeView, on) }
+                                    },
+                                )
+                                Text("地图 Key 策略", style = t.fontXS.copy(color = p.textLow))
+                                SegmentedControl(
+                                    options = listOf("全局 Key", "本人 Key"),
+                                    selectedIndex = if (u.mapUseAdmin) 0 else 1,
+                                    onSelect = { i -> act { userApi.setMapPolicy(u.username, i == 0) } },
+                                )
+                                FieldRow(
+                                    "重置密码",
+                                    pwDraft,
+                                    { pwDraft = it },
+                                    "输入新密码（至少 6 位）",
+                                    secret = true,
+                                )
+                                SecondaryButton(
+                                    text = "重置密码",
+                                    onClick = {
+                                        if (pwDraft.length < 6) { msg = "新密码至少 6 位"; msgErr = true }
+                                        else act {
+                                            userApi.update(u.username, pwDraft, null)
+                                            pwDraft = ""
+                                        }
+                                    },
+                                    fullWidth = true,
+                                )
+                                if (!isSelf) {
+                                    SecondaryButton(
+                                        text = "删除用户",
+                                        onClick = { confirmDelete = u },
+                                        fullWidth = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            StatusLine(msg, msgErr)
+        }
+    }
+
+    confirmDelete?.let { u ->
+        GlassConfirm(
+            title = "删除用户「${u.username}」？",
+            text = "删除后该用户无法登录，其个人偏好将被移除。此操作不可撤销。",
+            confirmText = "删除",
+            dismissText = "取消",
+            onConfirm = {
+                confirmDelete = null
+                act { userApi.delete(u.username) }
+            },
+            onDismiss = { confirmDelete = null },
+        )
+    }
+}
+
+// ---------------- 我的设备（HA 实例 + 设备别名 + 传感器上报）----------------
 @Composable
 private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     val t = DesignTokens
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val deviceApi = remember(ctx.apiClient) { DeviceApi(ctx.apiClient) }
+    val sensorApi = remember(ctx.apiClient) { SensorApi(ctx.apiClient) }
+
+    var devices by remember { mutableStateOf<List<DeviceApi.Device>?>(null) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+    var msgErr by remember { mutableStateOf(false) }
+
+    // ---- 传感器上报配置（对齐 Web 端：definitions + sensor_config.<deviceId>）----
+    var sensorDefs by remember { mutableStateOf<List<SensorApi.Def>>(emptyList()) }
+    var sensorDevice by remember { mutableStateOf(ctx.deviceId) }
+    var sensorOn by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var sensorInterval by remember { mutableStateOf(60) }
+    var sensorMsg by remember { mutableStateOf("") }
+    var sensorErr by remember { mutableStateOf(false) }
+
+    // 间隔档位与 Web 端 INTERVALS 一致
+    val INTERVAL_OPTIONS = remember {
+        listOf(15 to "15秒", 30 to "30秒", 60 to "1分钟", 120 to "2分钟", 300 to "5分钟", 900 to "15分钟")
+    }
+
+    LaunchedEffect(sensorApi) {
+        runCatching { sensorApi.definitions() }
+            .onSuccess { defs ->
+                sensorDefs = defs
+                sensorOn = defs.associate { it.key to false }
+                runCatching { sensorApi.loadAll() }
+                    .onSuccess { all ->
+                        val mine = all[sensorDevice].orEmpty()
+                        sensorOn = defs.associate { it.key to (mine[it.key] == "true") }
+                        sensorInterval = mine["_interval"]?.toIntOrNull() ?: 60
+                    }
+            }
+            .onFailure { sensorMsg = errText(it); sensorErr = true }
+    }
+
+    fun reloadSensors() = scope.launch {
+        runCatching {
+            sensorApi.update { all ->
+                val mine = all[sensorDevice]?.toMutableMap() ?: mutableMapOf()
+                sensorOn.forEach { (k, v) -> mine[k] = if (v) "true" else "false" }
+                mine["_interval"] = sensorInterval.toString()
+                all[sensorDevice] = mine
+            }
+        }.onSuccess { sensorMsg = "已保存，上报配置即时生效"; sensorErr = false }
+            .onFailure { sensorMsg = errText(it); sensorErr = true }
+    }
+
+    fun toggleSensor(key: String, on: Boolean) = scope.launch {
+        sensorOn = sensorOn + (key to on)
+        runCatching {
+            sensorApi.update { all ->
+                val mine = all[sensorDevice]?.toMutableMap() ?: mutableMapOf()
+                mine[key] = if (on) "true" else "false"
+                mine["_interval"] = sensorInterval.toString()
+                all[sensorDevice] = mine
+            }
+        }.onSuccess {
+            android.util.Log.d("SettingsSensor", "toggle $key=$on ok")
+            sensorMsg = ""; sensorErr = false
+        }.onFailure {
+            android.util.Log.e("SettingsSensor", "toggle $key=$on fail", it)
+            sensorMsg = errText(it); sensorErr = true; sensorOn = sensorOn + (key to !on)
+        }
+    }
+
+    fun changeInterval(sec: Int) = scope.launch {
+        val prev = sensorInterval
+        sensorInterval = sec
+        runCatching {
+            sensorApi.update { all ->
+                val mine = all[sensorDevice]?.toMutableMap() ?: mutableMapOf()
+                mine["_interval"] = sec.toString()
+                all[sensorDevice] = mine
+            }
+        }.onSuccess { sensorMsg = "上报间隔已更新"; sensorErr = false }
+            .onFailure { sensorMsg = errText(it); sensorErr = true; sensorInterval = prev }
+    }
+
+    fun reload() = scope.launch {
+        runCatching { deviceApi.list() }
+            .onSuccess { devices = it; msg = ""; msgErr = false }
+            .onFailure { devices = emptyList(); msg = errText(it); msgErr = true }
+    }
+    LaunchedEffect(deviceApi) { reload() }
+
+    fun saveAlias(d: DeviceApi.Device) {
+        val name = draft.trim()
+        if (name.isEmpty() || name == d.name) { editingId = null; return }
+        scope.launch {
+            runCatching { deviceApi.rename(d.deviceId, name) }
+                .onSuccess { r ->
+                    editingId = null
+                    msg = if (r.haRenamed) "别名已更新，HA 设备名已同步" else "别名已更新；${r.haMessage.ifBlank { "HA 设备名未同步" }}"
+                    msgErr = !r.haRenamed
+                    reload()
+                }
+                .onFailure { msg = errText(it); msgErr = true }
+        }
+    }
+
+    fun remove(d: DeviceApi.Device) {
+        scope.launch {
+            runCatching { deviceApi.delete(d.deviceId) }
+                .onSuccess { msg = "设备已删除"; msgErr = false; reload() }
+                .onFailure { msg = errText(it); msgErr = true }
+        }
+    }
+
     SectionScaffold(sectionTitle(SettingIds.DEVICES), onBack) {
         Section("HA 实例") {
             if (ctx.instances.isEmpty()) {
@@ -179,15 +579,347 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                             if (ins.id == ctx.activeInstanceId) {
                                 Chip(text = "使用中", selected = true, tone = ChipTone.Accent, onClick = {})
                             } else {
-                                SecondaryButton(text = "切换", onClick = { ctx.onSwitchInstance(ins.id) })
+                                SecondaryButton(text = "切换", onClick = { ctx.onSwitchInstance(ins.id) }, fullWidth = false)
                             }
                         },
                     )
                 }
             }
         }
+        Section("本机设备") {
+            val list = devices
+            when {
+                list == null -> Text("加载中…", style = t.fontSM.copy(color = p.textLow))
+                list.isEmpty() -> if (msg.isBlank()) Text("暂无注册设备", style = t.fontSM.copy(color = p.textLow))
+                else -> Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
+                    list.forEach { d ->
+                        if (editingId == d.deviceId) {
+                            // 行内编辑别名：与 Web 端一致的轻量交互
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    GlassField(value = draft, onValueChange = { draft = it }, placeholder = "设置别名")
+                                }
+                                SecondaryButton("保存", onClick = { saveAlias(d) }, fullWidth = false)
+                                SecondaryButton("取消", onClick = { editingId = null }, fullWidth = false)
+                            }
+                        } else {
+                            ListItemRow(
+                                title = d.name,
+                                sub = d.deviceId,
+                                trailingContent = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                                        SecondaryButton("改名", onClick = { editingId = d.deviceId; draft = d.name }, fullWidth = false)
+                                        SecondaryButton("删除", onClick = { remove(d) }, fullWidth = false)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            StatusLine(msg, msgErr)
+        }
+
+        Section("传感器上报") {
+            if (sensorDefs.isEmpty()) {
+                Text(
+                    if (sensorMsg.isBlank()) "传感器清单加载中…" else "传感器清单不可用",
+                    style = t.fontSM.copy(color = p.textLow),
+                )
+                StatusLine(sensorMsg, true)
+            } else {
+                // 配置按设备隔离（sensor_config.<deviceId>）：默认本机，可在已注册设备间切换
+                if (!devices.isNullOrEmpty()) {
+                    Text("目标设备", style = t.fontXS.copy(color = p.textLow))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(t.space1),
+                    ) {
+                        devices!!.forEach { d ->
+                            Chip(
+                                text = d.name,
+                                selected = sensorDevice == d.deviceId,
+                                tone = ChipTone.Accent,
+                                onClick = { sensorDevice = d.deviceId },
+                            )
+                        }
+                    }
+                }
+                Text("上报间隔", style = t.fontXS.copy(color = p.textLow))
+                SegmentedControl(
+                    options = INTERVAL_OPTIONS.map { it.second },
+                    selectedIndex = INTERVAL_OPTIONS.indexOfFirst { it.first == sensorInterval }
+                        .let { if (it < 0) 2 else it },
+                    onSelect = { i -> changeInterval(INTERVAL_OPTIONS[i].first) },
+                )
+                sensorDefs.forEach { def ->
+                    ToggleRow(
+                        title = def.label,
+                        sub = def.desc.ifBlank { def.key },
+                        checked = sensorOn[def.key] ?: false,
+                        onChange = { toggleSensor(def.key, it) },
+                    )
+                }
+                StatusLine(sensorMsg, sensorErr)
+                Text(
+                    "开关与间隔立即写入云端；采集与上报由对应设备的客户端按此配置执行。",
+                    style = t.fontXS.copy(color = p.textLow),
+                )
+            }
+        }
     }
 }
+
+/** ai_config / barcode_config / ha_token 状态的一次性快照。 */
+private class KeysPrefs(
+    val haTokenConfigured: Boolean = false,
+    val aiOwnBaseUrl: String = "",
+    val aiOwnModel: String = "",
+    val aiOwnHasKey: Boolean = false,
+    val aiGlobalBaseUrl: String = "",
+    val aiGlobalModel: String = "",
+    val aiGlobalHasKey: Boolean = false,
+    val aiEffectiveModel: String = "",
+    val aiEffectiveSource: String = "",
+    val barcodeKey: String = "",
+    val barcodeSecret: String = "",
+    val apizeroKey: String = "",
+)
+
+@Composable
+private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
+    val t = DesignTokens
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val prefsApi = remember(ctx.apiClient) { PrefsApi(ctx.apiClient) }
+    val isAdmin = ctx.session.isAdmin
+
+    var loaded by remember { mutableStateOf<KeysPrefs?>(null) }
+    var loadErr by remember { mutableStateOf("") }
+
+    // HA Token
+    var tokenDraft by remember { mutableStateOf("") }
+    var tokenMsg by remember { mutableStateOf("") }
+    var tokenErr by remember { mutableStateOf(false) }
+
+    // AI 配置
+    var aiScope by remember { mutableStateOf("user") }
+    var aiBaseUrl by remember { mutableStateOf("") }
+    var aiModel by remember { mutableStateOf("") }
+    var aiKey by remember { mutableStateOf("") }
+    var aiHas by remember { mutableStateOf(false) }
+    var aiMsg by remember { mutableStateOf("") }
+    var aiErr by remember { mutableStateOf(false) }
+    var aiBusy by remember { mutableStateOf(false) }
+
+    // 条码库（管理员）
+    var barcodeKey by remember { mutableStateOf("") }
+    var barcodeSecret by remember { mutableStateOf("") }
+    var apizeroKey by remember { mutableStateOf("") }
+    var barcodeMsg by remember { mutableStateOf("") }
+    var barcodeErr by remember { mutableStateOf(false) }
+
+    fun apply(prefs: JsonObject) {
+        fun str(k: String): String = (prefs[k] as? JsonPrimitive)?.contentOrNull ?: ""
+        // 服务端布尔统一以字符串回传（strconv.FormatBool）；兼容 JSON 布尔原始值
+        fun bool(k: String): Boolean {
+            val p = prefs[k] as? JsonPrimitive ?: return false
+            return if (p.isString) p.content == "true" else p.booleanOrNull ?: false
+        }
+        val ai = runCatching { str("ai_config").let { PrefsJson.parse(it) } }.getOrNull()
+        loaded = KeysPrefs(
+            haTokenConfigured = bool("ha_token_configured"),
+            aiOwnBaseUrl = ai?.str("own_base_url").orEmpty(),
+            aiOwnModel = ai?.str("own_model").orEmpty(),
+            aiOwnHasKey = ai?.bool("own_has_key") ?: false,
+            aiGlobalBaseUrl = ai?.str("global_base_url").orEmpty(),
+            aiGlobalModel = ai?.str("global_model").orEmpty(),
+            aiGlobalHasKey = ai?.bool("global_has_key") ?: false,
+            aiEffectiveModel = ai?.str("model").orEmpty(),
+            aiEffectiveSource = ai?.str("source").orEmpty(),
+            barcodeKey = PrefsJson.parse(str("barcode_config"))?.str("taobao_app_key").orEmpty(),
+            barcodeSecret = PrefsJson.parse(str("barcode_config"))?.str("taobao_app_secret").orEmpty(),
+            apizeroKey = PrefsJson.parse(str("barcode_config"))?.str("apizero_key").orEmpty(),
+        )
+    }
+
+    LaunchedEffect(prefsApi) {
+        runCatching { prefsApi.all() }
+            .onSuccess { apply(it) }
+            .onFailure { loadErr = errText(it) }
+    }
+
+    fun saveToken() = scope.launch {
+        tokenMsg = ""; tokenErr = false
+        val value = tokenDraft.trim()
+        runCatching { prefsApi.put(PrefsApi.Keys.HA_TOKEN to value) }
+            .onSuccess {
+                tokenDraft = ""
+                tokenMsg = if (value.isBlank()) "已保存（清空后 HA 访问将禁用）" else "已保存，连接即时生效"
+            }
+            .onFailure { tokenMsg = errText(it); tokenErr = true }
+    }
+
+    fun saveAi() = scope.launch {
+        aiBusy = true; aiMsg = ""; aiErr = false
+        val scopeStr = if (isAdmin && aiScope == "global") "global" else "user"
+        runCatching {
+            prefsApi.put(PrefsApi.Keys.AI_CONFIG to PrefsApi.aiConfig(
+                scope = scopeStr,
+                baseUrl = aiBaseUrl.trim(),
+                model = aiModel.trim(),
+                apiKey = aiKey,
+                clearKey = false,
+            ))
+        }.onSuccess {
+            aiKey = ""
+            aiMsg = if (scopeStr == "global") "全局 AI 配置已保存" else "AI 配置已保存"
+        }.onFailure { aiMsg = errText(it); aiErr = true }
+        aiBusy = false
+    }
+
+    fun testAi() = scope.launch {
+        saveAi() // 先保存，测试使用输入框里的 URL / Key / 模型
+        aiBusy = true
+        runCatching {
+            val data = ctx.apiClient.postJson("ai/test")
+            val obj = data as? JsonObject
+            val model = obj?.let { (it["model"] as? JsonPrimitive)?.contentOrNull } ?: aiModel
+            val latency = obj?.let { (it["latency_ms"] as? JsonPrimitive)?.contentOrNull }
+            aiMsg = "连接成功 · $model" + (latency?.let { " · ${it}ms" } ?: "")
+        }.onFailure { aiMsg = errText(it); aiErr = true }
+        aiBusy = false
+    }
+
+    fun saveBarcode() = scope.launch {
+        barcodeMsg = ""; barcodeErr = false
+        runCatching {
+            prefsApi.put(PrefsApi.Keys.BARCODE_CONFIG to PrefsApi.barcodeConfig(
+                barcodeKey.trim(), barcodeSecret.trim(), apizeroKey.trim(),
+            ))
+        }.onSuccess { barcodeMsg = "条码库凭据已保存" }
+            .onFailure { barcodeMsg = errText(it); barcodeErr = true }
+    }
+
+    val lp = loaded
+    SectionScaffold(sectionTitle(SettingIds.KEYS), onBack) {
+        if (lp == null) {
+            Section("读取偏好") {
+                Text(
+                    if (loadErr.isBlank()) "正在从服务器读取…" else "读取失败",
+                    style = t.fontSM.copy(color = p.textLow),
+                )
+                if (loadErr.isNotBlank()) StatusLine(loadErr, true)
+            }
+            return@SectionScaffold
+        }
+
+        Section("HA 个人 Token") {
+            LabeledValue("状态", if (lp.haTokenConfigured) "已配置" else "未配置（HA 访问已禁用）")
+            FieldRow(
+                "Token",
+                tokenDraft,
+                { tokenDraft = it },
+                if (lp.haTokenConfigured) "已配置，输入新值覆盖；清空提交则禁用" else "粘贴你的 Long-Lived Token",
+                secret = true,
+                hint = "配置后即可访问 HA 实体；保存即时生效",
+            )
+            StatusLine(tokenMsg, tokenErr)
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SecondaryButton("保存", onClick = { saveToken() })
+                if (lp.haTokenConfigured) {
+                    SecondaryButton("清除", onClick = {
+                        tokenDraft = ""
+                        scope.launch {
+                            runCatching { prefsApi.put(PrefsApi.Keys.HA_TOKEN to "") }
+                                .onSuccess { tokenMsg = "已清除，HA 访问已禁用"; tokenErr = false }
+                                .onFailure { tokenMsg = errText(it); tokenErr = true }
+                        }
+                    })
+                }
+            }
+        }
+
+        Section("AI 配置") {
+            if (isAdmin) {
+                Text(
+                    "全局配置作为所有未单独配置用户的兜底；每个用户仍可在自己的接口与密钥里填写并优先使用。",
+                    style = t.fontXS.copy(color = p.textLow),
+                )
+                SegmentedControl(
+                    options = listOf("本人", "全局"),
+                    selectedIndex = if (aiScope == "global") 1 else 0,
+                    onSelect = { i ->
+                        aiScope = if (i == 1) "global" else "user"
+                        // 切换范围时回填对应已保存的值（Key 永不明文回传）
+                        if (aiScope == "global") {
+                            aiBaseUrl = lp.aiGlobalBaseUrl; aiModel = lp.aiGlobalModel; aiHas = lp.aiGlobalHasKey
+                        } else {
+                            aiBaseUrl = lp.aiOwnBaseUrl; aiModel = lp.aiOwnModel; aiHas = lp.aiOwnHasKey
+                        }
+                    },
+                )
+            }
+            // 进入页面时回填本人配置
+            LaunchedEffect(lp, aiScope) {
+                if (isAdmin && aiScope == "global") {
+                    aiBaseUrl = lp.aiGlobalBaseUrl; aiModel = lp.aiGlobalModel; aiHas = lp.aiGlobalHasKey
+                } else {
+                    aiBaseUrl = lp.aiOwnBaseUrl; aiModel = lp.aiOwnModel; aiHas = lp.aiOwnHasKey
+                }
+            }
+            FieldRow("API 地址", aiBaseUrl, { aiBaseUrl = it }, "https://api.openai.com/v1",
+                hint = "兼容 OpenAI 协议的地址，例如 https://api.deepseek.com/v1")
+            FieldRow("模型", aiModel, { aiModel = it }, "gpt-4o-mini")
+            FieldRow("API Key", aiKey, { aiKey = it }, if (aiHas) "已配置，留空表示不修改" else "sk-…", secret = true)
+            if (lp.aiEffectiveModel.isNotBlank()) {
+                LabeledValue(
+                    "当前生效",
+                    listOf(lp.aiEffectiveModel, lp.aiEffectiveSource).filter { it.isNotBlank() }.joinToString(" · "),
+                )
+            }
+            StatusLine(aiMsg, aiErr)
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SecondaryButton(if (aiBusy) "处理中…" else "保存", onClick = { if (!aiBusy) saveAi() })
+                SecondaryButton("测试连接", onClick = { if (!aiBusy) testAi() })
+            }
+        }
+
+        if (isAdmin) {
+            Section("快递条码库") {
+                FieldRow("淘宝 AppKey", barcodeKey, { barcodeKey = it }, "AppKey",
+                    hint = "初始化：保存后扫码商品识别立即生效")
+                FieldRow("淘宝 AppSecret", barcodeSecret, { barcodeSecret = it }, "AppSecret", secret = true)
+                FieldRow("ApiZero Key", apizeroKey, { apizeroKey = it }, "留空则使用匿名额度（约 5 次/天）")
+                StatusLine(barcodeMsg, barcodeErr)
+                SecondaryButton("保存", onClick = { saveBarcode() })
+            }
+        }
+    }
+}
+
+/** 宽松 JSON 解析：坏配置返回空对象不抛错（与 Web 端容错口径一致）。 */
+private object PrefsJson {
+    private val json = cn.stickykee.nativeapp.common.model.stickyJson
+    fun parse(raw: String?): JsonObject? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+    }
+}
+
+/** 统一错误文案：业务类保留服务端 message，网络类给通用引导。 */
+private fun errText(e: Throwable): String =
+    (e as? cn.stickykee.nativeapp.common.api.ApiException)?.friendly()
+        ?: (e.message ?: "操作失败，请稍后重试")
+
+private fun JsonObject.str(k: String): String? =
+    (this[k] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.contentOrNull
+
+private fun JsonObject.bool(k: String): Boolean =
+    (this[k] as? JsonPrimitive)?.booleanOrNull ?: (str(k) == "true")
 
 // ---------------- 服务器 ----------------
 @Composable
@@ -203,18 +935,26 @@ private fun ServerSection(ctx: SettingsContext, onBack: () -> Unit) {
 // ---------------- 实时连接 ----------------
 @Composable
 private fun ConnectionSection(ctx: SettingsContext, onBack: () -> Unit) {
+    val instanceName = ctx.instances.firstOrNull { it.id == ctx.activeInstanceId }?.name
+        ?: ctx.activeInstanceId?.let { "实例 #$it" }
+        ?: "未选择"
     SectionScaffold(sectionTitle(SettingIds.CONNECTION), onBack) {
-        Section("实时连接") {
-            LabeledValue(
-                "状态",
-                when (ctx.wsStatus) {
-                    WsStatus.CONNECTED -> "已连接"
-                    WsStatus.CONNECTING -> "连接中"
-                    WsStatus.RECONNECTING -> "重连中"
-                    WsStatus.DISCONNECTED -> "未连接"
-                },
-            )
+        ConnectionStatusCard(
+            status = ctx.wsStatus,
+            networkOnline = ctx.networkOnline,
+            onReconnect = ctx.onReconnect,
+        )
+        Section("连接详情") {
+            LabeledValue("连接协议", "WebSocket")
+            LabeledValue("当前实例", instanceName)
+            LabeledValue("服务器", ctx.serverUrl.substringAfter("://"))
+            LabeledValue("心跳保活", "20 秒 · 超时自动恢复")
         }
+        Text(
+            text = "实时通道用于设备状态、消息和通话信令。断网时暂停重试；网络恢复后会自动连接，不会反复切换状态。",
+            style = DesignTokens.fontXS.copy(color = LocalPalette.current.textLow),
+            modifier = Modifier.padding(horizontal = DesignTokens.space1),
+        )
     }
 }
 
@@ -398,6 +1138,107 @@ private fun AutoFinanceSection(ctx: SettingsContext, onBack: () -> Unit) {
                     runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                 },
                 fullWidth = true,
+            )
+        }
+    }
+}
+
+// ---------------- 通知与提醒 ----------------
+@Composable
+private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val t = DesignTokens
+    val p = LocalPalette.current
+
+    var dnd by remember { mutableStateOf(NativePrefs.isImDnd(context)) }
+    var ringUri by remember { mutableStateOf(NativePrefs.callRingtoneUri(context)) }
+    var notifGranted by remember { mutableStateOf(false) }
+
+    fun refreshNotif() {
+        notifGranted = if (Build.VERSION.SDK_INT >= 33) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+    LaunchedEffect(Unit) { refreshNotif() }
+
+    // 系统铃声选择器：选定后存本机 URI，来电立即生效
+    val ringtonePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val picked = runCatching {
+            @Suppress("DEPRECATION")
+            result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }.getOrNull()
+        if (picked != null) {
+            ringUri = picked.toString()
+            NativePrefs.setCallRingtoneUri(context, ringUri)
+        }
+    }
+
+    fun pickRing() {
+        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "选择通话铃声")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            runCatching { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(ringUri)) }
+        }
+        runCatching { ringtonePicker.launch(intent) }
+    }
+
+    val ringName = remember(ringUri) {
+        if (ringUri.isBlank()) "系统默认"
+        else runCatching {
+            RingtoneManager.getRingtone(context, Uri.parse(ringUri))?.getTitle(context) ?: "自定义铃声"
+        }.getOrDefault("自定义铃声")
+    }
+
+    SectionScaffold(sectionTitle(SettingIds.NOTIFY), onBack) {
+        Section("消息通知") {
+            ToggleRow(
+                title = "消息免打扰",
+                sub = "开启后新消息通知走静默渠道：不响不震，仍显示",
+                checked = dnd,
+                onChange = { dnd = it; NativePrefs.setImDnd(context, it) },
+            )
+            LabeledValue(
+                "通知权限",
+                if (notifGranted) "已授权" else "未授权（新消息不弹通知）",
+            )
+            if (!notifGranted) {
+                SecondaryButton(
+                    text = "前往系统设置授权",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            })
+                        }
+                    },
+                    fullWidth = true,
+                )
+            }
+        }
+        Section("通话铃声") {
+            ListItemRow(
+                title = "来电铃声",
+                sub = ringName,
+                trailingContent = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                        SecondaryButton("选择", onClick = { pickRing() }, fullWidth = false)
+                        if (ringUri.isNotBlank()) {
+                            SecondaryButton("恢复默认", onClick = {
+                                ringUri = ""
+                                NativePrefs.setCallRingtoneUri(context, "")
+                            }, fullWidth = false)
+                        }
+                    }
+                },
+            )
+            Text(
+                "铃声保存在本机；语音通话来电时立即生效。",
+                style = t.fontXS.copy(color = p.textLow),
             )
         }
     }

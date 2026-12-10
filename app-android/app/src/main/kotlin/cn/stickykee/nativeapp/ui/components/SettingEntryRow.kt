@@ -53,6 +53,7 @@ fun SettingEntryRow(
     modifier: Modifier = Modifier,
     sub: String? = null,
     value: String? = null,
+    valueColor: Color? = null,
     onClick: () -> Unit,
     drawDivider: Boolean = true,
 ) {
@@ -91,11 +92,11 @@ fun SettingEntryRow(
             .padding(horizontal = PagePadding.horizontal),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 小米式彩色圆角方块图标（28dp 方块，白色 filled 图标 18dp）
+        // 小米式彩色圆角方块图标（28dp 方块，白色 filled 图标 18dp；圆角 10dp ≈ 方块的 1/3，观感圆润）
         Box(
             modifier = Modifier
                 .size(28.dp)
-                .background(glyphColor, HyperStyle.shape(8.dp)),
+                .background(glyphColor, HyperStyle.shape(10.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -118,7 +119,7 @@ fun SettingEntryRow(
             Text(
                 text = value,
                 style = t.fontXS,
-                color = p.textMid,
+                color = valueColor ?: p.textMid,
                 maxLines = 1,
                 modifier = Modifier.weight(1f, fill = false),
             )

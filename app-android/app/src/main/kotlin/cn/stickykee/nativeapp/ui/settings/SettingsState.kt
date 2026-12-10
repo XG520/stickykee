@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.settings
 
+import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.InstanceInfo
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.realtime.WsStatus
@@ -17,13 +18,21 @@ data class SettingsContext(
     val instances: List<InstanceInfo>,
     val activeInstanceId: Long?,
     val wsStatus: WsStatus,
+    val networkOnline: Boolean,
     val theme: ThemeState,
     val syncState: SyncState,
     val syncConfig: SyncConfig,
+    /** REST 客户端：接口与密钥 / 账号密码 / 设备别名等二级页自行构造域 API 使用。 */
+    val apiClient: ApiClient,
+    /** 本机设备 id（ANDROID_ID），传感器配置的默认设备键。 */
+    val deviceId: String,
     // 回调
     val onSync: (String, String) -> Unit,
     val onSyncConfig: (SyncConfig) -> Unit,
     val onSwitchInstance: (Long) -> Unit,
+    val onReconnect: () -> Unit,
+    /** 修改密码成功后上抛新会话（服务端重发 token），外壳据此刷新全局登录态。 */
+    val onSessionRefresh: (UserSession) -> Unit,
     val onThemeStore: () -> Unit,
     val onChangeServer: () -> Unit,
     val onLogout: () -> Unit,

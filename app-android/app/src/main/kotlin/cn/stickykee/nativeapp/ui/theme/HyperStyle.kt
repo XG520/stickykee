@@ -28,8 +28,8 @@ object HyperStyle {
     val shapeXs = 8.dp
     val shapeSm = 12.dp
     val shapeMd = 16.dp
-    val shapeLg = 20.dp
-    val shapeXl = 24.dp
+    val shapeLg = 24.dp
+    val shapeXl = 28.dp
 
     /** MD3 elevation levels。HyperOS 以平面为主：卡片 1dp、浮层 4dp、弹层 6dp，其余 0 */
     val elevFlat = 0.dp

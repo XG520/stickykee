@@ -50,6 +50,7 @@ import java.time.Instant
 fun ShoppingScreen(
     api: InventoryApi,
     onBack: () -> Unit,
+    openAddOnStart: Boolean = false,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -84,6 +85,8 @@ fun ShoppingScreen(
         } finally {
             isLoading.value = false // 首次加载结束
         }
+        // 生活概览「加购物项」直达：进入页面即打开新增弹层
+        if (openAddOnStart) showAddSheet.value = true
     }
 
     Scaffold(

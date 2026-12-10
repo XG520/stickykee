@@ -43,6 +43,7 @@ class PrefsApi(private val api: ApiClient) {
         const val HA_TOKEN_CONFIGURED = "ha_token_configured"
         const val AI_CONFIG = "ai_config"
         const val BARCODE_CONFIG = "barcode_config"
+        const val SENSOR_CONFIG = "sensor_config"
     }
 
     companion object {
@@ -57,8 +58,8 @@ class PrefsApi(private val api: ApiClient) {
             JsonObject.serializer(),
             buildJsonObject {
                 put("scope", scope)
-                put("base_url", baseUrl)
-                put("model", model)
+                put("base_url", baseUrl.trim())
+                put("model", model.trim())
                 put("api_key", apiKey)
                 put("clear_key", clearKey)
             },
@@ -72,9 +73,9 @@ class PrefsApi(private val api: ApiClient) {
         ): String = stickyJson.encodeToString(
             JsonObject.serializer(),
             buildJsonObject {
-                put("taobao_app_key", taobaoAppKey)
-                put("taobao_app_secret", taobaoAppSecret)
-                put("apizero_key", apizeroKey)
+                put("taobao_app_key", taobaoAppKey.trim())
+                put("taobao_app_secret", taobaoAppSecret.trim())
+                put("apizero_key", apizeroKey.trim())
             },
         )
     }

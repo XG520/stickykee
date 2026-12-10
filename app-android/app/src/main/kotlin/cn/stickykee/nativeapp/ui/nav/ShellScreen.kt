@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.nav
 
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -59,6 +60,7 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.realtime.WsClient
 import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
+import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.NotificationService
 import android.util.Log
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
@@ -92,6 +94,7 @@ import cn.stickykee.nativeapp.ui.theme.appBackground
 import cn.stickykee.nativeapp.ui.web.WebEditorHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.pm.PackageManager
@@ -116,6 +119,7 @@ fun ShellScreen(
     kv: KeyValueStore,
     onLogout: () -> Unit,
     onChangeServer: () -> Unit,
+    onSessionRefresh: (UserSession) -> Unit = {},
 ) {
     val context = LocalContext.current
     val baseUrl = config.activeAddr()?.url.orEmpty()
@@ -123,6 +127,8 @@ fun ShellScreen(
     val apiClient = remember(baseUrl) {
         ApiClient(baseUrl).also { it.configureAuth(session.token) }
     }
+    // 修改密码后服务端重发会话：新 token 立即注入同一 apiClient，避免重建打断进行中的请求
+    LaunchedEffect(apiClient, session.token) { apiClient.configureAuth(session.token) }
     val instanceApi = remember(apiClient) { InstanceApi(apiClient) }
     val financeApi = remember(apiClient) { FinanceApi(apiClient) }
     val recurringApi = remember(apiClient) { RecurringApi(apiClient) }
@@ -150,6 +156,9 @@ fun ShellScreen(
     val wsClient = remember { WsClient(store) }
     val wsStatus by wsClient.status.collectAsState()
     val scope = rememberCoroutineScope()
+    LaunchedEffect(wsClient) {
+        wsClient.status.collect { Log.d("RealtimeWs", "status=$it") }
+    }
 
     val deviceId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
@@ -211,7 +220,8 @@ fun ShellScreen(
     }
 
     // WS 连接 + 10s 无快照 REST 兜底（设计文档 §4）
-    LaunchedEffect(instanceId, baseUrl) {
+    // token 也作为 key：改密后服务端重发会话，实时通道必须用新 token 重建。
+    LaunchedEffect(instanceId, baseUrl, session.token) {
         if (instanceId == 0L) return@LaunchedEffect
         store.clear()
         wsClient.connect(
@@ -248,7 +258,8 @@ fun ShellScreen(
                         "share" -> "[共享卡片]"
                         else -> ""
                     }
-                    NotificationService.showMessage(context, latest.user, preview)
+                    // 免打扰（设置 → 通知与提醒）开启时走静默渠道：不响不震，仅显示
+                    NotificationService.showMessage(context, latest.user, preview, NativePrefs.isImDnd(context))
                 }
         }
     }
@@ -302,6 +313,10 @@ fun ShellScreen(
     // 恢复后不自动发请求——本地为主，同步仍由用户在设置里手动触发（§2）
     val online = rememberNetworkOnline()
     var reconnectNoticeShown by remember { mutableStateOf(false) }
+    // 网络断开时不让 WS 继续盲重试；恢复后立即用当前代次重建，避免旧连接回调污染状态。
+    LaunchedEffect(online, wsClient) {
+        wsClient.onNetworkChange(online)
+    }
     LaunchedEffect(online, launcherLayout, cardLayout) {
         if (!online) return@LaunchedEffect
         launcherLayout.markOnline()
@@ -338,9 +353,12 @@ fun ShellScreen(
         instances = instances,
         activeInstanceId = instanceId,
         wsStatus = wsStatus,
+        networkOnline = online,
         theme = theme,
         syncState = syncState,
         syncConfig = syncConfig,
+        apiClient = apiClient,
+        deviceId = deviceId,
         onSync = { s, direction -> bus.publish(SyncRequested(s, direction)) },
         onSyncConfig = { c -> sync.setConfig(c) },
         onSwitchInstance = { id ->
@@ -350,6 +368,8 @@ fun ShellScreen(
                     .onFailure { snackbar.showSnackbar("切换失败：${it.message}") }
             }
         },
+        onReconnect = { wsClient.reconnect() },
+        onSessionRefresh = onSessionRefresh,
         onThemeStore = onThemeStore,
         onChangeServer = onChangeServer,
         onLogout = onLogout,
@@ -425,9 +445,14 @@ fun ShellScreen(
             Detail.Conversations -> ConversationsScreen(api = imApi, onOpenChat = { push(Detail.Chat(it)) }, onBack = ::pop)
             Detail.Life -> LifeHomeScreen(
                 financeVisible = canViewFinance,
+                canOperateFinance = canOperateFinance,
+                financeApi = financeApi,
+                inventoryApi = inventoryApi,
                 onFinanceClick = { push(Detail.FinanceHome) },
-                onStockClick = { push(Detail.Stock) },
-                onShoppingClick = { push(Detail.Shopping) },
+                onLedgerClick = { push(Detail.Transactions) },
+                onStockClick = { action -> push(Detail.Stock(action)) },
+                onShoppingClick = { openAdd -> push(Detail.Shopping(openAdd)) },
+                onAddTransactionClick = { push(Detail.AddTransaction) },
                 onMapClick = { push(Detail.Map) },
                 onHomeCanvasClick = ::pop,
                 onFloorplanClick = { push(Detail.Floorplan) },
@@ -485,8 +510,16 @@ fun ShellScreen(
 
             Detail.FinanceAuto -> AutoFinanceScreen(onBack = ::pop)
 
-            Detail.Stock -> StockScreen(api = inventoryApi, onBack = ::pop)
-            Detail.Shopping -> ShoppingScreen(api = inventoryApi, onBack = ::pop)
+            is Detail.Stock -> StockScreen(
+                api = inventoryApi,
+                onBack = ::pop,
+                initialAction = detail.action,
+            )
+            is Detail.Shopping -> ShoppingScreen(
+                api = inventoryApi,
+                onBack = ::pop,
+                openAddOnStart = detail.openAdd,
+            )
 
             Detail.Floorplan -> WebEditorHost(
                 url = "$baseUrl/apk/floorplan",
@@ -529,8 +562,9 @@ fun ShellScreen(
 }
 
 /**
- * 网络可达性：注册系统网络回调，连接丢失/恢复即时反映到状态。
- * 断网时界面给出引导（而不是反复弹窗），恢复后由调用方补同步一次。
+ * 网络可达性：网络能力检查 + 系统网络回调 + 0.5 秒轮询兜底。
+ * 部分模拟器/ROM 的飞行模式不会及时派发 onLost，单靠 activeNetwork 回调会让
+ * 「重连中」持续显示在离线页面；轮询保证离线状态收敛且恢复后立即重连。
  */
 @Composable
 private fun rememberNetworkOnline(): Boolean {
@@ -539,22 +573,38 @@ private fun rememberNetworkOnline(): Boolean {
         runCatching { context.getSystemService(ConnectivityManager::class.java) }.getOrNull()
     }
     if (cm == null) return true
-    val online = remember { mutableStateOf(runCatching { cm.activeNetwork != null }.getOrDefault(true)) }
+    val online = remember { mutableStateOf(hasUsableNetwork(cm)) }
     val callback = remember {
         object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { online.value = true }
-            override fun onLost(network: Network) {
-                online.value = runCatching { cm.activeNetwork != null }.getOrDefault(false)
+            override fun onAvailable(network: Network) { online.value = hasUsableNetwork(cm) }
+            override fun onLost(network: Network) { online.value = hasUsableNetwork(cm) }
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                online.value = hasUsableNetwork(cm)
             }
         }
     }
     DisposableEffect(cm) {
-        val registered = runCatching { cm.registerDefaultNetworkCallback(callback) }
-        if (registered.isFailure) {
-            online.value = runCatching { cm.activeNetwork != null }.getOrDefault(true)
-        }
+        runCatching { cm.registerDefaultNetworkCallback(callback) }
         onDispose { runCatching { cm.unregisterNetworkCallback(callback) } }
+    }
+    LaunchedEffect(cm) {
+        while (isActive) {
+            online.value = hasUsableNetwork(cm)
+            delay(500L)
+        }
     }
     return online.value
 }
+
+/** 真正的可用数据网络：排除飞行模式残留 / 挂起 / 仅 VPN 的网络。 */
+private fun hasUsableNetwork(cm: ConnectivityManager): Boolean = runCatching {
+    val network = cm.activeNetwork ?: return@runCatching false
+    val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+    val physicalTransport = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    physicalTransport &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+}.getOrDefault(false)
 

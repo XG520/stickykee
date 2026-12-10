@@ -30,9 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import cn.stickykee.nativeapp.common.realtime.WsStatus
+import androidx.compose.runtime.LaunchedEffect
+import cn.stickykee.nativeapp.common.api.PrefsApi
+import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.SettingEntryRow
@@ -40,6 +43,8 @@ import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.PagePadding
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /**
  * 设置主页（小米 / HyperOS 设置风格）：
@@ -54,18 +59,27 @@ fun SettingsScreen(
     val p = LocalPalette.current
     val t = DesignTokens
     var query by remember { mutableStateOf("") }
+    val connectionStatusColor = connectionColor(ctx.wsStatus, p)
+
+    // HA Token 状态摘要：进设置页时异步读取一次（与二级页详情同源）
+    var keysValue by remember { mutableStateOf("检查中…") }
+    LaunchedEffect(ctx.apiClient) {
+        runCatching { PrefsApi(ctx.apiClient).all() }
+            .onSuccess { prefs ->
+                // 服务端以字符串 "true"/"false" 回传；用 content 比较避免对 booleanOrNull 实现细节的依赖
+                val raw = (prefs["ha_token_configured"] as? JsonPrimitive)?.content
+                keysValue = if (raw == "true") "HA Token 已配置" else "HA Token 未配置"
+            }
+            .onFailure { keysValue = "不可用" }
+    }
 
     // 主页每行的状态摘要，与二级页详情同源。列表很小，重组时直接重算即可。
     val groups = settingGroups(
         accountValue = ctx.session.username,
         devicesValue = "${ctx.instances.size} 个实例",
+        keysValue = keysValue,
         serverValue = ctx.serverUrl.substringAfter("://").let { if (it.isNotBlank()) it else ctx.serverUrl },
-        connectionValue = when (ctx.wsStatus) {
-            WsStatus.CONNECTED -> "已连接"
-            WsStatus.CONNECTING -> "连接中"
-            WsStatus.RECONNECTING -> "重连中"
-            WsStatus.DISCONNECTED -> "未连接"
-        },
+        connectionValue = wsStatusText(ctx.wsStatus),
         syncValue = syncStatusText(ctx.syncState.status),
         appearanceValue = when (ctx.theme.config.mode) {
             "dark" -> "深色"; "system" -> "跟随系统"; else -> "浅色"
@@ -73,6 +87,8 @@ fun SettingsScreen(
         layoutValue = ctx.theme.config.gridPreset.replace("x", "×"),
         themeStoreValue = ctx.theme.store.state.appliedId.ifBlank { "未应用主题包" },
         autoValue = "支付通知入账",
+        notifyValue = if (NativePrefs.isImDnd(LocalContext.current)) "免打扰开" else "免打扰关",
+        showUsers = ctx.session.isAdmin,
     ).let { filterGroups(it, query) }
 
     Scaffold(containerColor = Color.Transparent) { padding ->
@@ -119,7 +135,8 @@ fun SettingsScreen(
                                     title = entry.title,
                                     sub = entry.sub,
                                     value = entry.value,
-                                    glyphColor = entry.glyph.color,
+                                    valueColor = if (entry.id == SettingIds.CONNECTION) connectionStatusColor else null,
+                                    glyphColor = if (entry.id == SettingIds.CONNECTION) connectionStatusColor else entry.glyph.color,
                                     glyph = entry.glyph.icon,
                                     drawDivider = i < group.entries.lastIndex,
                                     onClick = { onOpenSection(entry.id) },

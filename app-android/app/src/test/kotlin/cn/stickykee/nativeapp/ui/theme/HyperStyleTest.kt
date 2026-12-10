@@ -13,14 +13,14 @@ import org.junit.Test
  */
 class HyperStyleTest {
 
-    /** 圆角层级按 MD3 shape scale，且严格递增（卡片 20、弹层 24） */
+    /** 圆角层级按 MD3 shape scale，且严格递增（卡片 24、弹层 28；HyperOS 大圆角口径） */
     @Test
     fun shapeTiersFollowMd3ScaleAndAreOrdered() {
         assertEquals(8.dp, HyperStyle.shapeXs)
         assertEquals(12.dp, HyperStyle.shapeSm)
         assertEquals(16.dp, HyperStyle.shapeMd)
-        assertEquals(20.dp, HyperStyle.shapeLg)
-        assertEquals(24.dp, HyperStyle.shapeXl)
+        assertEquals(24.dp, HyperStyle.shapeLg)
+        assertEquals(28.dp, HyperStyle.shapeXl)
         assertTrue(HyperStyle.shapeXs < HyperStyle.shapeSm)
         assertTrue(HyperStyle.shapeSm < HyperStyle.shapeMd)
         assertTrue(HyperStyle.shapeMd < HyperStyle.shapeLg)
