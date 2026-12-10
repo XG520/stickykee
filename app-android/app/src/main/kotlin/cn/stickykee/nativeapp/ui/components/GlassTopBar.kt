@@ -15,12 +15,16 @@ import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
  * HyperOS 顶栏：平面背景、无分隔线，17sp/500，高 48dp。
- * statusBarsPadding 保证 edge-to-edge 下标题不被状态栏遮挡。
+ * statusBarsPadding 保证 edge-to-edge 下标题不被状态栏遮挡；
+ * 若顶栏本身处于 Scaffold 的 topBar 槽内（Scaffold 已自带状态栏 inset），
+ * 需传 statusBarPadding = false，否则状态栏高度会被重复计入、标题上方多出一段空白。
  */
 @Composable
 fun GlassTopBar(
     title: String,
     modifier: Modifier = Modifier,
+    topAligned: Boolean = false,
+    statusBarPadding: Boolean = true,
     navigationContent: @Composable () -> Unit = {},
     actionsContent: @Composable () -> Unit = {},
 ) {
@@ -30,11 +34,11 @@ fun GlassTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
+            .then(if (statusBarPadding) Modifier.statusBarsPadding() else Modifier)
             .height(t.topBarHeight)
             .background(p.flatBackground)
             .padding(horizontal = t.space3),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (topAligned) Alignment.Top else Alignment.CenterVertically,
     ) {
         navigationContent()
         Text(

@@ -94,12 +94,14 @@ fun FinanceShellScreen(
                         api = api,
                         onAddClick = onAdd,
                         onBack = onExit,
+                        showBack = false,
                     )
 
                     FinanceTab.Charts -> ChartsScreen(
                         api = api,
                         onOpenReports = onOpenReports,
                         onBack = onExit,
+                        showBack = false,
                     )
 
                     FinanceTab.Plan -> PlanScreen(
@@ -108,6 +110,7 @@ fun FinanceShellScreen(
                         onBudget = onBudget,
                         onRecurring = onRecurring,
                         onBack = onExit,
+                        showBack = false,
                     )
 
                     FinanceTab.Me -> MeScreen(
@@ -120,6 +123,7 @@ fun FinanceShellScreen(
                         onCalc = onCalc,
                         onBackToLife = onExit,
                         onBack = onExit,
+                        showBack = false,
                     )
                 }
             }

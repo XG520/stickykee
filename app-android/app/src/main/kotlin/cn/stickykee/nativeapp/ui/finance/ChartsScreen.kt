@@ -91,6 +91,7 @@ fun ChartsScreen(
     api: FinanceApi,
     onOpenReports: () -> Unit,
     onBack: () -> Unit,
+    showBack: Boolean = true,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -212,12 +213,16 @@ fun ChartsScreen(
         topBar = {
             GlassTopBar(
                 title = "图表",
+                topAligned = !showBack,
+                statusBarPadding = false, // 处于 Scaffold topBar 槽内，inset 由 Scaffold 提供
                 navigationContent = {
-                    IconButtonSlot(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回",
-                        onClick = onBack,
-                    )
+                    if (showBack) {
+                        IconButtonSlot(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "返回",
+                            onClick = onBack,
+                        )
+                    }
                 },
             )
         },

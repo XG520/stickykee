@@ -97,6 +97,7 @@ fun MeScreen(
     onCalc: () -> Unit,
     onBackToLife: () -> Unit,
     onBack: () -> Unit,
+    showBack: Boolean = true,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -167,12 +168,16 @@ fun MeScreen(
         topBar = {
             GlassTopBar(
                 title = "我的",
+                topAligned = !showBack,
+                statusBarPadding = false, // 处于 Scaffold topBar 槽内，inset 由 Scaffold 提供
                 navigationContent = {
-                    IconButtonSlot(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回",
-                        onClick = onBack,
-                    )
+                    if (showBack) {
+                        IconButtonSlot(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "返回",
+                            onClick = onBack,
+                        )
+                    }
                 },
             )
         },

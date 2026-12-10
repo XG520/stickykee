@@ -42,6 +42,7 @@ fun TransactionsScreen(
     api: FinanceApi,
     onAddClick: () -> Unit,
     onBack: () -> Unit = {},
+    showBack: Boolean = true,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -65,12 +66,15 @@ fun TransactionsScreen(
     Box(Modifier.fillMaxSize()) {
         GlassTopBar(
             title = "明细",
+            topAligned = !showBack,
             navigationContent = {
-                IconButtonSlot(
-                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "返回",
-                    onClick = onBack,
-                )
+                if (showBack) {
+                    IconButtonSlot(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack,
+                    )
+                }
             },
             actionsContent = {
                 IconButtonSlot(
