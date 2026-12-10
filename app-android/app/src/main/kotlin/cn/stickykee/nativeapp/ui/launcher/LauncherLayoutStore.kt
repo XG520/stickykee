@@ -421,4 +421,41 @@ class LauncherLayoutStore(
         }
         return commit(base.copy(pages = updated))
     }
+
+    /**
+     * 批量删除（胶囊的删除按钮）：一次 commit 完成，被删元素可能来自网格或 dock。
+     * 删完若某页空了且还有其他页，自动删掉空页（与单删同一规则）。
+     */
+    suspend fun removeItems(keys: List<String>): String? {
+        if (!ensureLoaded() || keys.isEmpty()) return null
+        val base = layout ?: return null
+        val sel = keys.toSet()
+        val pages = base.pages
+            .map { page -> page.copy(items = page.items.filterNot { itemKey(it) in sel }) }
+            .filterNot { it.items.isEmpty() && base.pages.size > 1 }
+            .ifEmpty { listOf(LauncherPage(id = "p1", name = "仪表盘", items = emptyList())) }
+        val dock = base.dock.filterNot { itemKey(it) in sel }
+        Log.d("LauncherLayout", "removeItems size=${sel.size} pages=${pages.size} dock=${dock.size}")
+        return commit(base.copy(pages = pages, dock = dock))
+    }
+
+    /**
+     * 整组批量放置：把 [moved]（已按实际尺寸算过 w/h）按 [slots] 落到目标页。
+     * slots 为 -1 的元素保留原 slot；目标页不存在时按当前页名追加一个新页。
+     */
+    suspend fun placeGroupOnPage(moved: List<LauncherItem>, targetPageId: String, slots: Map<String, Int>): String? {
+        if (!ensureLoaded() || moved.isEmpty()) return null
+        val base = layout ?: return null
+        val sel = moved.map(::itemKey).toSet()
+        val target = base.pages.firstOrNull { it.id == targetPageId } ?: base.pages.firstOrNull()
+        if (target == null) return null
+        val placed = moved.map { item -> item.copy(slot = slots[itemKey(it)] ?: it.slot) }
+        val pages = base.pages.map { page ->
+            val kept = page.items.filterNot { itemKey(it) in sel }
+            if (page.id == target.id) page.copy(items = kept + placed) else page.copy(items = kept)
+        }.ifEmpty { listOf(LauncherPage(id = "p1", name = "仪表盘", items = placed)) }
+        val dock = base.dock.filterNot { itemKey(it) in sel }
+        Log.d("LauncherLayout", "placeGroupOnPage page=${target.id} size=${moved.size}")
+        return commit(base.copy(pages = pages, dock = dock))
+    }
 }

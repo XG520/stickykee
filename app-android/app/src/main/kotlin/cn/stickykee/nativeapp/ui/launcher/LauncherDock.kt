@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -29,6 +31,7 @@ import cn.stickykee.nativeapp.ui.card.CardCanvas
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -140,6 +143,19 @@ class SlotRegistry {
         if (dockOrigin.y <= 0f) return false
         return localPoint(dockOrigin, pRoot).y >= -dockBandUp
     }
+
+    /** 按 key 找槽位：聚合前要逐块记下各自的绘制位置（收拢起点 = 回弹落点） */
+    fun entryForKey(key: String): SlotEntry? =
+        dockEntries.firstOrNull { it.key == key } ?: gridEntries.firstOrNull { it.key == key }
+
+    /**
+     * 底部页预览条（根坐标矩形）：整组拖拽的唯一落点。
+     * 编辑态下部留出的空间渲染所有页的缩小预览图，拖到某个预览图上松手 = 批量放到那一页。
+     */
+    var previewRects: List<Pair<String, Rect>> = emptyList()
+
+    fun previewPageAt(pRoot: Offset): String =
+        previewRects.firstOrNull { it.second.contains(pRoot) }?.first.orEmpty()
 
     /** 抽屉锚点：元素视觉块中心（根坐标） */
     fun anchorFor(key: String): Offset {
@@ -390,6 +406,156 @@ private fun covers(cell: LauncherCell, slot: Int): Boolean {
     return row in cell.row until cell.row + cell.item.h && col in cell.col until cell.col + cell.item.w
 }
 
+/**
+ * 批量选择与聚合（编辑态，小米口径）：点空心圆 = 选中该图标；长按任意已选中图标 = 整组收拢
+ * 成一个可拖动整体。收拢用 240ms ease-out，跑完后整组完全跟手（跟手阶段不过动画）；
+ * 落点是底部页预览条，落点无效时整组用同一条曲线回到收拢前的原位。
+ */
+class GroupState {
+    val selected = mutableStateListOf<String>()
+    /** key → 收拢前该块的左上角（根坐标）：收拢起点，也是回弹落点 */
+    val originRoot = mutableMapOf<String, Offset>()
+    /** key → 元素本体（已按实际尺寸算过 w/h），聚合后只画块 */
+    val items = mutableMapOf<String, LauncherItem>()
+    var merged by mutableStateOf(false)
+    /** 收拢动画跑完：此后整组完全跟手 */
+    var mergeDone by mutableStateOf(false)
+    /** 落点无效（没放到页预览条上）：整组回到收拢前的原位 */
+    var returning by mutableStateOf(false)
+    /** 组中心（根坐标）：收拢阶段停在收拢点，之后跟手 */
+    var center by mutableStateOf(Offset.Zero)
+    var grab by mutableStateOf(Offset.Zero)
+    var anchorKey by mutableStateOf("")
+    var anchorSlot by mutableStateOf(-1)
+    /** 实时落点：当前指针所在预览图的页 id（空 = 无落点） */
+    var targetPage by mutableStateOf("")
+
+    fun toggle(key: String) {
+        if (key in selected) selected.remove(key) else selected.add(key)
+    }
+
+    /**
+     * 收拢：逐块记录当前绘制位置（与回弹同一口径 —— 网格是格内均分，块顶边不在格顶边），
+     * 组中心从长按点起算，所以抬起瞬间整组不跳位。
+     */
+    fun beginMerge(reg: SlotRegistry, anchorEntry: SlotEntry, pressRoot: Offset, blockPx: Float) {
+        for (k in selected) {
+            val e = reg.entryForKey(k) ?: continue
+            originRoot[k] = reg.visualPoint(
+                reg.originOf(e),
+                iconBlockOrigin(e, min(e.blockH + reg.labelH, e.h)),
+            )
+            items[k] = e.item
+        }
+        anchorKey = anchorEntry.key
+        anchorSlot = anchorEntry.slot
+        center = pressRoot
+        grab = Offset.Zero
+    }
+
+    /** 堆叠位置：第 i 个块相对组中心的偏移（紧凑重叠，最多 3 列） */
+    fun stackOrigin(i: Int, blockPx: Float): Offset {
+        val n = selected.size
+        val per = min(3, n)
+        val stackRows = ceil(n / 3.0).toInt()
+        val step = blockPx * 0.66f
+        val col = i % 3
+        val row = i / 3
+        return Offset((col - (per - 1) / 2f) * step, (row - (stackRows - 1) / 2f) * step)
+    }
+
+    fun update(pressRoot: Offset, reg: SlotRegistry) {
+        center = pressRoot + grab
+        targetPage = reg.previewPageAt(pressRoot)
+    }
+
+    /** 落点无效：进入回弹阶段，不写入布局 */
+    fun snapBack() {
+        targetPage = ""
+        returning = true
+    }
+
+    fun end() {
+        merged = false
+        mergeDone = false
+        returning = false
+        center = Offset.Zero
+        grab = Offset.Zero
+        anchorKey = ""
+        anchorSlot = -1
+        targetPage = ""
+        originRoot.clear()
+        items.clear()
+    }
+
+    fun clearSelection() {
+        selected.clear()
+        originRoot.clear()
+        items.clear()
+    }
+}
+
+/**
+ * 整组落点（小米口径）：保留选中元素之间的相对排布，落到目标页首个可用区；
+ * 整块放不下时按行优先逐格填首个可用区，完全没空间返回 -1（调用方新建页）。
+ * [existing] 为目标页已有内容（不含被移动元素），[moved] 已按实际尺寸算过 w/h。
+ */
+internal fun groupSlots(
+    existing: List<LauncherItem>,
+    moved: List<LauncherItem>,
+    anchorSlot: Int,
+    columns: Int,
+    rows: Int,
+): Map<String, Int> {
+    if (moved.isEmpty()) return emptyMap()
+    val used = Array(rows) { BooleanArray(columns) }
+    existing.forEach { if (it.slot >= 0) markCells(used, it, columns, rows) }
+    val rel = moved.map { itemKey(it) to Pair(it.slot / 64 - anchorSlot / 64, it.slot % 64 - anchorSlot % 64) }
+    val minR = rel.minOf { it.second.first }
+    val minC = rel.minOf { it.second.second }
+    // 首个能整块放下的位置（行优先）：相对排布原样保留
+    for (r0 in 0 until rows) {
+        for (c0 in 0 until columns) {
+            if (rel.all { p -> fits(used, p.second.first - minR + r0, p.second.second - minC + c0, byKey(moved, p.first), columns, rows) }) {
+                return rel.associate { p ->
+                    val item = byKey(moved, p.first)
+                    val rr = p.second.first - minR + r0
+                    val cc = p.second.second - minC + c0
+                    itemKey(item) to rr * 64 + cc
+                }
+            }
+        }
+    }
+    // 整块放不下（目标页已有内容挡住）：逐格填首个可用区
+    return moved.map { item ->
+        val slot = firstFree(used, item, columns, rows)
+        if (slot >= 0) markCells(used, item, columns, rows)
+        itemKey(item) to slot
+    }.toMap()
+}
+
+private fun byKey(items: List<LauncherItem>, key: String): LauncherItem =
+    items.first { itemKey(it) == key }
+
+private fun markCells(used: Array<BooleanArray>, item: LauncherItem, columns: Int, rows: Int) {
+    val r = item.slot / 64
+    val c = item.slot % 64
+    for (rr in r until min(r + item.h, rows)) for (cc in c until min(c + item.w, columns)) used[rr][cc] = true
+}
+
+private fun fits(used: Array<BooleanArray>, r: Int, c: Int, item: LauncherItem, columns: Int, rows: Int): Boolean {
+    if (r < 0 || c < 0 || r + item.h > rows || c + item.w > columns) return false
+    for (rr in r until r + item.h) for (cc in c until c + item.w) if (used[rr][cc]) return false
+    return true
+}
+
+private fun firstFree(used: Array<BooleanArray>, item: LauncherItem, columns: Int, rows: Int): Int {
+    for (r in 0 until rows) for (c in 0 until columns) {
+        if (fits(used, r, c, item, columns, rows)) return r * 64 + c
+    }
+    return -1
+}
+
 /** 回弹曲线：ease-out（标准 CSS 曲线），与抽屉的 popEasing 分开 —— 回弹只要减速收尾，不弹过头 */
 internal val snapBackEasing = CubicBezierEasing(0.17f, 0.17f, 0.85f, 1.0f)
 
@@ -403,6 +569,7 @@ internal fun AnimatedSlot(
     cardOf: (String) -> NativeCard?,
     editing: Boolean,
     wobblePhase: Float,
+    selected: Boolean = false,
 ) {
     val m = LauncherMetrics
     val spec = spring<Float>(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.3f)
@@ -410,7 +577,7 @@ internal fun AnimatedSlot(
         val ax by animateFloatAsState(entry.x, spec, label = "slotX")
         val ay by animateFloatAsState(entry.y, spec, label = "slotY")
         val wobble = if (editing) sin((wobblePhase + entry.index * 0.06) * 2.0 * PI) * m.wobbleDeg else 0.0
-        LauncherIcon(entry, entities, now, canvas, cardOf, editing, wobble.toFloat(), Offset(ax, ay))
+        LauncherIcon(entry, entities, now, canvas, cardOf, editing, wobble.toFloat(), Offset(ax, ay), selected = selected)
     }
 }
 
@@ -426,6 +593,7 @@ internal fun DockBar(
     editing: Boolean,
     wobblePhase: Float,
     dragKey: String?,
+    selectedKeys: Set<String> = emptySet(),
 ) {
     val m = LauncherMetrics
     val d = LocalDensity.current
@@ -458,7 +626,7 @@ internal fun DockBar(
                 index = i,
                 slot = -1,
                 zone = SlotZone.DOCK,
-                ghost = key == dragKey,
+                ghost = key == dragKey || key in selectedKeys,
             )
         }
         reg.dockEntries = entries
@@ -468,7 +636,7 @@ internal fun DockBar(
                 .onGloballyPositioned { coords -> reg.dockOrigin = coords.positionInRoot() },
             contentAlignment = Alignment.TopStart,
         ) {
-            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, wobblePhase) }
+            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, wobblePhase, it.key in selectedKeys) }
         }
     }
 }

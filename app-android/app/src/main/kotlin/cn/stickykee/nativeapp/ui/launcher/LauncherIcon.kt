@@ -1,5 +1,7 @@
 package cn.stickykee.nativeapp.ui.launcher
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +27,9 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +93,7 @@ fun LauncherIcon(
     translate: Offset,
     lift: Boolean = false,
     liftScale: Float = 1.06f,
+    selected: Boolean = false,
 ) {
     val p = LocalPalette.current
     val m = LauncherMetrics
@@ -154,16 +160,68 @@ fun LauncherIcon(
         }
 
         if (editing && !lift) {
-            // × 画在内容区（格）右上角，圆心 = badgeCenter；命中区由同一个函数算出
+            // 选择触发按钮：空心圆（未选中只有描边），圆心仍在 badgeCenter —— 命中区由同一个
+            // 函数算出，改样式不改命中几何。选中后填实 + 勾，与未选中一眼可分。
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .size(m.badgeSize)
                     .clip(CircleShape)
-                    .background(p.err),
+                    .background(if (selected) p.accent else Color.Transparent, CircleShape)
+                    .border(1.5.dp, p.accent, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("×", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = Color.White)
+                if (selected) {
+                    Text("✓", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = p.onAccent)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 聚合后的整组（编辑态）：每个选中元素画成缩小块，从收拢前的位置平滑收拢到组中心（ease-out），
+ * 收拢跑完后完全跟手；落点无效时整组用同一条曲线回到收拢前的原位。
+ * 画在根层最上层，所以整组可以跨过 dock / 页预览条，不与任何槽位手势打架。
+ */
+@Composable
+internal fun GroupStack(
+    group: GroupState,
+    reg: SlotRegistry,
+    entities: Map<String, DisplayEntity>,
+    now: Long,
+    canvas: CardCanvas,
+    cardOf: (String) -> NativeCard?,
+    followSpec: AnimationSpec<Float>,
+    mergeSpec: AnimationSpec<Float>,
+) {
+    val p = LocalPalette.current
+    val m = LauncherMetrics
+    val d = LocalDensity.current
+    val blockPx = with(d) { m.tile.toPx() } * m.groupScale
+    // 收拢/回弹过动画，跟手阶段不过动画（与单图标拖拽同一规则）
+    val spec = if (group.mergeDone && !group.returning) followSpec else mergeSpec
+    Box(modifier = Modifier.fillMaxSize().zIndex(10f), contentAlignment = Alignment.TopStart) {
+        group.selected.forEachIndexed { i, k ->
+            val item = group.items[k] ?: return@forEachIndexed
+            val from = group.originRoot[k] ?: Offset.Zero
+            val to = group.center + group.stackOrigin(i, blockPx) - Offset(blockPx / 2f, blockPx / 2f) - reg.rootOrigin
+            key(k) {
+                val ax = remember(k) { Animatable(from.x) }
+                val ay = remember(k) { Animatable(from.y) }
+                LaunchedEffect(to, spec) {
+                    ax.animateTo(to.x, spec)
+                    ay.animateTo(to.y, spec)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(with(d) { blockPx.toDp() })
+                        .graphicsLayer { translationX = ax.value; translationY = ay.value }
+                        .zIndex(6f + i),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    IconVisual(item, entities[itemEntityId(item)], entities, blockPx, blockPx, now, canvas, cardOf, selected = true)
+                }
             }
         }
     }
@@ -180,6 +238,7 @@ internal fun IconVisual(
     now: Long,
     canvas: CardCanvas,
     cardOf: (String) -> NativeCard?,
+    selected: Boolean = false,
 ) {
     val p = LocalPalette.current
     val m = LauncherMetrics
@@ -233,7 +292,7 @@ internal fun IconVisual(
             .size(blockWp, blockHp)
             .clip(shape)
             .background(tint.copy(alpha = if (highlight) 0.22f else 0.12f), shape)
-            .border(1.dp, tint.copy(alpha = if (highlight) 0.55f else 0.24f), shape),
+            .border(1.dp, if (selected) p.accent else tint.copy(alpha = if (highlight) 0.55f else 0.24f), shape),
         contentAlignment = Alignment.Center,
     ) {
         if (item.presetId == "clock") {

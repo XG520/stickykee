@@ -54,6 +54,18 @@ object LauncherMetrics {
     val dismissMs: Int = 180
     /** 回弹时长（落点被拒绝时图标回到原位）：200–300ms 区间内取 240ms */
     val snapBackMs: Int = 240
+    /** 聚合动画时长（选中图标收拢成一组 / 整组回弹）：与回弹同一量级，取 240ms */
+    val mergeMs: Int = 240
+    /** 聚合后单个元素的缩小比例（堆叠成一个整体，明显小于原始块以区分状态） */
+    val groupScale: Float = 0.66f
+
+    // 编辑态上下留白：上胶囊（完成 + 删除）、下部空间给页预览条（拖拽落点）
+    val editTopReserve: Dp = 56.dp
+    val editStripReserve: Dp = 100.dp
+
+    /** 页预览格：按当前预设的列数/行数等比缩小，所以预览图与真实排布同构 */
+    val thumbCell: Dp = 11.dp
+    val thumbGap: Dp = 3.dp
 
     // 抽屉打开时桌面内容的磨玻璃半径
     val blurMax: Dp = 20.dp
