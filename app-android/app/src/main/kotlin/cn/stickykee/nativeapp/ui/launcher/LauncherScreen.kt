@@ -81,6 +81,7 @@ import cn.stickykee.nativeapp.ui.card.cardValues
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
+import cn.stickykee.nativeapp.ui.components.PillButton
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.SearchField
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
@@ -160,9 +161,8 @@ fun LauncherScreen(
 
     LaunchedEffect(launcher) {
         // 先读本地缓存（DataStore，极快）：命中则立刻渲染，避免「空」闪现
-        launcher.loadFromCache()
-        // 后台同步服务端：成功顺带刷新本地缓存；服务端变更另经 WS prefs 广播自动热刷
-        launcher.reload()
+        // 后台同步服务端最多一次；服务端变更另经 WS prefs 广播自动热刷
+        launcher.bootstrap()
     }
 
     LaunchedEffect(launcher.layout, launcher.loading, launcher.error, entities) {
@@ -176,6 +176,8 @@ fun LauncherScreen(
     val pagerState = rememberPagerState(pageCount = { pages.size })
     fun currentPageId(): String = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
     val cardLookup: (String) -> NativeCard? = { cardOf(cardLayout, it) }
+    // 面向用户的连接错误文案（接口地址 / 超时阈值只在日志里：store.rawError）
+    val connErr = launcher.error ?: cardLayout.error
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -237,9 +239,19 @@ fun LauncherScreen(
     }
     BackHandler(enabled = drawerKey != null) { closeDrawer() }
 
-    fun report(err: String?) {
+    // 同一故障只提示一次：断网时重复操作不再刷屏，状态由常驻引导条说明
+    fun report(err: String?, prefix: String = "保存失败") {
         if (err == null) return
-        scope.launch { snackbar.showSnackbar("保存失败：$err") }
+        val msg = if (launcher.offline || cardLayout.offline) err else "$prefix：$err"
+        val notice = launcher.next(msg) ?: return
+        scope.launch { snackbar.showSnackbar(notice) }
+    }
+
+    // 用户主动重试：经事件总线触发同步（本层不引用同步模块），结果由事件总线回传后提示。
+    // gate 在 requestSync 内已复位，所以这次尝试的结果仍会出现一次（不会重复刷屏）
+    fun retryNow() {
+        launcher.requestSync()
+        cardLayout.requestSync()
     }
 
     fun sized(item: LauncherItem): LauncherItem {
@@ -445,9 +457,11 @@ fun LauncherScreen(
                 ) {
                     EmptyState(
                         title = if (launcher.loading) "正在读取仪表盘"
-                        else (launcher.error ?: cardLayout.error ?: "仪表盘是空的"),
-                        hint = "长按空白处添加设备，或把已有卡片放到桌面",
-                        actionLabel = if (editing) "添加内容" else null,
+                        else (connErr ?: "仪表盘是空的"),
+                        hint = if (connErr != null)
+                            "请检查网络连接，或确认服务已启动；可点击下方「点击重试」"
+                        else "长按空白处添加设备，或把已有卡片放到桌面",
+                        actionLabel = if (connErr == null && editing) "添加内容" else null,
                         onAction = { openAdd(0) },
                         modifier = Modifier.fillMaxSize(),
                         // 仪表盘空态不渲染占位圆块
@@ -559,15 +573,43 @@ fun LauncherScreen(
                 }
             }
 
-            // 卡片布局读取失败时明确提示：此时写入会被阻止，避免用空布局覆盖后端数据
-            if (cardLayout.error != null) {
-                Text(
-                    text = "卡片布局读取失败：${cardLayout.error}",
-                    style = t.fontXS.copy(color = p.err),
+            // 连接异常统一错误占位：红色警示 + 问题说明 + 可执行操作（弹窗只在首次失败）
+            if (connErr != null || launcher.offline || cardLayout.offline) {
+                val shape = RoundedCornerShape(t.radiusCard)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = t.space3, end = t.space3, bottom = t.space1),
-                )
+                        .padding(start = t.space3, end = t.space3, bottom = t.space1)
+                        .clip(shape)
+                        .background(p.err.copy(alpha = 0.08f), shape)
+                        .border(1.dp, p.err.copy(alpha = 0.40f), shape)
+                        .padding(horizontal = t.space2, vertical = t.space1),
+                    verticalArrangement = Arrangement.spacedBy(t.space0),
+                ) {
+                    Text(
+                        text = connErr ?: "无法连接到服务器",
+                        style = t.fontXS.copy(color = p.err, fontWeight = FontWeight.SemiBold),
+                    )
+                    Text(
+                        text = if (launcher.pendingSync || cardLayout.pendingSync)
+                            "当前离线：改动已保存在本机（本地为主，不会自动上传）"
+                        else "请检查网络连接，或确认服务已启动",
+                        style = t.fontXS.copy(color = p.textLow),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = t.space0),
+                        horizontalArrangement = Arrangement.spacedBy(t.space2),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PillButton(text = "点击重试", onClick = { retryNow() })
+                        Text(
+                            text = if (launcher.pendingSync || cardLayout.pendingSync)
+                                "点击后手动同步"
+                            else "可继续整理，改动先存本机",
+                            style = t.fontXS.copy(color = p.textLow),
+                        )
+                    }
+                }
             }
 
             // 页指示点（Xiaomi 桌面分页）
@@ -691,7 +733,7 @@ fun LauncherScreen(
                 onAction = { svc, data ->
                     val id = entity?.entityId ?: return@DeviceDrawer
                     scope.launch {
-                        actions.invoke(id, svc, data)?.let { snackbar.showSnackbar("执行失败：$it") }
+                        actions.invoke(id, svc, data)?.let { report(it, "执行失败") }
                     }
                 },
                 onClose = { closeDrawer() },
@@ -719,7 +761,7 @@ fun LauncherScreen(
                             val newId = launcher.addPage()
                             if (newId != null) {
                                 val err = launcher.addItem(newId, item.copy(slot = 0), 0)
-                                if (err != null) snackbar.showSnackbar("保存失败：$err")
+                                if (err != null) report(err)
                                 else {
                                     resetPending()
                                     val targetIndex = launcher.layout?.pages?.indexOfFirst { it.id == newId } ?: 0
@@ -729,7 +771,7 @@ fun LauncherScreen(
                             }
                         }
                         val err = launcher.addItem(curId, item.copy(slot = slot), index)
-                        if (err != null) snackbar.showSnackbar("保存失败：$err")
+                        if (err != null) report(err)
                         else resetPending()
                     }
                 },

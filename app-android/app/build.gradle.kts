@@ -59,9 +59,24 @@ android {
                 keyPassword = keystoreProps.getProperty("keyPassword")
             }
         }
+        // debug 也用仓库内的统一调试 key（SHA1 ED:3E:E4:D0…）：各机器 ~/.android/debug.keystore
+        // 不一致会造成高德 SHA1 对不上，且同一设备上无法覆盖安装（签名冲突）。
+        val debugKs = rootProject.file("keystore/debug.keystore")
+        if (debugKs.exists()) {
+            create("debugUnified") {
+                storeFile = debugKs
+                storePassword = keystoreProps.getProperty("debug_store_password") ?: "android"
+                keyAlias = keystoreProps.getProperty("debug_key_alias") ?: "androiddebugkey"
+                keyPassword = keystoreProps.getProperty("debug_key_password") ?: "android"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            val unified = signingConfigs.findByName("debugUnified")
+            if (unified != null) signingConfig = unified
+        }
         release {
             isMinifyEnabled = false
             if (keystoreProps.getProperty("storeFile") != null) {

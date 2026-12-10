@@ -1,5 +1,7 @@
 package cn.stickykee.nativeapp.ui.nav
 
+import android.net.ConnectivityManager
+import android.net.Network
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -35,6 +37,12 @@ import cn.stickykee.nativeapp.common.api.CardApi
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.LauncherApi
+import cn.stickykee.nativeapp.common.api.MessageGate
+import cn.stickykee.nativeapp.common.event.EventBus
+import cn.stickykee.nativeapp.common.event.SyncFailed
+import cn.stickykee.nativeapp.common.event.SyncRequested
+import cn.stickykee.nativeapp.common.sync.PrefsSyncTarget
+import cn.stickykee.nativeapp.common.sync.SyncService
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.api.InstanceApi
 import cn.stickykee.nativeapp.common.api.InstanceInfo
@@ -52,6 +60,7 @@ import cn.stickykee.nativeapp.common.realtime.WsClient
 import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.service.NotificationService
+import android.util.Log
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
 import cn.stickykee.nativeapp.ui.card.CardLayoutStore
 import cn.stickykee.nativeapp.ui.cardeditor.CardEditorScreen
@@ -146,8 +155,30 @@ fun ShellScreen(
     val launcherApi = remember(apiClient) { LauncherApi(apiClient) }
     // 原生卡片布局（账号级共享键，走通用 /prefs）
     val cardApi = remember(apiClient) { CardApi(apiClient) }
-    val cardLayout = remember(cardApi, kv) { CardLayoutStore(cardApi, kv) }
-    val launcherLayout = remember(launcherApi, kv) { LauncherLayoutStore(launcherApi, kv) }
+    // 故障提示去重：同一故障只提示一次（断网时重复操作不会刷屏）
+    val gate = remember { MessageGate() }
+    // 事件总线是布局状态模块与同步模块的唯一联系，二者互不引用（§7）
+    val bus = remember { EventBus() }
+    val cardLayout = remember(kv, gate, bus) { CardLayoutStore(kv, gate, bus) }
+    val launcherLayout = remember(kv, gate, bus) { LauncherLayoutStore(kv, gate, bus) }
+
+    // 同步服务只面向 SyncTarget 工作（不引用布局状态类型），跑在独立协程作用域 + 非 UI 线程（§4）。
+    // 网络只在用户主动触发（SyncRequested）时发生：这里没有任何自动后台同步任务（§2）。
+    val syncTargets = remember(apiClient) {
+        listOf(
+            PrefsSyncTarget(LauncherLayoutStore.SCOPE, launcherApi.layoutKey, apiClient),
+            PrefsSyncTarget(CardLayoutStore.SCOPE, cardApi.layoutKey, apiClient),
+        )
+    }
+    val sync = remember(bus, syncTargets, kv) {
+        SyncService(bus, syncTargets, kv, { Log.w("Sync", it) }, { System.currentTimeMillis() })
+    }
+    DisposableEffect(sync) {
+        sync.start()
+        onDispose { sync.stop() }
+    }
+    val syncState by sync.state.collectAsState()
+    val syncConfig by sync.config.collectAsState()
 
     // ---- 语音通话：装配 CallApi + 绑定 CallManager 生命周期 ----
     val callApi = remember(apiClient) { CallApi(apiClient) }
@@ -227,15 +258,16 @@ fun ShellScreen(
         }
     }
 
-    // 布局热刷新：prefs 帧按受影响键前缀过滤（账号级共享键），本端受影响才重载；
-    // 本端保存后窗口内跳过量回显，避免拖拽/编辑中被自触发请求打断
-    LaunchedEffect(wsClient, cardLayout, launcherLayout) {
+    // 布局热刷新：默认关闭（无自动后台同步）。只有用户在设置里开启「云端推送热刷新」后，
+    // 收到 prefs 帧才通过事件总线请求一次下载；本端保存后窗口内跳过自触发回显，避免打断拖拽。
+    LaunchedEffect(wsClient, bus, syncConfig) {
+        if (!syncConfig.remotePushRefresh) return@LaunchedEffect
         wsClient.prefsKeys.collect { keys ->
             if (keys.any { it.startsWith("launcher_apk") } && !launcherLayout.recentSelfSave()) {
-                launcherLayout.reload()
+                bus.publish(SyncRequested(LauncherLayoutStore.SCOPE, "download"))
             }
             if (keys.any { (it.startsWith("dashboard_apk") && !it.startsWith("dashboard_apk_cols")) || it == "dashboard" } && !cardLayout.recentSelfSave()) {
-                cardLayout.reload()
+                bus.publish(SyncRequested(CardLayoutStore.SCOPE, "download"))
             }
         }
     }
@@ -262,6 +294,34 @@ fun ShellScreen(
     val stack = remember { mutableStateListOf<Detail>() }
     val snackbar = remember { SnackbarHostState() }
 
+    // 网络状态检测：不可达时界面给出引导（常驻提示条，不弹窗刷屏）。
+    // 恢复后不自动发请求——本地为主，同步仍由用户在设置里手动触发（§2）
+    val online = rememberNetworkOnline()
+    var reconnectNoticeShown by remember { mutableStateOf(false) }
+    LaunchedEffect(online, launcherLayout, cardLayout) {
+        if (!online) return@LaunchedEffect
+        launcherLayout.markOnline()
+        cardLayout.markOnline()
+        if (!reconnectNoticeShown && (launcherLayout.pendingSync || cardLayout.pendingSync)) {
+            reconnectNoticeShown = true
+            snackbar.showSnackbar("网络已恢复：本地改动尚未上传，可在设置 → 布局同步 手动上传")
+        }
+    }
+
+    // 事件总线分发：同步结果回传布局状态模块（两个模块的唯一联系点，§7）。
+    // 失败只更新状态提示，本地已完成的布局改动不回滚（§6）
+    LaunchedEffect(bus, launcherLayout, cardLayout, snackbar) {
+        bus.events.collect { e ->
+            launcherLayout.handle(e)
+            cardLayout.handle(e)
+            if (e is SyncFailed) {
+                launcherLayout.next(e.error)?.let {
+                    snackbar.showSnackbar("同步状态异常：$it（本地改动未回滚，可重试）")
+                }
+            }
+        }
+    }
+
     fun push(detail: Detail) = stack.add(detail)
     fun pop() {
         if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
@@ -272,14 +332,8 @@ fun ShellScreen(
     // 首次进入时加载布局（主页与编辑器共用同一份状态，避免重复请求）
     // 先读本地缓存立刻渲染，再后台同步服务端；已有缓存则不闪 spinner
     LaunchedEffect(cardLayout, launcherLayout, stack.size) {
-        if (cardLayout.layout == null) {
-            cardLayout.loadFromCache()
-            cardLayout.reload()
-        }
-        if (launcherLayout.layout == null) {
-            launcherLayout.loadFromCache()
-            launcherLayout.reload()
-        }
+        if (cardLayout.layout == null) cardLayout.bootstrap()
+        if (launcherLayout.layout == null) launcherLayout.bootstrap()
     }
 
     val canViewFinance = session.isAdmin || session.financeView == true
@@ -294,7 +348,9 @@ fun ShellScreen(
         // 新建卡片时 id 为空：在这里补一个稳定 id，后续保存走替换分支
         val target = card.copy(id = card.id.ifBlank { "c" + System.currentTimeMillis().toString(36) })
         scope.launch {
-            cardLayout.saveCard(pageId, target)?.let { snackbar.showSnackbar("卡片保存失败：$it") }
+            val err = cardLayout.saveCard(pageId, target)
+            // 同一故障只提示一次（断网时重复保存不会刷屏）
+            cardLayout.next(err)?.let { snackbar.showSnackbar(it) }
         }
     }
 
@@ -358,6 +414,10 @@ fun ShellScreen(
                 activeInstanceId = instanceId,
                 wsStatus = wsStatus,
                 theme = theme,
+                syncState = syncState,
+                syncConfig = syncConfig,
+                onSync = { scope, direction -> bus.publish(SyncRequested(scope, direction)) },
+                onSyncConfig = { c -> sync.setConfig(c) },
                 onSwitchInstance = { id ->
                     scope.launch {
                         runCatching { instanceApi.switch(id) }
@@ -446,5 +506,35 @@ fun ShellScreen(
             onHangup = { CallManager.hangup() },
         )
     }
+}
+
+/**
+ * 网络可达性：注册系统网络回调，连接丢失/恢复即时反映到状态。
+ * 断网时界面给出引导（而不是反复弹窗），恢复后由调用方补同步一次。
+ */
+@Composable
+private fun rememberNetworkOnline(): Boolean {
+    val context = LocalContext.current
+    val cm = remember(context) {
+        runCatching { context.getSystemService(ConnectivityManager::class.java) }.getOrNull()
+    }
+    if (cm == null) return true
+    val online = remember { mutableStateOf(runCatching { cm.activeNetwork != null }.getOrDefault(true)) }
+    val callback = remember {
+        object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { online.value = true }
+            override fun onLost(network: Network) {
+                online.value = runCatching { cm.activeNetwork != null }.getOrDefault(false)
+            }
+        }
+    }
+    DisposableEffect(cm) {
+        val registered = runCatching { cm.registerDefaultNetworkCallback(callback) }
+        if (registered.isFailure) {
+            online.value = runCatching { cm.activeNetwork != null }.getOrDefault(true)
+        }
+        onDispose { runCatching { cm.unregisterNetworkCallback(callback) } }
+    }
+    return online.value
 }
 

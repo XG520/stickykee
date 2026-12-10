@@ -191,7 +191,25 @@ internal fun IconVisual(
     if (item.kind == "widget") {
         val card = item.cardId.takeIf { it.isNotBlank() }?.let(cardOf)
         if (card == null) {
-            Box(modifier = Modifier.size(blockWp, blockHp).clip(shape).background(tint.copy(alpha = 0.12f), shape))
+            // 统一错误占位：红色描边 + 居中提示，占格不塌陷、不留空白
+            Box(
+                modifier = Modifier
+                    .size(blockWp, blockHp)
+                    .clip(shape)
+                    .background(p.err.copy(alpha = 0.10f), shape)
+                    .border(1.dp, p.err.copy(alpha = 0.45f), shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "无数据",
+                    style = TextStyle(
+                        fontSize = (blockHp.value * 0.24f).sp,
+                        color = p.err,
+                    ),
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                )
+            }
             return
         }
         Box(modifier = Modifier.size(blockWp, blockHp).clip(shape), contentAlignment = Alignment.Center) {

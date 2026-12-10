@@ -36,6 +36,11 @@ import androidx.compose.ui.text.font.FontFamily
 import cn.stickykee.nativeapp.common.api.InstanceInfo
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.realtime.WsStatus
+import cn.stickykee.nativeapp.common.sync.SyncConfig
+import cn.stickykee.nativeapp.common.sync.SyncState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
 import cn.stickykee.nativeapp.ui.components.Chip
@@ -71,6 +76,11 @@ fun SettingsScreen(
     activeInstanceId: Long?,
     wsStatus: WsStatus,
     theme: ThemeState,
+    /** 同步面板状态与参数来自同步服务（事件总线），设置页不引用任何布局状态模块 */
+    syncState: SyncState,
+    syncConfig: SyncConfig,
+    onSync: (String, String) -> Unit,
+    onSyncConfig: (SyncConfig) -> Unit,
     onSwitchInstance: (Long) -> Unit,
     onChangeServer: () -> Unit,
     onLogout: () -> Unit,
@@ -82,6 +92,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var autoEnabled by remember { mutableStateOf(FinanceAutoPrefs.isEnabled(context)) }
     var pending by remember { mutableStateOf(FinanceAutoUploader.pendingCount(context)) }
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -213,6 +224,87 @@ fun SettingsScreen(
                 )
             }
 
+            Section("布局同步") {
+                LabeledValue("状态", syncStatusText(syncState.status))
+                LabeledValue(
+                    "待同步",
+                    if (syncState.pending.isEmpty()) "无"
+                    else syncState.pending.joinToString("、") { scopeName(it) },
+                )
+                LabeledValue("上次结果", syncState.lastResult.ifBlank { "尚无同步记录" })
+                if (syncState.lastSyncAt > 0L) {
+                    LabeledValue("上次时间", timeFmt.format(Date(syncState.lastSyncAt)))
+                }
+
+                SCOPE_ORDER.forEach { scope ->
+                    ListItemRow(
+                        title = scopeName(scope),
+                        sub = if (syncState.pending.contains(scope)) "本地改动待上传" else "与云端一致",
+                        trailingContent = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                                SecondaryButton(
+                                    text = "上传",
+                                    onClick = { onSync(scope, "upload") },
+                                    fullWidth = false,
+                                )
+                                SecondaryButton(
+                                    text = "下载",
+                                    onClick = { onSync(scope, "download") },
+                                    fullWidth = false,
+                                )
+                            }
+                        },
+                    )
+                }
+
+                Text(
+                    text = "冲突策略",
+                    style = t.fontXS.copy(color = p.textLow),
+                )
+                SegmentedControl(
+                    options = listOf("本地优先", "云端优先"),
+                    selectedIndex = if (syncConfig.policy == "server") 1 else 0,
+                    onSelect = { i ->
+                        onSyncConfig(syncConfig.copy(policy = listOf("local", "server")[i]))
+                    },
+                )
+                Text(
+                    text = "网络超时",
+                    style = t.fontXS.copy(color = p.textLow),
+                )
+                SegmentedControl(
+                    options = listOf("5s", "15s", "30s"),
+                    selectedIndex = listOf(5_000L, 15_000L, 30_000L).indexOf(syncConfig.timeoutMs)
+                        .let { if (it < 0) 1 else it },
+                    onSelect = { i ->
+                        onSyncConfig(syncConfig.copy(timeoutMs = listOf(5_000L, 15_000L, 30_000L)[i]))
+                    },
+                )
+
+                ToggleRow(
+                    title = "离线写入",
+                    sub = "连不上服务器时改动先落本地，不阻塞界面",
+                    checked = syncConfig.offlineWrites,
+                    onChange = { onSyncConfig(syncConfig.copy(offlineWrites = it)) },
+                )
+                ToggleRow(
+                    title = "云端推送热刷新",
+                    sub = "收到服务端广播才拉取（默认关闭，不跑后台同步）",
+                    checked = syncConfig.remotePushRefresh,
+                    onChange = { onSyncConfig(syncConfig.copy(remotePushRefresh = it)) },
+                )
+
+                SecondaryButton(
+                    text = "重试上次失败的同步",
+                    onClick = { SCOPE_ORDER.forEach { onSync(it, "auto") } },
+                    fullWidth = true,
+                )
+                Text(
+                    text = "本地是主存储，云端只是辅助备份：只有在上面点击按钮时才会发生网络请求，没有自动后台同步。同步失败不会回滚已完成的本地布局，可直接重试。",
+                    style = t.fontXS.copy(color = p.textLow),
+                )
+            }
+
             Section("自动记账") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -276,4 +368,38 @@ private fun LabeledValue(label: String, value: String) {
             )
         },
     )
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    sub: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            ListItemRow(title = title, sub = sub)
+        }
+        GlassToggle(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** 事件总线的域标识（与同步服务、布局状态模块的常量一致） */
+private val SCOPE_ORDER = listOf("launcher", "card")
+
+private fun scopeName(scope: String): String = when (scope) {
+    "card" -> "卡片布局"
+    else -> "桌面布局"
+}
+
+private fun syncStatusText(status: String): String = when (status) {
+    "running" -> "同步中"
+    "ok" -> "完成"
+    "error" -> "异常（本地未回滚）"
+    "skip" -> "跳过"
+    else -> "空闲"
 }

@@ -40,6 +40,46 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
 
     /** 网络/序列化/超时等本地错误。 */
     class Network(msg: String, cause: Throwable? = null) : ApiException(msg, cause)
+
+    /**
+     * 面向用户的文案：隐去接口地址、超时阈值等技术细节（原始信息仍在 [message] 里，供日志输出）。
+     * 业务类保留服务端 message（已是可读文案）；网络类给通用引导。
+     */
+    fun friendly(): String {
+        val raw = message.orEmpty()
+        if (this !is Network) return raw
+        val m = raw.lowercase()
+        return when {
+            m.contains("timeout") || m.contains("timed out") ->
+                "连接服务器超时，请检查网络后点击重试"
+            m.contains("connect") || m.contains("refuse") || m.contains("resolve") ||
+                m.contains("unreachable") || m.contains("network") ->
+                "无法连接到服务器，请检查网络连接或确认服务已启动"
+            else -> "网络请求失败，请检查网络后点击重试"
+        }
+    }
+}
+
+/**
+ * 故障提示去重：同一故障只提示一次（断网时每次操作都弹会刷屏）。
+ * 故障恢复后 [reset]，下一次新故障可再提示一次；常驻引导条负责持续说明状态。
+ */
+interface NoticeGate {
+    fun next(msg: String?): String?
+    fun reset()
+}
+
+class MessageGate : NoticeGate {
+    private var shown: String? = null
+
+    override fun next(msg: String?): String? {
+        if (msg == null) return null
+        if (msg == shown) return null
+        shown = msg
+        return msg
+    }
+
+    override fun reset() { shown = null }
 }
 
 /**

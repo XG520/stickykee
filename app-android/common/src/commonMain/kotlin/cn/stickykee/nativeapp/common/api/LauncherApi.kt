@@ -23,6 +23,13 @@ class LauncherApi(
 
     val layoutKey: String = "launcher_apk"
 
+    /** 服务器地址（仅用于日志，不显示给用户）。 */
+    val host: String get() = api.baseUrl.substringAfter("://", "").substringBefore('/')
+
+    /** 异常 → 面向用户的文案（技术细节走日志）。 */
+    fun friendly(t: Throwable): String =
+        if (t is ApiException) t.friendly() else t.message ?: "未知错误"
+
     private fun asPrefs(data: JsonElement): Map<String, String> =
         data.jsonObject.mapValues { it.value.jsonPrimitive.content }
 
