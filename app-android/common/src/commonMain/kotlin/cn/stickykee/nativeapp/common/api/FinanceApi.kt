@@ -65,7 +65,8 @@ class FinanceApi(private val api: ApiClient) {
 
     // ==================== 流水 ====================
 
-    suspend fun listTransactions(
+    /** 流水分页响应（含 total），明细页的笔数与「加载更多」需要它。 */
+    suspend fun listTransactionsPage(
         month: String? = null,
         day: String? = null,
         accountId: Long? = null,
@@ -74,7 +75,7 @@ class FinanceApi(private val api: ApiClient) {
         q: String? = null,
         page: Int? = null,
         pageSize: Int? = null,
-    ): List<FinTransaction> = api.get<FinTransactionPage>(
+    ): FinTransactionPage = api.get<FinTransactionPage>(
         "finance/transactions",
         mapOf(
             "month" to month,
@@ -86,7 +87,19 @@ class FinanceApi(private val api: ApiClient) {
             "page" to page?.toString(),
             "page_size" to pageSize?.toString(),
         ),
-    ).items
+    )
+
+    suspend fun listTransactions(
+        month: String? = null,
+        day: String? = null,
+        accountId: Long? = null,
+        categoryId: Long? = null,
+        type: String? = null,
+        q: String? = null,
+        page: Int? = null,
+        pageSize: Int? = null,
+    ): List<FinTransaction> =
+        listTransactionsPage(month, day, accountId, categoryId, type, q, page, pageSize).items
 
     suspend fun createTransaction(input: FinTransactionInput): FinTransaction =
         api.post("finance/transactions", input)

@@ -172,6 +172,77 @@ fun amountText(tx: FinTransaction): String {
     return prefix + formatMoney(tx.amount)
 }
 
+/** 账本明细标题（与 Web `titleOf` 一致）：转账固定显示「转账」。 */
+fun ledgerTitle(tx: FinTransaction): String = if (tx.type == "transfer") "转账" else recentTitle(tx)
+
+/**
+ * 账本明细来源标识（与 Web `utils/txSource.js` 一致）：
+ * 自动记账相关来源在明细里单独标注，手动录入返回 null（不显示标识）。
+ */
+fun sourceLabel(source: String): String? = when (source) {
+    "notification" -> "自动记账"
+    "import" -> "账单导入"
+    "inventory" -> "库存记账"
+    "shopping" -> "购物记账"
+    else -> null
+}
+
+/** 支付方式标签（与 Web `payMethodLabel` 一致）：空值返回 null。 */
+fun payMethodLabel(payMethod: String): String? = when (payMethod) {
+    "cash" -> "现金"
+    "ewallet" -> "电子钱包"
+    "card" -> "银行卡"
+    "auto" -> "自动"
+    else -> null
+}
+
+/** 记录创建者（与 Web `creatorOf` 一致）：历史流水 / 自动记账没有创建者时返回空串。 */
+fun creatorOf(tx: FinTransaction): String = tx.createdBy.trim()
+
+/** 账本明细副信息（与 Web `subtitleOf` 一致）：账户 · 备注 · #标签 · 支付方式。 */
+fun ledgerSub(tx: FinTransaction): String {
+    if (tx.type == "transfer") return "${tx.accountName} → ${tx.toAccountName}"
+    val parts = mutableListOf<String>()
+    if (tx.accountName.isNotBlank()) parts.add(tx.accountName)
+    if (tx.note.isNotBlank()) parts.add(tx.note)
+    val tags = tx.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    if (tags.isNotEmpty()) parts.add(tags.joinToString(" ") { "#$it" })
+    payMethodLabel(tx.payMethod)?.let(parts::add)
+    return parts.joinToString(" · ").ifEmpty { "未填写备注" }
+}
+
+/** 日头标签（与 Web `dateLabel` 一致）：今天 / 昨天 / `12月10日 周四`。 */
+fun dayLabel(date: String, today: String, yesterday: String): String = when (date) {
+    today -> "今天"
+    yesterday -> "昨天"
+    else -> runCatching { todayLabel(LocalDate.parse(date)) }.getOrDefault(date)
+}
+
+/** 明细按天分组的一组；`expense` 只统计支出（与 Web `dayExpense` 一致）。 */
+data class DayGroup(
+    val date: String,
+    val label: String,
+    val expense: Long,
+    val items: List<FinTransaction>,
+)
+
+/** 按天分组，保持服务端返回顺序（已按发生日期倒序）。 */
+fun dayGroups(items: List<FinTransaction>, today: String, yesterday: String): List<DayGroup> {
+    val groups = LinkedHashMap<String, MutableList<FinTransaction>>()
+    for (tx in items) {
+        val date = tx.occurredAt.take(10)
+        groups.getOrPut(date) { mutableListOf() }.add(tx)
+    }
+    return groups.map { (date, list) ->
+        DayGroup(
+            date = date,
+            label = dayLabel(date, today, yesterday),
+            expense = list.filter { it.type == "expense" }.sumOf { it.amount },
+            items = list,
+        )
+    }
+}
+
 /** 库存统计（对齐服务端 InventoryStats：total/expiring/low_stock）。 */
 data class InventoryOverview(
     val total: Double = 0.0,

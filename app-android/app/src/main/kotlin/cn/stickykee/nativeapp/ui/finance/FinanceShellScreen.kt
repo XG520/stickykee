@@ -141,7 +141,12 @@ private enum class FinanceTab(val label: String, val icon: ImageVector) {
 /**
  * 底部 5 位栏：4 个 tab + 中间悬浮「记一笔」FAB。
  * 视觉与 GlassBottomBar 保持一致：玻璃底 + 顶高亮 + 软阴影；
- * 阴影必须先于 background 绘制，避免 Android 17 上阴影渲染到卡片内部出现白块。
+ * 阴影必须先于 background 绘制，避免 Android 17 上阴影渲染到卡片内部出现白块；
+ * 且阴影必须传 clip = false：shadow 默认会把内容裁剪到圆角矩形内，
+ * 中间抬出栏顶的「记一笔」FAB 会被裁掉上半个圆和 "+" 顶端。
+ * FAB 还必须绘制在卡片图层之上：卡片顶边描边 / 内高光线会盖在子元素上，
+ * 若 FAB 留在 Row 内，这条 1dp 浅色线会横穿圆钮，把圆切成上下两截，
+ * 视觉上像被白线割开、与底栏不是一体；提到外层后圆钮完整覆盖该线。
  */
 @Composable
 private fun FinanceTabBar(
@@ -157,73 +162,79 @@ private fun FinanceTabBar(
     val fabSize = 52.dp
     val fabLift = 16.dp // FAB 顶部抬出栏顶的量，约一半露出栏外
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(t.cardElevation, shape)
-            .background(p.bgGlass1, shape)
-            .border(BorderStroke(t.strokeWidth, p.hairline), shape)
-            .navigationBarsPadding(),
-    ) {
-        // 顶部内高光线
+    // 外层容器承载「卡片」与「悬浮 FAB」两层：FAB 作为最后一个子元素绘制在卡片之上，
+    // 卡片顶边描边 / 内高光线在圆钮处被覆盖，圆与栏连成一体。
+    Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(horizontal = t.space3)
-                .height(t.hairlineHighlight)
-                .background(p.hairlineHi),
-        )
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(t.barHeight),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .shadow(t.cardElevation, shape, clip = false)
+                .background(p.bgGlass1, shape)
+                .border(BorderStroke(t.strokeWidth, p.hairline), shape)
+                .navigationBarsPadding(),
         ) {
-            Box(Modifier.weight(1f).fillMaxHeight()) { FinanceTabButton(FinanceTab.Ledger, selected, onSelect) }
-            Box(Modifier.weight(1f).fillMaxHeight()) { FinanceTabButton(FinanceTab.Charts, selected, onSelect) }
-
-            // 中间「记一笔」槽位：FAB 悬浮于栏顶之上，标签留在栏内底部，与其它 tab 标签对齐
+            // 顶部内高光线
             Box(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentAlignment = Alignment.BottomCenter,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = t.space3)
+                    .height(t.hairlineHighlight)
+                    .background(p.hairlineHi),
+            )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(t.barHeight),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                if (canOperate) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .offset(y = -fabLift)
-                            .size(fabSize)
-                            .shadow(t.sheetElevation, CircleShape)
-                            .background(p.accent, CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                onClick = onAdd,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = "记一笔",
-                            tint = p.onAccent,
-                            modifier = Modifier.size(t.iconSize + 4.dp),
-                        )
-                    }
+                Box(Modifier.weight(1f).fillMaxHeight()) { FinanceTabButton(FinanceTab.Ledger, selected, onSelect) }
+                Box(Modifier.weight(1f).fillMaxHeight()) { FinanceTabButton(FinanceTab.Charts, selected, onSelect) }
+
+                // 中间「记一笔」槽位：FAB 由外层统一悬浮绘制，此处仅保留与其它 tab 对齐的标签
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Text(
+                        text = "记账",
+                        style = t.fontXS,
+                        color = p.textLow,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
                 }
-                Text(
-                    text = "记账",
-                    style = t.fontXS,
-                    color = p.textLow,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 10.dp),
+
+                Box(Modifier.weight(1f).fillMaxHeight()) { FinanceTabButton(FinanceTab.Plan, selected, onSelect) }
+                Box(Modifier.weight(1f).fillMaxHeight()) { FinanceTabButton(FinanceTab.Me, selected, onSelect) }
+            }
+        }
+
+        // 悬浮「记一笔」FAB：位于卡片之上，顶边描边 / 高光线不再横穿圆钮
+        if (canOperate) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = -fabLift)
+                    .size(fabSize)
+                    .shadow(t.sheetElevation, CircleShape)
+                    .background(p.accent, CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onAdd,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = "记一笔",
+                    tint = p.onAccent,
+                    modifier = Modifier.size(t.iconSize + 4.dp),
                 )
             }
-
-            Box(Modifier.weight(1f).fillMaxHeight()) { FinanceTabButton(FinanceTab.Plan, selected, onSelect) }
-            Box(Modifier.weight(1f).fillMaxHeight()) { FinanceTabButton(FinanceTab.Me, selected, onSelect) }
         }
     }
 }

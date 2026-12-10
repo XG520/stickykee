@@ -20,6 +20,10 @@ class LifeFormatTest {
         note: String = "",
         account: String = "现金",
         toAccount: String = "",
+        tags: String = "",
+        source: String = "manual",
+        payMethod: String = "",
+        createdBy: String = "",
         occurredAt: String = "2026-12-10T19:00:00+08:00",
     ) = FinTransaction(
         id = 1L,
@@ -36,13 +40,13 @@ class LifeFormatTest {
         origAmount = 0L,
         fxRate = 0.0,
         note = note,
-        tags = "",
-        source = "manual",
-        payMethod = "",
+        tags = tags,
+        source = source,
+        payMethod = payMethod,
         refType = "",
         refId = 0L,
         occurredAt = occurredAt,
-        createdBy = "",
+        createdBy = createdBy,
         createdAt = "",
         updatedAt = "",
     )
@@ -133,6 +137,57 @@ class LifeFormatTest {
             "今天 19:00 · 现金 → 银行卡",
             recentSub(tx(type = "transfer", toAccount = "银行卡"), "2026-12-10", "2026-12-09"),
         )
+    }
+
+    @Test
+    fun sourceLabel_matchesWebTxSource() {
+        assertEquals("自动记账", sourceLabel("notification"))
+        assertEquals("账单导入", sourceLabel("import"))
+        assertEquals("库存记账", sourceLabel("inventory"))
+        assertEquals("购物记账", sourceLabel("shopping"))
+        assertNull(sourceLabel("manual"))
+        assertNull(sourceLabel(""))
+    }
+
+    @Test
+    fun payMethodLabel_matchesWebLabels() {
+        assertEquals("现金", payMethodLabel("cash"))
+        assertEquals("电子钱包", payMethodLabel("ewallet"))
+        assertEquals("银行卡", payMethodLabel("card"))
+        assertEquals("自动", payMethodLabel("auto"))
+        assertNull(payMethodLabel(""))
+    }
+
+    @Test
+    fun ledgerRows_showCreatorAndSource() {
+        assertEquals("小明", creatorOf(tx(createdBy = "小明")))
+        assertEquals("", creatorOf(tx()))
+        assertEquals("现金 · 备注 · #工作 #聚餐 · 电子钱包", ledgerSub(tx(note = "备注", tags = "工作,聚餐", payMethod = "ewallet")))
+        assertEquals("未填写备注", ledgerSub(tx(account = "")))
+        assertEquals("转账", ledgerTitle(tx(type = "transfer")))
+        assertEquals("现金 → 银行卡", ledgerSub(tx(type = "transfer", toAccount = "银行卡")))
+    }
+
+    @Test
+    fun dayGroups_keepsOrderAndSumsExpenseOnly() {
+        val today = "2026-12-10"
+        val yesterday = "2026-12-09"
+        val groups = dayGroups(
+            listOf(
+                tx(occurredAt = "2026-12-10T19:00:00+08:00", amount = 1000L),
+                tx(occurredAt = "2026-12-10T09:00:00+08:00", type = "income", amount = 500L),
+                tx(occurredAt = "2026-12-09T08:00:00+08:00", amount = 200L),
+            ),
+            today,
+            yesterday,
+        )
+        assertEquals(2, groups.size)
+        assertEquals("今天", groups[0].label)
+        assertEquals(1000L, groups[0].expense) // 当日只统计支出，与 Web dayExpense 一致
+        assertEquals(2, groups[0].items.size)
+        assertEquals("昨天", groups[1].label)
+        assertEquals(200L, groups[1].expense)
+        assertEquals("12月1日 周二", dayLabel("2026-12-01", today, yesterday))
     }
 
     @Test
