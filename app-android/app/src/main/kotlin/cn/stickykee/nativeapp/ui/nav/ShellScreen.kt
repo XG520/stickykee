@@ -64,6 +64,8 @@ import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.service.DeviceSensorReporter
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.NotificationService
+import cn.stickykee.nativeapp.service.SensorContextStore
+import cn.stickykee.nativeapp.service.SensorHeartbeatService
 import android.util.Log
 import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
@@ -191,6 +193,20 @@ fun ShellScreen(
         val name = devices.firstOrNull { it.deviceId == sensorDeviceId }?.name?.takeIf { it.isNotBlank() }
             ?: devices.firstOrNull { it.deviceId == deviceId }?.name?.takeIf { it.isNotBlank() }
             ?: sensorDeviceId
+        return Triple(enabled, name, interval)
+    }
+
+    /**
+     * 传感器上下文落盘：后台心跳服务不依赖前端页面存活，只读这份持久化上下文。
+     * device_tracker 推送开关沿用位置类采集——原生设置页没有独立「追踪」开关，
+     * 启用 geocoded_location 即视为开启位置追踪。
+     */
+    suspend fun persistSensorContext(): Triple<Set<String>, String, Int> {
+        val (enabled, name, interval) = sensorContext()
+        SensorContextStore.save(
+            context, baseUrl, session.token, instanceId, sensorDeviceId, name,
+            enabled, interval, enabled.contains("geocoded_location"),
+        )
         return Triple(enabled, name, interval)
     }
 
@@ -402,11 +418,13 @@ fun ShellScreen(
         onReconnect = { wsClient.reconnect() },
         onReportSensors = { trigger ->
             scope.launch {
-                val (enabled, name, _) = sensorContext()
+                val (enabled, name, _) = persistSensorContext()
                 if (enabled.isEmpty()) {
                     snackbar.showSnackbar("请先启用至少一个本机传感器")
                     return@launch
                 }
+                // 设置页保存/切换开关后重排后台心跳（这里已经即时上报，服务不再重复上报一次）
+                SensorHeartbeatService.start(context, immediate = false)
                 sensorReporter.reportNow(enabled, name, trigger).fold(
                     onSuccess = { snackbar.showSnackbar("已上报 $it 项到 HA（设备：$name）") },
                     onFailure = { snackbar.showSnackbar("上报失败：${it.message ?: "网络错误"}") },
@@ -416,19 +434,19 @@ fun ShellScreen(
         onSessionRefresh = onSessionRefresh,
         onThemeStore = onThemeStore,
         onChangeServer = onChangeServer,
-        onLogout = onLogout,
+        onLogout = {
+            // 登出后不再持有可用会话：停掉心跳服务，避免后台继续用旧 token 上报
+            SensorHeartbeatService.stop(context)
+            onLogout()
+        },
     )
 
-    // 本机传感器周期上报：按设置中的间隔循环，未启用任何项时不产生请求；离线时暂停。
-    LaunchedEffect(sensorReporter, instanceId, deviceId, online) {
-        if (!online || instanceId <= 0L) return@LaunchedEffect
-        while (isActive) {
-            val (enabled, name, interval) = sensorContext()
-            if (enabled.isNotEmpty()) {
-                runCatching { sensorReporter.reportNow(enabled, name, "periodic") }
-            }
-            delay(interval * 1000L)
-        }
+    // 周期上报由前台心跳服务驱动：进程存活即可持续采集上报，不依赖前端页面存活。
+    // 登录 / 实例切换后落盘上下文并启动（或重排）服务；无启用项时不启动、不采集。
+    LaunchedEffect(apiClient, instanceId, sensorDeviceId, session.token) {
+        if (instanceId <= 0L) return@LaunchedEffect
+        if (persistSensorContext().first.isEmpty()) return@LaunchedEffect
+        SensorHeartbeatService.start(context)
     }
 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }

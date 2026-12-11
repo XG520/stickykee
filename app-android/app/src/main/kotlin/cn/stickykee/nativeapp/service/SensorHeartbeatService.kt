@@ -1,0 +1,297 @@
+package cn.stickykee.nativeapp.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import cn.stickykee.nativeapp.MainActivity
+import cn.stickykee.nativeapp.common.api.ApiClient
+import cn.stickykee.nativeapp.common.api.SensorApi
+import kotlinx.coroutines.runBlocking
+
+/**
+ * 传感器采集心跳前台服务（foregroundServiceType=location）。
+ *
+ * 采集上报必须由原生定时驱动，不能依赖 WebView / 前端页面存活：
+ *  - 只在「实例 + 设备 + 启用项」都存在时运行，无启用项不采集并停止；
+ *  - 启动立即上报一次，之后按持久化间隔排程心跳（设置页保存/切换开关会重启服务重排）；
+ *  - 每次心跳前从服务端刷新本设备启用项与间隔，拉取失败用本地缓存值；
+ *  - 电量 / 网络类型变化立即上报（trigger=event），事件按 30s 去抖避免回调风暴；
+ *  - 定位监听在 SensorCollector（GPS + NETWORK + PASSIVE，按 §3 闸门更新缓存）。
+ *
+ * 服务侧不用协程作用域：Handler + HandlerThread 排程，网络调用以 runBlocking 单帧完成。
+ * 进程被杀后 START_STICKY 自动重启，开机由 SensorBootReceiver 拉起。
+ */
+class SensorHeartbeatService : Service() {
+
+    companion object {
+        private const val CHANNEL_ID = "stickykee_sensor_heartbeat"
+        private const val NOTIF_ID = 20261211
+        private const val EVENT_MIN_GAP_MS = 30_000L
+        private const val EXTRA_IMMEDIATE = "immediate"
+
+        /**
+         * 启动（或重排）心跳服务：登录、实例切换、设置页保存开关时调用。
+         * `immediate=false` 只按当前间隔重排心跳（调用方已经自己上报过一次时避免重复）。
+         */
+        fun start(context: Context, immediate: Boolean = true) {
+            val intent = Intent(context, SensorHeartbeatService::class.java)
+                .putExtra(EXTRA_IMMEDIATE, immediate)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        /** 停止心跳服务（登出 / 无启用项时调用）。 */
+        fun stop(context: Context) {
+            context.stopService(Intent(context, SensorHeartbeatService::class.java))
+        }
+    }
+
+    private lateinit var thread: HandlerThread
+    private lateinit var handler: Handler
+    private var client: ApiClient? = null
+    private var sensorApi: SensorApi? = null
+    private var reporter: DeviceSensorReporter? = null
+
+    private var lastEventAt = 0L
+    private var lastBatteryLevel = -1
+    private var lastBatteryState = ""
+    private var lastTransport = ""
+    private var batteryReceiver: BroadcastReceiver? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            val snap = refreshConfig()
+            if (snap == null) {
+                stopSelf()
+                return
+            }
+            reporter?.report("periodic") { result -> onReported("periodic", result) }
+            handler.postDelayed(this, SensorContextStore.read(this@SensorHeartbeatService).intervalSec * 1000L)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        thread = HandlerThread("sk-sensor-heartbeat").also { it.start() }
+        handler = Handler(thread.looper)
+        createNotificationChannel()
+        startForegroundInternal()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val snap = SensorContextStore.read(this)
+        if (!SensorContextStore.complete(snap)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ensureReporter(snap)
+        SensorCollector.syncLocationTracking(this)
+        registerBatteryAndNetwork(snap)
+        handler.removeCallbacks(heartbeat)
+        // 调用方已经自己上报过一次时（immediate=false）只重排心跳，避免重复上报
+        if (intent?.getBooleanExtra(EXTRA_IMMEDIATE, true) != false) handler.post(heartbeat)
+        else handler.postDelayed(heartbeat, snap.intervalSec * 1000L)
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        batteryReceiver = null
+        networkCallback?.let { cb ->
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            runCatching { cm?.unregisterNetworkCallback(cb) }
+        }
+        networkCallback = null
+        SensorCollector.stopLocationTracking()
+        SensorCollector.releaseSensorListeners()
+        thread.quitSafely()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    // ---------- 心跳与事件 ----------
+
+    /**
+     * 从服务端刷新本设备启用项与间隔并落盘；拉取失败返回本地缓存值。
+     * 返回 null 表示上下文不完整（无 token / 实例 / 设备 / 启用项），调用方据此停止服务。
+     */
+    private fun refreshConfig(): SensorContextStore.Snapshot? {
+        val snap = SensorContextStore.read(this)
+        if (!SensorContextStore.complete(snap)) return null
+        val api = sensorApi ?: return null
+        val all = runCatching { runBlocking { api.loadAll() } }.getOrNull() ?: return snap
+        val mine = all[snap.deviceId] ?: return snap
+        val keys = mine.filter { it.value == "true" }.keys
+        if (keys.isEmpty()) return snap
+        val interval = mine["_interval"]?.toIntOrNull()?.coerceIn(10, 3600) ?: snap.intervalSec
+        SensorContextStore.save(this, snap.serverUrl, snap.token, snap.instanceId, snap.deviceId, snap.deviceName, keys, interval, snap.trackEnabled)
+        return SensorContextStore.read(this)
+    }
+
+    private fun reportEvent() {
+        val snap = SensorContextStore.read(this)
+        if (!SensorContextStore.complete(snap)) return
+        val now = System.currentTimeMillis()
+        if (now - lastEventAt < EVENT_MIN_GAP_MS) return
+        lastEventAt = now
+        reporter?.report("event") { result -> onReported("event", result) }
+    }
+
+    /** 上报结果回写通知（成功显示项数与时间，失败显示原因）。 */
+    private fun onReported(trigger: String, result: Result<Int>) {
+        val text = result.fold(
+            onSuccess = { "上次上报 $trigger：$it 项" },
+            onFailure = { "上次上报失败：${it.message.orEmpty()}" },
+        )
+        notify(text)
+    }
+
+    // ---------- 电量 / 网络事件 ----------
+
+    private fun registerBatteryAndNetwork(snap: SensorContextStore.Snapshot) {
+        if (batteryReceiver == null) {
+            // 先用粘性广播取基线：注册瞬间会投递一次，不比对基线会把启动上报重复触发一遍
+            val sticky = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            lastBatteryLevel = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            lastBatteryState = batteryStateOf(sticky)
+            lastTransport = currentTransport()
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                    val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
+                    val state = batteryStateOf(intent)
+                    if (percent == lastBatteryLevel && state == lastBatteryState) return
+                    lastBatteryLevel = percent
+                    lastBatteryState = state
+                    reportEvent()
+                }
+            }
+            batteryReceiver = receiver
+            registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }
+
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm != null && networkCallback == null) {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) { onTransportChanged() }
+                override fun onLost(network: Network) { onTransportChanged() }
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { onTransportChanged() }
+            }
+            networkCallback = callback
+            runCatching { cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback) }
+        }
+        // 采集项里的 connection_type / network_quality 依赖这些回调刷新缓存
+        if (snap.keys.isNotEmpty()) SensorCollector.syncLocationTracking(this)
+    }
+
+    private fun onTransportChanged() {
+        val transport = currentTransport()
+        if (transport == lastTransport) return
+        lastTransport = transport
+        reportEvent()
+    }
+
+    private fun currentTransport(): String {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) } ?: return "unavailable"
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "unavailable"
+        }
+    }
+
+    private fun batteryStateOf(intent: Intent?): String =
+        when (intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
+            BatteryManager.BATTERY_STATUS_FULL -> "full"
+            BatteryManager.BATTERY_STATUS_DISCHARGING,
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING,
+            -> "discharging"
+            else -> ""
+        }
+
+    // ---------- 通知与上报出口 ----------
+
+    /**
+     * 按持久化上下文构建上报出口：token 变化（改密后服务端重发会话）时重建客户端。
+     * 上报器不缓存实例 / 设备，每次上报都从持久化上下文读，实例切换后自然生效。
+     */
+    private fun ensureReporter(snap: SensorContextStore.Snapshot) {
+        val existing = client
+        if (existing == null || existing.baseUrl != snap.serverUrl || existing.token != snap.token) {
+            client = ApiClient(snap.serverUrl).also { it.configureAuth(snap.token) }
+            sensorApi = SensorApi(client!!)
+        }
+        if (reporter == null) reporter = DeviceSensorReporter(this, sensorApi!!)
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "传感器采集",
+                NotificationManager.IMPORTANCE_LOW, // 低重要性：无提示音、不打扰
+            ).apply {
+                description = "按间隔持续采集并上报本机传感器数据"
+                setShowBadge(false)
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    /** Android 14+ 必须按 Manifest 声明的类型启动；无定位权限时用 dataSync 兜底。 */
+    private fun startForegroundInternal() {
+        val type = if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        ) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("按间隔采集中"), type)
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val launchIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("传感器采集运行中")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentIntent(launchIntent)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun notify(text: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
+    }
+}

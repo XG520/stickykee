@@ -15,6 +15,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- 传感器采集：开机自启心跳服务 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- bluetooth 类传感器在 SENSOR_DEFS 中无 key，不实现采集；保留声明以对齐旧壳权限清单 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <!-- 定位：前台卫星定位 + 退后台刷新（Android 11+ 需在系统设置选「始终允许」） -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -99,6 +104,21 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- 传感器采集心跳前台服务：按间隔持续采集并上报，不依赖前端页面存活 -->
+        <service
+            android:name=".service.SensorHeartbeatService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|location" />
+
+        <!-- 开机自启：上下文已持久化时拉起传感器心跳服务 -->
+        <receiver
+            android:name=".receiver.SensorBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

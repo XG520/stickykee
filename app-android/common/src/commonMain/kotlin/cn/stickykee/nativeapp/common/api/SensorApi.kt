@@ -104,6 +104,23 @@ class SensorApi(private val api: ApiClient) {
         )
     }
 
+    /**
+     * device_tracker 位置推送（POST /instances/{id}/location）。
+     * device_tracker 不在 SENSOR_DEFS 中，只能走这个位置端点让 HA 按 zone 计算在家/离家；
+     * payload 与 Web 端 / 旧安卓壳一致（device_id/lat/lng/accuracy），不传 location_name。
+     */
+    suspend fun pushTracker(instanceId: Long, deviceId: String, lat: Double, lng: Double, accuracy: Double) {
+        api.postUnit(
+            "instances/$instanceId/location",
+            buildJsonObject {
+                put("device_id", deviceId)
+                put("lat", lat)
+                put("lng", lng)
+                put("accuracy", accuracy)
+            },
+        )
+    }
+
     private fun JsonObject.str(k: String): String? =
         (this[k] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.contentOrNull
 }

@@ -17,7 +17,9 @@ object NativePrefs {
     private const val KEY_IM_DND = "hc_im_dnd"
     private const val KEY_CALL_RINGTONE = "call_ringtone_uri"
 
-    private fun prefs(context: Context) =
+    // 传感器上下文（SensorContextStore）与后台上传共用同一个 SharedPreferences：
+    // 两者都跑在无协程的后台线程，必须用同步读写。
+    internal fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     // ---------- 自动记账开关 ----------

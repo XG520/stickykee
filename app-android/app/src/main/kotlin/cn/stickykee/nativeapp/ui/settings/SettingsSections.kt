@@ -56,6 +56,7 @@ import cn.stickykee.nativeapp.common.sync.SyncConfig
 import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
 import cn.stickykee.nativeapp.service.NativePrefs
+import cn.stickykee.nativeapp.service.SensorContextStore
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
@@ -460,6 +461,9 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val deviceApi = remember(ctx.apiClient) { DeviceApi(ctx.apiClient) }
     val sensorApi = remember(ctx.apiClient) { SensorApi(ctx.apiClient) }
+    // 上次上报时间读持久化上下文（后台心跳服务也会写它）
+    val context = LocalContext.current
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 
     var devices by remember { mutableStateOf<List<DeviceApi.Device>?>(null) }
     var editingId by remember { mutableStateOf<String?>(null) }
@@ -503,7 +507,7 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 mine["_interval"] = sensorInterval.toString()
                 all[sensorDevice] = mine
             }
-        }.onSuccess { sensorMsg = "已保存，上报配置即时生效"; sensorErr = false }
+        }.onSuccess { sensorMsg = "已保存，上报配置即时生效"; sensorErr = false; ctx.onReportSensors("manual") }
             .onFailure { sensorMsg = errText(it); sensorErr = true }
     }
 
@@ -519,6 +523,8 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
         }.onSuccess {
             android.util.Log.d("SettingsSensor", "toggle $key=$on ok")
             sensorMsg = ""; sensorErr = false
+            // 开关写入后立刻落盘上下文并上报一次（trigger=manual），同时重排后台心跳
+            ctx.onReportSensors("manual")
         }.onFailure {
             android.util.Log.e("SettingsSensor", "toggle $key=$on fail", it)
             sensorMsg = errText(it); sensorErr = true; sensorOn = sensorOn + (key to !on)
@@ -534,7 +540,7 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 mine["_interval"] = sec.toString()
                 all[sensorDevice] = mine
             }
-        }.onSuccess { sensorMsg = "上报间隔已更新"; sensorErr = false }
+        }.onSuccess { sensorMsg = "上报间隔已更新"; sensorErr = false; ctx.onReportSensors("manual") }
             .onFailure { sensorMsg = errText(it); sensorErr = true; sensorInterval = prev }
     }
 
@@ -658,6 +664,12 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                     )
                 }
                 StatusLine(sensorMsg, sensorErr)
+                Text(
+                    "上次上报时间：" + (SensorContextStore.lastReportAt(context).let {
+                        if (it > 0L) timeFmt.format(Date(it)) else "尚未上报"
+                    }),
+                    style = t.fontXS.copy(color = p.textLow),
+                )
                 Spacer(Modifier.height(t.space2))
                 Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                     SecondaryButton(
