@@ -15,9 +15,11 @@ import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
 /**
  * HyperOS 顶栏：平面背景、无分隔线，17sp/500，高 48dp。
- * statusBarsPadding 保证 edge-to-edge 下标题不被状态栏遮挡；
- * 若顶栏本身处于 Scaffold 的 topBar 槽内（Scaffold 已自带状态栏 inset），
- * 需传 statusBarPadding = false，否则状态栏高度会被重复计入、标题上方多出一段空白。
+ * statusBarsPadding 保证 edge-to-edge 下标题不被状态栏遮挡。
+ * 口径（真机验证）：Scaffold 只把状态栏 inset 计入内容区的 padding，不会下移 topBar 槽，
+ * 所以处于 topBar 槽内的顶栏默认开启本 padding；只有当顶栏被嵌在另一层已让位的内容区里
+ * （账本外壳的 tab 页、safeDrawingPadding 包裹的页面）才传 statusBarPadding = false，
+ * 否则状态栏高度会被重复计入、标题上方多出一段空白。
  */
 @Composable
 fun GlassTopBar(

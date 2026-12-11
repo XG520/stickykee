@@ -24,14 +24,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -45,9 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -135,8 +146,9 @@ private fun SectionScaffold(
         topBar = {
             GlassTopBar(
                 title = title,
-                // Scaffold 的 topBar 槽已含状态栏 inset，这里再 inset 会重复计入
-                statusBarPadding = false,
+                // 二级页都是顶层页（不在别的 Scaffold 内容里），顶栏必须自己给状态栏让位：
+                // Scaffold 只把状态栏 inset 计入内容 padding，不会推 topBar。
+                // 用组件默认的 true，所有二级页共用同一口径。
                 navigationContent = {
                     IconButtonSlot(
                         icon = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -516,6 +528,246 @@ private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
 }
 
 // ---------------- 我的设备（HA 实例 + 设备别名 + 传感器上报）----------------
+
+/**
+ * 「我的设备」页专属：本机概览英雄卡。
+ * 把散落在下方各区块的关键状态上收，一屏先看到「我是谁、连没连、有多少」。
+ * 颜色全部取自 Palette，随明暗主题切换；不使用硬编码色值。
+ */
+@Composable
+private fun DeviceHeroCard(
+    deviceName: String,
+    entityCount: Int,
+    deviceCount: Int,
+    sensorOn: Int,
+    sensorTotal: Int,
+    connected: Boolean,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val shape = RoundedCornerShape(t.radiusCard)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(t.cardElevation, shape, clip = false)
+            // 必须是不透明底色：半透明 accentSoft 会让卡片阴影透上来形成灰雾（与 GlassCard 同口径）
+            .background(p.accentPale, shape)
+            .clip(shape)
+            .border(t.strokeWidth, p.hairline, shape)
+            .padding(t.space3),
+        verticalArrangement = Arrangement.spacedBy(t.space3),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .background(p.accent, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Smartphone,
+                    contentDescription = null,
+                    tint = p.onAccent,
+                    modifier = Modifier.size(t.iconSize + 4.dp),
+                )
+            }
+            Spacer(Modifier.size(t.space2))
+            Column(modifier = Modifier.weight(1f)) {
+                // 状态点 + 文字双线索，放在有宽度约束的列内，避免长文案挤出卡片边缘
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                    Text("本机设备", style = t.fontXS.copy(color = p.textMid), maxLines = 1)
+                    Box(Modifier.size(6.dp).background(if (connected) p.ok else p.err, CircleShape))
+                    Text(
+                        if (connected) "已连接" else "未连接",
+                        style = t.fontXS.copy(color = if (connected) p.ok else p.err),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.size(t.space0))
+                Text(
+                    deviceName,
+                    style = t.fontLG.copy(fontWeight = FontWeight.SemiBold, color = p.textHi),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            HeroStat(
+                label = "注册设备",
+                value = if (deviceCount >= 0) "$deviceCount" else "—",
+                icon = Icons.Outlined.Devices,
+                modifier = Modifier.weight(1f),
+            )
+            HeroStat(
+                label = "HA 实体",
+                value = if (entityCount >= 0) "$entityCount" else "—",
+                icon = Icons.Outlined.Sensors,
+                modifier = Modifier.weight(1f),
+            )
+            HeroStat(
+                label = "传感器",
+                value = "$sensorOn/$sensorTotal",
+                icon = Icons.Outlined.Tune,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroStat(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Column(
+        modifier = modifier
+            .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
+            .border(t.strokeWidth, p.hairline, RoundedCornerShape(t.radiusChip))
+            .padding(vertical = t.space2, horizontal = t.space1),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(t.space0),
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = p.textMid, modifier = Modifier.size(t.iconSizeSm))
+        Text(
+            value,
+            style = t.fontLG.copy(fontWeight = FontWeight.SemiBold, fontFamily = t.moneyFont, color = p.textHi),
+            maxLines = 1,
+        )
+        Text(label, style = t.fontXS.copy(color = p.textLow), maxLines = 1)
+    }
+}
+
+/**
+ * 「我的设备」页专属区块卡：语义图标 + 标题 + 说明 + 右侧操作槽。
+ * 与全局 [Section] 的区别仅在标题行，卡片材质、圆角、间距仍走 GlassCard / DesignTokens。
+ */
+@Composable
+private fun DeviceSection(
+    title: String,
+    icon: ImageVector,
+    hint: String? = null,
+    action: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(t.space2)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .background(p.accentSoft, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = p.accentInk,
+                        modifier = Modifier.size(t.iconSizeSm),
+                    )
+                }
+                Spacer(Modifier.size(t.space2))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi), maxLines = 1)
+                    if (hint != null) {
+                        Spacer(Modifier.size(t.space0))
+                        Text(hint, style = t.fontXS.copy(color = p.textLow), maxLines = 2)
+                    }
+                }
+                action()
+            }
+            content()
+        }
+    }
+}
+
+/** 注册表行：类型图标 + 「本机」标识 + 来源/实体数 + 独立一行的短 ID，编辑/删除交互保持不变。 */
+@Composable
+private fun DeviceRegistryItem(
+    name: String,
+    isThisClient: Boolean,
+    source: String,
+    entityCount: Int,
+    deviceId: String,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(p.bgGlass2, RoundedCornerShape(t.radiusChip))
+            .border(t.strokeWidth, p.hairline, RoundedCornerShape(t.radiusChip))
+            .padding(t.space2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .background(p.accentSoft, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isThisClient) Icons.Outlined.Smartphone else Icons.Outlined.Public,
+                contentDescription = null,
+                tint = p.accentInk,
+                modifier = Modifier.size(t.iconSizeSm),
+            )
+        }
+        Spacer(Modifier.size(t.space2))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(t.space1),
+            ) {
+                Text(
+                    name,
+                    style = t.fontMD.copy(fontWeight = FontWeight.Medium, color = p.textHi),
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isThisClient) {
+                    Text(
+                        "本机",
+                        style = t.fontXS.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier
+                            .background(p.accentPale, RoundedCornerShape(t.radiusPill))
+                            .padding(horizontal = t.space1, vertical = 2.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.size(t.space0))
+            Text(
+                source + (if (entityCount >= 0) " · $entityCount 实体" else ""),
+                style = t.fontXS.copy(color = p.textMid),
+                maxLines = 1,
+            )
+            Spacer(Modifier.size(t.space0))
+            Text(
+                deviceId,
+                style = t.fontXS.copy(fontFamily = t.moneyFont, color = p.textLow),
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.size(t.space1))
+        Row(horizontalArrangement = Arrangement.spacedBy(t.space0)) {
+            IconButtonSlot(icon = Icons.Outlined.Edit, contentDescription = "改名", onClick = onEdit)
+            IconButtonSlot(icon = Icons.Outlined.Delete, contentDescription = "删除", onClick = onDelete)
+        }
+    }
+}
+
 @Composable
 private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     val t = DesignTokens
@@ -670,62 +922,29 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
         },
     ) {
         // 阅读顺序：我是谁 → 连哪个实例 → 注册表里有谁 → 怎么上报 → 上报什么
+        // 改名走「设备注册表」行内编辑；首次登记由「上报设置」的上报动作完成
+        //（服务端 /sensors/report 会按 device_id 自动 upsert），因此不再单列注册名输入区。
         val ownDevice = devices?.firstOrNull { it.deviceId == ctx.sensorDeviceId }
         val ownName = ownDevice?.name?.takeIf { it.isNotBlank() }
         val webName = devices?.firstOrNull { it.deviceId == ctx.deviceId }
             ?.name?.takeIf { it.isNotBlank() }
         val currentDeviceName = ownName ?: webName?.let { "$it-原生" } ?: "原生客户端"
-        // 与套壳设备同名（历史数据）时预填「-原生」后缀，点一次保存即可在 HA 中区分
-        val suggestedName = if (ownName != null && ownName == webName) "$ownName-原生" else currentDeviceName
-        var nameDraft by remember(suggestedName) { mutableStateOf(suggestedName) }
         val enabledCount = sensorDefs.count { sensorOn[it.key] ?: false }
 
-        Section("本机客户端") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(t.leadingSlotSize), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Smartphone, null, Modifier.size(t.iconSizeSm), tint = p.rowIcon)
-                }
-                Spacer(modifier = Modifier.size(t.space1))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(currentDeviceName, style = t.fontLG.copy(color = p.textHi), maxLines = 1)
-                    Spacer(modifier = Modifier.size(t.space0))
-                    val ownCount = ownDevice?.entityCount ?: -1
-                    Text(
-                        "原生 APK · " + if (ownCount >= 0) "HA 实体 $ownCount" else "实体未同步",
-                        style = t.fontXS.copy(color = p.textMid),
-                    )
-                }
-            }
-            GlassField(value = nameDraft, onValueChange = { nameDraft = it }, placeholder = "自定义注册名")
-            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                SecondaryButton(
-                    "保存注册名",
-                    onClick = {
-                        val name = nameDraft.trim()
-                        scope.launch {
-                            runCatching { deviceApi.register(ctx.sensorDeviceId, name) }
-                                .onSuccess { r ->
-                                    nameMsg = if (r.haRenamed) "注册名已保存，HA 设备名已同步"
-                                    else "注册名已保存；" + r.haMessage.ifBlank { "首次上报后自动同步到 HA" }
-                                    nameErr = !r.haRenamed
-                                    reload()
-                                    ctx.onReportSensors("manual")
-                                }
-                                .onFailure { nameMsg = errText(it); nameErr = true }
-                        }
-                    },
-                    enabled = nameDraft.trim().isNotEmpty() && nameDraft.trim() != currentDeviceName,
-                    fullWidth = false,
-                )
-            }
-            Text(
-                "同一部手机上原生与网页套壳各占一条注册记录，注册名由客户端自定义。",
-                style = t.fontXS.copy(color = p.textLow),
-            )
-            StatusLine(nameMsg, nameErr)
-        }
+        DeviceHeroCard(
+            deviceName = currentDeviceName,
+            entityCount = ownDevice?.entityCount ?: -1,
+            deviceCount = devices?.size ?: 0,
+            sensorOn = enabledCount,
+            sensorTotal = sensorDefs.size,
+            connected = devices != null && !msgErr,
+        )
 
-        Section("HA 实例") {
+        DeviceSection(
+            title = "HA 实例",
+            icon = Icons.Outlined.Public,
+            hint = "设备与实体所在的 Home Assistant 实例",
+        ) {
             if (ctx.instances.isEmpty()) {
                 EmptyState(title = "未发现实例", hint = "在服务器配置页刷新实例列表", showGlyph = false)
             } else {
@@ -745,14 +964,19 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
             }
         }
 
-        Section("设备注册表", action = {
-            val n = devices?.size ?: 0
-            if (n > 0) Text(
-                "共 $n 台",
-                style = t.fontXS.copy(color = p.textMid),
-                fontFamily = t.moneyFont,
-            )
-        }) {
+        DeviceSection(
+            title = "设备注册表",
+            icon = Icons.Outlined.Devices,
+            hint = "同一客户端的原生与网页套壳各占一条记录",
+            action = {
+                val n = devices?.size ?: 0
+                if (n > 0) Text(
+                    "共 $n 台",
+                    style = t.fontXS.copy(color = p.textMid),
+                    fontFamily = t.moneyFont,
+                )
+            },
+        ) {
             val list = devices
             when {
                 list == null -> Text("加载中…", style = t.fontSM.copy(color = p.textLow))
@@ -761,37 +985,30 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                     hint = "保存一次注册名即可登记本客户端",
                     showGlyph = false,
                 )
-                else -> list.forEachIndexed { i, d ->
-                    val isThisClient = d.deviceId == ctx.sensorDeviceId
-                    ListItemRow(
-                        title = d.name,
-                        sub = (if (isThisClient) "本机 · " else "") + clientSource(ctx, d.deviceId) +
-                            (if (d.entityCount >= 0) " · ${d.entityCount} 实体" else "") + " · " + d.deviceId,
-                        drawDivider = editingId != d.deviceId && i < list.size - 1,
-                        trailingContent = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                                IconButtonSlot(
-                                    icon = Icons.Outlined.Edit,
-                                    contentDescription = "改名",
-                                    onClick = { editingId = d.deviceId; draft = d.name },
-                                )
-                                IconButtonSlot(
-                                    icon = Icons.Outlined.Delete,
-                                    contentDescription = "删除",
-                                    onClick = { confirmDelete = d },
-                                )
+                else -> Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
+                    list.forEach { d ->
+                        val isThisClient = d.deviceId == ctx.sensorDeviceId
+                        DeviceRegistryItem(
+                            name = d.name,
+                            isThisClient = isThisClient,
+                            source = clientSource(ctx, d.deviceId),
+                            entityCount = d.entityCount,
+                            deviceId = d.deviceId,
+                            onEdit = { editingId = d.deviceId; draft = d.name },
+                            onDelete = { confirmDelete = d },
+                        )
+                        if (editingId == d.deviceId) {
+                            // 行内编辑别名：与 Web 端一致的轻量交互
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(t.space1),
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    GlassField(value = draft, onValueChange = { draft = it }, placeholder = "设置别名")
+                                }
+                                SecondaryButton("保存", onClick = { saveAlias(d) }, fullWidth = false)
+                                SecondaryButton("取消", onClick = { editingId = null }, fullWidth = false)
                             }
-                        },
-                    )
-                    if (editingId == d.deviceId) {
-                        // 行内编辑别名：与 Web 端一致的轻量交互
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                GlassField(value = draft, onValueChange = { draft = it }, placeholder = "设置别名")
-                            }
-                            SecondaryButton("保存", onClick = { saveAlias(d) }, fullWidth = false)
-                            SecondaryButton("取消", onClick = { editingId = null }, fullWidth = false)
                         }
                     }
                 }
@@ -799,14 +1016,19 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
             StatusLine(msg, msgErr)
         }
 
-        Section("上报设置", action = {
-            val last = SensorContextStore.lastReportAt(context)
-            Text(
-                intervalLabel(sensorInterval) + " · " + (if (last > 0L) timeFmt.format(Date(last)) else "尚未上报"),
-                style = t.fontXS.copy(color = p.textMid),
-                fontFamily = t.moneyFont,
-            )
-        }) {
+        DeviceSection(
+            title = "上报设置",
+            icon = Icons.Outlined.Schedule,
+            hint = "开关与间隔写入云端后立刻上报一次，之后按间隔自动更新",
+            action = {
+                val last = SensorContextStore.lastReportAt(context)
+                Text(
+                    intervalLabel(sensorInterval) + " · " + (if (last > 0L) timeFmt.format(Date(last)) else "尚未上报"),
+                    style = t.fontXS.copy(color = p.textMid),
+                    fontFamily = t.moneyFont,
+                )
+            },
+        ) {
             Text("上报间隔", style = t.fontXS.copy(color = p.textLow))
             SegmentedControl(
                 options = INTERVAL_OPTIONS.map { it.second },
@@ -842,20 +1064,22 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                     fullWidth = false,
                 )
             }
-            Text(
-                "开关与间隔写入云端后立刻上报一次，之后由本机按间隔自动更新实体状态。",
-                style = t.fontXS.copy(color = p.textLow),
-            )
+            // 说明已上移到区块标题下的 hint，此处不再重复；仅保留操作结果反馈
             StatusLine(sensorMsg, sensorErr)
         }
 
-        Section("传感器开关", action = {
-            if (sensorDefs.isNotEmpty()) Text(
-                "已启用 $enabledCount/${sensorDefs.size}",
-                style = t.fontXS.copy(color = p.textMid),
-                fontFamily = t.moneyFont,
-            )
-        }) {
+        DeviceSection(
+            title = "传感器开关",
+            icon = Icons.Outlined.Sensors,
+            hint = "选择需要同步到 Home Assistant 的传感器",
+            action = {
+                if (sensorDefs.isNotEmpty()) Text(
+                    "已启用 $enabledCount/${sensorDefs.size}",
+                    style = t.fontXS.copy(color = p.textMid),
+                    fontFamily = t.moneyFont,
+                )
+            },
+        ) {
             if (sensorDefs.isEmpty()) {
                 Text(
                     if (sensorMsg.isBlank()) "传感器清单加载中…" else "传感器清单不可用，请检查服务端连接",
