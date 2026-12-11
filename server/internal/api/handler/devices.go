@@ -24,6 +24,8 @@ type Device struct {
 	DevID     string `json:"dev_id"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+	// EntityCount 该设备在 HA 中的实体数（-1 = 未知/不可达），读取时填充，不落库。
+	EntityCount int `json:"entity_count"`
 }
 
 // Devices 设备注册表（按 device_id 去重，可设置别名）。
@@ -70,6 +72,10 @@ func (h *Devices) list(ctx context.Context, username string) []Device {
 func (h *Devices) save(ctx context.Context, username string, list []Device) error {
 	if list == nil {
 		list = []Device{}
+	}
+	// entity_count 是读取时填充的展示字段，不参与持久化
+	for i := range list {
+		list[i].EntityCount = 0
 	}
 	b, _ := json.Marshal(list)
 	return h.userPrefs.Set(ctx, username, "devices", string(b))
@@ -119,9 +125,70 @@ func (h *Devices) upsert(ctx context.Context, username, deviceID, name string) (
 	return d, nil
 }
 
-// List GET /devices  返回当前用户全部已注册设备。
+// List GET /devices  返回当前用户全部已注册设备（附带 HA 实体数）。
 func (h *Devices) List(w http.ResponseWriter, r *http.Request) {
-	WriteJSON(w, 200, h.list(r.Context(), h.username(r)))
+	list := h.list(r.Context(), h.username(r))
+	counts := h.entityCounts(r.Context())
+	for i := range list {
+		if c, ok := counts[list[i].DevID]; ok {
+			list[i].EntityCount = c
+		} else {
+			list[i].EntityCount = -1
+		}
+	}
+	WriteJSON(w, 200, list)
+}
+
+// entityCounts 统计每台设备在 HA 中的实体数（跳过被禁用的实体）。
+// 只认 identifiers 为 ["mobile_app","stickykee_<dev_id>"] 的设备，按 dev_id 返回；
+// HA 不可达或无管理员权限时返回空表，调用方按「未知」处理。
+func (h *Devices) entityCounts(ctx context.Context) map[string]int {
+	if h.manager == nil {
+		return map[string]int{}
+	}
+	rawDev, err := h.manager.CallCommand(ctx, 0, "config/device_registry/list", nil)
+	if err != nil {
+		return map[string]int{}
+	}
+	var devs []struct {
+		ID          string     `json:"id"`
+		Identifiers [][]string `json:"identifiers"`
+	}
+	if json.Unmarshal(rawDev, &devs) != nil {
+		return map[string]int{}
+	}
+	devIDByHA := map[string]string{} // HA 设备 ID → 服务端 DevID
+	for _, d := range devs {
+		for _, ident := range d.Identifiers {
+			if len(ident) == 2 && ident[0] == "mobile_app" && strings.HasPrefix(ident[1], "stickykee_") {
+				devIDByHA[d.ID] = strings.TrimPrefix(ident[1], "stickykee_")
+			}
+		}
+	}
+	if len(devIDByHA) == 0 {
+		return map[string]int{}
+	}
+	rawEnt, err := h.manager.CallCommand(ctx, 0, "config/entity_registry/list", nil)
+	if err != nil {
+		return map[string]int{}
+	}
+	var ents []struct {
+		DeviceID   string `json:"device_id"`
+		DisabledBy string `json:"disabled_by"`
+	}
+	if json.Unmarshal(rawEnt, &ents) != nil {
+		return map[string]int{}
+	}
+	out := map[string]int{}
+	for _, e := range ents {
+		if e.DeviceID == "" || e.DisabledBy != "" {
+			continue
+		}
+		if devID, ok := devIDByHA[e.DeviceID]; ok {
+			out[devID]++
+		}
+	}
+	return out
 }
 
 // Register POST /devices  {device_id, name?}  注册/更新当前设备（去重）。

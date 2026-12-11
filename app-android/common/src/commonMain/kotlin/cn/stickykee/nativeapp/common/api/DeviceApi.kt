@@ -20,6 +20,8 @@ class DeviceApi(private val api: ApiClient) {
         val deviceId: String,
         val name: String,
         val updatedAt: Long = 0,
+        /** 该设备在 HA 中的实体数；-1 = 未知（HA 不可达或无管理员权限）。 */
+        val entityCount: Int = -1,
     )
 
     /** 改名结果（含 HA 同步状态）。 */
@@ -34,6 +36,7 @@ class DeviceApi(private val api: ApiClient) {
                 deviceId = obj.str("device_id") ?: return@mapNotNull null,
                 name = obj.str("name") ?: obj.str("device_id") ?: "",
                 updatedAt = obj.long("updated_at") ?: obj.long("created_at") ?: 0L,
+                entityCount = obj.str("entity_count")?.toIntOrNull() ?: -1,
             )
         }
     }

@@ -27,6 +27,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -121,6 +127,7 @@ fun SettingsSectionScreen(
 private fun SectionScaffold(
     title: String,
     onBack: () -> Unit,
+    overlay: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     Scaffold(
@@ -128,6 +135,8 @@ private fun SectionScaffold(
         topBar = {
             GlassTopBar(
                 title = title,
+                // Scaffold 的 topBar 槽已含状态栏 inset，这里再 inset 会重复计入
+                statusBarPadding = false,
                 navigationContent = {
                     IconButtonSlot(
                         icon = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -138,24 +147,77 @@ private fun SectionScaffold(
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.space3),
-            content = { content() },
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(DesignTokens.space3),
+                content = { content() },
+            )
+            // 确认弹层是浮层：放在滚动内容之外，不受滚动位置影响
+            overlay()
+        }
     }
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+private fun Section(
+    title: String,
+    action: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space2)) {
-            SectionHeader(title = title)
+            SectionHeader(title = title, actionContent = action)
             content()
         }
+    }
+}
+
+/** 同一条注册表来自哪个客户端：同一部手机上原生与网页套壳各占一条记录。 */
+private fun clientSource(ctx: SettingsContext, deviceId: String): String = when (deviceId) {
+    ctx.sensorDeviceId -> "原生 APK"
+    ctx.deviceId -> "网页套壳"
+    else -> "其它客户端"
+}
+
+/** 传感器按功能分组（开关区按组折叠）。与服务端 SENSOR_DEFS 的 key 对应，未归类的落入「其它」。 */
+private val SENSOR_GROUPS = listOf(
+    "电量与充电" to setOf("battery_level", "battery_state"),
+    "网络与连接" to setOf("connection_type", "network_quality", "wifi_ssid", "bssid", "public_ip"),
+    "位置与出行" to setOf("geocoded_location", "car_speed", "car_heading", "driving", "trip_today", "altitude", "gps_accuracy", "gps_satellites"),
+    "系统与设备" to setOf("screen_state", "light_sensor", "proximity", "current_time_zone", "last_update_trigger", "app_version"),
+)
+
+private fun sensorGroupOf(key: String): String =
+    SENSOR_GROUPS.firstOrNull { key in it.second }?.first ?: "其它"
+
+/** 分组标题行：点击展开/收起，右侧显示该组已启用数。 */
+@Composable
+private fun GroupHeader(name: String, onCount: Int, total: Int, open: Boolean, onClick: () -> Unit) {
+    val t = DesignTokens
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = t.space1),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(t.space1),
+    ) {
+        Icon(
+            imageVector = if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
+            contentDescription = if (open) "收起" else "展开",
+            modifier = Modifier.size(t.iconSizeSm),
+            tint = p.textLow,
+        )
+        Text(name, modifier = Modifier.weight(1f), style = t.fontSM.copy(color = p.textMid))
+        Text(
+            "$onCount/$total",
+            style = t.fontXS.copy(color = p.textMid),
+            fontFamily = t.moneyFont,
+        )
     }
 }
 
@@ -470,6 +532,13 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
     var msgErr by remember { mutableStateOf(false) }
+    // 删除是不可撤销的（同时移除 HA 设备），需二次确认
+    var confirmDelete by remember { mutableStateOf<DeviceApi.Device?>(null) }
+    // 注册名与传感器状态分开提示，避免两条反馈挤在同一行
+    var nameMsg by remember { mutableStateOf("") }
+    var nameErr by remember { mutableStateOf(false) }
+    // 开关区按组折叠：默认展开有启用项的组
+    var openGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     // ---- 传感器上报配置（原生专用 sensor_config.<sensorDeviceId>，与 web 套壳隔离）----
     var sensorDefs by remember { mutableStateOf<List<SensorApi.Def>>(emptyList()) }
@@ -483,6 +552,8 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     val INTERVAL_OPTIONS = remember {
         listOf(15 to "15秒", 30 to "30秒", 60 to "1分钟", 120 to "2分钟", 300 to "5分钟", 900 to "15分钟")
     }
+    fun intervalLabel(sec: Int): String =
+        INTERVAL_OPTIONS.firstOrNull { it.first == sec }?.second ?: "$sec 秒"
 
     LaunchedEffect(sensorApi) {
         runCatching { sensorApi.definitions() }
@@ -494,6 +565,11 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                         val mine = all[sensorDevice].orEmpty()
                         sensorOn = defs.associate { it.key to (mine[it.key] == "true") }
                         sensorInterval = mine["_interval"]?.toIntOrNull() ?: 60
+                        // 默认只展开有启用项的组，其余收起
+                        openGroups = SENSOR_GROUPS.map { it.first }
+                            .filter { g -> mine.any { (k, v) -> v == "true" && sensorGroupOf(k) == g } }
+                            .toSet()
+                            .ifEmpty { setOf(SENSOR_GROUPS.first().first) }
                     }
             }
             .onFailure { sensorMsg = errText(it); sensorErr = true }
@@ -574,14 +650,89 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
         }
     }
 
-    SectionScaffold(sectionTitle(SettingIds.DEVICES), onBack) {
+    SectionScaffold(
+        sectionTitle(SettingIds.DEVICES),
+        onBack,
+        overlay = {
+            confirmDelete?.let { d ->
+                GlassConfirm(
+                    title = "删除设备「${d.name}」？",
+                    text = "该设备的注册记录、传感器开关与 HA 设备都会被移除，此操作不可撤销。",
+                    confirmText = "删除",
+                    dismissText = "取消",
+                    onConfirm = {
+                        confirmDelete = null
+                        remove(d)
+                    },
+                    onDismiss = { confirmDelete = null },
+                )
+            }
+        },
+    ) {
+        // 阅读顺序：我是谁 → 连哪个实例 → 注册表里有谁 → 怎么上报 → 上报什么
+        val ownDevice = devices?.firstOrNull { it.deviceId == ctx.sensorDeviceId }
+        val ownName = ownDevice?.name?.takeIf { it.isNotBlank() }
+        val webName = devices?.firstOrNull { it.deviceId == ctx.deviceId }
+            ?.name?.takeIf { it.isNotBlank() }
+        val currentDeviceName = ownName ?: webName?.let { "$it-原生" } ?: "原生客户端"
+        // 与套壳设备同名（历史数据）时预填「-原生」后缀，点一次保存即可在 HA 中区分
+        val suggestedName = if (ownName != null && ownName == webName) "$ownName-原生" else currentDeviceName
+        var nameDraft by remember(suggestedName) { mutableStateOf(suggestedName) }
+        val enabledCount = sensorDefs.count { sensorOn[it.key] ?: false }
+
+        Section("本机客户端") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.size(t.leadingSlotSize), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Smartphone, null, Modifier.size(t.iconSizeSm), tint = p.rowIcon)
+                }
+                Spacer(modifier = Modifier.size(t.space1))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(currentDeviceName, style = t.fontLG.copy(color = p.textHi), maxLines = 1)
+                    Spacer(modifier = Modifier.size(t.space0))
+                    val ownCount = ownDevice?.entityCount ?: -1
+                    Text(
+                        "原生 APK · " + if (ownCount >= 0) "HA 实体 $ownCount" else "实体未同步",
+                        style = t.fontXS.copy(color = p.textMid),
+                    )
+                }
+            }
+            GlassField(value = nameDraft, onValueChange = { nameDraft = it }, placeholder = "自定义注册名")
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SecondaryButton(
+                    "保存注册名",
+                    onClick = {
+                        val name = nameDraft.trim()
+                        scope.launch {
+                            runCatching { deviceApi.register(ctx.sensorDeviceId, name) }
+                                .onSuccess { r ->
+                                    nameMsg = if (r.haRenamed) "注册名已保存，HA 设备名已同步"
+                                    else "注册名已保存；" + r.haMessage.ifBlank { "首次上报后自动同步到 HA" }
+                                    nameErr = !r.haRenamed
+                                    reload()
+                                    ctx.onReportSensors("manual")
+                                }
+                                .onFailure { nameMsg = errText(it); nameErr = true }
+                        }
+                    },
+                    enabled = nameDraft.trim().isNotEmpty() && nameDraft.trim() != currentDeviceName,
+                    fullWidth = false,
+                )
+            }
+            Text(
+                "同一部手机上原生与网页套壳各占一条注册记录，注册名由客户端自定义。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+            StatusLine(nameMsg, nameErr)
+        }
+
         Section("HA 实例") {
             if (ctx.instances.isEmpty()) {
-                EmptyState(title = "未发现实例", hint = "在服务器配置页刷新实例列表")
+                EmptyState(title = "未发现实例", hint = "在服务器配置页刷新实例列表", showGlyph = false)
             } else {
-                ctx.instances.forEach { ins ->
+                ctx.instances.forEachIndexed { i, ins ->
                     ListItemRow(
                         title = ins.name,
+                        drawDivider = i < ctx.instances.size - 1,
                         trailingContent = {
                             if (ins.id == ctx.activeInstanceId) {
                                 Chip(text = "使用中", selected = true, tone = ChipTone.Accent, onClick = {})
@@ -593,34 +744,54 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 }
             }
         }
-        Section("本机设备") {
+
+        Section("设备注册表", action = {
+            val n = devices?.size ?: 0
+            if (n > 0) Text(
+                "共 $n 台",
+                style = t.fontXS.copy(color = p.textMid),
+                fontFamily = t.moneyFont,
+            )
+        }) {
             val list = devices
             when {
                 list == null -> Text("加载中…", style = t.fontSM.copy(color = p.textLow))
-                list.isEmpty() -> if (msg.isBlank()) Text("暂无注册设备", style = t.fontSM.copy(color = p.textLow))
-                else -> Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
-                    list.forEach { d ->
-                        if (editingId == d.deviceId) {
-                            // 行内编辑别名：与 Web 端一致的轻量交互
-                            Row(verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    GlassField(value = draft, onValueChange = { draft = it }, placeholder = "设置别名")
-                                }
-                                SecondaryButton("保存", onClick = { saveAlias(d) }, fullWidth = false)
-                                SecondaryButton("取消", onClick = { editingId = null }, fullWidth = false)
+                list.isEmpty() -> EmptyState(
+                    title = "暂无注册设备",
+                    hint = "保存一次注册名即可登记本客户端",
+                    showGlyph = false,
+                )
+                else -> list.forEachIndexed { i, d ->
+                    val isThisClient = d.deviceId == ctx.sensorDeviceId
+                    ListItemRow(
+                        title = d.name,
+                        sub = (if (isThisClient) "本机 · " else "") + clientSource(ctx, d.deviceId) +
+                            (if (d.entityCount >= 0) " · ${d.entityCount} 实体" else "") + " · " + d.deviceId,
+                        drawDivider = editingId != d.deviceId && i < list.size - 1,
+                        trailingContent = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                                IconButtonSlot(
+                                    icon = Icons.Outlined.Edit,
+                                    contentDescription = "改名",
+                                    onClick = { editingId = d.deviceId; draft = d.name },
+                                )
+                                IconButtonSlot(
+                                    icon = Icons.Outlined.Delete,
+                                    contentDescription = "删除",
+                                    onClick = { confirmDelete = d },
+                                )
                             }
-                        } else {
-                            ListItemRow(
-                                title = d.name,
-                                sub = d.deviceId,
-                                trailingContent = {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                                        SecondaryButton("改名", onClick = { editingId = d.deviceId; draft = d.name }, fullWidth = false)
-                                        SecondaryButton("删除", onClick = { remove(d) }, fullWidth = false)
-                                    }
-                                },
-                            )
+                        },
+                    )
+                    if (editingId == d.deviceId) {
+                        // 行内编辑别名：与 Web 端一致的轻量交互
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                GlassField(value = draft, onValueChange = { draft = it }, placeholder = "设置别名")
+                            }
+                            SecondaryButton("保存", onClick = { saveAlias(d) }, fullWidth = false)
+                            SecondaryButton("取消", onClick = { editingId = null }, fullWidth = false)
                         }
                     }
                 }
@@ -628,117 +799,97 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
             StatusLine(msg, msgErr)
         }
 
-        Section("本机传感器注册") {
-            if (sensorDefs.isEmpty()) {
-                Text(
-                    if (sensorMsg.isBlank()) "传感器清单加载中…" else "传感器清单不可用",
-                    style = t.fontSM.copy(color = p.textLow),
+        Section("上报设置", action = {
+            val last = SensorContextStore.lastReportAt(context)
+            Text(
+                intervalLabel(sensorInterval) + " · " + (if (last > 0L) timeFmt.format(Date(last)) else "尚未上报"),
+                style = t.fontXS.copy(color = p.textMid),
+                fontFamily = t.moneyFont,
+            )
+        }) {
+            Text("上报间隔", style = t.fontXS.copy(color = p.textLow))
+            SegmentedControl(
+                options = INTERVAL_OPTIONS.map { it.second },
+                selectedIndex = INTERVAL_OPTIONS.indexOfFirst { it.first == sensorInterval }
+                    .let { if (it < 0) 2 else it },
+                onSelect = { i -> changeInterval(INTERVAL_OPTIONS[i].first) },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SecondaryButton(
+                    "立即上报",
+                    onClick = { ctx.onReportSensors("manual") },
+                    fullWidth = false,
                 )
-                StatusLine(sensorMsg, true)
-            } else {
-                // 原生设备使用独立 sensorDeviceId，并允许客户端自定义注册名：
-                // 同一部手机上的网页套壳与原生端各自登记自己的设备名，HA 中可区分；
-                // 首次注册且只有套壳别名时追加「-原生」后缀，避免出现两个完全同名的设备。
-                val ownName = devices?.firstOrNull { it.deviceId == ctx.sensorDeviceId }
-                    ?.name?.takeIf { it.isNotBlank() }
-                val webName = devices?.firstOrNull { it.deviceId == ctx.deviceId }
-                    ?.name?.takeIf { it.isNotBlank() }
-                val currentDeviceName = ownName ?: webName?.let { "$it-原生" } ?: "原生客户端"
-                // 已登记名与套壳设备同名（历史数据）时，输入框预填「-原生」后缀，一键保存即可区分
-                val suggestedName = if (ownName != null && ownName == webName) "$ownName-原生" else currentDeviceName
-                var nameDraft by remember(suggestedName) { mutableStateOf(suggestedName) }
-                Text("HA 设备名", style = t.fontXS.copy(color = p.textLow))
-                GlassField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    placeholder = "如：小米15-3-原生",
-                )
-                Spacer(Modifier.height(t.space1))
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                    SecondaryButton(
-                        "保存设备名",
-                        onClick = {
-                            val name = nameDraft.trim()
-                            scope.launch {
-                                runCatching { deviceApi.register(ctx.sensorDeviceId, name) }
-                                    .onSuccess { r ->
-                                        sensorMsg = if (r.haRenamed) "设备名已保存，HA 设备名已同步"
-                                        else "设备名已保存；" + r.haMessage.ifBlank { "首次上报后自动同步到 HA" }
-                                        sensorErr = !r.haRenamed
-                                        reload()
-                                        ctx.onReportSensors("manual")
-                                    }
-                                    .onFailure { sensorMsg = errText(it); sensorErr = true }
-                            }
-                        },
-                        enabled = nameDraft.trim().isNotEmpty() && nameDraft.trim() != currentDeviceName,
-                        fullWidth = false,
-                    )
-                }
-                Spacer(Modifier.height(t.space1))
-                Text(
-                    "当前注册名：$currentDeviceName。每个客户端可自定义注册名（如加「-原生」后缀），" +
-                        "网页套壳与原生端各用一名，便于在 HA 中区分、避免出现两个同名设备。",
-                    style = t.fontXS.copy(color = p.textLow),
-                )
-                Spacer(Modifier.height(t.space2))
-                Text("上报间隔", style = t.fontXS.copy(color = p.textLow))
-                SegmentedControl(
-                    options = INTERVAL_OPTIONS.map { it.second },
-                    selectedIndex = INTERVAL_OPTIONS.indexOfFirst { it.first == sensorInterval }
-                        .let { if (it < 0) 2 else it },
-                    onSelect = { i -> changeInterval(INTERVAL_OPTIONS[i].first) },
-                )
-                sensorDefs.forEach { def ->
-                    ToggleRow(
-                        title = def.label,
-                        sub = def.desc.ifBlank { def.key },
-                        checked = sensorOn[def.key] ?: false,
-                        onChange = { toggleSensor(def.key, it) },
-                    )
-                }
-                StatusLine(sensorMsg, sensorErr)
-                Text(
-                    "上次上报时间：" + (SensorContextStore.lastReportAt(context).let {
-                        if (it > 0L) timeFmt.format(Date(it)) else "尚未上报"
-                    }),
-                    style = t.fontXS.copy(color = p.textLow),
-                )
-                Spacer(Modifier.height(t.space2))
-                Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                    SecondaryButton(
-                        "立即上报",
-                        onClick = { ctx.onReportSensors("manual") },
-                        fullWidth = false,
-                    )
-                    PrimaryButton(
-                        "保存并注册",
-                        onClick = {
-                            scope.launch {
-                                runCatching {
-                                    sensorApi.update { all ->
-                                        val mine = all[sensorDevice]?.toMutableMap() ?: mutableMapOf()
-                                        sensorOn.forEach { (k, v) -> mine[k] = if (v) "true" else "false" }
-                                        mine["_interval"] = sensorInterval.toString()
-                                        all[sensorDevice] = mine
-                                    }
-                                }.onSuccess {
-                                    sensorMsg = "配置已保存，正在注册到 HA…"
-                                    sensorErr = false
-                                }.onFailure { sensorMsg = errText(it); sensorErr = true }
-                            }
-                            ctx.onReportSensors("manual")
-                        },
-                        fullWidth = false,
-                    )
-                }
-                Text(
-                    "开关与间隔写入云端后立刻上报一次；之后由本机按间隔自动更新实体状态。",
-                    style = t.fontXS.copy(color = p.textLow),
+                PrimaryButton(
+                    "保存并注册",
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                sensorApi.update { all ->
+                                    val mine = all[sensorDevice]?.toMutableMap() ?: mutableMapOf()
+                                    sensorOn.forEach { (k, v) -> mine[k] = if (v) "true" else "false" }
+                                    mine["_interval"] = sensorInterval.toString()
+                                    all[sensorDevice] = mine
+                                }
+                            }.onSuccess {
+                                sensorMsg = "配置已保存，正在注册到 HA…"
+                                sensorErr = false
+                            }.onFailure { sensorMsg = errText(it); sensorErr = true }
+                        }
+                        ctx.onReportSensors("manual")
+                    },
+                    modifier = Modifier.weight(1f),
+                    fullWidth = false,
                 )
             }
+            Text(
+                "开关与间隔写入云端后立刻上报一次，之后由本机按间隔自动更新实体状态。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+            StatusLine(sensorMsg, sensorErr)
         }
+
+        Section("传感器开关", action = {
+            if (sensorDefs.isNotEmpty()) Text(
+                "已启用 $enabledCount/${sensorDefs.size}",
+                style = t.fontXS.copy(color = p.textMid),
+                fontFamily = t.moneyFont,
+            )
+        }) {
+            if (sensorDefs.isEmpty()) {
+                Text(
+                    if (sensorMsg.isBlank()) "传感器清单加载中…" else "传感器清单不可用，请检查服务端连接",
+                    style = t.fontSM.copy(color = p.textLow),
+                )
+            } else {
+                val groups = (SENSOR_GROUPS.map { it.first } + "其它")
+                    .map { g -> g to sensorDefs.filter { sensorGroupOf(it.key) == g } }
+                    .filter { it.second.isNotEmpty() }
+                groups.forEachIndexed { gi, (name, defs) ->
+                    val open = name in openGroups
+                    GroupHeader(
+                        name = name,
+                        onCount = defs.count { sensorOn[it.key] ?: false },
+                        total = defs.size,
+                        open = open,
+                        onClick = { openGroups = if (open) openGroups - name else openGroups + name },
+                    )
+                    if (open) {
+                        defs.forEachIndexed { i, def ->
+                            ToggleRow(
+                                title = def.label,
+                                sub = def.desc.ifBlank { def.key },
+                                checked = sensorOn[def.key] ?: false,
+                                onChange = { toggleSensor(def.key, it) },
+                                // 组内最后一行后若还有下一组，仍保留分割线
+                                drawDivider = i < defs.size - 1 || gi < groups.size - 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
     }
 }
 
@@ -1102,9 +1253,15 @@ private fun SyncSection(ctx: SettingsContext, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ToggleRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun ToggleRow(
+    title: String,
+    sub: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    drawDivider: Boolean = true,
+) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) { ListItemRow(title = title, sub = sub) }
+        Column(modifier = Modifier.weight(1f)) { ListItemRow(title = title, sub = sub, drawDivider = drawDivider) }
         GlassToggle(checked = checked, onCheckedChange = onChange)
     }
 }
