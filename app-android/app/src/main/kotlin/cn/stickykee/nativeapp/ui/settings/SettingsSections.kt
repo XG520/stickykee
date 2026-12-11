@@ -467,9 +467,9 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     var msg by remember { mutableStateOf("") }
     var msgErr by remember { mutableStateOf(false) }
 
-    // ---- 传感器上报配置（对齐 Web 端：definitions + sensor_config.<deviceId>）----
+    // ---- 传感器上报配置（原生专用 sensor_config.<sensorDeviceId>，与 web 套壳隔离）----
     var sensorDefs by remember { mutableStateOf<List<SensorApi.Def>>(emptyList()) }
-    var sensorDevice by remember { mutableStateOf(ctx.deviceId) }
+    var sensorDevice by remember { mutableStateOf(ctx.sensorDeviceId) }
     var sensorOn by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var sensorInterval by remember { mutableStateOf(60) }
     var sensorMsg by remember { mutableStateOf("") }
@@ -630,9 +630,10 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 )
                 StatusLine(sensorMsg, true)
             } else {
-                // 只注册当前安装设备：设备名取设置里的别名，传感器用服务端中文名注册为 HA 实体。
-                val currentDeviceName = devices?.firstOrNull { it.deviceId == ctx.deviceId }?.name
-                    ?: ctx.deviceId
+                // 原生设备使用独立 sensorDeviceId：设备名取它在设置中的别名，
+                // 传感器用服务端 SENSOR_DEFS 中文名注册为 HA 实体，与 web 套壳互不影响。
+                val currentDeviceName = devices?.firstOrNull { it.deviceId == ctx.sensorDeviceId }?.name
+                    ?: ctx.sensorDeviceId
                 Text("HA 设备名", style = t.fontXS.copy(color = p.textLow))
                 Text(currentDeviceName, style = t.fontMD.copy(color = p.textHi))
                 Spacer(Modifier.height(t.space1))

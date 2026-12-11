@@ -170,19 +170,27 @@ fun ShellScreen(
     val deviceId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
     }
+    // 原生传感器必须使用独立 device_id：web 套壳的 deviceUid() 也是 ANDROID_ID，
+    // 若共用，服务端 devices / mobile_app_reg / sensor_config 会命中套壳记录并复用其
+    // webhook，导致原生上报只更新套壳设备状态、HA 里看不到原生设备与中文传感器实体，
+    // 设置页开关也会改到套壳那份配置。加 "-native" 后缀彻底隔离三者。
+    val sensorDeviceId = remember(deviceId) { "$deviceId-native" }
 
-    // 本机传感器采集上报：设备名取设置中的别名，传感器以服务端中文定义注册到 HA
+    // 本机传感器采集上报：传感器以服务端 SENSOR_DEFS 的中文名注册为独立 HA 设备实体；
+    // 设备名取设置中的别名（优先传感器设备自身别名，其次本机设备别名）。
     val sensorApi = remember(apiClient) { SensorApi(apiClient) }
     val deviceApi = remember(apiClient) { DeviceApi(apiClient) }
-    val sensorReporter = remember(context, apiClient, instanceId, deviceId) {
-        DeviceSensorReporter(context, sensorApi, instanceId, deviceId)
+    val sensorReporter = remember(context, apiClient, instanceId, sensorDeviceId) {
+        DeviceSensorReporter(context, sensorApi, instanceId, sensorDeviceId)
     }
     suspend fun sensorContext(): Triple<Set<String>, String, Int> {
-        val cfg = runCatching { sensorApi.loadAll()[deviceId].orEmpty() }.getOrNull().orEmpty()
+        val cfg = runCatching { sensorApi.loadAll()[sensorDeviceId].orEmpty() }.getOrNull().orEmpty()
         val enabled = cfg.filter { (k, v) -> k != "_interval" && v == "true" }.keys
         val interval = cfg["_interval"]?.toIntOrNull()?.coerceIn(15, 3600) ?: 60
-        val name = runCatching { deviceApi.list().firstOrNull { it.deviceId == deviceId }?.name }
-            .getOrNull().takeUnless { it.isNullOrBlank() } ?: deviceId
+        val devices = runCatching { deviceApi.list() }.getOrDefault(emptyList())
+        val name = devices.firstOrNull { it.deviceId == sensorDeviceId }?.name?.takeIf { it.isNotBlank() }
+            ?: devices.firstOrNull { it.deviceId == deviceId }?.name?.takeIf { it.isNotBlank() }
+            ?: sensorDeviceId
         return Triple(enabled, name, interval)
     }
 
@@ -381,6 +389,7 @@ fun ShellScreen(
         syncConfig = syncConfig,
         apiClient = apiClient,
         deviceId = deviceId,
+        sensorDeviceId = sensorDeviceId,
         onSync = { s, direction -> bus.publish(SyncRequested(s, direction)) },
         onSyncConfig = { c -> sync.setConfig(c) },
         onSwitchInstance = { id ->

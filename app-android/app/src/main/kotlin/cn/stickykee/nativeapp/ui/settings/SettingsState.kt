@@ -24,8 +24,12 @@ data class SettingsContext(
     val syncConfig: SyncConfig,
     /** REST 客户端：接口与密钥 / 账号密码 / 设备别名等二级页自行构造域 API 使用。 */
     val apiClient: ApiClient,
-    /** 本机设备 id（ANDROID_ID），传感器配置的默认设备键。 */
+    /** 本机设备 id（ANDROID_ID），用于通话等通用身份。 */
     val deviceId: String,
+    /** 原生传感器专用设备 id（ANDROID_ID + "-native"），与 web 套壳隔离：
+     *  服务端 devices / mobile_app webhook / sensor_config / 传感器实体登记均按它索引，
+     *  避免原生上报复用套壳设备导致 HA 里看不到独立实体或改到套壳的开关。 */
+    val sensorDeviceId: String,
     // 回调
     val onSync: (String, String) -> Unit,
     val onSyncConfig: (SyncConfig) -> Unit,

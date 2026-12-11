@@ -293,6 +293,12 @@ MD3 emphasized-decelerating `cubic-bezier(0.05, 0.7, 0.1, 1)`（`Motion.emphasiz
 - **补充信息 Sheet**：底部圆角浮层 + 遮罩，含账户下拉、日期、支付方式 chips（不记录 / 支付宝 / 微信 / 银行卡 / 信用卡 / 现金 / 其他）、备注与历史备注 chips（`FinanceApi.suggestNotes`）、币种下拉、非 CNY 时的汇率、逗号分隔标签、完成；点遮罩或关闭按钮收起。
 - **保存语义**：分值转换按 `evalExpr × 100`，外币时 `amount` 为折合人民币分值、`orig_amount` 为原币分值、`fx_rate` 为汇率；`occurred_at` 用 `yyyy-MM-dd HH:mm`，与 Web payload 逐字段一致。
 
+### 5.9 明细编辑删除 / 本机传感器 / 扫码相机（已实现）
+
+- **明细流水编辑删除**：`ui/finance/TransactionsScreen.kt` 每行点开「这一笔」详情弹层，按权限显示「编辑这笔」（转账类隐藏）与「删除这笔」；编辑由 `Dest.EditTransaction(tx)` 进入 `AddTransactionScreen(editing = tx)`，字段全部预填、保存走 `PUT /finance/transactions/:id`；删除走 `GlassConfirm` 二次确认后 `DELETE`，失败可重试。
+- **本机传感器注册**：`service/DeviceSensorReporter.kt` 按 `docs/传感器原生采集开发规范.md` 从 Android 原生采集电池 / 充电状态 / 网络类型与质量 / Wi-Fi SSID+BSSID / 屏幕状态 / 时区 / 应用版本 / 更新触发原因等，逐项 try-catch、原子防重入、IO 线程执行；`SensorApi.report` 走 `POST /instances/{id}/sensors/report`。`MainActivity` 维护前后台标记供屏幕状态使用；`ShellScreen` 按 `sensor_config` 的间隔周期上报，设置页共享 `onReportSensors` 回调做即时上报。原生 Ktor 直连后端 REST（HA 凭据只在后端，客户端不直连 HA、不依赖 WebView）。**设备身份隔离**：原生用 `sensorDeviceId = ANDROID_ID + "-native"`，与 web 套壳（同为 ANDROID_ID）彻底分开，避免服务端 devices / mobile_app webhook / sensor_config / 传感器登记复用套壳记录导致 HA 里看不到原生设备；HA 设备名取原生设备自身别名（首次回退本机别名），传感器实体中文名由服务端 `SENSOR_DEFS` 注册，客户端只上报 key + 值。
+- **扫码相机**：`scan/BarcodeScannerActivity.kt` + `scan/ScannerOverlayView.kt`，CameraX 预览上叠加半透明遮罩、镂空方形取景框、暖黄四角描边与上下往返扫描线；顶部返回 +「扫一扫」，底部提示 + 相册选图识别 + 手电筒开关；ML Kit 识别与 `ScanBus` 回传契约不变。
+
 ---
 
 ## 6. 测试与验证
