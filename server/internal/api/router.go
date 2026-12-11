@@ -93,6 +93,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	logsHandler := handler.NewLogs(logRepo, ai, userRepo)
 	logsHandler.StartRetention(context.Background())
 	users := handler.NewUsers(userRepo, userPrefs, manager, hb)
+	// 在线主题商店：目录 / 主题包 / 资源（要求③），资源根目录由 SN_THEME_DIR 指定。
+	themes := handler.NewThemes(os.Getenv("SN_THEME_DIR"))
 	// 语音通话：内存房间 + 事件推送 + 语音帧 WS 中继（8080 媒体中继，不经 P2P）。
 	// push 回调供房间超时清理时向全员推送 ended 事件（如无人接听自动结束）。
 	callManager := call.NewManager(func(user string, ev map[string]any) {
@@ -214,6 +216,12 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			r.Get("/app/info", handler.AppInfo)
 			r.Get("/app/download", handler.AppDownload)
 			r.Get("/app/download-native", handler.AppDownloadNative)
+			// 在线主题商店（要求③）：目录、主题包清单、资源。均需登录，与主题商店页一致。
+			r.Route("/themes", func(r chi.Router) {
+				r.Get("/catalog", themes.Catalog)
+				r.Get("/asset", themes.Asset)
+				r.Get("/{id}/package", themes.Package)
+			})
 			r.Get("/devices", devices.List)
 			r.Post("/devices", devices.Register)
 			r.Put("/devices/{device_id}", devices.Rename)

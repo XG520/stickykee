@@ -58,6 +58,7 @@ import cn.stickykee.nativeapp.ui.card.cardValues
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Palette
+import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 
 /**
  * 槽位：元素在「所属容器」坐标系中的渲染位置（px）。网格、dock、根层拖拽层使用
@@ -339,7 +340,7 @@ internal fun IconVisual(
                 Icon(
                     imageVector = glyph,
                     contentDescription = iconLabel(item, entity, ""),
-                    modifier = Modifier.size(minOf(blockWp, blockHp) * (0.52f * m.iconScale.toFloat())),
+                    modifier = Modifier.size(minOf(blockWp, blockHp) * (0.52f * m.iconScale.toFloat() * iconGlyphScale())),
                     tint = tint,
                 )
             }
@@ -368,9 +369,31 @@ internal fun iconGlyph(item: LauncherItem, entity: DisplayEntity?): ImageVector?
     }
 }
 
-internal fun iconTint(item: LauncherItem, entity: DisplayEntity?, palette: Palette) = when (item.kind) {
-    "icon" -> launcherTint(entity?.domain.orEmpty(), palette)
-    else -> palette.accentInk
+/**
+ * 图标染色（要求②「应用图标」）：主题图标包优先级高于语义域色。
+ *  - iconPack.tint：统一染色（全部桌面图标改用主题主色）；
+ *  - iconPack.overrides[domain]：该域/应用单独指定颜色（value 为合法 hex，见 IconPackSpec）；
+ *  - 都未配置时沿用原有语义域色，老主题观感完全不变。
+ * 读取 ThemeRuntime.view 发生在组合期，因此换主题即时订阅刷新。
+ */
+internal fun iconTint(item: LauncherItem, entity: DisplayEntity?, palette: Palette): Color {
+    val pack = ThemeRuntime.view.resources.iconPack
+    val key = if (item.kind == "icon") entity?.domain.orEmpty() else item.appId.ifBlank { item.presetId }
+    val overrideHex = pack.overrides[key] ?: pack.overrides[item.appId]
+    val overrideColor = overrideHex?.let { cn.stickykee.nativeapp.common.theme.ColorHex.parse(it) }
+    return when {
+        overrideColor != null -> Color(overrideColor)
+        pack.tint != null -> pack.tint
+        item.kind == "icon" -> launcherTint(entity?.domain.orEmpty(), palette)
+        else -> palette.accentInk
+    }
+}
+
+/** 图标包字形风格：filled 略放大、rounded 略收缩，不改变命中区（纯视觉） */
+internal fun iconGlyphScale(): Float = when (ThemeRuntime.view.resources.iconPack.glyphStyle) {
+    cn.stickykee.nativeapp.common.theme.IconPackSpec.GLYPH_FILLED -> 1.08f
+    cn.stickykee.nativeapp.common.theme.IconPackSpec.GLYPH_ROUNDED -> 0.96f
+    else -> 1.0f
 }
 
 internal fun iconLabel(item: LauncherItem, entity: DisplayEntity?, key: String): String {

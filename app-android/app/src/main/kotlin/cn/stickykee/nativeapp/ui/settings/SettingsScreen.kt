@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -103,7 +102,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(p.flatBackground)
-                    .statusBarsPadding()
+                    // 状态栏 inset 已由 Scaffold 计入内容 padding，这里不再叠加，避免重复留白
                     .padding(horizontal = PagePadding.horizontal),
             ) {
                 Spacer(Modifier.height(t.space3))

@@ -138,6 +138,8 @@ fun ShellScreen(
     }
     // 修改密码后服务端重发会话：新 token 立即注入同一 apiClient，避免重建打断进行中的请求
     LaunchedEffect(apiClient, session.token) { apiClient.configureAuth(session.token) }
+    // 主题商店在线能力：登录态就绪后注入 ThemeApi，未登录/离线自动降级为内置 + 本地缓存
+    LaunchedEffect(apiClient) { theme.attachApi(cn.stickykee.nativeapp.common.api.ThemeApi(apiClient)) }
     val instanceApi = remember(apiClient) { InstanceApi(apiClient) }
     val financeApi = remember(apiClient) { FinanceApi(apiClient) }
     val recurringApi = remember(apiClient) { RecurringApi(apiClient) }

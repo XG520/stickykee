@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -18,18 +19,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
-import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -37,10 +47,17 @@ import cn.stickykee.nativeapp.common.event.EventBus
 import cn.stickykee.nativeapp.common.event.ThemeApplied
 import cn.stickykee.nativeapp.common.model.ThemeConfig
 import cn.stickykee.nativeapp.common.model.stickyJson
-import cn.stickykee.nativeapp.common.theme.ThemeParseError
+import cn.stickykee.nativeapp.common.theme.FontStyleSpec
+import cn.stickykee.nativeapp.common.theme.IconStyleSpec
+import cn.stickykee.nativeapp.common.theme.MotionStyleSpec
+import cn.stickykee.nativeapp.common.theme.ThemeManifest
 import cn.stickykee.nativeapp.common.theme.ThemePackageParser
+import cn.stickykee.nativeapp.common.theme.ThemeParseError
 import cn.stickykee.nativeapp.common.theme.ThemeSpec
 import cn.stickykee.nativeapp.common.theme.ThemeStore
+import cn.stickykee.nativeapp.common.theme.WallpaperSpec
+import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
+import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
@@ -60,14 +77,17 @@ import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 import cn.stickykee.nativeapp.ui.theme.ThemeState
 import cn.stickykee.nativeapp.ui.theme.resolveTheme
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.zip.ZipInputStream
 
 /**
- * 主题商店：分类 / 热门推荐 / 检索 / 预览 / 一键应用 / 自定义主题 / 主题包导入与版本管理。
+ * 主题商店（要求③完整流程）：
+ *  在线目录（离线缓存降级）→ 推荐排序 / 分类 / 检索 → 多元素预览 → 下载 → 安装 →
+ *  应用（实时生效）→ 管理（更新 / 重新应用 / 删除）→ 自定义主题 → 主题包导入。
  *
  * 遵循 HyperOS 设置页口径：单列分组卡片、分组标题、子页顶栏 + 返回、无阴影无渐变；
- * 主题应用后只改 [ThemeState] 与 [ThemeRuntime]，整app 立即重组（不需要重启）。
+ * 主题应用只改 [ThemeState] 与 [ThemeRuntime]，整 app 立即重组，不需要重启。
  */
 @Composable
 fun ThemeStoreScreen(
@@ -78,12 +98,36 @@ fun ThemeStoreScreen(
     val p = LocalPalette.current
     val t = DesignTokens
     val store = theme.store
+    val repo = theme.repository
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    // 单一订阅点：repo 为 null（未登录）时值为 null，UI 全部走离线内置目录分支。
+    // 用 produceState 而非条件式 collectAsState，保证任意路径下 composable 调用结构一致。
+    val onlineState by produceState<cn.stickykee.nativeapp.ui.theme.OnlineThemeRepository.State?>(
+        initialValue = null, key1 = repo,
+    ) {
+        repo?.state?.collect { value = it }
+    }
 
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
+    var sort by remember { mutableStateOf(ThemeManifest.Rank.KEY_HOT) }
     var imported by remember { mutableStateOf<String?>(null) }
+
+    // 进入商店时刷新在线目录（失败静默降级为缓存，不阻断使用）
+    LaunchedEffect(repo) { repo?.refresh() }
+
+    // revision 变化时强制重算列表（安装/删除/应用后刷新按钮状态）
+    val revision = onlineState?.revision ?: 0L
+    val all: List<ThemeSpec> = remember(revision, store.custom, onlineState?.onlineCount) {
+        repo?.all() ?: (store.custom + cn.stickykee.nativeapp.common.theme.ThemeCatalog.BUILT_IN)
+    }
+    val hits = remember(all, sort, query, category) {
+        cn.stickykee.nativeapp.common.theme.OnlineThemeCatalog.filter(
+            cn.stickykee.nativeapp.common.theme.OnlineThemeCatalog.rank(all, sort), query, category,
+        )
+    }
+    val categories = remember(all) { all.map { it.category }.distinct().sorted() }
 
     val apply: (ThemeSpec) -> Unit = { spec: ThemeSpec ->
         scope.launch {
@@ -93,79 +137,152 @@ fun ThemeStoreScreen(
         }
     }
 
-    // 根层 Box：提示为状态栏下方悬浮抽屉（纯浮层），与页面内容互不挤压
     Box(Modifier.fillMaxSize()) {
-    Scaffold(containerColor = Color.Transparent,
-        topBar = {
-            GlassTopBar(
-                title = "主题商店",
-                navigationContent = {
-                    IconButtonSlot(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回设置",
-                        onClick = onBack,
-                    )
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding)
-                .padding(horizontal = t.space2, vertical = t.space2)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            SearchField(value = query, onValueChange = { query = it }, placeholder = "搜索主题名称 / 作者 / 分类")
-
-            Row(
-                modifier = Modifier.padding(top = t.space1),
-                horizontalArrangement = Arrangement.spacedBy(t.space1),
+        Scaffold(containerColor = Color.Transparent,
+            topBar = {
+                GlassTopBar(
+                    title = "主题商店",
+                    navigationContent = {
+                        IconButtonSlot(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "返回设置",
+                            onClick = onBack,
+                        )
+                    },
+                )
+            },
+        ) { padding ->
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding)
+                    .padding(horizontal = t.space2, vertical = t.space2)
+                    .verticalScroll(rememberScrollState()),
             ) {
-                Chip(text = "全部", selected = category == null, onClick = { category = null })
-                store.categories().forEach { c ->
-                    Chip(
-                        text = c,
-                        selected = category == c,
-                        onClick = { category = c },
-                        tone = if (category == c) ChipTone.Accent else ChipTone.Neutral,
-                    )
-                }
-            }
+                // ---- 在线状态条（要求③「在线资源获取」的可见反馈）----
+                OnlineStatusCard(
+                    state = onlineState,
+                    onRefresh = { scope.launch { repo?.refresh() } },
+                )
 
-            if (query.isBlank() && category == null) {
-                val hot = store.hot()
-                if (hot.isNotEmpty()) {
-                    SectionHeader("热门推荐")
-                    hot.forEach { spec ->
-                        ThemeRow(spec, theme.config, theme.store.state.appliedId, store, apply)
+                SearchField(value = query, onValueChange = { query = it }, placeholder = "搜索主题 / 作者 / 标签")
+
+                // ---- 推荐排序（要求③「推荐排序」）----
+                Row(
+                    modifier = Modifier.padding(top = t.space1),
+                    horizontalArrangement = Arrangement.spacedBy(t.space1),
+                ) {
+                    SortChip("推荐", ThemeManifest.Rank.KEY_HOT, sort) { sort = it }
+                    SortChip("最热", ThemeManifest.Rank.KEY_DOWNLOADS, sort) { sort = it }
+                    SortChip("最新", ThemeManifest.Rank.KEY_LATEST, sort) { sort = it }
+                    SortChip("好评", ThemeManifest.Rank.KEY_RATING, sort) { sort = it }
+                }
+
+                Row(
+                    modifier = Modifier.padding(top = t.space1),
+                    horizontalArrangement = Arrangement.spacedBy(t.space1),
+                ) {
+                    Chip(text = "全部", selected = category == null, onClick = { category = null })
+                    categories.forEach { c ->
+                        Chip(
+                            text = c, selected = category == c, onClick = { category = c },
+                            tone = if (category == c) ChipTone.Accent else ChipTone.Neutral,
+                        )
                     }
                 }
-            }
 
-            SectionHeader(if (query.isBlank()) "全部主题" else "搜索结果")
-            val hits = store.search(query, category)
-            if (hits.isEmpty()) {
-                EmptyState("没有匹配的主题", hint = "换个关键词，或清除分类筛选")
-            } else {
-                hits.forEach { spec -> ThemeRow(spec, theme.config, store.state.appliedId, store, apply) }
-            }
+                SectionHeader(if (query.isBlank()) "全部主题（${hits.size}）" else "搜索结果（${hits.size}）")
+                if (hits.isEmpty()) {
+                    EmptyState("没有匹配的主题", hint = "换个关键词，或清除分类筛选")
+                } else {
+                    hits.forEach { spec ->
+                        ThemeRow(
+                            spec = spec,
+                            baseConfig = theme.config,
+                            appliedId = store.state.appliedId,
+                            installed = store.state.installed,
+                            cached = onlineState?.cachedIds?.contains(spec.id) == true,
+                            downloading = onlineState?.downloading?.contains(spec.id) == true,
+                            onApply = apply,
+                            onInstall = {
+                                scope.launch {
+                                    val result = repo?.install(spec)
+                                    result?.onSuccess { snackbar.showSnackbar("已下载「${it.name.ifBlank { it.id }}」") }
+                                        ?.onFailure { snackbar.showSnackbar("下载失败：${it.message}") }
+                                }
+                            },
+                        )
+                    }
+                }
 
-            CustomThemeSection(theme, store, apply, snackbar)
-            ImportSection(theme, store, apply, snackbar, imported) { imported = it }
+                // ---- 主题管理（要求③）----
+                ManageSection(theme, repo, store, onlineState, apply, snackbar)
+
+                CustomThemeSection(theme, store, apply, snackbar)
+                ImportSection(theme, store, apply, snackbar, imported) { imported = it }
+            }
         }
-    }
-        // 状态栏下方抽屉：滑出后自动收回，纯浮层不挤压页面内容
         AppSnackbarHost(snackbar)
     }
 }
 
-/** 主题条目：左侧按主题自身配色渲染预览，右侧一键应用 / 版本更新 / 删除 */
+@Composable
+private fun SortChip(label: String, key: String, current: String, onSelect: (String) -> Unit) {
+    Chip(
+        text = label, selected = current == key, onClick = { onSelect(key) },
+        tone = if (current == key) ChipTone.Accent else ChipTone.Neutral,
+    )
+}
+
+/** 在线状态：目录版本 / 时间 / 离线缓存提示 / 手动刷新；离线时完全不影响离线主题使用 */
+@Composable
+private fun OnlineStatusCard(
+    state: cn.stickykee.nativeapp.ui.theme.OnlineThemeRepository.State?,
+    onRefresh: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    GlassCard(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    when {
+                        state == null -> "离线模式 · 内置主题"
+                        state.offline -> "离线模式 · 使用本地缓存目录"
+                        else -> "在线目录 v${state.catalogVersion} · ${state.onlineCount} 套"
+                    },
+                    style = t.fontSM, color = p.textHi,
+                )
+                Text(
+                    when {
+                        state == null -> "登录后获取在线主题"
+                        state.offline -> state.error?.let { "同步失败：$it（可继续用已缓存主题）" } ?: "联网后点刷新同步最新主题"
+                        else -> "更新于 ${state.updatedAt.ifBlank { "刚刚" }} · 已缓存 ${state.cachedIds.size} 套"
+                    },
+                    style = t.fontXS, color = p.textLow, maxLines = 1,
+                )
+            }
+            if (state?.loading == true) {
+                LinearProgressIndicator(modifier = Modifier.size(64.dp, 3.dp))
+            } else {
+                IconButtonSlot(icon = Icons.Outlined.Refresh, contentDescription = "刷新目录", onClick = onRefresh)
+            }
+        }
+    }
+}
+
+/**
+ * 主题条目：多元素预览（壁纸缩略 + 图标形状 + 小组件色块 + 强调色），
+ * 状态按钮：使用中 / 更新 / 应用 / 下载（含下载中态）。
+ */
 @Composable
 private fun ThemeRow(
     spec: ThemeSpec,
     baseConfig: ThemeConfig,
     appliedId: String,
-    store: ThemeStore,
+    installed: Map<String, Int>,
+    cached: Boolean,
+    downloading: Boolean,
     onApply: (ThemeSpec) -> Unit,
+    onInstall: () -> Unit,
 ) {
     val t = DesignTokens
     val config = ThemeStore.configFromSpec(spec, baseConfig)
@@ -173,37 +290,158 @@ private fun ThemeRow(
     val view = resolveTheme(config)
     val preview = ThemeRuntime.palette(config, if (dark) DesignTokens.dark else DesignTokens.light, dark)
     val applied = spec.id == appliedId
+    val hasUpdate = ThemeManifest.hasUpdate(installed[spec.id] ?: 0, spec.version) &&
+        installed.containsKey(spec.id)
 
     GlassCard(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-            // 预览块用主题自己的配色与图标形状，不受当前主题影响
+            // 预览块：用主题自身配色 + 程序化壁纸 + 图标形状，不受当前主题影响
             Box(
-                modifier = Modifier.size(44.dp)
-                    .background(preview.cardBg, HyperStyle.shape(t.radiusChip)),
+                modifier = Modifier.size(56.dp)
+                    .clip(HyperStyle.shape(t.radiusChip))
+                    .background(preview.bgBase)
+                    .then(wallpaperThumb(spec.wallpaper, preview)),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(22.dp).background(preview.accent, view.icon.shape))
+                Box(
+                    Modifier.size(26.dp)
+                        .background(preview.accent, view.icon.shape),
+                )
+                // 小组件色块（右下角），体现「小组件同步换色」
+                if (spec.widget.bg.isNotBlank()) {
+                    val wc = cn.stickykee.nativeapp.common.theme.ColorHex.parse(spec.widget.bg)
+                    if (wc != null) {
+                        Box(
+                            Modifier.size(14.dp).align(Alignment.BottomEnd)
+                                .padding(2.dp)
+                                .clip(CircleShape)
+                                .background(Color(wc)),
+                        )
+                    }
+                }
             }
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(spec.name.ifBlank { spec.id }, style = view.type.fontLG, color = preview.textHi, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        spec.name.ifBlank { spec.id },
+                        style = view.type.fontMD, color = preview.textHi, maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (spec.hot) {
+                        Icon(
+                            Icons.Outlined.Star, null,
+                            modifier = Modifier.size(12.dp).padding(start = 3.dp),
+                            tint = preview.warn,
+                        )
+                    }
+                }
                 Text(
-                    "${spec.author.ifBlank { "自定义" }} · v${spec.version} · ${spec.category}",
-                    style = view.type.fontXS,
-                    color = preview.textMid,
+                    "${spec.author.ifBlank { "内置" }} · v${spec.version} · ${spec.category}",
+                    style = view.type.fontXS, color = preview.textMid, maxLines = 1,
                 )
+                if (spec.summary.isNotBlank()) {
+                    Text(spec.summary, style = view.type.fontXS, color = preview.textLow, maxLines = 1)
+                }
+                if (spec.downloads > 0 || spec.rating > 0) {
+                    Text(
+                        "↓ ${formatDownloads(spec.downloads)} · ★ ${spec.rating}",
+                        style = view.type.fontXS, color = preview.textLow, maxLines = 1,
+                    )
+                }
             }
 
             when {
-                applied -> Text("使用中", style = t.fontXS, color = preview.accentInk)
-                store.updateAvailable(spec) -> SecondaryButton("更新", { onApply(spec) }, fullWidth = false)
+                applied -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = preview.accentInk)
+                    Text("使用中", style = t.fontXS, color = preview.accentInk)
+                }
+                downloading -> SecondaryButton("下载中", {}, fullWidth = false, enabled = false, loading = true)
+                hasUpdate -> PrimaryButton("更新", { onInstall() }, fullWidth = false)
+                // 在线主题（有下载地址）需先下载安装，内置/本地主题可直接应用
+                spec.downloadUrl.isNotBlank() && !cached -> SecondaryButton("下载", onInstall, fullWidth = false)
                 else -> PrimaryButton("应用", { onApply(spec) }, fullWidth = false)
             }
         }
     }
 }
 
-/** 自定义主题：配色方案 + 字体 / 图标 / 动效三个可调维度，保存后可随时一键应用 */
+private fun formatDownloads(n: Long): String = when {
+    n >= 10_000 -> "${n / 10_000}万"
+    n >= 1_000 -> "${n / 1_000}k"
+    else -> n.toString()
+}
+
+/** 预览壁纸缩略：preset 用同样的程序化渐变近似，image 用纯色兜底（不触发网络） */
+private fun wallpaperThumb(
+    wp: WallpaperSpec,
+    preview: cn.stickykee.nativeapp.ui.theme.Palette,
+): Modifier {
+    val colors: List<Color> = when {
+        wp.mode != WallpaperSpec.MODE_PRESET -> return Modifier
+        wp.preset == "aurora" -> listOf(Color(0xFF10243A), preview.accent.copy(alpha = 0.5f))
+        wp.preset == "dusk" -> listOf(Color(0xFF2A1836), Color(0xFFF0B27A))
+        wp.preset == "grid" -> listOf(preview.bgBase, preview.accent.copy(alpha = 0.3f))
+        wp.preset == "paper" -> listOf(preview.accentPale, preview.bgGlass2)
+        wp.preset == "waves" -> listOf(preview.bgBase, preview.accent.copy(alpha = 0.35f))
+        else -> return Modifier
+    }
+    return Modifier.background(Brush.linearGradient(colors))
+}
+
+/** 主题管理：已安装/已下载列表，支持重新应用、检查更新、删除 */
+@Composable
+private fun ManageSection(
+    theme: ThemeState,
+    repo: cn.stickykee.nativeapp.ui.theme.OnlineThemeRepository?,
+    store: ThemeStore,
+    state: cn.stickykee.nativeapp.ui.theme.OnlineThemeRepository.State?,
+    onApply: (ThemeSpec) -> Unit,
+    snackbar: SnackbarHostState,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val scope = rememberCoroutineScope()
+    val revision = state?.revision ?: 0L
+    val installed = remember(revision, store.custom) { store.custom }
+    if (installed.isEmpty()) return
+
+    SectionHeader("我的主题（${installed.size}）")
+    GlassCard(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
+        installed.forEachIndexed { i, spec ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(spec.name.ifBlank { spec.id }, style = t.fontSM, color = p.textHi, maxLines = 1)
+                    Text(
+                        "v${spec.version} · ${spec.category} · ${if (spec.id == store.state.appliedId) "使用中" else "未应用"}",
+                        style = t.fontXS, color = p.textLow, maxLines = 1,
+                    )
+                }
+                SecondaryButton("应用", { onApply(spec) }, fullWidth = false)
+                IconButtonSlot(
+                    icon = Icons.Outlined.Delete,
+                    contentDescription = "删除 ${spec.name}",
+                    onClick = {
+                        scope.launch {
+                            repo?.uninstall(spec.id)
+                                ?: run { store.remove(spec.id) }
+                            snackbar.showSnackbar("已删除「${spec.name.ifBlank { spec.id }}」")
+                        }
+                    },
+                )
+            }
+            if (i < installed.size - 1) {
+                Box(
+                    Modifier.fillMaxWidth().height(1.dp)
+                        .padding(start = t.leadingSlotSize + t.space1)
+                        .background(p.divider),
+                )
+            }
+        }
+    }
+}
+
+/** 自定义主题：配色方案 + 字体 / 图标 / 动效 + 壁纸 / 小组件，保存后可随时一键应用 */
 @Composable
 private fun CustomThemeSection(
     theme: ThemeState,
@@ -220,6 +458,7 @@ private fun CustomThemeSection(
     var fontScale by remember { mutableStateOf(((theme.config.fontScale - 0.8) / 0.8).toFloat()) }
     var iconShape by remember { mutableStateOf(theme.config.iconShape) }
     var motionScale by remember { mutableStateOf((theme.config.motionScale / 1.5).toFloat()) }
+    var wallpaper by remember { mutableStateOf(theme.config.wallpaperPreset.ifBlank { "none" }) }
 
     SectionHeader("自定义主题")
     GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -231,8 +470,10 @@ private fun CustomThemeSection(
             ACCENTS.forEach { option ->
                 Box(
                     modifier = Modifier.size(24.dp)
+                        .clip(CircleShape)
                         .background(if (option.key == accent) p.accent else p.hairline, CircleShape)
                         .padding(4.dp)
+                        .clip(CircleShape)
                         .background(if (option.key == accent) p.onAccent else option.light, CircleShape),
                 )
             }
@@ -245,25 +486,30 @@ private fun CustomThemeSection(
             modifier = Modifier.padding(top = t.space2),
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space2)) {
+        Text("图标形状", style = t.fontSM, color = p.textMid, modifier = Modifier.padding(top = t.space2))
+        Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space1)) {
             listOf("圆角方形", "圆形", "方形").forEachIndexed { index, label ->
                 val key = listOf("squircle", "circle", "square")[index]
                 Chip(text = label, selected = iconShape == key, onClick = { iconShape = key })
             }
         }
 
+        Text("全局壁纸", style = t.fontSM, color = p.textMid, modifier = Modifier.padding(top = t.space2))
+        Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space1)) {
+            listOf("无", "极光", "暮色", "网格", "纸感", "海浪").forEachIndexed { index, label ->
+                val key = listOf("none", "aurora", "dusk", "grid", "paper", "waves")[index]
+                Chip(text = label, selected = wallpaper == key, onClick = { wallpaper = key })
+            }
+        }
+
         HyperSlider(
-            value = fontScale,
-            onValueChange = { fontScale = it },
-            label = "字号",
-            valueText = "${(0.8 + fontScale * 0.8).toString().take(3)}×",
+            value = fontScale, onValueChange = { fontScale = it },
+            label = "字号", valueText = "${(0.8 + fontScale * 0.8).toString().take(3)}×",
             modifier = Modifier.padding(top = t.space1),
         )
         HyperSlider(
-            value = motionScale,
-            onValueChange = { motionScale = it },
-            label = "动效",
-            valueText = if (motionScale == 0f) "关闭" else "${(motionScale * 1.5).toString().take(3)}×",
+            value = motionScale, onValueChange = { motionScale = it },
+            label = "动效", valueText = if (motionScale == 0f) "关闭" else "${(motionScale * 1.5).toString().take(3)}×",
             modifier = Modifier.padding(top = t.space1),
         )
 
@@ -272,15 +518,15 @@ private fun CustomThemeSection(
             onClick = {
                 scope.launch {
                     val spec = ThemeSpec(
-                        id = "custom",
-                        name = "我的主题",
-                        author = "本地",
-                        category = "自定义",
-                        mode = if (dark) "dark" else "light",
-                        accent = accent,
-                        icon = cn.stickykee.nativeapp.common.theme.IconStyleSpec(shape = iconShape),
-                        font = cn.stickykee.nativeapp.common.theme.FontStyleSpec(scale = 0.8 + fontScale * 0.8),
-                        motion = cn.stickykee.nativeapp.common.theme.MotionStyleSpec(scale = motionScale * 1.5),
+                        id = "custom", name = "我的主题", author = "本地", category = "自定义",
+                        mode = if (dark) "dark" else "light", accent = accent,
+                        icon = IconStyleSpec(shape = iconShape),
+                        font = FontStyleSpec(scale = 0.8 + fontScale * 0.8),
+                        motion = MotionStyleSpec(scale = motionScale * 1.5),
+                        wallpaper = if (wallpaper == "none") WallpaperSpec()
+                        else WallpaperSpec(mode = WallpaperSpec.MODE_PRESET, preset = wallpaper, overlay = 12),
+                        widget = if (wallpaper == "none") WidgetStyleSpec()
+                        else WidgetStyleSpec(density = WidgetStyleSpec.DENSITY_RELAXED),
                     )
                     val saved = store.saveCustom(spec)
                     onApply(saved)
@@ -325,8 +571,7 @@ private fun ImportSection(
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Text(
             "支持 .theme.json 主题包，以及内含 theme.json 的压缩包；导入后进入版本管理，可单独应用或删除。",
-            style = t.fontXS,
-            color = p.textMid,
+            style = t.fontXS, color = p.textMid,
         )
         Row(
             modifier = Modifier.padding(top = t.space2),
@@ -341,8 +586,7 @@ private fun ImportSection(
         if (lastImport != null) {
             Text(
                 "最近导入：$lastImport（已安装 ${store.state.installed.entries.joinToString { "${it.key}=v${it.value}" }}）",
-                style = t.fontXS,
-                color = p.textLow,
+                style = t.fontXS, color = p.textLow,
                 modifier = Modifier.padding(top = t.space1),
             )
         }
@@ -353,8 +597,8 @@ private fun readPackageText(context: Context, uri: Uri): String {
     val stream = context.contentResolver.openInputStream(uri)
         ?: throw ThemeParseError.Malformed("无法读取文件")
     val name = uri.toString()
-    if (!ThemePackageParser.isThemePackage(name)) throw ThemeParseError.Malformed("文件类型不支持")
-    if (name.endsWith(".zip")) {
+    if (!ThemeManifest.isPackageFile(name)) throw ThemeParseError.Malformed("文件类型不支持")
+    if (name.endsWith(".zip", ignoreCase = true)) {
         ZipInputStream(stream).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -18,7 +19,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.ThemeConfig
 import cn.stickykee.nativeapp.common.theme.ColorHex
+import cn.stickykee.nativeapp.common.theme.IconPackSpec
 import cn.stickykee.nativeapp.common.theme.PALETTE_KEYS
+import cn.stickykee.nativeapp.common.theme.WallpaperSpec
+import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
 
 /**
  * 主题运行时：把主题配置（主题包解析结果）换算成 Compose 可用的视图。
@@ -34,14 +38,29 @@ object ThemeRuntime {
     var view: ThemeView by mutableStateOf(ThemeView.DEFAULT)
         private set
 
+    private var wallpaperBitmapState: ImageBitmap? by mutableStateOf(null)
+
+    /**
+     * 在线壁纸解码后的位图（要求④「资源预加载」）：由 ThemeResourceCache 在应用主题前
+     * 异步解码并写入；读取即订阅，解码完成当帧背景即时刷新，切换过程不卡顿。
+     * 纯 preset / none 主题为 null，不触发任何 IO。
+     */
+    val wallpaperBitmap: ImageBitmap? get() = wallpaperBitmapState
+
     /** 应用主题：同值不重复赋值，避免无谓重组 */
     fun apply(config: ThemeConfig) {
         val next = resolveTheme(config)
         if (next != view) view = next
     }
 
+    /** 资源缓存层写入解码结果（null = 清除上一主题的位图，避免串图） */
+    fun setWallpaperBitmap(bitmap: ImageBitmap?) {
+        if (wallpaperBitmapState !== bitmap) wallpaperBitmapState = bitmap
+    }
+
     fun reset() {
         view = ThemeView.DEFAULT
+        wallpaperBitmapState = null
     }
 
     /**
@@ -89,17 +108,76 @@ object ThemeRuntime {
     }
 }
 
-/** 主题解析后的不可变视图：组件通过 DesignTokens / Motion / IconSpec 间接读取 */
+/** 主题解析后的不可变视图：组件通过 DesignTokens / Motion / IconSpec / ThemeResources 间接读取 */
 data class ThemeView(
     val type: TypeView,
     val motion: MotionView,
     val icon: IconView,
     val bgfx: BgfxView,
+    /** 全维度资源：全局背景图 / 桌面小组件 / 应用图标包 */
+    val resources: ResourceView = ResourceView.DEFAULT,
 ) {
     companion object {
-        val DEFAULT = ThemeView(TypeView.DEFAULT, MotionView.DEFAULT, IconView.DEFAULT, BgfxView.DEFAULT)
+        val DEFAULT = ThemeView(
+            TypeView.DEFAULT, MotionView.DEFAULT, IconView.DEFAULT, BgfxView.DEFAULT, ResourceView.DEFAULT,
+        )
     }
 }
+
+/**
+ * 资源视图（要求②）：把 ThemeConfig 的资源字段解析成渲染层可直接用的值。
+ * 颜色为 nullable —— 空表示「回退 LocalPalette」，保证主题不配资源时视觉不劣化。
+ * 与字体/动效一样是 snapshot state 的一部分，读取即订阅 → 主题切换即时生效。
+ */
+data class ResourceView(
+    val wallpaper: WallpaperView = WallpaperView.DEFAULT,
+    val widget: WidgetView = WidgetView.DEFAULT,
+    val iconPack: IconPackView = IconPackView.DEFAULT,
+) {
+    companion object {
+        val DEFAULT = ResourceView()
+    }
+}
+
+/** 全局背景：mode=none 时沿用配色渐变；preset 走程序化壁纸；image 用缓存解码后的位图 */
+data class WallpaperView(
+    val mode: String = WallpaperSpec.MODE_NONE,
+    val preset: String = "",
+    val ref: String = "",
+    val color: Color? = null,
+    /** 0..1 的内容遮罩（保证文字可读） */
+    val overlay: Float = 0f,
+    val blur: Int = 0,
+) {
+    val active: Boolean get() = mode != WallpaperSpec.MODE_NONE
+    val isImage: Boolean get() = mode == WallpaperSpec.MODE_IMAGE && ref.isNotBlank()
+
+    companion object { val DEFAULT = WallpaperView() }
+}
+
+/** 桌面小组件：颜色空值回退 palette，圆角倍率/密度/排布为结构微调 */
+data class WidgetView(
+    val bg: Color? = null,
+    val text: Color? = null,
+    val accent: Color? = null,
+    val radiusScale: Double = 1.0,
+    val density: String = WidgetStyleSpec.DENSITY_STANDARD,
+    val layout: String = WidgetStyleSpec.LAYOUT_AUTO,
+) {
+    companion object { val DEFAULT = WidgetView() }
+}
+
+/** 应用图标包：统一染色 / 字形风格 / 资源覆盖映射 */
+data class IconPackView(
+    val id: String = "",
+    val glyphStyle: String = IconPackSpec.GLYPH_OUTLINED,
+    val tint: Color? = null,
+    val overrides: Map<String, String> = emptyMap(),
+) {
+    companion object { val DEFAULT = IconPackView() }
+}
+
+private fun hexColor(raw: String): Color? = ColorHex.parse(raw)?.let { Color(it) }
 
 /** 字体风格视图：字号按 scale 等比缩放（字重口径不变），字族按 key 映射到可用字族 */
 data class TypeView(
@@ -262,5 +340,30 @@ fun resolveTheme(config: ThemeConfig): ThemeView {
     )
 
     val bgfx = BgfxView(config.bgfxEffect, config.bgfxStrength, config.bgfxStrength / 100f)
-    return ThemeView(type, motion, icon, bgfx)
+
+    val resources = ResourceView(
+        wallpaper = WallpaperView(
+            mode = config.wallpaperMode,
+            preset = config.wallpaperPreset,
+            ref = config.wallpaperRef,
+            color = hexColor(config.wallpaperColor),
+            overlay = config.wallpaperOverlay / 100f,
+            blur = config.wallpaperBlur,
+        ),
+        widget = WidgetView(
+            bg = hexColor(config.widgetBg),
+            text = hexColor(config.widgetText),
+            accent = hexColor(config.widgetAccent),
+            radiusScale = config.widgetRadiusScale,
+            density = config.widgetDensity,
+            layout = config.widgetLayout,
+        ),
+        iconPack = IconPackView(
+            id = config.iconPackId,
+            glyphStyle = config.iconGlyphStyle,
+            tint = hexColor(config.iconTint),
+            overrides = config.iconOverrides,
+        ),
+    )
+    return ThemeView(type, motion, icon, bgfx, resources)
 }

@@ -148,22 +148,45 @@ class ThemeStore(
 
         private val MODES = listOf("light", "dark", "system")
 
-        /** 主题包 → 生效配置：未知维度值保留当前配置（缺失时取默认），保证主题切换不丢设置 */
-        fun configFromSpec(spec: ThemeSpec, current: ThemeConfig): ThemeConfig = current.copy(
-            mode = if (spec.mode in MODES) spec.mode else current.mode,
-            accent = spec.accent.ifBlank { current.accent },
-            themeId = spec.id,
-            iconShape = spec.icon.shape,
-            iconRadius = spec.icon.radius,
-            iconScale = spec.icon.scale,
-            iconLabel = spec.icon.label,
-            fontFamily = spec.font.family,
-            fontScale = spec.font.scale,
-            motionScale = spec.motion.scale,
-            motionEasing = spec.motion.easing,
-            bgfxEffect = spec.bgfx.effect,
-            bgfxStrength = spec.bgfx.strength,
-            colors = spec.colors,
-        )
+        /** 主题包 → 生效配置：全维度映射。未知维度值保留当前配置（缺失时取默认），保证主题切换不丢设置 */
+        fun configFromSpec(spec: ThemeSpec, current: ThemeConfig): ThemeConfig {
+            val s = spec.normalized()
+            return current.copy(
+                mode = if (s.mode in MODES) s.mode else current.mode,
+                accent = s.accent.ifBlank { current.accent },
+                themeId = s.id,
+                specVersion = s.specVersion,
+                iconShape = s.icon.shape,
+                iconRadius = s.icon.radius,
+                iconScale = s.icon.scale,
+                iconLabel = s.icon.label,
+                fontFamily = s.font.family,
+                fontScale = s.font.scale,
+                motionScale = s.motion.scale,
+                motionEasing = s.motion.easing,
+                bgfxEffect = s.bgfx.effect,
+                bgfxStrength = s.bgfx.strength,
+                colors = s.colors,
+                // 全局背景图
+                wallpaperMode = s.wallpaper.mode,
+                wallpaperRef = s.wallpaper.ref,
+                wallpaperPreset = s.wallpaper.preset,
+                wallpaperColor = s.wallpaper.color,
+                wallpaperOverlay = s.wallpaper.overlay,
+                wallpaperBlur = s.wallpaper.blur,
+                // 桌面小组件
+                widgetBg = s.widget.bg,
+                widgetText = s.widget.text,
+                widgetAccent = s.widget.accent,
+                widgetRadiusScale = s.widget.radiusScale,
+                widgetDensity = s.widget.density,
+                widgetLayout = s.widget.layout,
+                // 应用图标包
+                iconPackId = s.iconPack.id,
+                iconGlyphStyle = s.iconPack.glyphStyle,
+                iconTint = s.iconPack.tint,
+                iconOverrides = s.iconPack.overrides,
+            )
+        }
     }
 }

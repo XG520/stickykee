@@ -209,4 +209,119 @@ class ThemeSystemTest {
         assertEquals("4x7", config.gridPreset) // 排版属结构口径，主题不改
         assertEquals("x", config.themeId)
     }
+
+    // ---- 全局主题系统：资源契约 / 规范版本 / 在线目录 / 推荐排序 / 完整性校验 ----
+
+    @Test
+    fun resourceSpecsNormalizeAndStayBackwardCompatible() {
+        // 旧主题包（没有任何新字段）解析后资源全为默认，兼容
+        val legacy = ThemePackageParser.parse("""{"id":"old","name":"旧主题","colors":{"cardBg":"#101113"}}""")
+        assertEquals("none", legacy.wallpaper.mode)
+        assertEquals("", legacy.widget.bg)
+        assertEquals("outlined", legacy.iconPack.glyphStyle)
+        assertEquals(ThemeManifest.SPEC_VERSION, legacy.specVersion)
+        assertTrue(legacy.isCompatible())
+
+        val rich = ThemeSpec(
+            id = "rich",
+            wallpaper = WallpaperSpec(mode = "preset", preset = "aurora", overlay = 200, blur = 99),
+            widget = WidgetStyleSpec(bg = "#123456", radiusScale = 9.0, density = "wild"),
+            iconPack = IconPackSpec(
+                glyphStyle = "blob", tint = "#5EC4B0",
+                overrides = mapOf("light" to "home.webp", "bad" to "../../etc/passwd"),
+            ),
+            rating = 9.0, downloads = -5,
+        ).normalized()
+        assertEquals(80, rich.wallpaper.overlay)
+        assertEquals(40, rich.wallpaper.blur)
+        assertEquals("#123456", rich.widget.bg)
+        assertEquals(2.0, rich.widget.radiusScale)
+        assertEquals(WidgetStyleSpec.DENSITY_STANDARD, rich.widget.density)
+        assertEquals(IconPackSpec.GLYPH_OUTLINED, rich.iconPack.glyphStyle)
+        assertEquals(mapOf("light" to "home.webp"), rich.iconPack.overrides) // 路径穿越被丢弃
+        assertEquals(5.0, rich.rating)
+        assertEquals(0L, rich.downloads)
+    }
+
+    @Test
+    fun configFromSpecMapsAllResourceDimensions() {
+        val spec = ThemeSpec(
+            id = "full",
+            wallpaper = WallpaperSpec(mode = "preset", preset = "grid", overlay = 15),
+            widget = WidgetStyleSpec(bg = "#101821", text = "#DCE8FA", density = "compact", layout = "row"),
+            iconPack = IconPackSpec(id = "pack", glyphStyle = "filled", tint = "#5B8DEF"),
+        )
+        val config = ThemeStore.configFromSpec(spec, ThemeConfig())
+        assertEquals("preset", config.wallpaperMode)
+        assertEquals("grid", config.wallpaperPreset)
+        assertEquals(15, config.wallpaperOverlay)
+        assertEquals("#101821", config.widgetBg)
+        assertEquals("compact", config.widgetDensity)
+        assertEquals("row", config.widgetLayout)
+        assertEquals("filled", config.iconGlyphStyle)
+        assertEquals("#5B8DEF", config.iconTint)
+    }
+
+    @Test
+    fun manifestResourceNamingRules() {
+        assertTrue(ThemeManifest.isValidResourceName("home.webp"))
+        assertTrue(ThemeManifest.isValidResourceName("light_icon-2.png"))
+        assertFalse(ThemeManifest.isValidResourceName("../passwd.png"))
+        assertFalse(ThemeManifest.isValidResourceName("Home.PNG")) // 大小写/扩展名
+        assertFalse(ThemeManifest.isValidResourceName("x.exe"))
+        assertTrue(ThemeManifest.isValidResourcePath("wallpaper/home.webp"))
+        assertTrue(ThemeManifest.isValidResourcePath("preview/cover.webp"))
+        assertFalse(ThemeManifest.isValidResourcePath("wallpaper/../../etc/passwd"))
+        assertFalse(ThemeManifest.isValidResourcePath("/absolute/home.webp"))
+        assertTrue(ThemeManifest.isPackageFile("my.theme.zip"))
+        assertFalse(ThemeManifest.isPackageFile("photo.png"))
+        assertTrue(ThemeManifest.hasUpdate(1, 2))
+        assertFalse(ThemeManifest.hasUpdate(2, 2))
+    }
+
+    @Test
+    fun onlineCatalogMergePriorityAndRankSorts() {
+        val builtIn = listOf(ThemeSpec(id = "a", name = "内置", version = 1))
+        val online = listOf(
+            ThemeSpec(id = "a", name = "在线同名", version = 2, downloads = 10, updatedAt = "2026-12-01"),
+            ThemeSpec(id = "b", name = "最热", hot = true, downloads = 999, rating = 4.9, updatedAt = "2026-12-10"),
+            ThemeSpec(id = "c", name = "冷门", downloads = 1, rating = 3.0, updatedAt = "2026-01-01"),
+        )
+        val custom = listOf(ThemeSpec(id = "b", name = "我的覆盖", version = 9))
+        val merged = OnlineThemeCatalog.merge(builtIn, online, custom)
+        assertEquals(3, merged.size)
+        assertEquals("在线同名", merged.first { it.id == "a" }.name) // 在线覆盖内置
+        assertEquals("我的覆盖", merged.first { it.id == "b" }.name) // 自定义优先级最高
+        assertEquals(setOf("a", "b", "c"), OnlineThemeCatalog.rank(merged).map { it.id }.toSet())
+        assertEquals("b", OnlineThemeCatalog.rank(merged, ThemeManifest.Rank.KEY_DOWNLOADS).first().id)
+        assertEquals("b", OnlineThemeCatalog.rank(merged, ThemeManifest.Rank.KEY_LATEST).first().id)
+        assertEquals("c", OnlineThemeCatalog.filter(merged, "冷门", null).single().id)
+        assertTrue(OnlineThemeCatalog.filter(merged, "", "深色").isEmpty())
+        // 有更新的主题：只统计已安装过的 id，且在线版本更高（a 装 v1→在线 v2；b 装 v9→无更新）
+        assertEquals(
+            listOf("a"),
+            OnlineThemeCatalog.updates(online, mapOf("a" to 1, "b" to 9)).map { it.id },
+        )
+    }
+
+    @Test
+    fun checksumDetectsCorruptionAndBlankMeansSkip() {
+        val text = """{"id":"x","name":"主题"}"""
+        val sum = ThemeChecksum.of(text)
+        assertEquals(16, sum.length)
+        assertEquals(sum, ThemeChecksum.of(text)) // 稳定
+        assertTrue(ThemeChecksum.matches(text, sum))
+        assertFalse(ThemeChecksum.matches(text + " ", sum))
+        assertTrue(ThemeChecksum.matches(text, "")) // 空 checksum 不校验，兼容旧包
+    }
+
+    @Test
+    fun builtInCatalogCoversAllResourceDimensions() {
+        val all = ThemeCatalog.BUILT_IN
+        assertTrue(all.any { it.wallpaper.mode == "preset" }, "内置目录应含全局背景图主题")
+        assertTrue(all.any { it.widget.bg.isNotBlank() }, "内置目录应含小组件主题")
+        assertTrue(all.any { it.iconPack.id.isNotBlank() }, "内置目录应含图标包主题")
+        assertTrue(all.any { it.downloads > 0 && it.rating > 0 }, "内置目录应含推荐排序元数据")
+        all.forEach { assertTrue(it.id.isNotBlank()); assertTrue(it.version >= 1) }
+    }
 }

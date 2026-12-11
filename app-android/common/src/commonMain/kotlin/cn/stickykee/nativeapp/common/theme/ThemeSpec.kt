@@ -3,9 +3,13 @@ package cn.stickykee.nativeapp.common.theme
 import kotlinx.serialization.Serializable
 
 /**
- * 主题包（ThemeSpec）：一次主题切换的完整描述 —— 配色 + 图标样式 + 字体 + 动效 + 背景特效。
- * 与 Web 端 `user_prefs.saved_themes` 记录兼容（id/name/colors/bgFx/bgFxStrength），
- * 新增维度在旧记录缺失时取默认值，保证历史主题仍可读、可继续应用。
+ * 主题包（ThemeSpec）：一次主题切换的完整描述 —— 配色 + 图标样式 + 字体 + 动效 + 背景特效
+ * + 全局背景图 + 桌面小组件 + 图标包 + 商店元数据。
+ *
+ * 兼容口径（版本管理要求，见《主题系统开发规范》§5）：
+ *  - 与 Web 端 `user_prefs.saved_themes` 历史记录兼容（id/name/colors/bgFx/bgFxStrength）；
+ *  - 所有新增字段均带默认值；旧记录缺失新维度时取默认值，仍可读、可继续应用；
+ *  - [specVersion] 标识主题包遵循的规范版本，客户端按 [minSpecVersion] 判定兼容性。
  */
 @Serializable
 data class ThemeSpec(
@@ -14,6 +18,10 @@ data class ThemeSpec(
     val author: String = "",
     /** 主题包版本：单调递增，用于「版本更新与重新应用」判断 */
     val version: Int = 1,
+    /** 遵循的主题规范版本（见 ThemeManifest.SPEC_VERSION） */
+    val specVersion: Int = ThemeManifest.SPEC_VERSION,
+    /** 运行该主题所需的最低客户端规范版本 */
+    val minSpecVersion: Int = 1,
     val category: String = ThemeCatalog.CATEGORY_DEFAULT,
     /** 热门推荐标记：主题商店首页优先展示 */
     val hot: Boolean = false,
@@ -27,21 +35,166 @@ data class ThemeSpec(
     val font: FontStyleSpec = FontStyleSpec(),
     val motion: MotionStyleSpec = MotionStyleSpec(),
     val bgfx: BgfxSpec = BgfxSpec(),
+    // ---- 全维度资源（要求②：全局背景图 / 应用图标 / 桌面小组件）----
+    val wallpaper: WallpaperSpec = WallpaperSpec(),
+    val widget: WidgetStyleSpec = WidgetStyleSpec(),
+    val iconPack: IconPackSpec = IconPackSpec(),
+    // ---- 商店元数据（要求③：在线目录 / 推荐排序 / 下载校验）----
+    val summary: String = "",
+    val tags: List<String> = emptyList(),
+    val downloads: Long = 0L,
+    val rating: Double = 0.0,
+    /** ISO 日期 yyyy-MM-dd，用于「最新上架」排序 */
+    val updatedAt: String = "",
+    /** 封面资源：包内相对路径（preview/cover.webp）或在线 URL */
+    val cover: String = "",
+    val previews: List<String> = emptyList(),
+    /** 主题包体积（字节），商店展示与下载空间预检 */
+    val sizeBytes: Long = 0L,
+    /** sha256 完整性校验（下载后比对），空串表示不校验 */
+    val checksum: String = "",
+    /** 在线下载地址（相对服务端 /api/v1/themes/... 或绝对 URL）；空 = 仅内置/本地 */
+    val downloadUrl: String = "",
 ) {
+
+    /** 兼容性：客户端规范版本须 >= 主题包要求的最低版本 */
+    fun isCompatible(clientSpecVersion: Int = ThemeManifest.SPEC_VERSION): Boolean =
+        clientSpecVersion >= minSpecVersion
 
     /** 归一化：未知 key 回退默认，数值夹到规范区间（主题包/自定义主题入库前都要走这一步） */
     fun normalized(): ThemeSpec = copy(
+        id = id.trim(),
         version = version.coerceAtLeast(1),
+        minSpecVersion = minSpecVersion.coerceAtLeast(1),
         colors = colors.filter { it.key in PALETTE_KEYS && ColorHex.parse(it.value) != null },
         icon = icon.normalized(),
         font = font.normalized(),
         motion = motion.normalized(),
         bgfx = bgfx.normalized(),
+        wallpaper = wallpaper.normalized(),
+        widget = widget.normalized(),
+        iconPack = iconPack.normalized(),
+        downloads = downloads.coerceAtLeast(0L),
+        rating = rating.coerceIn(0.0, 5.0),
+        sizeBytes = sizeBytes.coerceAtLeast(0L),
+        tags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8),
+        previews = previews.filter { it.isNotBlank() }.take(6),
     )
 
     /** 解析后的覆盖色（ARGB Long），只保留合法 hex；非法条目丢弃，不影响其余颜色 */
     fun paletteOverrides(): Map<String, Long> =
         colors.mapNotNull { (key, value) -> ColorHex.parse(value)?.let { key to it } }.toMap()
+}
+
+/**
+ * 全局背景图/背景色（要求②）：
+ *  - [mode] = none 时保持主题配色渐变背景（默认，完全向后兼容）；
+ *  - [mode] = preset 时用内置程序化壁纸（不占包体，见 [PRESETS]）；
+ *  - [mode] = image 时用 [ref]：包内 `wallpaper/home.webp`，下载后为本地缓存绝对路径；
+ *  - [overlay] 为内容可读性遮罩（0..80），[blur] 为虚化强度（0..40）。
+ */
+@Serializable
+data class WallpaperSpec(
+    val mode: String = MODE_NONE,
+    /** 包内相对路径 / 在线 URL / 本地缓存绝对路径 */
+    val ref: String = "",
+    /** preset 模式的图案 key */
+    val preset: String = "",
+    /** 纯色/渐变兜底色（合法 hex），空 = 用调色板 washTop */
+    val color: String = "",
+    /** 内容遮罩透明度 0..80（%） */
+    val overlay: Int = 0,
+    /** 虚化 0..40（px 口径，由渲染层换算） */
+    val blur: Int = 0,
+) {
+    fun normalized(): WallpaperSpec = WallpaperSpec(
+        mode = if (mode in MODES) mode else MODE_NONE,
+        ref = ref.trim(),
+        preset = if (preset in PRESETS) preset else "",
+        color = if (ColorHex.parse(color) != null) color.trim() else "",
+        overlay = overlay.coerceIn(0, 80),
+        blur = blur.coerceIn(0, 40),
+    )
+
+    companion object {
+        const val MODE_NONE = "none"
+        const val MODE_PRESET = "preset"
+        const val MODE_IMAGE = "image"
+        val MODES = listOf(MODE_NONE, MODE_PRESET, MODE_IMAGE)
+        /** 内置程序化壁纸：不占包体、无网络也能即时切换（预加载即常量，见《规范》§3.3） */
+        val PRESETS = listOf("aurora", "dusk", "grid", "paper", "waves")
+    }
+}
+
+/**
+ * 桌面小组件主题（要求②）：视觉（背景/文字/强调/圆角）+ 布局（密度/排布）。
+ * 颜色字段为空时回退 `LocalPalette`，保证不配也能用；所有字段走 [normalized] 夹取。
+ */
+@Serializable
+data class WidgetStyleSpec(
+    /** 组件背景：合法 hex 或空（回退 palette） */
+    val bg: String = "",
+    /** 主文字色 */
+    val text: String = "",
+    /** 强调色（时间/数值高亮） */
+    val accent: String = "",
+    /** 圆角倍率 0.5..2.0（乘 DesignTokens.radiusCard） */
+    val radiusScale: Double = 1.0,
+    /** 布局密度：compact | standard | relaxed */
+    val density: String = DENSITY_STANDARD,
+    /** 排布：stack（上下）| row（左右）| auto */
+    val layout: String = LAYOUT_AUTO,
+) {
+    fun normalized(): WidgetStyleSpec = WidgetStyleSpec(
+        bg = if (ColorHex.parse(bg) != null) bg.trim() else "",
+        text = if (ColorHex.parse(text) != null) text.trim() else "",
+        accent = if (ColorHex.parse(accent) != null) accent.trim() else "",
+        radiusScale = radiusScale.coerceIn(0.5, 2.0),
+        density = if (density in DENSITIES) density else DENSITY_STANDARD,
+        layout = if (layout in LAYOUTS) layout else LAYOUT_AUTO,
+    )
+
+    companion object {
+        const val DENSITY_COMPACT = "compact"
+        const val DENSITY_STANDARD = "standard"
+        const val DENSITY_RELAXED = "relaxed"
+        val DENSITIES = listOf(DENSITY_COMPACT, DENSITY_STANDARD, DENSITY_RELAXED)
+        const val LAYOUT_STACK = "stack"
+        const val LAYOUT_ROW = "row"
+        const val LAYOUT_AUTO = "auto"
+        val LAYOUTS = listOf(LAYOUT_STACK, LAYOUT_ROW, LAYOUT_AUTO)
+    }
+}
+
+/**
+ * 应用图标包（要求②）：桌面/功能入口图标的视觉资源契约。
+ * [glyphStyle] 切换字形风格（filled/outlined/rounded，由渲染层映射到 ImageVector 集），
+ * [tint] 为统一染色（合法 hex，空 = 沿用语义域色），[overrides] 为 appId → 资源名映射
+ * （资源须位于包内 `icons/` 且遵守 [ThemeManifest.RESOURCE_NAME_PATTERN]）。
+ */
+@Serializable
+data class IconPackSpec(
+    val id: String = "",
+    val glyphStyle: String = GLYPH_OUTLINED,
+    val tint: String = "",
+    /** key = appId / entity domain，value = 包内 icons/ 下的资源名 */
+    val overrides: Map<String, String> = emptyMap(),
+) {
+    fun normalized(): IconPackSpec = IconPackSpec(
+        id = id.trim(),
+        glyphStyle = if (glyphStyle in GLYPH_STYLES) glyphStyle else GLYPH_OUTLINED,
+        tint = if (ColorHex.parse(tint) != null) tint.trim() else "",
+        overrides = overrides.filter { (k, v) ->
+            k.isNotBlank() && ThemeManifest.isValidResourceName(v)
+        },
+    )
+
+    companion object {
+        const val GLYPH_FILLED = "filled"
+        const val GLYPH_OUTLINED = "outlined"
+        const val GLYPH_ROUNDED = "rounded"
+        val GLYPH_STYLES = listOf(GLYPH_FILLED, GLYPH_OUTLINED, GLYPH_ROUNDED)
+    }
 }
 
 /** Palette 字段名清单（与 app 模块 ui.theme.Palette 字段一一对应），主题覆盖只接受这些 key */

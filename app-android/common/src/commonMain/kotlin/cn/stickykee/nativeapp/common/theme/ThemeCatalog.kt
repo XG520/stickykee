@@ -76,6 +76,80 @@ object ThemeCatalog {
             category = "动效", mode = "system", accent = "violet",
             motion = MotionStyleSpec(scale = 1.4, easing = "decelerate"),
         ),
+        // ---- 内置「全维度」主题：离线即可体验背景图 / 小组件 / 图标包（要求②）----
+        ThemeSpec(
+            id = "builtin-aurora", name = "极光之夜", author = "系统内置", version = 1,
+            category = "臻选", hot = true, mode = "dark", accent = "violet",
+            summary = "深空极光渐变，桌面小组件与图标同步换色",
+            tags = listOf("极光", "深色", "渐变"),
+            downloads = 128460, rating = 4.8, updatedAt = "2026-12-11",
+            colors = mapOf(
+                "bgBase" to "#0E1424", "bgGlass1" to "#161F35", "bgGlass2" to "#161F35",
+                "cardBg" to "#18223A", "flatBackground" to "#0E1424", "textHi" to "#EEF2FF",
+            ),
+            wallpaper = WallpaperSpec(mode = WallpaperSpec.MODE_PRESET, preset = "aurora", overlay = 18),
+            widget = WidgetStyleSpec(
+                bg = "#1C2942", text = "#EEF2FF", accent = "#A78BFA",
+                radiusScale = 1.2, density = WidgetStyleSpec.DENSITY_RELAXED,
+            ),
+            iconPack = IconPackSpec(id = "aurora-pack", glyphStyle = IconPackSpec.GLYPH_ROUNDED),
+        ),
+        ThemeSpec(
+            id = "builtin-paper", name = "纸感晨光", author = "系统内置", version = 1,
+            category = "臻选", hot = true, mode = "light", accent = "gold",
+            summary = "低对比纸纹 + 书卷衬线，长时间阅读更舒适",
+            tags = listOf("纸感", "护眼", "衬线"),
+            downloads = 96520, rating = 4.7, updatedAt = "2026-12-08",
+            colors = mapOf("bgBase" to "#F6F1E7", "cardBg" to "#FFFDF7", "textHi" to "#2A2419"),
+            font = FontStyleSpec(family = "serif", scale = 1.05),
+            wallpaper = WallpaperSpec(mode = WallpaperSpec.MODE_PRESET, preset = "paper", overlay = 8),
+            widget = WidgetStyleSpec(
+                bg = "#FFF8E8", text = "#3A2F1C", accent = "#A84C08",
+                radiusScale = 0.8, density = WidgetStyleSpec.DENSITY_RELAXED,
+                layout = WidgetStyleSpec.LAYOUT_STACK,
+            ),
+        ),
+        ThemeSpec(
+            id = "builtin-grid", name = "几何网格", author = "系统内置", version = 1,
+            category = "臻选", hot = true, mode = "dark", accent = "blue",
+            summary = "精密网格底纹 + 直角图标 + 紧凑小组件",
+            tags = listOf("科技", "几何", "紧凑"),
+            downloads = 74310, rating = 4.6, updatedAt = "2026-12-10",
+            colors = mapOf("bgBase" to "#0B0F14", "cardBg" to "#121821", "hairlineHi" to "#2A3646"),
+            icon = IconStyleSpec(shape = IconStyleSpec.SHAPE_SQUARE, radius = 6, scale = 0.95),
+            wallpaper = WallpaperSpec(mode = WallpaperSpec.MODE_PRESET, preset = "grid", overlay = 12),
+            widget = WidgetStyleSpec(
+                bg = "#101821", text = "#DCE8FA", accent = "#5B8DEF",
+                radiusScale = 0.6, density = WidgetStyleSpec.DENSITY_COMPACT,
+                layout = WidgetStyleSpec.LAYOUT_ROW,
+            ),
+            iconPack = IconPackSpec(
+                id = "grid-pack", glyphStyle = IconPackSpec.GLYPH_FILLED,
+                overrides = mapOf("light" to "#5B8DEF", "switch" to "#9C82E8"),
+            ),
+        ),
+        ThemeSpec(
+            id = "builtin-dusk", name = "暮色暖调", author = "系统内置", version = 1,
+            category = "臻选", mode = "light", accent = "orange",
+            summary = "日落渐变铺满全局，文字自动叠加可读遮罩",
+            tags = listOf("暖色", "渐变", "日落"),
+            downloads = 41280, rating = 4.5, updatedAt = "2026-12-05",
+            wallpaper = WallpaperSpec(mode = WallpaperSpec.MODE_PRESET, preset = "dusk", overlay = 22),
+            widget = WidgetStyleSpec(
+                bg = "#F6DCC4", text = "#3A2114", accent = "#B05A1B",
+                radiusScale = 1.4, layout = WidgetStyleSpec.LAYOUT_STACK,
+            ),
+        ),
+        ThemeSpec(
+            id = "builtin-waves", name = "海浪节拍", author = "系统内置", version = 1,
+            category = "臻选", mode = "dark", accent = "jade",
+            summary = "波纹背景 + 青碧统一染色，图标全套换色",
+            tags = listOf("海洋", "波浪", "统一染色"),
+            downloads = 33740, rating = 4.4, updatedAt = "2026-11-28",
+            wallpaper = WallpaperSpec(mode = WallpaperSpec.MODE_PRESET, preset = "waves", overlay = 10),
+            widget = WidgetStyleSpec(bg = "#122A2C", text = "#E4F6F2", accent = "#5EC4B0"),
+            iconPack = IconPackSpec(id = "waves-pack", tint = "#5EC4B0"),
+        ),
     )
 
     /** 分类清单：内置 + 自定义主题合并后去重排序 */

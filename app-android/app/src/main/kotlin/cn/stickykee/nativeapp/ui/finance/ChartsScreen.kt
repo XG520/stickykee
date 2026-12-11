@@ -214,7 +214,7 @@ fun ChartsScreen(
             GlassTopBar(
                 title = "图表",
                 topAligned = !showBack,
-                statusBarPadding = false, // 处于 Scaffold topBar 槽内，inset 由 Scaffold 提供
+                statusBarPadding = showBack, // 嵌在账本外壳时外层已让位；作为独立二级页时顶栏自己让位
                 navigationContent = {
                     if (showBack) {
                         IconButtonSlot(

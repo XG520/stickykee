@@ -89,4 +89,63 @@ class ThemeRuntimeTest {
         ThemeRuntime.apply(config.copy(fontScale = 1.2))
         assertNotEquals(first, ThemeRuntime.view)
     }
+
+    // ---- 全局主题系统：背景图 / 小组件 / 图标包三个新维度必须同样「读取即订阅」 ----
+
+    @Test
+    fun resourceDimensionsReachRuntimeView() {
+        val config = ThemeConfig(
+            wallpaperMode = "preset", wallpaperPreset = "aurora", wallpaperOverlay = 35,
+            widgetBg = "#101821", widgetText = "#DCE8FA", widgetAccent = "#5B8DEF",
+            widgetRadiusScale = 1.4, widgetDensity = "compact", widgetLayout = "stack",
+            iconPackId = "grid-pack", iconGlyphStyle = "filled", iconTint = "#5EC4B0",
+            iconOverrides = mapOf("light" to "#5B8DEF"),
+        )
+        val view = resolveTheme(config)
+        assertEquals("preset", view.resources.wallpaper.mode)
+        assertEquals("aurora", view.resources.wallpaper.preset)
+        assertEquals(0.35f, view.resources.wallpaper.overlay)
+        assertTrue(view.resources.wallpaper.active)
+        assertFalse(view.resources.wallpaper.isImage)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF101821L), view.resources.widget.bg)
+        assertEquals(1.4, view.resources.widget.radiusScale, 0.0001)
+        assertEquals("compact", view.resources.widget.density)
+        assertEquals("filled", view.resources.iconPack.glyphStyle)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF5EC4B0L), view.resources.iconPack.tint)
+        assertEquals("#5B8DEF", view.resources.iconPack.overrides["light"])
+
+        // facade 链路：应用后 DesignTokens/Motion 之外，资源视图也必须即时刷新
+        ThemeRuntime.apply(config)
+        assertEquals(view.resources, ThemeRuntime.view.resources)
+    }
+
+    @Test
+    fun legacyConfigKeepsDefaultResources() {
+        val view = resolveTheme(ThemeConfig(mode = "light", accent = "amber"))
+        assertEquals(ResourceView.DEFAULT, view.resources)
+        assertFalse(view.resources.wallpaper.active)
+        assertEquals(null, view.resources.widget.bg)
+        assertEquals(null, view.resources.iconPack.tint)
+    }
+
+    @Test
+    fun invalidHexResourceColorsAreIgnored() {
+        val view = resolveTheme(ThemeConfig(widgetBg = "not-a-hex", iconTint = "#GGGGGG"))
+        assertEquals(null, view.resources.widget.bg)
+        assertEquals(null, view.resources.iconPack.tint)
+    }
+
+    @Test
+    fun wallpaperBitmapCacheIsResettable() {
+        // ImageBitmap 构造依赖 android.graphics.Bitmap（单测环境未 mock），
+        // 这里验证「无位图时 reset 清空且资源视图回到默认」这条无需平台资源的链路。
+        ThemeRuntime.reset()
+        assertEquals(null, ThemeRuntime.wallpaperBitmap)
+        ThemeRuntime.apply(ThemeConfig(wallpaperMode = "preset", wallpaperPreset = "grid"))
+        assertTrue(ThemeRuntime.view.resources.wallpaper.active)
+        ThemeRuntime.reset()
+        assertEquals(null, ThemeRuntime.wallpaperBitmap)
+        assertEquals(ResourceView.DEFAULT, ThemeRuntime.view.resources)
+        assertEquals(ThemeView.DEFAULT, ThemeRuntime.view)
+    }
 }

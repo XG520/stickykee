@@ -74,8 +74,6 @@ import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.SensorContextStore
-import cn.stickykee.nativeapp.ui.components.Chip
-import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
@@ -741,7 +739,7 @@ private fun DeviceRegistryItem(
                         "本机",
                         style = t.fontXS.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
                         modifier = Modifier
-                            .background(p.accentPale, RoundedCornerShape(t.radiusPill))
+                            .background(p.accentPale, RoundedCornerShape(HyperStyle.shapeXs))
                             .padding(horizontal = t.space1, vertical = 2.dp),
                         maxLines = 1,
                     )
@@ -768,6 +766,62 @@ private fun DeviceRegistryItem(
     }
 }
 
+/**
+ * 「我的设备」页专属操作按钮：控件级圆角矩形 + 充足水平内边距。
+ * 不用全局胶囊按钮（radiusPill = 999）：胶囊在 fullWidth = false 时宽度只包住文字，
+ * 文字会贴到椭圆弧线上，形成「椭圆按钮、字与边框不协调」的观感。
+ * 颜色与交互强度沿用 Palette / DesignTokens，明暗主题自适应。
+ */
+@Composable
+private fun DeviceActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val shape = RoundedCornerShape(t.radiusChip)
+    Box(
+        modifier = modifier
+            .height(t.minTouch)
+            .background(if (primary) p.accent else p.bgGlass1, shape)
+            .border(t.strokeWidth, if (primary) p.accent else p.hairline, shape)
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = t.space3),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = t.fontSM.copy(
+                fontWeight = FontWeight.SemiBold,
+                color = if (primary) p.onAccent else p.textHi,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+/** 状态标签：小圆角矩形 + 发丝描边，替代胶囊 Chip，避免椭圆边框贴字。 */
+@Composable
+private fun DeviceBadge(text: String, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    // 标签高度只比文字略高，12dp 圆角会接近半圆、看起来仍像胶囊；用 shapeXs 明确为圆角矩形
+    val shape = RoundedCornerShape(HyperStyle.shapeXs)
+    Text(
+        text,
+        style = t.fontXS.copy(fontWeight = FontWeight.SemiBold, color = p.accentInk),
+        maxLines = 1,
+        modifier = modifier
+            .background(p.accentPale, shape)
+            .border(t.strokeWidth, p.accent, shape)
+            .padding(horizontal = t.space2, vertical = t.space0),
+    )
+}
+
 @Composable
 private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     val t = DesignTokens
@@ -786,9 +840,6 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     var msgErr by remember { mutableStateOf(false) }
     // 删除是不可撤销的（同时移除 HA 设备），需二次确认
     var confirmDelete by remember { mutableStateOf<DeviceApi.Device?>(null) }
-    // 注册名与传感器状态分开提示，避免两条反馈挤在同一行
-    var nameMsg by remember { mutableStateOf("") }
-    var nameErr by remember { mutableStateOf(false) }
     // 开关区按组折叠：默认展开有启用项的组
     var openGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -954,9 +1005,9 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                         drawDivider = i < ctx.instances.size - 1,
                         trailingContent = {
                             if (ins.id == ctx.activeInstanceId) {
-                                Chip(text = "使用中", selected = true, tone = ChipTone.Accent, onClick = {})
+                                DeviceBadge("使用中")
                             } else {
-                                SecondaryButton(text = "切换", onClick = { ctx.onSwitchInstance(ins.id) }, fullWidth = false)
+                                DeviceActionButton("切换", onClick = { ctx.onSwitchInstance(ins.id) })
                             }
                         },
                     )
@@ -982,7 +1033,7 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 list == null -> Text("加载中…", style = t.fontSM.copy(color = p.textLow))
                 list.isEmpty() -> EmptyState(
                     title = "暂无注册设备",
-                    hint = "保存一次注册名即可登记本客户端",
+                    hint = "到下方「上报设置」点一次立即上报即可登记本客户端",
                     showGlyph = false,
                 )
                 else -> Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
@@ -1006,8 +1057,8 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                                 Box(modifier = Modifier.weight(1f)) {
                                     GlassField(value = draft, onValueChange = { draft = it }, placeholder = "设置别名")
                                 }
-                                SecondaryButton("保存", onClick = { saveAlias(d) }, fullWidth = false)
-                                SecondaryButton("取消", onClick = { editingId = null }, fullWidth = false)
+                                DeviceActionButton("保存", onClick = { saveAlias(d) }, primary = true)
+                                DeviceActionButton("取消", onClick = { editingId = null })
                             }
                         }
                     }
@@ -1037,13 +1088,14 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 onSelect = { i -> changeInterval(INTERVAL_OPTIONS[i].first) },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                SecondaryButton(
+                DeviceActionButton(
                     "立即上报",
                     onClick = { ctx.onReportSensors("manual") },
-                    fullWidth = false,
                 )
-                PrimaryButton(
+                DeviceActionButton(
                     "保存并注册",
+                    primary = true,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         scope.launch {
                             runCatching {
@@ -1060,8 +1112,6 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                         }
                         ctx.onReportSensors("manual")
                     },
-                    modifier = Modifier.weight(1f),
-                    fullWidth = false,
                 )
             }
             // 说明已上移到区块标题下的 hint，此处不再重复；仅保留操作结果反馈

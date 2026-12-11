@@ -261,6 +261,12 @@ class ApiClient(
         params: Map<String, String?> = emptyMap(),
     ): String = exec(HttpMethod.Get, path, params).bodyAsText()
 
+    /** 二进制响应（主题壁纸/图标/预览图下载），不解包 envelope；带登录 token。 */
+    suspend fun getBytes(
+        path: String,
+        params: Map<String, String?> = emptyMap(),
+    ): ByteArray = exec(HttpMethod.Get, path, params).body<ByteArray>()
+
     companion object {
         /** 全局共享 HttpClient：JSON 序列化 + 30s 请求超时。 */
         val defaultClient: HttpClient by lazy {
