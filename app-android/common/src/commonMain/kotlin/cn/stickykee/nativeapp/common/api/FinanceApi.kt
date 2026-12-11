@@ -6,6 +6,7 @@ import cn.stickykee.nativeapp.common.model.FinBudgetInput
 import cn.stickykee.nativeapp.common.model.FinCategory
 import cn.stickykee.nativeapp.common.model.FinCategoryInput
 import cn.stickykee.nativeapp.common.model.FinExport
+import cn.stickykee.nativeapp.common.model.FinNoteSuggestion
 import cn.stickykee.nativeapp.common.model.FinReportData
 import cn.stickykee.nativeapp.common.model.FinReportFilter
 import cn.stickykee.nativeapp.common.model.FinStats
@@ -47,6 +48,13 @@ class FinanceApi(private val api: ApiClient) {
 
     suspend fun listCategories(type: String? = null, module: String? = null): List<FinCategory> =
         api.get("finance/categories", mapOf("type" to type, "module" to module))
+
+    /** 历史备注推荐（GET /finance/notes/suggestions?q=&limit=）。 */
+    suspend fun suggestNotes(q: String = "", limit: Int = 8): List<FinNoteSuggestion> =
+        api.get(
+            "finance/notes/suggestions",
+            mapOf("q" to q, "limit" to limit.toString()),
+        )
 
     suspend fun createCategory(input: FinCategoryInput): FinCategory =
         api.post("finance/categories", input)

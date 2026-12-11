@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -150,22 +151,23 @@ class ChatBubbleShape(
         val t = with(density) { tail.toPx() }
         val left = if (mine) 0f else t
         val right = if (mine) size.width - t else size.width
-        val path = Path().apply {
+        val y = (size.height * 0.30f).coerceAtLeast(c + t * 0.6f)
+        // 本体与尖角分别成路径再求并集：直接在同一 Path 里 append 时两个子路径绕向相反，
+        // NonZero 填充规则会在重叠处相互抵消，气泡根部露出一块背景色缺口（视觉上的「白斑」）。
+        val body = Path().apply {
             addRoundRect(
                 RoundRect(left = left, top = 0f, right = right, bottom = size.height, radiusX = c, radiusY = c)
             )
-            val y = (size.height * 0.30f).coerceAtLeast(c + t * 0.6f)
-            if (mine) {
-                moveTo(right - c, y - t * 0.55f)
-                lineTo(size.width, y - t * 0.15f)
-                lineTo(right - c, y + t * 0.75f)
-            } else {
-                moveTo(left + c, y - t * 0.55f)
-                lineTo(0f, y - t * 0.15f)
-                lineTo(left + c, y + t * 0.75f)
-            }
+        }
+        val baseX = if (mine) right - c else left + c
+        val tipX = if (mine) size.width else 0f
+        val arrow = Path().apply {
+            moveTo(baseX, y - t * 0.55f)
+            lineTo(tipX, y - t * 0.15f)
+            lineTo(baseX, y + t * 0.75f)
             close()
         }
+        val path = Path().apply { op(body, arrow, PathOperation.Union) }
         return Outline.Generic(path)
     }
 }

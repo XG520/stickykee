@@ -109,6 +109,25 @@ data class FinTransactionInput(
     @SerialName("occurred_at") val occurredAt: String, // 发生时间（RFC3339）
 )
 
+/** 历史备注推荐项（GET /finance/notes/suggestions）。 */
+@Serializable
+data class FinNoteSuggestion(
+    val note: String = "",
+    val count: Int = 0,
+    @SerialName("last_used_at") val lastUsedAt: String = "",
+)
+
+/** 识图候选流水：amount 单位为分，occurred_at 为 "yyyy-MM-dd HH:mm"。 */
+@Serializable
+data class FinRecognizedItem(
+    val type: String = "expense",
+    val amount: Long = 0,
+    val category: String = "",
+    val note: String = "",
+    val tags: String = "",
+    @SerialName("occurred_at") val occurredAt: String = "",
+)
+
 /** 月度预算请求体（批量设置）。 */
 @Serializable
 data class FinBudgetInput(
