@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -152,7 +152,6 @@ fun CardEditorScreen(
                     },
                 )
             },
-            snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 StagePanel(state, canvas, values, entities)
@@ -242,6 +241,8 @@ fun CardEditorScreen(
                 }
             }
         }
+        // 状态栏下方抽屉：滑出后自动收回，纯浮层不挤压编辑区
+        AppSnackbarHost(snackbar)
     }
 }
 

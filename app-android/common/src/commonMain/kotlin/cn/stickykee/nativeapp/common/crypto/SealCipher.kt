@@ -16,6 +16,18 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
+ * 会话密钥不一致：服务端用另一把密钥密封了响应。
+ *
+ * 常见触发：服务端重启 / 会话密钥轮换、或同一登录 token 被另一个客户端
+ * （旧 APK Web 端、第二台设备）重新握手覆盖。这类情况服务端返回的是
+ * **200 + 密文**，不是 `no_session_key`，[SealCipher.withCrypto] 感知不到，
+ * 只能在解密时通过 AES-GCM 认证标签失败暴露出来。
+ * 由 [SealCipher.withKeyRecovery] 捕获后强制重握手并重试整段「请求 + 解密」。
+ */
+class SessionKeyMismatch(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause)
+
+/**
  * 平台无关的加密原语（Android 实现见 androidMain/PlatformCrypto.android.kt）。
  *
  * 与 Web 端 @noble / 服务端 Go `secure` 包保持同一套算法：
@@ -117,9 +129,25 @@ class SealCipher(private val api: ApiClient) {
         if (raw.size < 12 + 16) throw IllegalStateException("密文长度非法")
         val nonce = raw.copyOfRange(0, 12)
         val ct = raw.copyOfRange(12, raw.size)
-        val plain = PlatformCrypto.aesGcmOpen(k, nonce, ct)
+        // 认证标签校验失败 = 本地密钥与服务端当前密钥不一致，转成可自愈的异常；
+        // 绝不让 IllegalStateException 直接冒泡到 Compose 主线程协程造成闪退。
+        val plain = try {
+            PlatformCrypto.aesGcmOpen(k, nonce, ct)
+        } catch (e: Exception) {
+            throw SessionKeyMismatch("AES-GCM 解密失败，会话密钥可能已失效", e)
+        }
         return json.parseToJsonElement(plain.decodeToString())
     }
+
+    /**
+     * 密钥自愈包装：解密抛 [SessionKeyMismatch] 时强制重握手并重试一次整段流程。
+     *
+     * 只适用于**幂等读**（会话列表、历史消息）——重试会重新发请求，
+     * 服务端此时已换成新密钥，重新密封的响应即可正常解开。
+     * 写操作（发消息）不套这个包装，避免重试导致消息重复发送。
+     */
+    suspend fun <T> withKeyRecovery(block: suspend () -> T): T =
+        recoverOnce(onMismatch = { handshake(force = true) }, block = block)
 
     /** 服务端会话密钥丢失时自动重握手并重试一次。 */
     suspend fun <T> withCrypto(block: suspend () -> T): T {
@@ -183,4 +211,19 @@ internal fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length
         counter++
     }
     return out
+}
+
+/**
+ * 「失败一次 → 执行一次修复动作 → 重试一次」的通用包装。
+ * 只捕获 [SessionKeyMismatch]：其它异常（网络、解析、协程取消）原样透传，
+ * 保证重试恰好一次且不会误吞取消信号。抽成顶层函数便于纯 JVM 单测。
+ */
+internal suspend fun <T> recoverOnce(
+    onMismatch: suspend () -> Unit,
+    block: suspend () -> T,
+): T = try {
+    block()
+} catch (e: SessionKeyMismatch) {
+    onMismatch()
+    block()
 }

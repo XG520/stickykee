@@ -8,8 +8,8 @@ import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLParameter
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -33,23 +33,24 @@ class ImApi(
 ) {
     private val json: Json = stickyJson
 
-    suspend fun conversations(): List<Conversation> {
+    suspend fun conversations(): List<Conversation> = cipher.withKeyRecovery {
         val env = cipher.withCrypto { api.getJson("messages/conversations") }
-        return openList(env, Conversation.serializer())
+        openList(env, Conversation.serializer())
     }
 
     suspend fun contacts(): List<String> =
         api.get("messages/contacts")
 
-    suspend fun history(user: String, limit: Int = 50, before: Long = 0): List<Message> {
-        val env = cipher.withCrypto {
-            api.getJson(
-                "messages/${user.encodeURLParameter()}",
-                mapOf("limit" to limit.toString(), "before" to before.toString()),
-            )
+    suspend fun history(user: String, limit: Int = 50, before: Long = 0): List<Message> =
+        cipher.withKeyRecovery {
+            val env = cipher.withCrypto {
+                api.getJson(
+                    "messages/${user.encodeURLParameter()}",
+                    mapOf("limit" to limit.toString(), "before" to before.toString()),
+                )
+            }
+            openList(env, Message.serializer())
         }
-        return openList(env, Message.serializer())
-    }
 
     /** 发送文本消息，返回服务端消息 id。 */
     suspend fun sendText(user: String, content: String): Long = cipher.withCrypto {
@@ -117,7 +118,16 @@ class ImApi(
 
     private suspend fun <T> openList(env: JsonElement, serializer: KSerializer<T>): List<T> {
         val plain = cipher.openEnvelope(env)
-        return json.decodeFromJsonElement(ListSerializer(serializer), plain)
+        // 服务端 Go nil slice 会序列化为 JSON null（无会话 / 无历史消息），
+        // 以及任何非数组响应统一按空列表处理，避免解包异常击穿页面。
+        if (plain !is JsonArray) return emptyList()
+        val out = ArrayList<T>(plain.size)
+        for (item in plain) {
+            // 单条坏数据（字段缺失 / 类型不符）跳过，不让整页加载失败
+            runCatching { json.decodeFromJsonElement(serializer, item) }
+                .onSuccess { out.add(it) }
+        }
+        return out
     }
 
     private fun mimeFor(filename: String): String = when (filename.substringAfterLast('.', "").lowercase()) {

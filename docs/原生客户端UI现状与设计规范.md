@@ -260,19 +260,41 @@ MD3 emphasized-decelerating `cubic-bezier(0.05, 0.7, 0.1, 1)`（`Motion.emphasiz
 
 `GlassCard` / `GlassSheet` / `GlassConfirm` / `Chip` / `Button`(4 种) / `ListItemRow` / `SearchField` / `GlassField` / `SegmentedControl` / `StatTile` / `GridTile` / `MessageBubble` / `EmptyState` 均改为平滑圆角 + 层级阴影 + 状态层。有意保留：`ProgressBar`（50% 半圆）、图标圆角（走主题 view.icon）、行分割线 inset。组件调用签名未改，调用点无需改动。
 
+### 5.6 操作提示：状态栏下方抽屉（已实现）
+
+所有页面操作提示统一走 `ui/components/AppSnackbar.kt` 的 `AppSnackbarHost`，替换 Material3 底部黑条 Snackbar：
+
+- **不挤压现有信息窗口**：Host 是挂在页面根 Box 的纯浮层（默认 `Modifier.fillMaxSize().statusBarsPadding().padding(top = 8dp)`），不给内容层加任何 padding / offset。桌面 Dock、卡片网格、标题栏与有效内容的布局尺寸在提示显示前后完全一致，只短暂覆盖状态栏下方一条 56~96dp 的窄带，收回后覆盖区完全释放、不留空白带。
+- **抽屉动效**：`AnimatedVisibility` 从屏幕上方滑入（`slideInVertically` + `fadeIn`，240ms / `Motion.decelerate`），停留后向上滑出收回（`slideOutVertically` + `fadeOut`，200ms / `Motion.accelerate`）；进出共用 `AppSnackbarSpec.hiddenOffsetPx`，方向严格对称。reduced-motion 下时长归零。
+- **触发 / 消失 / 交互不变**：仍以 `SnackbarHostState` 为唯一数据源，排队、Short 4s / Long 10s 计时、`dismiss()`、action 语义原样保留；`Indefinite` 不自动收回。到点 dismiss 即触发收回，手动 dismiss / action 同样收回。
+- **视觉**：HyperOS 24dp 连续曲率圆角、纯白/纯深卡片、发丝描边、4dp 轻阴影、圆形语义状态图标（Info / Success / Warn / Error）、状态色过渡；宽屏卡片封顶 520dp 居中。
+- **挂载点**：`ShellScreen` 最外层 Box 全局挂一份（覆盖网络恢复、同步失败等全局事件，二级页也可见）；`DevicesScreen` / `ThemeStoreScreen` / `CardEditorScreen` 各自在根 Box 挂一份，各持独立 `SnackbarHostState`，互不排队冲突。
+
+### 5.7 IM：微信布局与会话密钥自愈（已实现）
+
+聊天模块按微信布局重写，并修复「点开聊天闪退」。实现集中在 `ui/im/`：`ChatScreen.kt`（聊天页）、`ConversationsScreen.kt`（会话列表）、`ChatTime.kt`（时间格式化纯逻辑）、`WeChatStyle.kt`（配色 / 头像 / 气泡形状 / 文案）。
+
+- **闪退根因**：服务端重启、会话密钥轮换或同一登录 token 被其它客户端重新握手覆盖时，服务端返回的是 **200 + 密文**（不是 `no_session_key`），客户端用旧密钥解封触发 `AEADBadTagException`；异常从 `ConversationsScreen` 的 `LaunchedEffect` 直接冒泡到主线程 → 进程崩溃。
+- **加密层自愈**：`SealCipher.openEnvelope` 把 AES-GCM 认证失败包装为 `SessionKeyMismatch`；`withKeyRecovery` / `recoverOnce` 捕获后**强制重握手并重试一次整段「请求 + 解密」**（仅幂等读；发消息不重试以免重复发送）。其它异常（网络、解析、协程取消）原样透传。
+- **数据宽松解包**：`ImApi.openList` 对 Go `nil slice → data:null` 与非数组响应统一按空列表处理，单条坏消息跳过而不拖垮整页。
+- **UI 零崩溃兜底**：会话列表与聊天页的所有异步读取（列表、历史、标记已读、发起聊天的联系人）均 `runCatching`；失败显示可重试错误态，发送失败走 `SnackbarHostState` 提示，绝不冒泡异常。
+- **微信「消息」列表**：顶栏（返回 + 标题 + 发起聊天「+」）→ 常驻搜索框（本地过滤会话）→ 72dp 会话行（圆角方头像按名称稳定取色、名称、单行摘要、右侧时间、未读红点、从头像右侧起的 inset 分割线）；「+」拉起联系人弹窗可直接发起聊天。
+- **微信聊天页**：顶栏（返回 + 昵称居中 +「…」下拉含语音通话）→ `#EDEDED` 消息区（左右分列、40dp 头像、带小尖角的白 / 微信绿气泡、5 分钟间隔的时间分隔、撤回提示居中）→ 底部输入栏（语音 / 圆角输入框 / 表情 /「+」，输入非空时「+」变绿色「发送」）；表情面板可插入 emoji，「+」面板含相册（真实发图）、语音通话、拍摄 / 文件占位提示。`imePadding` + `navigationBarsPadding` 保证键盘弹出时输入栏顶到键盘上方。
+- **主题适配**：`weChatPalette()` 按 `LocalPalette.bgBase` 亮度切深浅两套，浅色用微信经典 `#EDEDED` + `#95EC69`，深色等价降亮，不在系统深色下出现刺眼白块。
+
 ---
 
 ## 6. 测试与验证
 
-- `common`（`commonTest`）：主题系统（ARGB 解析、夹取、主题包解析、目录、版本判断、持久化往返、自定义主题导入）、`PrefsApiTest`（ai_config/barcode_config 序列化与 Web 端结构逐字段对齐、prefs 键名与服务端解析分支一致）。
-- `app`（JUnit4）：`LauncherLayoutTest`（拖动落点跨行连续、块尺寸夹取、冲突让位、编辑过渡逐帧等价）、`LauncherEditReserveTest`（各预设 dock↔预览条间距恒 8dp）、`LauncherEditTransitionTest`（进出过渡首帧补偿/末帧归零、退出方向、时长配对）、`LauncherSelectionTest`（多选/整组）、`SettingsCatalogTest`（设置搜索过滤、分组结构、id 唯一性、管理员/普通用户入口差异）、`HyperStyleTest`（圆角档位、阴影层级、状态层、连续曲率、emphasized 曲线）、`ThemeRuntimeTest`（实时生效、moneyFont、reduced-motion、缓动、palette 覆盖）。
-- 合计 **75 项** `@Test`（common 18 + app 57）。运行：
+- `common`（`commonTest`）：主题系统（ARGB 解析、夹取、主题包解析、目录、版本判断、持久化往返、自定义主题导入）、`PrefsApiTest`（ai_config/barcode_config 序列化与 Web 端结构逐字段对齐、prefs 键名与服务端解析分支一致）、WS 连接代次与帧宽松解析。
+- `app`（JUnit4）：`LauncherLayoutTest`（拖动落点跨行连续、块尺寸夹取、冲突让位、编辑过渡逐帧等价）、`LauncherEditReserveTest`（各预设 dock↔预览条间距恒 8dp）、`LauncherEditTransitionTest`（进出过渡首帧补偿/末帧归零、退出方向、时长配对）、`LauncherSelectionTest`（多选/整组）、`SettingsCatalogTest`、`HyperStyleTest`、`ThemeRuntimeTest`、`ConnectionStatusTest`、`WsConnectionPolicyTest`、`WsFrameParserTest`、`LifeFormatTest`、`AppSnackbarTest`（提示语义、屏宽自适应、抽屉高度窄带边界、停留时长、收回位移）、`ChatTimeTest`（RFC3339 解析、今天/昨天/跨年文案、5 分钟分隔、脏数据兜底）、`WeChatFormatTest`（摘要/气泡占位、错误文案不泄露加密细节）；`common` 新增 `CryptoRecoveryTest`（密钥不一致恰好重试一次、其它异常原样透传、二次失败不吞异常）。
+- 合计：`:app:testDebugUnitTest` **96 项** + `:common:testDebugUnitTest` **29 项** = **125 项**；`:common:test`（含 release 变体）再计 29 项，全量 **154 项**，0 failure / 0 error。运行：
 
 ```
-.\gradlew :common:testDebugUnitTest :app:testDebugUnitTest --offline
+.\gradlew :common:test :app:testDebugUnitTest :app:assembleDebug
 ```
 
-- 真机验收：桌面拖拽/多选/整组移动全流程、主题切换不跳变、深浅色与自定义主题下无错位、reduced-motion 无动画残留。本环境无法自动执行真机部分。
+- 真机验收：桌面拖拽/多选/整组移动全流程、主题切换不跳变、深浅色与自定义主题下无错位、reduced-motion 无动画残留；状态栏下方抽屉「滑出 → 4s 自动收回」、提示显示前后页面内容零位移、Dock 与底部内容完整、宽屏封顶与窄屏适配；**MuMu 真机点开「消息」不再闪退**（crash buffer 为空）、会话列表与聊天页微信布局完整、表情插入后绿色「发送」按钮出现并成功发出消息、对方自动回复正常、键盘弹出时输入栏顶到键盘上方。
 
 ### 6.1 已修的主题违规点（规范样例）
 

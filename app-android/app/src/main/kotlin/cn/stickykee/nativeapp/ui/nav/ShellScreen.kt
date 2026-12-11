@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,6 +62,7 @@ import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.NotificationService
 import android.util.Log
+import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
 import cn.stickykee.nativeapp.ui.card.CardLayoutStore
 import cn.stickykee.nativeapp.ui.cardeditor.CardEditorScreen
@@ -410,8 +410,9 @@ fun ShellScreen(
         when (val detail = stack.lastOrNull()) {
         null -> Scaffold(
             containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
+            // 内容层保持原始布局：桌面（含 Dock）不因提示上移、收缩或重排。
+            // 操作提示改为状态栏下方的悬浮抽屉（纯浮层），见本层之外的 AppSnackbarHost。
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when {
                     loadingInstance -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -419,26 +420,26 @@ fun ShellScreen(
                     }
 
                     else -> LauncherScreen(
-                            launcher = launcherLayout,
-                            cardLayout = cardLayout,
-                            entityApi = entityApi,
-                            store = store,
-                            theme = theme.config,
-                            snackbar = snackbar,
-                            onOpenApp = { appId ->
-                                when (appId) {
-                                    "map" -> push(Detail.Map)
-                                    "floorplan" -> push(Detail.Floorplan)
-                                    "devices" -> push(Detail.Devices)
-                                    "messages" -> push(Detail.Conversations)
-                                    "life" -> push(Detail.Life)
-                                    "settings" -> push(Detail.Settings)
-                                }
-                            },
-                            onEditCard = { pageId, cardId ->
-                                push(Detail.CardEditor(pageId, cardId))
-                            },
-                        )
+                        launcher = launcherLayout,
+                        cardLayout = cardLayout,
+                        entityApi = entityApi,
+                        store = store,
+                        theme = theme.config,
+                        snackbar = snackbar,
+                        onOpenApp = { appId ->
+                            when (appId) {
+                                "map" -> push(Detail.Map)
+                                "floorplan" -> push(Detail.Floorplan)
+                                "devices" -> push(Detail.Devices)
+                                "messages" -> push(Detail.Conversations)
+                                "life" -> push(Detail.Life)
+                                "settings" -> push(Detail.Settings)
+                            }
+                        },
+                        onEditCard = { pageId, cardId ->
+                            push(Detail.CardEditor(pageId, cardId))
+                        },
+                    )
                 }
             }
         }
@@ -588,9 +589,16 @@ fun ShellScreen(
                 otherUser = detail.user,
                 onBack = ::pop,
                 onStartCall = { user -> withMicPermission { CallManager.startCall(user, user) } },
+                snackbar = snackbar,
             )
         } // 关闭内层 when (detail)
         } // 关闭外层 when (stack.lastOrNull())
+
+        // 全局操作提示：状态栏下方抽屉，滑出后自动收回。
+        // 纯浮层，不参与内容布局、不挤压桌面 / Dock / 任何信息窗口；
+        // 挂在外层对所有页面生效，网络恢复、同步失败等全局事件在二级页也能看到。
+        // 二级页自己的 Host 与它相互独立（各自的 SnackbarHostState），互不排队冲突。
+        AppSnackbarHost(snackbar)
         CallOverlay(
             onAccept = { withMicPermission { CallManager.accept() } },
             onReject = { CallManager.reject() },

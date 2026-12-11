@@ -20,7 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.SnackbarHost
+import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -108,6 +108,8 @@ fun DevicesScreen(
     // 进页面拉一次 REST 全量；WS 首帧到达后 store 会自动覆盖
     LaunchedEffect(entityApi) { reload() }
 
+    // 根层 Box：提示为状态栏下方悬浮抽屉（纯浮层），与页面内容互不挤压
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
@@ -124,7 +126,6 @@ fun DevicesScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             SegmentedControl(
@@ -183,6 +184,9 @@ fun DevicesScreen(
                 }
             }
         }
+    }
+        // 状态栏下方抽屉：滑出后自动收回，纯浮层不挤压页面内容
+        AppSnackbarHost(snackbar)
     }
 }
 

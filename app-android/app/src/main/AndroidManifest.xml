@@ -51,9 +51,13 @@
             android:name="com.amap.api.v2.apikey"
             android:value="${AMAP_KEY}" />
 
+        <!-- windowSoftInputMode=adjustResize：不声明时系统会给无滚动容器的窗口选 adjustPan，
+             键盘弹出会整体上移窗口（标题栏被推出屏幕），同时 Compose 又按 ime insets 补内边距，
+             两处叠加导致消息区被压扁、输入栏悬空。显式 adjustResize 改为派发 ime insets。 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
