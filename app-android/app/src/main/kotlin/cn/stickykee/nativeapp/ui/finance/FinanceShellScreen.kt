@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.RecurringApi
+import cn.stickykee.nativeapp.common.model.FinTransaction
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 
@@ -61,6 +62,7 @@ fun FinanceShellScreen(
     recurringApi: RecurringApi,
     canOperate: Boolean,
     onAdd: () -> Unit,
+    onEdit: (FinTransaction) -> Unit = {},
     onOpenReports: () -> Unit,
     onBudget: () -> Unit,
     onAccounts: () -> Unit,
@@ -95,6 +97,8 @@ fun FinanceShellScreen(
                         onAddClick = onAdd,
                         onBack = onExit,
                         showBack = false,
+                        canOperate = canOperate,
+                        onEdit = onEdit,
                     )
 
                     FinanceTab.Charts -> ChartsScreen(

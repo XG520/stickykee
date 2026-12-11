@@ -282,19 +282,30 @@ MD3 emphasized-decelerating `cubic-bezier(0.05, 0.7, 0.1, 1)`（`Motion.emphasiz
 - **微信聊天页**：顶栏（返回 + 昵称居中 +「…」下拉含语音通话）→ `#EDEDED` 消息区（左右分列、40dp 头像、带小尖角的白 / 微信绿气泡、5 分钟间隔的时间分隔、撤回提示居中）→ 底部输入栏（语音 / 圆角输入框 / 表情 /「+」，输入非空时「+」变绿色「发送」）；表情面板可插入 emoji，「+」面板含相册（真实发图）、语音通话、拍摄 / 文件占位提示。`imePadding` + `navigationBarsPadding` 保证键盘弹出时输入栏顶到键盘上方。
 - **主题适配**：`weChatPalette()` 按 `LocalPalette.bgBase` 亮度切深浅两套，浅色用微信经典 `#EDEDED` + `#95EC69`，深色等价降亮，不在系统深色下出现刺眼白块。
 
+### 5.8 记一笔：对齐 Web 套壳 APP（已实现）
+
+原生「记一笔」页（`ui/finance/AddTransactionScreen.kt`）按 Web `FinanceAddView.vue` 重构为固定三段布局：顶部头部、中部可滚动分类区、底部金额/键盘/操作区。
+
+- **头部**：返回 + 双行标题（小字「记一笔」/ 大字「快速记一笔」）+ 右侧「识图」胶囊按钮；识图走 `FinanceApi.recognize`（图片转 data URL），候选项可点选填入金额/分类/备注/标签/日期。
+- **分类区**：支出 / 收入二选一（转账不在本页，与 Web 一致）；分类按每行 4 个九宫格排列，40dp 圆形图标容器，选中态用主题 accent 描边/底色 + 右上 `check_circle`，有子分类显示 `expand_more/less` 并就地展开成子分类 chips（含「「父分类」本身」项），不跳到页面底部。图标名按服务端种子数据（`restaurant` / `local_grocery_store` / `directions_bus` / `shopping_bag` / `apartment` 等）映射到 Compose 圆润图标。
+- **底部区**：40sp 大金额 + 币种符号 + 闪烁光标 + 右侧辅助信息（收支类型、外币折合、表达式）；4 列键盘 `7 8 9 ⌫ / 4 5 6 + / 1 2 3 − / AC 0 . =`，删除右上、AC 左下（红色描边）、等号右下（主色）；补充信息入口一行显示「账户 · 支付方式 · 日期」；底部「返回」+「保存这一笔」。
+- **纯逻辑对齐**：`ui/finance/AmountKeypad.kt` 把 Web 的 `press()` / `evalExpr()` 抽成无副作用状态机（`AmountKeypadState` + `press`），屏幕按键与物理键盘共用，覆盖段内小数点、两位小数限制、末尾运算符不重复、结果态再按数字提示后重输、悬空运算符求值等边界。
+- **补充信息 Sheet**：底部圆角浮层 + 遮罩，含账户下拉、日期、支付方式 chips（不记录 / 支付宝 / 微信 / 银行卡 / 信用卡 / 现金 / 其他）、备注与历史备注 chips（`FinanceApi.suggestNotes`）、币种下拉、非 CNY 时的汇率、逗号分隔标签、完成；点遮罩或关闭按钮收起。
+- **保存语义**：分值转换按 `evalExpr × 100`，外币时 `amount` 为折合人民币分值、`orig_amount` 为原币分值、`fx_rate` 为汇率；`occurred_at` 用 `yyyy-MM-dd HH:mm`，与 Web payload 逐字段一致。
+
 ---
 
 ## 6. 测试与验证
 
 - `common`（`commonTest`）：主题系统（ARGB 解析、夹取、主题包解析、目录、版本判断、持久化往返、自定义主题导入）、`PrefsApiTest`（ai_config/barcode_config 序列化与 Web 端结构逐字段对齐、prefs 键名与服务端解析分支一致）、WS 连接代次与帧宽松解析。
-- `app`（JUnit4）：`LauncherLayoutTest`（拖动落点跨行连续、块尺寸夹取、冲突让位、编辑过渡逐帧等价）、`LauncherEditReserveTest`（各预设 dock↔预览条间距恒 8dp）、`LauncherEditTransitionTest`（进出过渡首帧补偿/末帧归零、退出方向、时长配对）、`LauncherSelectionTest`（多选/整组）、`SettingsCatalogTest`、`HyperStyleTest`、`ThemeRuntimeTest`、`ConnectionStatusTest`、`WsConnectionPolicyTest`、`WsFrameParserTest`、`LifeFormatTest`、`AppSnackbarTest`（提示语义、屏宽自适应、抽屉高度窄带边界、停留时长、收回位移）、`ChatTimeTest`（RFC3339 解析、今天/昨天/跨年文案、5 分钟分隔、脏数据兜底）、`WeChatFormatTest`（摘要/气泡占位、错误文案不泄露加密细节）；`common` 新增 `CryptoRecoveryTest`（密钥不一致恰好重试一次、其它异常原样透传、二次失败不吞异常）。
-- 合计：`:app:testDebugUnitTest` **96 项** + `:common:testDebugUnitTest` **29 项** = **125 项**；`:common:test`（含 release 变体）再计 29 项，全量 **154 项**，0 failure / 0 error。运行：
+- `app`（JUnit4）：`LauncherLayoutTest`（拖动落点跨行连续、块尺寸夹取、冲突让位、编辑过渡逐帧等价）、`LauncherEditReserveTest`（各预设 dock↔预览条间距恒 8dp）、`LauncherEditTransitionTest`（进出过渡首帧补偿/末帧归零、退出方向、时长配对）、`LauncherSelectionTest`（多选/整组）、`SettingsCatalogTest`、`HyperStyleTest`、`ThemeRuntimeTest`、`ConnectionStatusTest`、`WsConnectionPolicyTest`、`WsFrameParserTest`、`LifeFormatTest`、`AppSnackbarTest`（提示语义、屏宽自适应、抽屉高度窄带边界、停留时长、收回位移）、`ChatTimeTest`（RFC3339 解析、今天/昨天/跨年文案、5 分钟分隔、脏数据兜底）、`WeChatFormatTest`（摘要/气泡占位、错误文案不泄露加密细节）、`AmountKeypadTest`（段内小数点、两位小数截断、运算符不重复、结果态提示后重输、表达式求值与分值转换）；`common` 新增 `CryptoRecoveryTest`（密钥不一致恰好重试一次、其它异常原样透传、二次失败不吞异常）。
+- 合计：`:app:testDebugUnitTest` **105 项** + `:common:testDebugUnitTest` **29 项** = **134 项**；`:common:test`（含 release 变体）再计 29 项，全量 **163 项**，0 failure / 0 error。运行：
 
 ```
 .\gradlew :common:test :app:testDebugUnitTest :app:assembleDebug
 ```
 
-- 真机验收：桌面拖拽/多选/整组移动全流程、主题切换不跳变、深浅色与自定义主题下无错位、reduced-motion 无动画残留；状态栏下方抽屉「滑出 → 4s 自动收回」、提示显示前后页面内容零位移、Dock 与底部内容完整、宽屏封顶与窄屏适配；**MuMu 真机点开「消息」不再闪退**（crash buffer 为空）、会话列表与聊天页微信布局完整、表情插入后绿色「发送」按钮出现并成功发出消息、对方自动回复正常、键盘弹出时输入栏顶到键盘上方。
+- 真机验收：桌面拖拽/多选/整组移动全流程、主题切换不跳变、深浅色与自定义主题下无错位、reduced-motion 无动画残留；状态栏下方抽屉「滑出 → 4s 自动收回」、提示显示前后页面内容零位移、Dock 与底部内容完整、宽屏封顶与窄屏适配；**MuMu 真机点开「消息」不再闪退**（crash buffer 为空）、会话列表与聊天页微信布局完整、表情插入后绿色「发送」按钮出现并成功发出消息、对方自动回复正常、键盘弹出时输入栏顶到键盘上方；「记一笔」页分类九宫格与语义图标正常、键盘输入 `12.50` 显示正确、补充信息 Sheet 从底部弹出且历史备注真实加载、保存后回跳生活页且账单新增 `-¥12.50`（本月支出同步递增），全程无崩溃。
 
 ### 6.1 已修的主题违规点（规范样例）
 

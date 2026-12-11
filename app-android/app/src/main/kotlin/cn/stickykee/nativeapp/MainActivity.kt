@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
+import cn.stickykee.nativeapp.service.DeviceSensorReporter
 import cn.stickykee.nativeapp.service.GpsTracker
 import cn.stickykee.nativeapp.security.CredentialVault
 import cn.stickykee.nativeapp.ui.nav.NavGraph
@@ -54,6 +55,16 @@ class MainActivity : ComponentActivity() {
             // 主题（含持久化）与统一背景在 NavGraph 内注入
             NavGraph(repo = repo, store = store, vault = vault, kv = kvStore)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        DeviceSensorReporter.foreground = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        DeviceSensorReporter.foreground = false
     }
 
     /** 定位权限结果转发给 GpsTracker（WebView 桥 requestGpsPermission 用）。 */

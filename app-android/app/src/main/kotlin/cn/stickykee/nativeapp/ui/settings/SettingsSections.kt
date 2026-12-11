@@ -622,7 +622,7 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
             StatusLine(msg, msgErr)
         }
 
-        Section("传感器上报") {
+        Section("本机传感器注册") {
             if (sensorDefs.isEmpty()) {
                 Text(
                     if (sensorMsg.isBlank()) "传感器清单加载中…" else "传感器清单不可用",
@@ -630,25 +630,17 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 )
                 StatusLine(sensorMsg, true)
             } else {
-                // 配置按设备隔离（sensor_config.<deviceId>）：默认本机，可在已注册设备间切换
-                if (!devices.isNullOrEmpty()) {
-                    Text("目标设备", style = t.fontXS.copy(color = p.textLow))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(t.space1),
-                    ) {
-                        devices!!.forEach { d ->
-                            Chip(
-                                text = d.name,
-                                selected = sensorDevice == d.deviceId,
-                                tone = ChipTone.Accent,
-                                onClick = { sensorDevice = d.deviceId },
-                            )
-                        }
-                    }
-                }
+                // 只注册当前安装设备：设备名取设置里的别名，传感器用服务端中文名注册为 HA 实体。
+                val currentDeviceName = devices?.firstOrNull { it.deviceId == ctx.deviceId }?.name
+                    ?: ctx.deviceId
+                Text("HA 设备名", style = t.fontXS.copy(color = p.textLow))
+                Text(currentDeviceName, style = t.fontMD.copy(color = p.textHi))
+                Spacer(Modifier.height(t.space1))
+                Text(
+                    "把这台设备的本机信息注册到 Home Assistant，设备以「$currentDeviceName」命名；下面启用的传感器会以中文名称显示为独立实体。",
+                    style = t.fontXS.copy(color = p.textLow),
+                )
+                Spacer(Modifier.height(t.space2))
                 Text("上报间隔", style = t.fontXS.copy(color = p.textLow))
                 SegmentedControl(
                     options = INTERVAL_OPTIONS.map { it.second },
@@ -665,8 +657,36 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                     )
                 }
                 StatusLine(sensorMsg, sensorErr)
+                Spacer(Modifier.height(t.space2))
+                Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                    SecondaryButton(
+                        "立即上报",
+                        onClick = { ctx.onReportSensors("manual") },
+                        fullWidth = false,
+                    )
+                    PrimaryButton(
+                        "保存并注册",
+                        onClick = {
+                            scope.launch {
+                                runCatching {
+                                    sensorApi.update { all ->
+                                        val mine = all[sensorDevice]?.toMutableMap() ?: mutableMapOf()
+                                        sensorOn.forEach { (k, v) -> mine[k] = if (v) "true" else "false" }
+                                        mine["_interval"] = sensorInterval.toString()
+                                        all[sensorDevice] = mine
+                                    }
+                                }.onSuccess {
+                                    sensorMsg = "配置已保存，正在注册到 HA…"
+                                    sensorErr = false
+                                }.onFailure { sensorMsg = errText(it); sensorErr = true }
+                            }
+                            ctx.onReportSensors("manual")
+                        },
+                        fullWidth = false,
+                    )
+                }
                 Text(
-                    "开关与间隔立即写入云端；采集与上报由对应设备的客户端按此配置执行。",
+                    "开关与间隔写入云端后立刻上报一次；之后由本机按间隔自动更新实体状态。",
                     style = t.fontXS.copy(color = p.textLow),
                 )
             }

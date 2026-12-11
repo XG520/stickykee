@@ -33,6 +33,8 @@ data class SettingsContext(
     val onReconnect: () -> Unit,
     /** 修改密码成功后上抛新会话（服务端重发 token），外壳据此刷新全局登录态。 */
     val onSessionRefresh: (UserSession) -> Unit,
+    /** 把本机信息立即上报并注册到 HA（trigger: manual / periodic），由外壳采集并提示结果。 */
+    val onReportSensors: (String) -> Unit,
     val onThemeStore: () -> Unit,
     val onChangeServer: () -> Unit,
     val onLogout: () -> Unit,

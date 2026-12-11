@@ -9,8 +9,8 @@ import org.junit.Test
 /** 对齐 Web FinanceAddView 键盘语义的纯逻辑测试。 */
 class AmountKeypadTest {
 
-    private fun type(input: String): AmountKeypadState =
-        input.fold(AmountKeypadState()) { st, c -> AmountKeypad.press(st, c.toString()) }
+    private fun type(input: String, start: AmountKeypadState = AmountKeypadState()): AmountKeypadState =
+        input.fold(start) { st, c -> AmountKeypad.press(st, c.toString()) }
 
     @Test
     fun `digits replace leading zero and cap two decimals`() {
@@ -18,7 +18,7 @@ class AmountKeypadTest {
         s = AmountKeypad.press(s, "0")
         s = AmountKeypad.press(s, "1")
         assertEquals("1", s.amount)
-        s = type("2.345")
+        s = type("2.345", s)
         assertEquals("12.34", s.amount)
     }
 
@@ -38,7 +38,7 @@ class AmountKeypadTest {
         val repeated = AmountKeypad.press(s, "+")
         assertEquals("12+", repeated.amount)
         val withMinus = AmountKeypad.press(repeated, "-")
-        assertEquals("12+-", withMinus.amount)
+        assertEquals("12+", withMinus.amount) // 末尾已是运算符，忽略新的运算符
         val continued = AmountKeypad.press(AmountKeypad.press(type("12+3"), "="), "+")
         assertEquals("15+", continued.amount)
         assertFalse(continued.showResult)

@@ -1,6 +1,8 @@
 package cn.stickykee.nativeapp.common.api
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -70,6 +72,35 @@ class SensorApi(private val api: ApiClient) {
                 kotlinx.serialization.json.JsonElement.serializer(),
                 configJson,
             ),
+        )
+    }
+
+    /**
+     * 上报本机传感器数据（POST /instances/{id}/sensors/report）。
+     * 设备与传感器实体由服务端经 HA mobile_app 协议注册：设备用 [deviceName]，
+     * 实体名取服务端 SENSOR_DEFS 的中文 Name；只上传本次采集到的 key。
+     */
+    suspend fun report(
+        instanceId: Long,
+        deviceId: String,
+        deviceName: String,
+        manufacturer: String,
+        model: String,
+        osName: String,
+        osVersion: String,
+        sensors: Map<String, JsonElement>,
+    ) {
+        api.postUnit(
+            "instances/$instanceId/sensors/report",
+            buildJsonObject {
+                put("device_id", deviceId)
+                put("device_name", deviceName)
+                put("manufacturer", manufacturer)
+                put("model", model)
+                put("os_name", osName)
+                put("os_version", osVersion)
+                put("sensors", JsonObject(sensors))
+            },
         )
     }
 

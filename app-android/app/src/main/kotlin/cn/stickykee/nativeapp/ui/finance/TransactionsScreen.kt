@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.finance
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Search
@@ -41,8 +45,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +60,7 @@ import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassCard
+import cn.stickykee.nativeapp.ui.components.GlassConfirm
 import cn.stickykee.nativeapp.ui.components.GlassField
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
@@ -69,9 +76,11 @@ import cn.stickykee.nativeapp.ui.life.formatMoney
 import cn.stickykee.nativeapp.ui.life.ledgerSub
 import cn.stickykee.nativeapp.ui.life.ledgerTitle
 import cn.stickykee.nativeapp.ui.life.monthText
+import cn.stickykee.nativeapp.ui.life.payMethodLabel
 import cn.stickykee.nativeapp.ui.life.shiftMonth
 import cn.stickykee.nativeapp.ui.life.sourceLabel
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.IconSpec
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.PagePadding
 import cn.stickykee.nativeapp.ui.theme.RowSpec
@@ -95,6 +104,9 @@ private val RANGE_PRESETS = listOf(
 /**
  * 流水明细页（对齐 Web FinanceLedgerView）：按天分组，每条显示记录人与来源标识，
  * 支持关键词搜索（跨全部月份）、分类筛选与时间范围筛选，结果实时刷新、分页加载更多。
+ *
+ * 每行可点开操作弹层（编辑 / 删除），与 Web 端 `menuTx` 弹层一致；
+ * 无账本操作权限时整行不可点（入口完全隐藏），[onEdit] 由上层负责跳转编辑页。
  */
 @Composable
 fun TransactionsScreen(
@@ -102,6 +114,8 @@ fun TransactionsScreen(
     onAddClick: () -> Unit,
     onBack: () -> Unit = {},
     showBack: Boolean = true,
+    canOperate: Boolean = true,
+    onEdit: (FinTransaction) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -125,6 +139,8 @@ fun TransactionsScreen(
     var page by remember { mutableStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var menuTx by remember { mutableStateOf<FinTransaction?>(null) }
+    var confirmDelete by remember { mutableStateOf<FinTransaction?>(null) }
 
     // 生效的时间范围：预设基于今天，自定义基于输入（顺序颠倒时自动对调）
     val range = remember(rangeMode, month, rangeStart, rangeEnd, today) {
@@ -185,6 +201,17 @@ fun TransactionsScreen(
     fun clearFilters() {
         category = 0L
         rangeMode = "month"
+    }
+
+    fun remove(tx: FinTransaction) {
+        scope.launch {
+            runCatching { api.deleteTransaction(tx.id) }
+                .onSuccess {
+                    confirmDelete = null
+                    load(true)
+                }
+                .onFailure { error = it.message ?: "删除失败" }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -359,7 +386,9 @@ fun TransactionsScreen(
                     item(key = "card-${group.date}") {
                         GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 0.dp) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                group.items.forEach { tx -> LedgerRow(tx) }
+                                group.items.forEach { tx ->
+                                    LedgerRow(tx, canOperate) { menuTx = tx }
+                                }
                             }
                         }
                     }
@@ -461,12 +490,173 @@ fun TransactionsScreen(
                 }
             }
         }
+
+        // ---------- 单笔详情弹层：基本信息 + 编辑 / 删除（对齐 Web 端 menuTx 弹层） ----------
+        menuTx?.let { tx ->
+            val amountColor = when (tx.type) {
+                "expense" -> p.err
+                "income" -> p.ok
+                else -> p.textMid
+            }
+            val tags = tx.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            GlassSheet(title = "这一笔", scrollableContent = true, onDismissRequest = { menuTx = null }) {
+                Spacer(Modifier.height(t.space1))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(t.space1),
+                ) {
+                    Text(
+                        text = ledgerTitle(tx),
+                        style = t.fontMD,
+                        color = p.textHi,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    sourceLabel(tx.source)?.let { label -> SourceBadge(label, tx.source) }
+                }
+                Spacer(Modifier.height(t.space1))
+                InfoLine("类型", typeLabel(tx.type))
+                InfoLine("金额", amountText(tx), amountColor)
+                InfoLine("时间", fullTime(tx.occurredAt))
+                if (tx.currency != "CNY") {
+                    InfoLine(
+                        "原币",
+                        "${tx.currency} ${"%.2f".format(tx.origAmount / 100.0)} · 汇率 ${tx.fxRate}",
+                    )
+                }
+                val category = tx.categoryName.trim().ifEmpty { tx.categoryParent.trim() }
+                if (category.isNotEmpty()) InfoLine("分类", category)
+                val account = if (tx.type == "transfer") {
+                    listOf(tx.accountName, tx.toAccountName)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" → ")
+                } else {
+                    tx.accountName
+                }
+                if (account.isNotBlank()) InfoLine("账户", account)
+                payMethodLabel(tx.payMethod)?.let { InfoLine("支付方式", it) }
+                if (tags.isNotEmpty()) InfoLine("标签", tags.joinToString(" "))
+                if (tx.note.isNotBlank()) InfoLine("备注", tx.note)
+                InfoLine("记录人", creatorOf(tx))
+                Spacer(Modifier.height(t.space2))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(t.hairlineHighlight)
+                        .background(p.divider),
+                )
+                Spacer(Modifier.height(t.space1))
+                // 转账只能删除：编辑页没有「转入账户」这一列，改类型会丢数据
+                if (tx.type != "transfer") {
+                    SheetAction(Icons.Outlined.Edit, "编辑这笔", p.textHi, drawDivider = true) {
+                        menuTx = null
+                        onEdit(tx)
+                    }
+                }
+                SheetAction(Icons.Outlined.Delete, "删除这笔", p.err, drawDivider = false) {
+                    menuTx = null
+                    confirmDelete = tx
+                }
+            }
+        }
+
+        confirmDelete?.let { tx ->
+            GlassConfirm(
+                title = "删除账目",
+                text = "删除这笔「${ledgerTitle(tx)}」账目？",
+                confirmText = "删除",
+                dismissText = "取消",
+                onConfirm = { remove(tx) },
+                onDismiss = { confirmDelete = null },
+            )
+        }
+    }
+}
+
+/** 弹层里的操作行：图标 + 文案，行间用同一条 inset 分割线（与设置行同一口径）。 */
+@Composable
+private fun SheetAction(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    drawDivider: Boolean,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(RowSpec.single)
+            .clip(RoundedCornerShape(t.radiusCard))
+            .drawBehind {
+                if (drawDivider) {
+                    val linePx = t.hairlineHighlight.toPx()
+                    val y = size.height - linePx / 2f
+                    drawLine(
+                        color = p.divider,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = linePx,
+                    )
+                }
+            }
+            .clickable(onClick = onClick)
+            .padding(vertical = t.space1),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(t.space2),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(t.iconSizeSm),
+        )
+        Text(text = label, style = t.fontMD, color = color, modifier = Modifier.weight(1f))
+    }
+}
+
+/** 弹层里的信息行：左标签右值，金额行的颜色由调用方按收支语义传入。 */
+@Composable
+private fun InfoLine(
+    label: String,
+    value: String,
+    valueColor: Color? = null,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = t.space1),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(t.space2),
+    ) {
+        Text(
+            text = label,
+            style = t.fontXS,
+            color = p.textLow,
+            modifier = Modifier.width(64.dp),
+        )
+        Text(
+            text = value,
+            style = t.fontSM,
+            color = valueColor ?: p.textHi,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+        )
     }
 }
 
 /** 明细行：标题 + 来源标识 + 记录人，副信息，右侧金额（与 Web 明细行一致）。 */
 @Composable
-private fun LedgerRow(tx: FinTransaction) {
+private fun LedgerRow(
+    tx: FinTransaction,
+    operable: Boolean,
+    onTap: () -> Unit,
+) {
     val p = LocalPalette.current
     val t = DesignTokens
     val amountColor = when (tx.type) {
@@ -490,6 +680,7 @@ private fun LedgerRow(tx: FinTransaction) {
                     strokeWidth = linePx,
                 )
             }
+            .then(if (operable) Modifier.clickable(onClick = onTap) else Modifier)
             .padding(horizontal = PagePadding.horizontal),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -528,6 +719,15 @@ private fun LedgerRow(tx: FinTransaction) {
             style = t.fontMD.copy(fontFamily = t.moneyFont),
             color = amountColor,
         )
+        if (operable) {
+            Spacer(modifier = Modifier.width(t.space1))
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = "这一笔的操作",
+                tint = p.rowIcon,
+                modifier = Modifier.size(IconSpec.chevron),
+            )
+        }
     }
 }
 
@@ -576,3 +776,14 @@ private fun normalizeDate(value: String): String {
 
 /** 分转元显示：¥xx.xx。 */
 internal fun formatFen(fen: Long): String = "¥" + "%.2f".format(fen / 100.0)
+
+private fun typeLabel(type: String): String = when (type) {
+    "expense" -> "支出"
+    "income" -> "收入"
+    "transfer" -> "转账"
+    else -> type
+}
+
+/** 弹层里给完整日期 + 时刻；列表行只显示「今天 13:21」这类相对时间。 */
+private fun fullTime(occurredAt: String): String =
+    if (occurredAt.length >= 16) "${occurredAt.take(10)} ${occurredAt.substring(11, 16)}" else occurredAt

@@ -1,5 +1,7 @@
 package cn.stickykee.nativeapp.ui.nav
 
+import cn.stickykee.nativeapp.common.model.FinTransaction
+
 /** 根路由：首启配置 / 登录 / 已登录外壳。 */
 sealed class Dest(val route: String) {
     data object ServerConfig : Dest("server_config")
@@ -30,6 +32,8 @@ sealed interface Detail {
     data object ThemeStore : Detail
     data object Transactions : Detail
     data object AddTransaction : Detail
+    /** 明细里「编辑这笔」：带着这笔账目进入记一笔表单（预填 + PUT 保存） */
+    data class EditTransaction(val tx: FinTransaction) : Detail
     data object FinanceReports : Detail
     /** 图表：任意区间聚合 + 双线趋势 + 分类占比 + 明细弹层 */
     data object FinanceCharts : Detail

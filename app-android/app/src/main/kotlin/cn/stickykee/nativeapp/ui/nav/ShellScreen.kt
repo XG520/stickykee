@@ -34,6 +34,8 @@ import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.common.api.ApiException
 import cn.stickykee.nativeapp.common.api.CardApi
+import cn.stickykee.nativeapp.common.api.DeviceApi
+import cn.stickykee.nativeapp.common.api.SensorApi
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.LauncherApi
@@ -59,6 +61,7 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.realtime.WsClient
 import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
+import cn.stickykee.nativeapp.service.DeviceSensorReporter
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.NotificationService
 import android.util.Log
@@ -166,6 +169,21 @@ fun ShellScreen(
 
     val deviceId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
+    }
+
+    // 本机传感器采集上报：设备名取设置中的别名，传感器以服务端中文定义注册到 HA
+    val sensorApi = remember(apiClient) { SensorApi(apiClient) }
+    val deviceApi = remember(apiClient) { DeviceApi(apiClient) }
+    val sensorReporter = remember(context, apiClient, instanceId, deviceId) {
+        DeviceSensorReporter(context, sensorApi, instanceId, deviceId)
+    }
+    suspend fun sensorContext(): Triple<Set<String>, String, Int> {
+        val cfg = runCatching { sensorApi.loadAll()[deviceId].orEmpty() }.getOrNull().orEmpty()
+        val enabled = cfg.filter { (k, v) -> k != "_interval" && v == "true" }.keys
+        val interval = cfg["_interval"]?.toIntOrNull()?.coerceIn(15, 3600) ?: 60
+        val name = runCatching { deviceApi.list().firstOrNull { it.deviceId == deviceId }?.name }
+            .getOrNull().takeUnless { it.isNullOrBlank() } ?: deviceId
+        return Triple(enabled, name, interval)
     }
 
     // 桌面布局走通用 /prefs，账号级共享键（同账号跨设备共用，换手机不丢失）
@@ -373,11 +391,36 @@ fun ShellScreen(
             }
         },
         onReconnect = { wsClient.reconnect() },
+        onReportSensors = { trigger ->
+            scope.launch {
+                val (enabled, name, _) = sensorContext()
+                if (enabled.isEmpty()) {
+                    snackbar.showSnackbar("请先启用至少一个本机传感器")
+                    return@launch
+                }
+                sensorReporter.reportNow(enabled, name, trigger).fold(
+                    onSuccess = { snackbar.showSnackbar("已上报 $it 项到 HA（设备：$name）") },
+                    onFailure = { snackbar.showSnackbar("上报失败：${it.message ?: "网络错误"}") },
+                )
+            }
+        },
         onSessionRefresh = onSessionRefresh,
         onThemeStore = onThemeStore,
         onChangeServer = onChangeServer,
         onLogout = onLogout,
     )
+
+    // 本机传感器周期上报：按设置中的间隔循环，未启用任何项时不产生请求；离线时暂停。
+    LaunchedEffect(sensorReporter, instanceId, deviceId, online) {
+        if (!online || instanceId <= 0L) return@LaunchedEffect
+        while (isActive) {
+            val (enabled, name, interval) = sensorContext()
+            if (enabled.isNotEmpty()) {
+                runCatching { sensorReporter.reportNow(enabled, name, "periodic") }
+            }
+            delay(interval * 1000L)
+        }
+    }
 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
@@ -484,6 +527,7 @@ fun ShellScreen(
                 recurringApi = recurringApi,
                 canOperate = canOperateFinance,
                 onAdd = { push(Detail.AddTransaction) },
+                onEdit = { push(Detail.EditTransaction(it)) },
                 onOpenReports = { push(Detail.FinanceReports) },
                 onBudget = { push(Detail.FinanceBudget) },
                 onAccounts = { push(Detail.FinanceAccounts) },
@@ -530,11 +574,19 @@ fun ShellScreen(
                 api = financeApi,
                 onAddClick = { push(Detail.AddTransaction) },
                 onBack = ::pop,
+                canOperate = canOperateFinance,
+                onEdit = { push(Detail.EditTransaction(it)) },
             )
 
             Detail.AddTransaction -> AddTransactionScreen(
                 api = financeApi,
                 onSaved = ::pop,
+            )
+
+            is Detail.EditTransaction -> AddTransactionScreen(
+                api = financeApi,
+                onSaved = ::pop,
+                editing = detail.tx,
             )
 
             Detail.FinanceReports -> ReportsScreen(api = financeApi, onBack = ::pop)

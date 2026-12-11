@@ -26,28 +26,40 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Apartment
-import androidx.compose.material.icons.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.LocalCafe
+import androidx.compose.material.icons.outlined.LocalGroceryStore
 import androidx.compose.material.icons.outlined.LocalHospital
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Pets
+import androidx.compose.material.icons.outlined.PhoneIphone
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.SouthWest
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.SubdirectoryArrowRight
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Work
 import androidx.compose.material3.DropdownMenu
@@ -65,7 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageVector
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,6 +89,7 @@ import cn.stickykee.nativeapp.common.model.FinAccount
 import cn.stickykee.nativeapp.common.model.FinCategory
 import cn.stickykee.nativeapp.common.model.FinNoteSuggestion
 import cn.stickykee.nativeapp.common.model.FinRecognizedItem
+import cn.stickykee.nativeapp.common.model.FinTransaction
 import cn.stickykee.nativeapp.common.model.FinTransactionInput
 import cn.stickykee.nativeapp.common.model.stickyJson
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
@@ -94,30 +107,42 @@ import java.util.Locale
  * 「记一笔」全屏页，UI 与 Web 套壳 `FinanceAddView.vue` 对齐：
  * 顶部双行标题 + 识图；中部支出/收入切换 + 分类九宫格（子分类就地展开）；
  * 底部大金额 + 4 列计算器键盘 + 补充信息入口 + 返回/保存。
+ *
+ * 传入 [editing] 时进入编辑态：表单从这笔账目预填，保存走 PUT /finance/transactions/:id
+ * （对齐 Web 端 `editTx` 的 `financeEditing` 预填 + 路由跳转）。
  */
 @Composable
 fun AddTransactionScreen(
     api: FinanceApi,
     onSaved: () -> Unit,
+    editing: FinTransaction? = null,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var type by remember { mutableStateOf("expense") }
-    var keypad by remember { mutableStateOf(AmountKeypadState()) }
+    var type by remember { mutableStateOf(editing?.type ?: "expense") }
+    // 非 CNY 时键盘代表原币金额，编辑时优先回填 orig_amount
+    var keypad by remember {
+        mutableStateOf(
+            AmountKeypadState(
+                amount = editing?.let { formatAmount(it.origAmount.takeIf { o -> o > 0 } ?: it.amount) } ?: "",
+            ),
+        )
+    }
     var categories by remember { mutableStateOf<List<FinCategory>>(emptyList()) }
     var accounts by remember { mutableStateOf<List<FinAccount>>(emptyList()) }
-    var categoryId by remember { mutableStateOf(0L) }
+    var categoryId by remember { mutableStateOf(editing?.categoryId ?: 0L) }
     var expandedParent by remember { mutableStateOf<FinCategory?>(null) }
-    var accountId by remember { mutableStateOf(0L) }
-    var date by remember { mutableStateOf(todayString()) }
-    var note by remember { mutableStateOf("") }
-    var tags by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf("CNY") }
-    var fxRate by remember { mutableStateOf("") }
-    var payMethod by remember { mutableStateOf("") }
+    var accountId by remember { mutableStateOf(editing?.accountId ?: 0L) }
+    var date by remember { mutableStateOf(editing?.occurredAt?.take(10) ?: todayString()) }
+    var time by remember { mutableStateOf(editing?.occurredAt?.let { occurredTime(it) } ?: clockTime()) }
+    var note by remember { mutableStateOf(editing?.note ?: "") }
+    var tags by remember { mutableStateOf(editing?.tags ?: "") }
+    var currency by remember { mutableStateOf(editing?.currency ?: "CNY") }
+    var fxRate by remember { mutableStateOf(editing?.takeIf { it.currency != "CNY" }?.let { trimRate(it.fxRate) } ?: "") }
+    var payMethod by remember { mutableStateOf(editing?.payMethod ?: "") }
     var noteSuggestions by remember { mutableStateOf<List<FinNoteSuggestion>>(emptyList()) }
     var moreOpen by remember { mutableStateOf(false) }
     var candidates by remember { mutableStateOf<List<FinRecognizedItem>>(emptyList()) }
@@ -198,7 +223,12 @@ fun AddTransactionScreen(
                 val dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
                 val data = api.recognize(dataUrl) as? JsonObject
                 val items = data?.get("items") as? JsonArray
-                val parsed = items?.let { stickyJson.decodeFromJsonElement<List<FinRecognizedItem>>(it) }.orEmpty()
+                val parsed = items?.let {
+                    stickyJson.decodeFromJsonElement(
+                        kotlinx.serialization.builtins.ListSerializer(FinRecognizedItem.serializer()),
+                        it,
+                    )
+                }.orEmpty()
                 if (parsed.isEmpty()) {
                     recognizeError = "未识别到账目，可手动填写"
                 } else {
@@ -246,25 +276,25 @@ fun AddTransactionScreen(
             moreOpen = true
             return
         }
-        val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         saving = true
         scope.launch {
+            val target = editing
             runCatching {
-                api.createTransaction(
-                    FinTransactionInput(
-                        type = type,
-                        amount = cnyCents,
-                        accountId = accountId,
-                        categoryId = categoryId,
-                        currency = currency,
-                        origAmount = if (currency == "CNY") 0L else cents,
-                        fxRate = if (currency == "CNY") 0.0 else fxRate.toDouble(),
-                        note = note.trim(),
-                        tags = tags.trim(),
-                        payMethod = payMethod,
-                        occurredAt = "$date $time",
-                    ),
+                val input = FinTransactionInput(
+                    type = type,
+                    amount = cnyCents,
+                    accountId = accountId,
+                    categoryId = categoryId,
+                    currency = currency,
+                    origAmount = if (currency == "CNY") 0L else cents,
+                    fxRate = if (currency == "CNY") 0.0 else fxRate.toDouble(),
+                    note = note.trim(),
+                    tags = tags.trim(),
+                    payMethod = payMethod,
+                    occurredAt = "$date $time",
                 )
+                // 编辑态走 PUT，新增走 POST；同一份表单数据，避免两条分支漂移
+                if (target != null) api.updateTransaction(target.id, input) else api.createTransaction(input)
             }.onSuccess { onSaved() }.onFailure { error = it.message ?: "保存失败" }
             saving = false
         }
@@ -296,12 +326,12 @@ fun AddTransactionScreen(
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "记一笔",
+                        text = if (editing != null) "编辑" else "记一笔",
                         style = t.fontXS.copy(letterSpacing = 1.4.sp, color = p.textLow),
                         maxLines = 1,
                     )
                     Text(
-                        text = "快速记一笔",
+                        text = if (editing != null) "修改这一笔" else "快速记一笔",
                         style = t.fontMD.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.textHi),
                         maxLines = 1,
                     )
@@ -559,7 +589,7 @@ fun AddTransactionScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (saving) "保存中…" else "保存这一笔",
+                            text = if (saving) "保存中…" else if (editing != null) "保存修改" else "保存这一笔",
                             style = t.fontMD.copy(color = p.onAccent, fontWeight = FontWeight.Medium),
                         )
                         if (!saving) {
@@ -664,7 +694,7 @@ private fun KeypadRow(
                 contentAlignment = Alignment.Center,
             ) {
                 if (key.label == "⌫") {
-                    Icon(Icons.Outlined.Backspace, "删除", Modifier.size(20.dp), tint = fg)
+                    Icon(Icons.AutoMirrored.Outlined.Backspace, "删除", Modifier.size(20.dp), tint = fg)
                 } else {
                     Text(
                         text = key.label,
@@ -941,6 +971,17 @@ private fun AddChip(
 private fun todayString(): String =
     LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
 
+private fun clockTime(): String =
+    LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+
+/** 编辑态保留这笔账目原本的时刻（RFC3339 的 HH:mm），改日期时不会把时间重置成「现在」 */
+private fun occurredTime(occurredAt: String): String =
+    if (occurredAt.length >= 16) occurredAt.substring(11, 16) else clockTime()
+
+/** 汇率回填：1.0 显示为「1」，避免编辑时输入框带着多余的 .0 */
+private fun trimRate(rate: Double): String =
+    if (rate % 1.0 == 0.0) rate.toLong().toString() else rate.toString()
+
 private fun currencySymbol(code: String): String = when (code) {
     "CNY" -> "¥"
     "USD" -> "$"
@@ -961,6 +1002,19 @@ private fun payMethodLabel(key: String): String = when (key) {
     else -> "支付方式"
 }
 
+/** 其他财务页共用的元→分转换（保留原有语义）。 */
+internal fun yuanToFen(yuan: String): Long {
+    val trimmed = yuan.trim()
+    if (trimmed.isEmpty()) return 0L
+    val sign = if (trimmed.startsWith("-")) -1L else 1L
+    val abs = trimmed.removePrefix("-").removePrefix("+")
+    val parts = abs.split(".")
+    val integerPart = parts[0].toLongOrNull() ?: 0L
+    val fractionPart = (parts.getOrNull(1) ?: "0").padEnd(2, '0').take(2)
+    val fractionValue = fractionPart.toLongOrNull() ?: 0L
+    return sign * (integerPart * 100 + fractionValue)
+}
+
 /** Web: (cents / 100).toFixed(2).replace(/\.?0+$/, '') || '0' */
 private fun formatAmount(cents: Long): String {
     val s = String.format(Locale.US, "%.2f", cents / 100.0).replace(Regex("\\.?0+$"), "")
@@ -969,16 +1023,28 @@ private fun formatAmount(cents: Long): String {
 
 private fun financeCategoryIcon(name: String): ImageVector = when (name) {
     "restaurant", "food", "lunch", "dinner", "table_restaurant", "nutrition" -> Icons.Outlined.Restaurant
-    "shopping_cart", "shopping", "shopping_bag", "store" -> Icons.Outlined.ShoppingCart
-    "directions_car", "car", "taxi", "two_wheeler", "directions_bus" -> Icons.Outlined.DirectionsCar
-    "home", "house", "cottage", "apartment" -> Icons.Outlined.Home
+    "local_grocery_store", "grocery", "食品", "食品饮料" -> Icons.Outlined.LocalGroceryStore
+    "directions_bus", "bus", "交通" -> Icons.Outlined.DirectionsBus
+    "directions_car", "car", "taxi", "two_wheeler" -> Icons.Outlined.DirectionsCar
+    "shopping_bag", "shopping_cart", "shopping", "store", "购物", "服饰" -> Icons.Outlined.ShoppingBag
+    "home", "house", "cottage", "日用" -> Icons.Outlined.Home
+    "apartment", "居住" -> Icons.Outlined.Apartment
+    "phone_iphone", "phone", "通讯" -> Icons.Outlined.PhoneIphone
+    "sports_esports", "娱乐" -> Icons.Outlined.SportsEsports
+    "flight", "travel", "flight_takeoff", "旅游" -> Icons.Outlined.Flight
+    "medical_services", "health_and_safety", "hospital", "local_hospital", "医疗", "药品保健" -> Icons.Outlined.LocalHospital
+    "school", "education", "book", "教育" -> Icons.Outlined.School
+    "fitness_center", "运动" -> Icons.Outlined.FitnessCenter
+    "pets", "宠物" -> Icons.Outlined.Pets
+    "redeem", "人情" -> Icons.Outlined.Redeem
     "payments", "cash", "wallet", "account_balance_wallet" -> Icons.Outlined.Payments
-    "work", "salary", "business", "briefcase" -> Icons.Outlined.Work
-    "flight", "travel", "flight_takeoff" -> Icons.Outlined.Flight
-    "school", "education", "book" -> Icons.Outlined.School
-    "health_and_safety", "hospital", "local_hospital", "medical_services" -> Icons.Outlined.LocalHospital
-    "movie", "entertainment", "sports_esports" -> Icons.Outlined.Movie
+    "emoji_events", "奖金" -> Icons.Outlined.EmojiEvents
+    "trending_up", "理财" -> Icons.AutoMirrored.Outlined.TrendingUp
+    "work", "salary", "business", "briefcase", "兼职" -> Icons.Outlined.Work
+    "card_giftcard", "红包" -> Icons.Outlined.CardGiftcard
+    "more_horiz", "其他支出", "其他收入" -> Icons.Outlined.MoreHoriz
+    "movie", "entertainment" -> Icons.Outlined.Movie
     "coffee", "local_cafe", "cake" -> Icons.Outlined.LocalCafe
     "check_circle" -> Icons.Outlined.CheckCircle
-    else -> Icons.Outlined.Label
+    else -> Icons.AutoMirrored.Outlined.Label
 }
