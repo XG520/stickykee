@@ -125,6 +125,8 @@ func (h *Devices) List(w http.ResponseWriter, r *http.Request) {
 }
 
 // Register POST /devices  {device_id, name?}  注册/更新当前设备（去重）。
+// 客户端可自带设备名注册（如「小米15-3-原生」），便于同一部手机上不同客户端
+// （网页/套壳、原生）在 HA 里各自拥有可区分的设备；带 name 时尽力同步 HA 设备名。
 func (h *Devices) Register(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		DeviceID string `json:"device_id"`
@@ -139,7 +141,16 @@ func (h *Devices) Register(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 500, "internal", err.Error())
 		return
 	}
-	WriteJSON(w, 200, d)
+	// 注册即带名：同步 HA 设备显示名（尽力而为，失败不影响注册结果）。
+	haRenamed, haMsg := false, ""
+	if strings.TrimSpace(body.Name) != "" && h.manager != nil {
+		haRenamed, haMsg = h.syncHAName(r.Context(), d, d.Name)
+	}
+	WriteJSON(w, 200, struct {
+		Device
+		HARenamed bool   `json:"ha_renamed"`
+		HAMsg     string `json:"ha_message"`
+	}{d, haRenamed, haMsg})
 }
 
 // Rename PUT /devices/{device_id}  {name}  修改设备别名（dev_id 保持不变），
@@ -328,7 +339,8 @@ func (h *Devices) removeHADevice(ctx context.Context, username string, dev Devic
 // clearDeviceSensors 删除设备的 sensor_config 与 mobile_app_reg 项（按用户隔离）。
 func (h *Devices) clearDeviceSensors(ctx context.Context, username, deviceID string) {
 	if v := h.userPrefs.Get(ctx, username, "sensor_config"); v != "" {
-		var cfg map[string]map[string]bool
+		// 值类型混用（开关为布尔、_interval 为数字），按原始 JSON 解析才能安全删键
+		var cfg map[string]map[string]json.RawMessage
 		if json.Unmarshal([]byte(v), &cfg) == nil {
 			if _, ok := cfg[deviceID]; ok {
 				delete(cfg, deviceID)

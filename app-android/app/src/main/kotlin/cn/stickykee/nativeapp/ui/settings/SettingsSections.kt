@@ -636,15 +636,50 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 )
                 StatusLine(sensorMsg, true)
             } else {
-                // 原生设备使用独立 sensorDeviceId：设备名取它在设置中的别名，
-                // 传感器用服务端 SENSOR_DEFS 中文名注册为 HA 实体，与 web 套壳互不影响。
-                val currentDeviceName = devices?.firstOrNull { it.deviceId == ctx.sensorDeviceId }?.name
-                    ?: ctx.sensorDeviceId
+                // 原生设备使用独立 sensorDeviceId，并允许客户端自定义注册名：
+                // 同一部手机上的网页套壳与原生端各自登记自己的设备名，HA 中可区分；
+                // 首次注册且只有套壳别名时追加「-原生」后缀，避免出现两个完全同名的设备。
+                val ownName = devices?.firstOrNull { it.deviceId == ctx.sensorDeviceId }
+                    ?.name?.takeIf { it.isNotBlank() }
+                val webName = devices?.firstOrNull { it.deviceId == ctx.deviceId }
+                    ?.name?.takeIf { it.isNotBlank() }
+                val currentDeviceName = ownName ?: webName?.let { "$it-原生" } ?: "原生客户端"
+                // 已登记名与套壳设备同名（历史数据）时，输入框预填「-原生」后缀，一键保存即可区分
+                val suggestedName = if (ownName != null && ownName == webName) "$ownName-原生" else currentDeviceName
+                var nameDraft by remember(suggestedName) { mutableStateOf(suggestedName) }
                 Text("HA 设备名", style = t.fontXS.copy(color = p.textLow))
-                Text(currentDeviceName, style = t.fontMD.copy(color = p.textHi))
+                GlassField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    placeholder = "如：小米15-3-原生",
+                )
+                Spacer(Modifier.height(t.space1))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                    SecondaryButton(
+                        "保存设备名",
+                        onClick = {
+                            val name = nameDraft.trim()
+                            scope.launch {
+                                runCatching { deviceApi.register(ctx.sensorDeviceId, name) }
+                                    .onSuccess { r ->
+                                        sensorMsg = if (r.haRenamed) "设备名已保存，HA 设备名已同步"
+                                        else "设备名已保存；" + r.haMessage.ifBlank { "首次上报后自动同步到 HA" }
+                                        sensorErr = !r.haRenamed
+                                        reload()
+                                        ctx.onReportSensors("manual")
+                                    }
+                                    .onFailure { sensorMsg = errText(it); sensorErr = true }
+                            }
+                        },
+                        enabled = nameDraft.trim().isNotEmpty() && nameDraft.trim() != currentDeviceName,
+                        fullWidth = false,
+                    )
+                }
                 Spacer(Modifier.height(t.space1))
                 Text(
-                    "把这台设备的本机信息注册到 Home Assistant，设备以「$currentDeviceName」命名；下面启用的传感器会以中文名称显示为独立实体。",
+                    "当前注册名：$currentDeviceName。每个客户端可自定义注册名（如加「-原生」后缀），" +
+                        "网页套壳与原生端各用一名，便于在 HA 中区分、避免出现两个同名设备。",
                     style = t.fontXS.copy(color = p.textLow),
                 )
                 Spacer(Modifier.height(t.space2))

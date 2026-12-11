@@ -50,6 +50,25 @@ class DeviceApi(private val api: ApiClient) {
         )
     }
 
+    /**
+     * 注册/更新本机设备（按 device_id 去重），注册名由客户端自定义：
+     * 同一部手机上的网页套壳与原生端各自登记自己的设备名，HA 中可区分；
+     * 服务端会尽力把该名同步为 HA 设备显示名（ha_renamed/ha_message）。
+     */
+    suspend fun register(deviceId: String, name: String): RenameResult {
+        val body = buildJsonObject {
+            put("device_id", deviceId)
+            put("name", name)
+        }
+        val data = api.postJson("devices", body)
+        val obj = data as? JsonObject
+        return RenameResult(
+            name = obj?.str("name") ?: name,
+            haRenamed = obj?.str("ha_renamed") == "true",
+            haMessage = obj?.str("ha_message") ?: "",
+        )
+    }
+
     /** 删除设备（服务端尽力同步移除 HA 设备）。 */
     suspend fun delete(deviceId: String) {
         api.exec(io.ktor.http.HttpMethod.Delete, "devices/$deviceId")

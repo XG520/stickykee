@@ -343,24 +343,57 @@ func (h *Sensors) lookupDevice(ctx context.Context, username, deviceID string) *
 }
 
 // enabledSensors 返回某设备已启用的传感器 key 集（按注册表顺序，保证登记顺序稳定）。
+//
+// sensor_config 的值不是同一种 JSON 类型：开关是布尔（Web 端 `!!mine[key]` 写入 true/false），
+// `_interval` 是数字。若直接用 map[string]map[string]bool 反序列化，数字会让整体解析失败，
+// 结果任何设备都读不到启用项 —— 上报只注册设备、不注册传感器，
+// HA 中设备下只剩 device_tracker 与「到家距离」两个实体。故先解成原始 JSON 再逐项判真值。
 func (h *Sensors) enabledSensors(ctx context.Context, username, deviceID string) map[string]bool {
 	out := map[string]bool{}
 	v := h.userPrefs.Get(ctx, username, "sensor_config")
 	if v == "" {
 		return out
 	}
-	var cfg map[string]map[string]bool
-	if json.Unmarshal([]byte(v), &cfg) != nil {
+	cfg := parseSensorConfig(v)
+	m, ok := cfg[deviceID]
+	if !ok {
 		return out
 	}
-	if m, ok := cfg[deviceID]; ok {
-		for _, def := range SENSOR_DEFS {
-			if m[def.Key] {
-				out[def.Key] = true
-			}
+	for _, def := range SENSOR_DEFS {
+		if m[def.Key] {
+			out[def.Key] = true
 		}
 	}
 	return out
+}
+
+// parseSensorConfig 宽松解析 sensor_config：设备 id → 开关真值表。
+// 值兼容 JSON 布尔、字符串 "true"/"false" 与数字 1/0；`_interval` 等非开关项按真值判定，
+// 不会被当成传感器（只在 SENSOR_DEFS 中查 key）。任一条目损坏不影响其他设备。
+func parseSensorConfig(raw string) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	var cfg map[string]map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &cfg) != nil {
+		return out
+	}
+	for deviceID, m := range cfg {
+		flags := make(map[string]bool, len(m))
+		for key, v := range m {
+			flags[key] = rawTruthy(v)
+		}
+		out[deviceID] = flags
+	}
+	return out
+}
+
+// rawTruthy 判断 JSON 原始值是否表示「开启」。
+func rawTruthy(raw json.RawMessage) bool {
+	s := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "true", "1", "on", "yes":
+		return true
+	}
+	return false
 }
 
 func (h *Sensors) readRegs(ctx context.Context, username string) map[string]mobileReg {

@@ -190,9 +190,11 @@ fun ShellScreen(
         val enabled = cfg.filter { (k, v) -> k != "_interval" && v == "true" }.keys
         val interval = cfg["_interval"]?.toIntOrNull()?.coerceIn(15, 3600) ?: 60
         val devices = runCatching { deviceApi.list() }.getOrDefault(emptyList())
-        val name = devices.firstOrNull { it.deviceId == sensorDeviceId }?.name?.takeIf { it.isNotBlank() }
-            ?: devices.firstOrNull { it.deviceId == deviceId }?.name?.takeIf { it.isNotBlank() }
-            ?: sensorDeviceId
+        // 注册名由客户端自己定义：优先本设备的登记名；首次注册时若只有套壳（web）设备的别名，
+        // 追加「-原生」后缀，避免同一部手机在 HA 中出现两个完全同名、无法分辨的设备。
+        val own = devices.firstOrNull { it.deviceId == sensorDeviceId }?.name?.takeIf { it.isNotBlank() }
+        val webName = devices.firstOrNull { it.deviceId == deviceId }?.name?.takeIf { it.isNotBlank() }
+        val name = own ?: webName?.let { "$it-原生" } ?: "原生客户端"
         return Triple(enabled, name, interval)
     }
 
