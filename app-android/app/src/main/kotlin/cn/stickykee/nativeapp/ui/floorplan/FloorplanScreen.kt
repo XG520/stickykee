@@ -193,7 +193,9 @@ fun FloorplanScreen(
                                     android.util.Log.d("FPWEB", "${msg.message()} @${msg.lineNumber()}")
                                     return true
                                 }
-                            }                            addJavascriptInterface(
+                            }
+
+                            addJavascriptInterface(
                                 FpWebBridge(
                                     onAnchors = { list -> anchors = list },
                                     onTap = { id -> selectedId = id },
