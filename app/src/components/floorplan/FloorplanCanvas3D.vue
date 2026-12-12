@@ -1509,6 +1509,59 @@ function animateCameraTo(pos, target, ms = 320) {
 function fitCamera() {
   camera.position.copy(fitCameraPosition())
   camera.lookAt(0, 0, 0)
+  recenterFitVertical()
+}
+
+// 取景后纵向居中：户型是「躺着的宽扁体」，而舞台在手机上是很高的竖条，
+// 只按包围球算距离会让模型贴在画面上半部分、下方留一大片空。
+// 这里把模型实际投影的上下边界量出来，沿相机屏幕向上的方向平移相机+目标，
+// 让模型在可视高度里正中（迭代两次就收敛）。
+let fitBoxCache = null
+function contentBox() {
+  if (fitBoxCache && !fitBoxCache.isEmpty()) return fitBoxCache
+  if (!THREE || !scene) return null
+  const box = new THREE.Box3()
+  for (const g of [archGroup, furnitureGroup]) {
+    if (g && g.visible) box.expandByObject(g)
+  }
+  if (box.isEmpty()) return null
+  fitBoxCache = box
+  return box
+}
+function recenterFitVertical() {
+  if (!camera || !controls || !THREE) return
+  const box = contentBox()
+  if (!box) return
+  const corners = []
+  for (const x of [box.min.x, box.max.x]) {
+    for (const y of [box.min.y, box.max.y]) {
+      for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z))
+    }
+  }
+  const up = new THREE.Vector3()
+  const p = new THREE.Vector3()
+  for (let i = 0; i < 2; i++) {
+    camera.updateMatrixWorld(true)
+    camera.updateProjectionMatrix()
+    let minY = Infinity
+    let maxY = -Infinity
+    for (const c of corners) {
+      p.copy(c).project(camera)
+      if (p.y < minY) minY = p.y
+      if (p.y > maxY) maxY = p.y
+    }
+    const mid = (minY + maxY) / 2 // -1 底 / +1 顶
+    if (!Number.isFinite(mid) || Math.abs(mid) < 0.006) break
+    const dist = camera.position.distanceTo(controls.target)
+    const worldPerNdc = dist * Math.tan((camera.fov * Math.PI) / 360)
+    // 屏幕上方 = 相机局部 up；相机往上挪 → 画面内容往下走
+    up.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize()
+    const shift = (-mid * worldPerNdc) / 2
+    camera.position.addScaledVector(up, shift)
+    controls.target.addScaledVector(up, shift)
+    camera.lookAt(controls.target)
+  }
+  controls.update()
 }
 
 // ---- 相机视角预设（酷家乐式）：kind = top 鸟瞰 / eye 人视透视 / front 立面 / reset 重置 ----
