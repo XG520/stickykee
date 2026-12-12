@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Message
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import kotlinx.coroutines.launch
 
 /**
@@ -171,7 +172,8 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.chatBg)
+            // 根背景透明，让全局主题背景与顶栏自然衔接；气泡和输入栏保留各自配色
+            .background(Color.Transparent)
             .windowInsetsPadding(
                 WindowInsets.ime
                     .union(WindowInsets.navigationBars)
@@ -184,7 +186,7 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .height(48.dp)
-                .background(c.bar),
+                .background(DesignTokens.topBarBackground),
         ) {
             Row(modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)) {
                 IconButton(onClick = onBack) {

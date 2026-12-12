@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
@@ -131,7 +132,9 @@ fun BudgetScreen(
 
         Column(
             modifier = Modifier
-                .padding(top = t.minTouch)
+                // 顶栏透明后，内容必须从状态栏 + 顶栏下方开始，不能透出到标题区域
+                .statusBarsPadding()
+                .padding(top = t.topBarHeight)
                 .fillMaxSize(),
         ) {
             // 未启用总预算时提示

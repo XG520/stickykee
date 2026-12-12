@@ -541,7 +541,12 @@ fun ShellScreen(
             )
             Detail.Settings -> SettingsScreen(
                 ctx = buildSettingsCtx(onThemeStore = { push(Detail.ThemeStore) }),
-                onOpenSection = { id -> push(Detail.SettingsSection(id)) },
+                // 主题商店是独立详情页，不进 SettingsSectionScreen 的 when 分发，
+                // 否则会命中 else -> onBack() 立刻弹回设置主页，表现为点击无反应。
+                onOpenSection = { id ->
+                    if (id == SettingIds.THEME_STORE) push(Detail.ThemeStore)
+                    else push(Detail.SettingsSection(id))
+                },
             )
             is Detail.SettingsSection -> SettingsSectionScreen(
                 id = detail.id,

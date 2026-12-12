@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -32,17 +33,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import cn.stickykee.nativeapp.common.theme.MetricKeys
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
+import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Motion
 import cn.stickykee.nativeapp.ui.theme.motionMs
 
-// 统一的按钮语言（HyperOS + HyperCeiler 质感口径）：
-//   · 形状：胶囊（primary/secondary/pill）保持半圆，12dp 圆角槽位用连续曲率平滑圆角
-//   · 主按钮：暖黄填充 + 深色文字，无渐变；阴影走 MD3 elevation levels（1dp，色走 scrim）
-//   · 次按钮：容器填充 + 1dp 发丝描边 + 深色文字
-//   · 反馈：MD3 状态层（按压 10% / 悬停 8%）+ emphasized 曲线，无 ripple
+// 统一的按钮语言（系统默认主题 = 飞牛 fnOS 质感口径）：
+//   · 形状：buttonRadius 变量驱动的圆角矩形（飞牛默认 16dp），非胶囊；曲率走 CORNER_SMOOTHNESS
+//   · 主按钮：品牌强调色填充 + onAccent 文字，无渐变；阴影走 ELEV_* 层级
+//   · 次按钮：容器填充 + 发丝描边 + 深色文字
+//   · 四态：默认（无状态层）/ 悬浮（STATE_HOVER）/ 点击（STATE_PRESSED + 0.97 缩放 + alpha）/ 禁用（alpha 0.45）
+//   · 反馈：状态层（无 ripple），时长/曲线走 Motion.*（主题动效维度）
+// 形状/高度/圆角/状态层强度全部读统一变量表，并支持 components["Button"] 组件级覆盖。
 
 /** 主按钮：暖黄胶囊 + 深色文字（页面唯一的主操作）。 */
 @Composable
@@ -56,7 +61,7 @@ fun PrimaryButton(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    val shape = RoundedCornerShape(t.radiusPill)
+    val shape = HyperStyle.shape(ThemeRuntime.view.metrics.dp(MetricKeys.BUTTON_RADIUS, "Button"))
     val isDisabled = !enabled || loading
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -74,8 +79,14 @@ fun PrimaryButton(
 
     Box(
         modifier = modifier
-            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
-            .height(t.buttonHeight)
+            // 紧凑按钮（fullWidth=false）若按文字 wrap-content，宽度会小于 buttonHeight，
+            // radiusPill(999dp) 按 min(宽,高)/2 clamp 后就成了竖椭圆，两字文案还会被挤成换行。
+            // 给一个最小宽度，保证文字单行、形状为协调的横向胶囊。
+            .then(
+                if (fullWidth) Modifier.fillMaxWidth()
+                else Modifier.widthIn(min = ThemeRuntime.view.metrics.dp(MetricKeys.BUTTON_HEIGHT, "Button") * 2)
+            )
+            .height(ThemeRuntime.view.metrics.dp(MetricKeys.BUTTON_HEIGHT, "Button"))
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(p.accent, shape)
             .then(HyperStyle.layer(p, intensity, shape))
@@ -117,7 +128,7 @@ fun SecondaryButton(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    val shape = RoundedCornerShape(t.radiusPill)
+    val shape = HyperStyle.shape(ThemeRuntime.view.metrics.dp(MetricKeys.BUTTON_RADIUS, "Button"))
     val isDisabled = !enabled || loading
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -135,8 +146,14 @@ fun SecondaryButton(
 
     Box(
         modifier = modifier
-            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
-            .height(t.buttonHeight)
+            // 紧凑按钮（fullWidth=false）若按文字 wrap-content，宽度会小于 buttonHeight，
+            // radiusPill(999dp) 按 min(宽,高)/2 clamp 后就成了竖椭圆，两字文案还会被挤成换行。
+            // 给一个最小宽度，保证文字单行、形状为协调的横向胶囊。
+            .then(
+                if (fullWidth) Modifier.fillMaxWidth()
+                else Modifier.widthIn(min = ThemeRuntime.view.metrics.dp(MetricKeys.BUTTON_HEIGHT, "Button") * 2)
+            )
+            .height(ThemeRuntime.view.metrics.dp(MetricKeys.BUTTON_HEIGHT, "Button"))
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(p.bgGlass1, shape)
             .border(BorderStroke(t.strokeWidth, p.hairline), shape)
@@ -182,7 +199,7 @@ fun PillButton(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    val shape = RoundedCornerShape(t.radiusPill)
+    val shape = HyperStyle.shape(ThemeRuntime.view.metrics.dp(MetricKeys.BUTTON_RADIUS, "Button"))
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val hovered by interaction.collectIsHoveredAsState()

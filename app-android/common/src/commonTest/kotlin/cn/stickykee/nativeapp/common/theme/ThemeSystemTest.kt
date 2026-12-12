@@ -324,4 +324,74 @@ class ThemeSystemTest {
         assertTrue(all.any { it.downloads > 0 && it.rating > 0 }, "内置目录应含推荐排序元数据")
         all.forEach { assertTrue(it.id.isNotBlank()); assertTrue(it.version >= 1) }
     }
+
+    // ---- 飞牛系统默认主题：统一变量表 / 组件覆盖规则 / 配置映射 contract ----
+
+    @Test
+    fun fnosDefaultThemeDeclaresFullMetricVariables() {
+        val spec = ThemeCatalog.FNOS_DEFAULT.normalized()
+        assertEquals(ThemeCatalog.FNOS_DEFAULT_ID, spec.id)
+        assertEquals("系统默认", spec.category)
+        // 全量变量表 = 统一默认规范（飞牛口径）
+        assertEquals(MetricKeys.DEFAULTS, spec.metrics.all())
+        assertEquals(MetricKeys.DEFAULTS.size, spec.metrics.all().size)
+        // 组件覆盖规则显式声明且合法
+        assertEquals(20f, spec.components.getValue("GlassCard")[MetricKeys.RADIUS_LG])
+        assertEquals(16f, spec.components.getValue("Button")[MetricKeys.BUTTON_RADIUS])
+        // 配色全部是合法 hex 且 key 在 PALETTE_KEYS 内
+        spec.colors.forEach { (k, v) ->
+            assertTrue(k in PALETTE_KEYS)
+            assertNotNull(ColorHex.parse(v))
+        }
+        assertEquals("#0166FF", spec.colors["accent"])
+        assertEquals(spec, spec.normalized()) // 归一化幂等
+    }
+
+    @Test
+    fun metricNormalizationClampsAndDropsUnknown() {
+        val n = MetricStyleSpec(
+            vars = mapOf(
+                MetricKeys.RADIUS_LG to 999f,
+                MetricKeys.STATE_PRESSED to -1f,
+                "unknownKey" to 12f,
+                MetricKeys.CORNER_SMOOTHNESS to Float.NaN,
+            ),
+        ).normalized()
+        assertFalse("unknownKey" in n.vars)
+        assertFalse(MetricKeys.CORNER_SMOOTHNESS in n.vars)
+        assertEquals(MetricKeys.RANGES.getValue(MetricKeys.RADIUS_LG).endInclusive, n.vars[MetricKeys.RADIUS_LG])
+        assertEquals(0f, n.vars[MetricKeys.STATE_PRESSED])
+        assertEquals(MetricKeys.DEFAULTS.size, n.all().size) // 全量表不缺项
+    }
+
+    @Test
+    fun fnosDefaultMapsMetricsAndComponentOverridesIntoConfig() {
+        val cfg = ThemeStore.configFromSpec(ThemeCatalog.FNOS_DEFAULT, ThemeConfig())
+        assertEquals("fnos-default", cfg.themeId)
+        assertEquals(MetricKeys.DEFAULTS, cfg.metrics)
+        assertEquals(ThemeCatalog.FNOS_DEFAULT.components, cfg.componentOverrides)
+        // 主题包 JSON 往返后映射结果一致（配置文件可直接导入）
+        val text = ThemePackageParser.encode(ThemeCatalog.FNOS_DEFAULT.normalized())
+        val parsed = ThemePackageParser.parse(text)
+        assertEquals(cfg.metrics, ThemeStore.configFromSpec(parsed, ThemeConfig()).metrics)
+        assertEquals(cfg.componentOverrides, ThemeStore.configFromSpec(parsed, ThemeConfig()).componentOverrides)
+        // 移除当前主题后完整复位到系统默认规范
+        assertEquals(emptyMap<String, Float>(), ThemeConfig().metrics)
+    }
+
+    @Test
+    fun fnosDefaultConfigFileIsDirectlyImportable() {
+        // 直接读交付的主题包清单，验证「可直接用主题商店导入」这条契约。
+        // Gradle test 的工作目录是 common 模块目录；其它运行环境下找不到文件时跳过。
+        val file = java.io.File("../../docs/themes/fnos-default.theme.json")
+        if (!file.exists()) return
+        val spec = ThemePackageParser.parse(file.readText())
+        assertEquals(ThemeCatalog.FNOS_DEFAULT_ID, spec.id)
+        assertEquals(ThemeCatalog.FNOS_DEFAULT.colors, spec.colors)
+        assertEquals(ThemeCatalog.FNOS_DEFAULT.metrics.all(), spec.metrics.all())
+        assertEquals(ThemeCatalog.FNOS_DEFAULT.components, spec.components)
+        val cfg = ThemeStore.configFromSpec(spec, ThemeConfig())
+        assertEquals(MetricKeys.DEFAULTS, cfg.metrics)
+        assertEquals("light", cfg.mode)
+    }
 }

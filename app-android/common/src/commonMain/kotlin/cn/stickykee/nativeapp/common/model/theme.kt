@@ -60,4 +60,8 @@ data class ThemeConfig(
     val iconGlyphStyle: String = "outlined",
     val iconTint: String = "",
     val iconOverrides: Map<String, String> = emptyMap(),
+    // ---- 度量/形状规范变量（MetricStyleSpec 扁平映射，空表 = 取默认规范）----
+    val metrics: Map<String, Float> = emptyMap(),
+    /** 组件级覆盖规则（ThemeSpec.components 扁平映射） */
+    val componentOverrides: Map<String, Map<String, Float>> = emptyMap(),
 )

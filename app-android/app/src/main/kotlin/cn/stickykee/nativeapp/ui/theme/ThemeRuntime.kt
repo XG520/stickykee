@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.ThemeConfig
 import cn.stickykee.nativeapp.common.theme.ColorHex
 import cn.stickykee.nativeapp.common.theme.IconPackSpec
+import cn.stickykee.nativeapp.common.theme.MetricKeys
+import cn.stickykee.nativeapp.common.theme.MetricStyleSpec
 import cn.stickykee.nativeapp.common.theme.PALETTE_KEYS
 import cn.stickykee.nativeapp.common.theme.WallpaperSpec
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
@@ -30,8 +32,9 @@ import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
  * DesignTokens / Motion / IconSpec 都从这里取值，因此主题切换后组件读到的就是新值 ——
  * 实时生效，不需要重启应用。视图用 snapshot state 持有：读取即订阅，值变化触发重组。
  *
- * 主题可替换的四个维度：配色 / 图标样式 / 字体 / 动效（+ 背景特效）。
- * 间距、行高、控件尺寸属结构性度量（HyperOS 布局口径），不参与主题替换。
+ * 主题可替换的维度：配色 / 图标样式 / 字体 / 动效 / 背景特效 / 全维度资源 /
+ * 度量与形状规范（[MetricView]）。后者让圆角、间距、行高、控件尺寸、阴影层级、状态层、
+ * 图标线宽等也由主题包的统一变量表驱动 —— 系统默认主题即飞牛 fnOS 规范。
  */
 object ThemeRuntime {
 
@@ -116,12 +119,42 @@ data class ThemeView(
     val bgfx: BgfxView,
     /** 全维度资源：全局背景图 / 桌面小组件 / 应用图标包 */
     val resources: ResourceView = ResourceView.DEFAULT,
+    /** 统一度量/形状变量表：圆角、间距、尺寸、阴影、状态层、图标线宽 */
+    val metrics: MetricView = MetricView.DEFAULT,
 ) {
     companion object {
         val DEFAULT = ThemeView(
-            TypeView.DEFAULT, MotionView.DEFAULT, IconView.DEFAULT, BgfxView.DEFAULT, ResourceView.DEFAULT,
+            TypeView.DEFAULT, MotionView.DEFAULT, IconView.DEFAULT, BgfxView.DEFAULT,
+            ResourceView.DEFAULT, MetricView.DEFAULT,
         )
     }
+}
+
+/**
+ * 度量视图（要求 4/8）：持有全量变量表 + 组件级覆盖表，渲染层只读它。
+ * 所有数值以 [MetricKeys] 的 key 索引，新增变量无需改动本类。
+ *
+ * 优先级：组件覆盖 > 主题变量表 > 默认规范（飞牛）。
+ * 读取发生在 @Composable 组合期间，因此主题切换时尺寸/圆角/阴影与配色同步实时生效。
+ */
+data class MetricView(
+    val vars: Map<String, Float> = MetricKeys.DEFAULTS,
+    val overrides: Map<String, Map<String, Float>> = emptyMap(),
+) {
+    /** 原始数值（组件覆盖优先） */
+    fun raw(key: String, component: String? = null): Float =
+        (if (component != null) overrides[component]?.get(key) else null)
+            ?: vars[key]
+            ?: MetricKeys.DEFAULTS[key]
+            ?: 0f
+
+    /** dp 值（距离/尺寸类变量） */
+    fun dp(key: String, component: String? = null): Dp = raw(key, component).dp
+
+    /** 无单位值（状态层 alpha / 曲率 / 分段填充 alpha） */
+    fun unit(key: String, component: String? = null): Float = raw(key, component)
+
+    companion object { val DEFAULT = MetricView() }
 }
 
 /**
@@ -365,5 +398,12 @@ fun resolveTheme(config: ThemeConfig): ThemeView {
             overrides = config.iconOverrides,
         ),
     )
-    return ThemeView(type, motion, icon, bgfx, resources)
+    val metrics = MetricView(
+        // 与 ThemeStore.configFromSpec 写入的口径一致：未知 key 丢弃、越界值夹到区间
+        vars = MetricStyleSpec(config.metrics).normalized().all(),
+        overrides = config.componentOverrides.mapValues { (_, vars) ->
+            MetricStyleSpec(vars).normalized().vars
+        }.filter { it.value.isNotEmpty() },
+    )
+    return ThemeView(type, motion, icon, bgfx, resources, metrics)
 }

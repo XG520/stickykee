@@ -19,8 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.common.theme.MetricKeys
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
+import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Motion
 import cn.stickykee.nativeapp.ui.theme.PagePadding
@@ -34,10 +35,10 @@ import cn.stickykee.nativeapp.ui.theme.motionMs
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = HyperStyle.shape(DesignTokens.radiusCard),
-    contentPadding: Dp = PagePadding.horizontal,
+    shape: Shape = HyperStyle.shape(ThemeRuntime.view.metrics.dp(MetricKeys.RADIUS_LG, "GlassCard")),
+    contentPadding: Dp = ThemeRuntime.view.metrics.dp(MetricKeys.SPACE_3, "GlassCard"),
     opaqueSurface: Boolean = false,
-    elevation: Dp = DesignTokens.cardElevation,
+    elevation: Dp = ThemeRuntime.view.metrics.dp(MetricKeys.ELEV_CARD, "GlassCard"),
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {

@@ -7,8 +7,57 @@ package cn.stickykee.nativeapp.common.theme
 object ThemeCatalog {
 
     const val CATEGORY_DEFAULT = "推荐"
+    const val CATEGORY_SYSTEM = "系统默认"
+
+    /** 系统默认主题 id：未应用任何主题包时，MetricKeys.DEFAULTS 已按此规范渲染 */
+    const val FNOS_DEFAULT_ID = "fnos-default"
+
+    /**
+     * 系统默认主题 —— 飞牛 fnOS 官方视觉语言。
+     * 色值取自官方 App 截图（1200×2670 @ 436dpi）像素采样，几何取自同一套比例换算；
+     * 完整规范见《飞牛主题设计规范》，可直接使用的等价配置见 docs/themes/fnos-default.theme.json。
+     */
+    val FNOS_DEFAULT: ThemeSpec = ThemeSpec(
+        id = FNOS_DEFAULT_ID, name = "飞牛默认", author = "系统内置", version = 1,
+        category = CATEGORY_SYSTEM, hot = true, mode = "light", accent = "blue",
+        summary = "淡蓝渐变底 + 纯白卡片 + 品牌蓝强调，飞牛 fnOS 官方视觉语言",
+        tags = listOf("默认", "飞牛", "浅色"),
+        downloads = 0L, rating = 5.0, updatedAt = "2026-12-11",
+        colors = mapOf(
+            "bgBase" to "#F3F3F3", "flatBackground" to "#F3F3F3",
+            "washTop" to "#C4D7F5", "washBottom" to "#F3F3F3",
+            "bgGlass1" to "#FFFFFF", "bgGlass2" to "#FFFFFF", "cardBg" to "#FFFFFF",
+            "hairline" to "#E5E7EB", "hairlineHi" to "#DCDCDC", "divider" to "#EEEEEE",
+            "pressOverlay" to "#E8E8E8", "segmentTrack" to "#F0F0F0", "toggleKnob" to "#FFFFFF",
+            "textHi" to "#0A0B10", "textMid" to "#6B6B6B", "textLow" to "#9A9A9A",
+            "rowIcon" to "#5B5B5B",
+            "accent" to "#0166FF", "accentSoft" to "#2A0166FF", "accentInk" to "#0166FF",
+            "accentPale" to "#E8F1FF", "onAccent" to "#FFFFFF",
+            "ok" to "#20C838", "warn" to "#F5A623", "err" to "#E8503A", "info" to "#0166FF",
+            "scrim" to "#66000000",
+        ),
+        // 统一变量声明（圆角/间距/尺寸/阴影/状态层/图标线宽），默认值即飞牛规范
+        metrics = MetricStyleSpec(vars = MetricKeys.DEFAULTS),
+        // 组件覆盖规则：组件名 → 变量微调，优先级高于全局变量表
+        components = mapOf(
+            "GlassCard" to mapOf(
+                MetricKeys.RADIUS_LG to 20f, MetricKeys.SPACE_3 to 16f, MetricKeys.ELEV_CARD to 1f,
+            ),
+            "Button" to mapOf(MetricKeys.BUTTON_RADIUS to 16f, MetricKeys.BUTTON_HEIGHT to 48f),
+        ),
+        icon = IconStyleSpec(shape = IconStyleSpec.SHAPE_ROUNDED, radius = 14, scale = 1.0),
+        font = FontStyleSpec(family = FontStyleSpec.FAMILY_SYSTEM, scale = 1.0),
+        motion = MotionStyleSpec(scale = 1.0, easing = MotionStyleSpec.EASING_STANDARD),
+        widget = WidgetStyleSpec(
+            bg = "#FFFFFF", text = "#0A0B10", accent = "#0166FF",
+            radiusScale = 1.0, density = WidgetStyleSpec.DENSITY_STANDARD,
+            layout = WidgetStyleSpec.LAYOUT_AUTO,
+        ),
+        iconPack = IconPackSpec(id = "fnos-pack", glyphStyle = IconPackSpec.GLYPH_ROUNDED),
+    )
 
     val BUILT_IN: List<ThemeSpec> = listOf(
+        FNOS_DEFAULT,
         ThemeSpec(
             id = "hyperos-default", name = "HyperOS 标准", author = "系统内置", version = 1,
             category = CATEGORY_DEFAULT, hot = true, mode = "system", accent = "amber",

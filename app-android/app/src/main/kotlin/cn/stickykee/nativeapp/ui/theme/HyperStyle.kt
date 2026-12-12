@@ -13,35 +13,38 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.common.theme.MetricKeys
 import kotlin.math.min
 
+private val metrics: MetricView get() = ThemeRuntime.view.metrics
+
 /**
- * HyperCeiler（HyperOS）设计语言里可以落成代码的四个维度：形状、阴影层级、状态层、曲线。
+ * 设计语言里可以落成代码的四个维度：形状、阴影层级、状态层、曲线。
  *
- * 全部走主题：阴影色取 scrim、状态层颜色取 onSurface（textHi），所以换主题后这两层自动跟随；
- * 形状/阴影层级/状态层 alpha 属结构性度量（HyperOS 布局与质感口径），不参与主题替换，
- * 与「间距、控件尺寸不随主题变」的既有口径一致。
+ * 全部走主题统一变量表（[MetricView]）：圆角档位、阴影层级、状态层 alpha、曲率手柄比例
+ * 均由主题包声明（系统默认主题 = 飞牛 fnOS 规范）；阴影色取 scrim、状态层颜色取 pressOverlay，
+ * 换主题后自动跟随。这样「组件尺寸比例、内边距、间距、阴影层级」与其它维度同步可替换。
  */
 object HyperStyle {
 
-    /** MD3 shape scale；HyperOS 卡片取 lg（20dp），弹层取 xl（24dp） */
-    val shapeXs = 8.dp
-    val shapeSm = 12.dp
-    val shapeMd = 16.dp
-    val shapeLg = 24.dp
-    val shapeXl = 28.dp
+    /** 圆角档位（统一变量 RADIUS_*；飞牛默认 8/12/16/20/24） */
+    val shapeXs: Dp get() = metrics.dp(MetricKeys.RADIUS_XS)
+    val shapeSm: Dp get() = metrics.dp(MetricKeys.RADIUS_SM)
+    val shapeMd: Dp get() = metrics.dp(MetricKeys.RADIUS_MD)
+    val shapeLg: Dp get() = metrics.dp(MetricKeys.RADIUS_LG)
+    val shapeXl: Dp get() = metrics.dp(MetricKeys.RADIUS_XL)
 
-    /** MD3 elevation levels。HyperOS 以平面为主：卡片 1dp、浮层 4dp、弹层 6dp，其余 0 */
-    val elevFlat = 0.dp
-    val elevCard = 1.dp
-    val elevList = 2.dp
-    val elevFloating = 4.dp
-    val elevSheet = 6.dp
+    /** 阴影层级（统一变量 ELEV_*；飞牛以平面为主，卡片 1dp、弹层 6dp） */
+    val elevFlat: Dp = 0.dp
+    val elevCard: Dp get() = metrics.dp(MetricKeys.ELEV_CARD)
+    val elevList: Dp get() = metrics.dp(MetricKeys.ELEV_LIST)
+    val elevFloating: Dp get() = metrics.dp(MetricKeys.ELEV_FLOATING)
+    val elevSheet: Dp get() = metrics.dp(MetricKeys.ELEV_SHEET)
 
-    /** MD3 状态层 alpha：悬停 8%、按压 10%、聚焦 12% */
-    val stateHover = 0.08f
-    val statePressed = 0.10f
-    val stateFocus = 0.12f
+    /** 状态层 alpha（统一变量 STATE_*；飞牛 悬停 6% / 按压 10% / 聚焦 12%） */
+    val stateHover: Float get() = metrics.unit(MetricKeys.STATE_HOVER)
+    val statePressed: Float get() = metrics.unit(MetricKeys.STATE_PRESSED)
+    val stateFocus: Float get() = metrics.unit(MetricKeys.STATE_FOCUS)
 
     /**
      * 平滑圆角（连续曲率）的切线手柄比例：手柄长度 = k · r，从切点沿直边朝角内量。
@@ -51,7 +54,7 @@ object HyperStyle {
      * 注意：手柄必须从切点开始量。若从角点量（手柄 = (1-k)·r），k 越大手柄越短，曲线中间会被
      * 压平成斜切、两端曲率突变 —— 视觉上就是「生硬切角」而不是圆角。
      */
-    val cornerSmoothness = 0.62f
+    val cornerSmoothness: Float get() = metrics.unit(MetricKeys.CORNER_SMOOTHNESS)
 
     /** 手柄比例上限：再大曲线会退化成斜切角，圆角失去圆润感（对应半径 r 时手柄不超过 0.72r） */
     const val cornerSmoothnessMax = 0.72f

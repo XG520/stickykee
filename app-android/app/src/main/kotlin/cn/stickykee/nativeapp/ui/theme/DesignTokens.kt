@@ -9,6 +9,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.common.theme.MetricKeys
+
+// 度量/形状规范的统一入口：所有结构参数都从主题变量表读，不再散落硬编码常量。
+// 读取即订阅 ThemeRuntime.view（snapshot state），主题切换时尺寸/圆角/阴影与配色同步生效。
+private val metrics: MetricView get() = ThemeRuntime.view.metrics
+private fun dp(key: String, component: String? = null): Dp = metrics.dp(key, component)
+private fun unit(key: String, component: String? = null): Float = metrics.unit(key, component)
 
 // 调色板：视觉颜色的唯一来源（明暗两套字段完全对齐）
 //
@@ -115,22 +122,19 @@ object DesignTokens {
         toggleKnob = Color(0xFFFFFFFF),
     )
 
-    // 圆角（4 档，禁止其它值）—— MD3 shape scale + HyperCeiler 平滑圆角：卡片 20、弹层 24、控件 12、胶囊 999
-    // 图标圆角属主题维度，走 [ThemeRuntime.view.icon]，不在此列
-    // 圆角按 MD3 shape scale（HyperCeiler / HyperOS 口径：卡片 20、弹层 24、控件 12、胶囊 999）
-    // 图标圆角属主题维度，走 [ThemeRuntime.view.icon]，不在此列
-    val radiusCard: Dp get() = HyperStyle.shapeLg
-    val radiusSheet: Dp get() = HyperStyle.shapeXl
-    val radiusChip: Dp get() = HyperStyle.shapeSm
+    // 圆角档位（统一变量：RADIUS_*/HyperStyle.shape*）；胶囊语义固定 999，图标圆角走 ThemeRuntime.view.icon
+    val radiusCard: Dp get() = dp(MetricKeys.RADIUS_LG)
+    val radiusSheet: Dp get() = dp(MetricKeys.RADIUS_XL)
+    val radiusChip: Dp get() = dp(MetricKeys.RADIUS_SM)
     val radiusPill: Dp = 999.dp
 
-    // 间距（HyperOS：页 padding 16，卡片间 12，卡内 16）—— 结构口径，不参与主题替换
-    val space0: Dp = 4.dp
-    val space1: Dp = 8.dp
-    val space2: Dp = 12.dp
-    val space3: Dp = 16.dp
-    val space4: Dp = 20.dp
-    val space5: Dp = 24.dp
+    // 间距档位（统一变量：SPACE_*）
+    val space0: Dp get() = dp(MetricKeys.SPACE_0)
+    val space1: Dp get() = dp(MetricKeys.SPACE_1)
+    val space2: Dp get() = dp(MetricKeys.SPACE_2)
+    val space3: Dp get() = dp(MetricKeys.SPACE_3)
+    val space4: Dp get() = dp(MetricKeys.SPACE_4)
+    val space5: Dp get() = dp(MetricKeys.SPACE_5)
 
     // 字号 —— HyperOS 只用 400 / 500 / 700 三档字重
     // getter：读主题视图，主题切换后组件读到新值即立即重组（实时生效，不需要重启）
@@ -140,37 +144,39 @@ object DesignTokens {
     val fontSM: TextStyle get() = ThemeRuntime.view.type.fontSM
     val fontXS: TextStyle get() = ThemeRuntime.view.type.fontXS
 
-    // 材质与尺寸（结构口径，不参与主题替换）
-    // 阴影层级按 MD3 elevation levels（HyperOS 平面口径：卡片 1、列表容器 2、弹层 6）
-    val cardElevation: Dp get() = HyperStyle.elevCard
-    val listElevation: Dp get() = HyperStyle.elevList
-    val sheetElevation: Dp get() = HyperStyle.elevSheet
+    // 材质与尺寸（统一变量：ELEV_*/STATE_*/各尺寸 key）
+    val cardElevation: Dp get() = dp(MetricKeys.ELEV_CARD)
+    val listElevation: Dp get() = dp(MetricKeys.ELEV_LIST)
+    val sheetElevation: Dp get() = dp(MetricKeys.ELEV_SHEET)
     val accentElevation: Dp = 0.dp
-    /** 状态层（MD3）：按压 10% / 悬停 8% / 聚焦 12%，取色走 pressOverlay（见 HyperStyle.stateLayer） */
-    val statePressed: Float get() = HyperStyle.statePressed
-    val stateHover: Float get() = HyperStyle.stateHover
-    val stateFocus: Float get() = HyperStyle.stateFocus
-    /** 形状统一出口：HyperCeiler 的圆角是连续曲率（平滑圆角），不是普通圆弧角 */
-    fun shape(radius: Dp, d: Density): Shape = HyperStyle.shape(radius, d)
-    val strokeWidth: Dp = 1.dp
-    val hairlineHighlight: Dp = 1.dp
-    val progressThickness: Dp = 4.dp
-    val leadingSlotSize: Dp = 24.dp
-    val trailingSlotSize: Dp = 24.dp
-    val minTouch: Dp = 44.dp
-    val barHeight: Dp = 60.dp
-    val topBarHeight: Dp = 48.dp
-    val buttonHeight: Dp = 48.dp
-    val buttonHeightSm: Dp = 34.dp
+    /** 状态层（MD3 口径）：按压 / 悬停 / 聚焦，取值由主题变量表声明 */
+    val statePressed: Float get() = unit(MetricKeys.STATE_PRESSED)
+    val stateHover: Float get() = unit(MetricKeys.STATE_HOVER)
+    val stateFocus: Float get() = unit(MetricKeys.STATE_FOCUS)
+    /** 形状统一出口：曲率手柄比例也走主题变量（飞牛默认 = 标准圆弧 0.5523） */
+    fun shape(radius: Dp, d: Density): Shape =
+        HyperStyle.shape(radius, d, unit(MetricKeys.CORNER_SMOOTHNESS))
+    val strokeWidth: Dp get() = dp(MetricKeys.STROKE_WIDTH)
+    val hairlineHighlight: Dp get() = dp(MetricKeys.STROKE_WIDTH)
+    val progressThickness: Dp get() = dp(MetricKeys.PROGRESS_THICKNESS)
+    val leadingSlotSize: Dp get() = dp(MetricKeys.LEADING_SLOT)
+    val trailingSlotSize: Dp get() = dp(MetricKeys.TRAILING_SLOT)
+    val minTouch: Dp get() = dp(MetricKeys.MIN_TOUCH)
+    val barHeight: Dp get() = dp(MetricKeys.BAR_HEIGHT)
+    val topBarHeight: Dp get() = dp(MetricKeys.TOP_BAR_HEIGHT)
+    /** 顶栏背景全局透明：页面背景自然透出，标题与功能按钮仍由各自组件着色。 */
+    val topBarBackground: Color = Color.Transparent
+    val buttonHeight: Dp get() = dp(MetricKeys.BUTTON_HEIGHT)
+    val buttonHeightSm: Dp get() = dp(MetricKeys.BUTTON_HEIGHT_SM)
     val iconButtonSize: Dp = 40.dp
-    val rowHeight: Dp = 54.dp           // 单行；双行见 RowSpec.double
-    val iconSize: Dp = 22.dp
-    val iconSizeSm: Dp = 18.dp
-    val glyphSize: Dp = 44.dp
-    val spinnerSize: Dp = 20.dp
-    val toggleW: Dp = 44.dp             // HyperOS 开关轨道（见 ToggleSpec）
-    val toggleH: Dp = 24.dp
-    val toggleKnob: Dp = 18.dp
+    val rowHeight: Dp get() = dp(MetricKeys.ROW_HEIGHT)
+    val iconSize: Dp get() = dp(MetricKeys.ICON_SIZE)
+    val iconSizeSm: Dp get() = dp(MetricKeys.ICON_SIZE_SM)
+    val glyphSize: Dp get() = dp(MetricKeys.GLYPH_SIZE)
+    val spinnerSize: Dp get() = dp(MetricKeys.SPINNER_SIZE)
+    val toggleW: Dp get() = dp(MetricKeys.TOGGLE_W)
+    val toggleH: Dp get() = dp(MetricKeys.TOGGLE_H)
+    val toggleKnob: Dp get() = dp(MetricKeys.TOGGLE_KNOB)
     // 金额 / 数字字族：跟随主题字体风格（默认主题下仍为等宽，保证数字对齐）
     val moneyFont: FontFamily get() = ThemeRuntime.view.type.moneyFamily
     /** 主题字族：不走 font* 的自定义字号文本（如桌面标签）也用它，保证字体风格整体一致 */
@@ -181,42 +187,42 @@ object DesignTokens {
 // HyperOS 行/开关/分段的几何与动效口径（集中定义，组件只引用）
 // 动效时长走主题视图（getter），几何仍为系统布局口径
 object RowSpec {
-    val single = DesignTokens.rowHeight              // 54dp
-    val double = 68.dp
-    val subLineGap = 3.dp
-    val dividerInsetStart = DesignTokens.space3      // 16dp
-    val dividerInsetEnd = 0.dp
+    val single: Dp get() = dp(MetricKeys.ROW_HEIGHT)
+    val double: Dp get() = dp(MetricKeys.ROW_DOUBLE)
+    val subLineGap: Dp = 3.dp
+    val dividerInsetStart: Dp get() = dp(MetricKeys.SPACE_3)     // 菜单行分割线左缩进
+    val dividerInsetEnd: Dp = 0.dp
     val pressIn: Int get() = Motion.pressIn
     val pressOut: Int get() = Motion.pressOut
 }
 
 object ToggleSpec {
-    val touch = DesignTokens.minTouch                // 44dp 触控区
-    val trackW = DesignTokens.toggleW                // 44dp
-    val trackH = DesignTokens.toggleH                // 24dp
-    val knob = DesignTokens.toggleKnob               // 18dp
-    val knobInset = 3.dp
+    val touch: Dp get() = dp(MetricKeys.MIN_TOUCH)
+    val trackW: Dp get() = dp(MetricKeys.TOGGLE_W)
+    val trackH: Dp get() = dp(MetricKeys.TOGGLE_H)
+    val knob: Dp get() = dp(MetricKeys.TOGGLE_KNOB)
+    val knobInset: Dp get() = dp(MetricKeys.TOGGLE_INSET)
     val trackMs: Int get() = Motion.toggleTrack
     val knobMs: Int get() = Motion.toggleKnob
 }
 
 object SegmentSpec {
-    val height = 40.dp
-    val radius = DesignTokens.radiusChip             // 12dp
-    val inset = 4.dp
-    val gap = 4.dp
-    val fillAlpha = 0.14f
+    val height: Dp get() = dp(MetricKeys.SEGMENT_HEIGHT)
+    val radius: Dp get() = dp(MetricKeys.RADIUS_SM)
+    val inset: Dp get() = dp(MetricKeys.SEGMENT_INSET)
+    val gap: Dp get() = dp(MetricKeys.SEGMENT_GAP)
+    val fillAlpha: Float get() = unit(MetricKeys.SEGMENT_FILL_ALPHA)
     val ms: Int get() = Motion.segment
 }
 
 object IconSpec {
-    val chevron = 20.dp
+    val chevron: Dp get() = dp(MetricKeys.CHEVRON_SIZE)
 }
 
 object PagePadding {
-    val horizontal = DesignTokens.space3             // 16dp
-    val cardGap = DesignTokens.space2                // 12dp
-    val titleHeight = 44.dp                          // 组标题行
+    val horizontal: Dp get() = dp(MetricKeys.SPACE_3)   // 飞牛页 padding 16dp
+    val cardGap: Dp get() = dp(MetricKeys.SPACE_2)      // 卡片间 12dp
+    val titleHeight: Dp get() = dp(MetricKeys.TITLE_HEIGHT)
     val titleFont: TextStyle get() = DesignTokens.fontLG
 }
 

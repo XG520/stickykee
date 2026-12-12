@@ -5,6 +5,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.ThemeConfig
+import cn.stickykee.nativeapp.common.theme.MetricKeys
+import cn.stickykee.nativeapp.common.theme.ThemeCatalog
+import cn.stickykee.nativeapp.common.theme.ThemeStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -147,5 +150,44 @@ class ThemeRuntimeTest {
         assertEquals(null, ThemeRuntime.wallpaperBitmap)
         assertEquals(ResourceView.DEFAULT, ThemeRuntime.view.resources)
         assertEquals(ThemeView.DEFAULT, ThemeRuntime.view)
+    }
+
+    // ---- 飞牛默认主题：度量/形状统一变量表与组件覆盖规则 ----
+
+    @Test
+    fun fnosMetricsReachRuntimeAndComponentOverridesWin() {
+        val cfg = ThemeStore.configFromSpec(ThemeCatalog.FNOS_DEFAULT, ThemeConfig())
+        val view = resolveTheme(cfg)
+        // 全局变量（飞牛规范）
+        assertEquals(20.dp, view.metrics.dp(MetricKeys.RADIUS_LG))
+        assertEquals(56.dp, view.metrics.dp(MetricKeys.ROW_HEIGHT))
+        assertEquals(8.dp, view.metrics.dp(MetricKeys.PROGRESS_THICKNESS))
+        assertEquals(0.5523f, view.metrics.unit(MetricKeys.CORNER_SMOOTHNESS))
+        // 组件级覆盖
+        assertEquals(16.dp, view.metrics.dp(MetricKeys.BUTTON_RADIUS, "Button"))
+        assertEquals(48.dp, view.metrics.dp(MetricKeys.BUTTON_HEIGHT, "Button"))
+        assertEquals(16.dp, view.metrics.dp(MetricKeys.SPACE_3, "GlassCard"))
+
+        // 覆盖优先级：组件 > 全局变量表
+        val overridden = cfg.copy(
+            componentOverrides = mapOf("Button" to mapOf(MetricKeys.BUTTON_RADIUS to 8f)),
+        )
+        assertEquals(8.dp, resolveTheme(overridden).metrics.dp(MetricKeys.BUTTON_RADIUS, "Button"))
+        assertEquals(16.dp, resolveTheme(overridden).metrics.dp(MetricKeys.BUTTON_RADIUS))
+    }
+
+    @Test
+    fun legacyConfigKeepsFnosDefaultMetrics() {
+        // 旧 ThemeConfig 没有 metrics 字段 → 完整回退飞牛规范，视觉不劣化
+        val view = resolveTheme(ThemeConfig())
+        assertEquals(MetricView.DEFAULT, view.metrics)
+        assertEquals(MetricKeys.DEFAULTS[MetricKeys.ROW_HEIGHT]!!.dp, view.metrics.dp(MetricKeys.ROW_HEIGHT))
+        // 非法变量无法破坏布局：未知 key 丢弃、越界值夹到区间上限
+        val bad = ThemeConfig(metrics = mapOf(MetricKeys.RADIUS_LG to 999f, "unknown" to 1f))
+        assertEquals(
+            MetricKeys.RANGES.getValue(MetricKeys.RADIUS_LG).endInclusive.dp,
+            resolveTheme(bad).metrics.dp(MetricKeys.RADIUS_LG),
+        )
+        assertEquals(MetricKeys.DEFAULTS.size, resolveTheme(bad).metrics.vars.size)
     }
 }

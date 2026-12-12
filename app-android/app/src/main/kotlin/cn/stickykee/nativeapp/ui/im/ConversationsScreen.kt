@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Conversation
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import kotlinx.coroutines.launch
 
 private data class ConvState(
@@ -116,7 +117,8 @@ fun ConversationsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.listBg)
+            // 根背景透明，让全局主题背景与顶栏自然衔接；搜索框等功能控件保留各自配色
+            .background(Color.Transparent)
             .navigationBarsPadding(),
     ) {
         // ---------- 顶栏 ----------
@@ -125,7 +127,7 @@ fun ConversationsScreen(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .height(48.dp)
-                .background(c.bar)
+                .background(DesignTokens.topBarBackground)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

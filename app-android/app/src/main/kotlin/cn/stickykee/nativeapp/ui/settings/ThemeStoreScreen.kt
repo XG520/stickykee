@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -176,8 +177,11 @@ fun ThemeStoreScreen(
                     SortChip("好评", ThemeManifest.Rank.KEY_RATING, sort) { sort = it }
                 }
 
+                // 分类数量不定，横向滚动避免 chip 被压窄导致「深色」等文字折成两行
                 Row(
-                    modifier = Modifier.padding(top = t.space1),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(top = t.space1)
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(t.space1),
                 ) {
                     Chip(text = "全部", selected = category == null, onClick = { category = null })
@@ -284,6 +288,7 @@ private fun ThemeRow(
     onApply: (ThemeSpec) -> Unit,
     onInstall: () -> Unit,
 ) {
+    val p = LocalPalette.current   // 列表文字用当前系统主题色，保证任意主题下都可读
     val t = DesignTokens
     val config = ThemeStore.configFromSpec(spec, baseConfig)
     val dark = config.mode == "dark"
@@ -321,40 +326,42 @@ private fun ThemeRow(
                 }
             }
 
+            // 预览块用主题自身配色/形状；列表文字统一用当前系统主题色（HyperOS 商店口径），
+            // 否则浅色主题的深色 textHi 落在深色商店背景上会不可读。
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         spec.name.ifBlank { spec.id },
-                        style = view.type.fontMD, color = preview.textHi, maxLines = 1,
+                        style = t.fontMD, color = p.textHi, maxLines = 1,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (spec.hot) {
                         Icon(
                             Icons.Outlined.Star, null,
                             modifier = Modifier.size(12.dp).padding(start = 3.dp),
-                            tint = preview.warn,
+                            tint = p.warn,
                         )
                     }
                 }
                 Text(
                     "${spec.author.ifBlank { "内置" }} · v${spec.version} · ${spec.category}",
-                    style = view.type.fontXS, color = preview.textMid, maxLines = 1,
+                    style = t.fontXS, color = p.textMid, maxLines = 1,
                 )
                 if (spec.summary.isNotBlank()) {
-                    Text(spec.summary, style = view.type.fontXS, color = preview.textLow, maxLines = 1)
+                    Text(spec.summary, style = t.fontXS, color = p.textLow, maxLines = 1)
                 }
                 if (spec.downloads > 0 || spec.rating > 0) {
                     Text(
                         "↓ ${formatDownloads(spec.downloads)} · ★ ${spec.rating}",
-                        style = view.type.fontXS, color = preview.textLow, maxLines = 1,
+                        style = t.fontXS, color = p.textLow, maxLines = 1,
                     )
                 }
             }
 
             when {
                 applied -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = preview.accentInk)
-                    Text("使用中", style = t.fontXS, color = preview.accentInk)
+                    Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = p.accentInk)
+                    Text("使用中", style = t.fontXS, color = p.accentInk)
                 }
                 downloading -> SecondaryButton("下载中", {}, fullWidth = false, enabled = false, loading = true)
                 hasUpdate -> PrimaryButton("更新", { onInstall() }, fullWidth = false)

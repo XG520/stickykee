@@ -101,7 +101,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(p.flatBackground)
+                    .background(t.topBarBackground)
                     // 状态栏 inset 已由 Scaffold 计入内容 padding，这里不再叠加，避免重复留白
                     .padding(horizontal = PagePadding.horizontal),
             ) {

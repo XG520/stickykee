@@ -39,6 +39,13 @@ data class ThemeSpec(
     val wallpaper: WallpaperSpec = WallpaperSpec(),
     val widget: WidgetStyleSpec = WidgetStyleSpec(),
     val iconPack: IconPackSpec = IconPackSpec(),
+    /**
+     * 度量/形状规范变量表（统一变量定义）：圆角、间距、行高、控件尺寸、阴影层级、状态层、
+     * 图标线宽等全部样式参数。未声明的变量取 [MetricKeys.DEFAULTS]。
+     */
+    val metrics: MetricStyleSpec = MetricStyleSpec(),
+    /** 组件级覆盖规则：组件名 → (变量 key → 值)。优先级高于 [metrics]，供精细微调 */
+    val components: Map<String, Map<String, Float>> = emptyMap(),
     // ---- 商店元数据（要求③：在线目录 / 推荐排序 / 下载校验）----
     val summary: String = "",
     val tags: List<String> = emptyList(),
@@ -74,6 +81,11 @@ data class ThemeSpec(
         wallpaper = wallpaper.normalized(),
         widget = widget.normalized(),
         iconPack = iconPack.normalized(),
+        metrics = metrics.normalized(),
+        components = components.mapValues { (_, vars) ->
+            vars.filter { (k, v) -> k in MetricKeys.RANGES && v.isFinite() }
+                .mapValues { (k, v) -> v.coerceIn(MetricKeys.RANGES.getValue(k).start, MetricKeys.RANGES.getValue(k).endInclusive) }
+        }.filter { it.value.isNotEmpty() },
         downloads = downloads.coerceAtLeast(0L),
         rating = rating.coerceIn(0.0, 5.0),
         sizeBytes = sizeBytes.coerceAtLeast(0L),

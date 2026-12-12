@@ -126,7 +126,10 @@ fun SettingsSectionScreen(
         SettingIds.ABOUT -> AboutSection(ctx, onBack)
         SettingIds.AUTO_FINANCE -> AutoFinanceSection(ctx, onBack)
         SettingIds.NOTIFY -> NotifySection(ctx, onBack)
-        // 主题商店是既有的独立详情页，由 ShellScreen 直接路由，这里不重复实现
+        // 主题商店是既有的独立详情页，由 ShellScreen 的 onOpenSection 直接路由到
+        // Detail.ThemeStore；SettingsSectionScreen 拿不到 bus，故此处不重复实现。
+        // 若误走到这里（例如外部直接 push SettingsSection("theme_store")），安全回退。
+        SettingIds.THEME_STORE -> onBack()
         else -> onBack()
     }
 }

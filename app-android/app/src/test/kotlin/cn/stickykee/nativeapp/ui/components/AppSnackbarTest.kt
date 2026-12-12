@@ -131,7 +131,8 @@ class AppSnackbarTest {
 
     @Test
     fun `design constants match HyperOS floating card spec`() {
-        assertEquals(24f, AppSnackbarSpec.radius.value, 0.01f)
+        // 卡片圆角走统一变量 RADIUS_LG（系统默认主题 = 飞牛 20dp）
+        assertEquals(20f, AppSnackbarSpec.radius.value, 0.01f)
         assertEquals(3, AppSnackbarSpec.maxLines)
         assertEquals(36f, AppSnackbarSpec.iconSize.value, 0.01f)
         assertEquals(8f, AppSnackbarSpec.topInset.value, 0.01f)

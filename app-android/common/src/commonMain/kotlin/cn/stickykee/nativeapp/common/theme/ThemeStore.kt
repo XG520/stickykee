@@ -89,8 +89,13 @@ class ThemeStore(
         custom = custom.filterNot { it.id == id }
         persistThemes()
         if (state.appliedId == id) {
+            // 移除当前主题后完整复位到系统默认规范（只保留用户自选的明暗/强调色/网格排版）
             val base = currentConfig() ?: ThemeConfig()
-            writeConfig(base.copy(themeId = "", colors = emptyMap()))
+            writeConfig(
+                ThemeConfig(
+                    mode = base.mode, accent = base.accent, gridPreset = base.gridPreset,
+                )
+            )
             state = state.copy(appliedId = "")
         }
     }
@@ -186,6 +191,9 @@ class ThemeStore(
                 iconGlyphStyle = s.iconPack.glyphStyle,
                 iconTint = s.iconPack.tint,
                 iconOverrides = s.iconPack.overrides,
+                // 度量/形状规范：写全量归一化变量表，保证切主题时尺寸/圆角/阴影完整复位
+                metrics = s.metrics.all(),
+                componentOverrides = s.components,
             )
         }
     }

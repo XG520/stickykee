@@ -13,14 +13,14 @@ import org.junit.Test
  */
 class HyperStyleTest {
 
-    /** 圆角层级按 MD3 shape scale，且严格递增（卡片 24、弹层 28；HyperOS 大圆角口径） */
+    /** 圆角层级按统一变量表，且严格递增（卡片 20、弹层 24；飞牛系统默认主题口径） */
     @Test
     fun shapeTiersFollowMd3ScaleAndAreOrdered() {
         assertEquals(8.dp, HyperStyle.shapeXs)
         assertEquals(12.dp, HyperStyle.shapeSm)
         assertEquals(16.dp, HyperStyle.shapeMd)
-        assertEquals(24.dp, HyperStyle.shapeLg)
-        assertEquals(28.dp, HyperStyle.shapeXl)
+        assertEquals(20.dp, HyperStyle.shapeLg)
+        assertEquals(24.dp, HyperStyle.shapeXl)
         assertTrue(HyperStyle.shapeXs < HyperStyle.shapeSm)
         assertTrue(HyperStyle.shapeSm < HyperStyle.shapeMd)
         assertTrue(HyperStyle.shapeMd < HyperStyle.shapeLg)
@@ -50,11 +50,11 @@ class HyperStyleTest {
         assertEquals(Color(0x33FF0000).copy(alpha = a1), HyperStyle.shadow(HyperStyle.elevCard, Color(0x33FF0000)))
     }
 
-    /** MD3 状态层：按压 10% / 悬停 8% / 聚焦 12%；强度倍率以按压为基准 */
+    /** 飞牛状态层：按压 10% / 悬停 6% / 聚焦 12%；强度倍率以按压为基准 */
     @Test
     fun stateLayerMatchesMd3Alphas() {
         assertEquals(0.10f, HyperStyle.statePressed, 0.001f)
-        assertEquals(0.08f, HyperStyle.stateHover, 0.001f)
+        assertEquals(0.06f, HyperStyle.stateHover, 0.001f)
         assertEquals(0.12f, HyperStyle.stateFocus, 0.001f)
         assertEquals(0f, HyperStyle.intensity(false, false, false), 0.001f)
         assertEquals(1f, HyperStyle.intensity(true, false, false), 0.001f)
@@ -72,11 +72,13 @@ class HyperStyleTest {
     fun stateLayerColorStillFollowsThemeOverride() {
         val translucent = Color(0x12FFFFFF)          // 深色盘：按底色自带 7% 透明度，强度倍率作用其上
         assertEquals(0.0706f, HyperStyle.stateLayerColor(translucent, 1f).alpha, 0.001f)
-        // Color 的 alpha 按 8-bit 存储（1/255 量化），所以这里用 1/255 的容差
-        assertEquals(0.0706f * 0.8f, HyperStyle.stateLayerColor(translucent, HyperStyle.intensity(false, true, false)).alpha, 0.004f)
-        val opaque = Color(0xFFEDEEF0)               // 浅色盘：纯色 → 按 MD3 10%
+        // Color 的 alpha 按 8-bit 存储（1/255 量化），所以这里用 1/255 的容差；
+        // 悬浮倍率取主题变量（飞牛 0.06/0.10 = 0.6），不能硬编 0.8
+        val hover = HyperStyle.intensity(false, true, false)
+        assertEquals(0.0706f * hover, HyperStyle.stateLayerColor(translucent, hover).alpha, 0.004f)
+        val opaque = Color(0xFFEDEEF0)               // 浅色盘：纯色 → 按主题 statePressed
         assertEquals(HyperStyle.statePressed, HyperStyle.stateLayerColor(opaque, 1f).alpha, 0.004f)
-        assertEquals(0.08f, HyperStyle.stateLayerColor(opaque, HyperStyle.intensity(false, true, false)).alpha, 0.004f)
+        assertEquals(HyperStyle.stateHover, HyperStyle.stateLayerColor(opaque, hover).alpha, 0.004f)
     }
 
     /**
@@ -89,7 +91,9 @@ class HyperStyleTest {
     fun smoothCornerIsFullerThanCircularArcAndClampsRadius() {
         val r = 40f
         val arc = cornerMidpoint(SmoothCornerShape.ARC_CONTROL, r)
-        val smooth = cornerMidpoint(HyperStyle.cornerSmoothness, r)
+        // 飞牛默认主题用标准圆弧（0.5523）；HyperOS 连续曲率 0.62 时应比圆弧更饱满
+        assertEquals(SmoothCornerShape.ARC_CONTROL, HyperStyle.cornerSmoothness, 0.001f)
+        val smooth = cornerMidpoint(0.62f, r)
         // 圆弧的中点在 45° 对角线上，距离角点 0.2929r；更饱满 → 中点更靠近角点
         assertTrue(smooth.x < arc.x && smooth.y < arc.y)
         // 但必须还在圆弧附近（手柄不超过上限时不会退化成斜切角）

@@ -30,7 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.common.theme.MetricKeys
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.IconSpec
@@ -38,12 +38,13 @@ import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Motion
 import cn.stickykee.nativeapp.ui.theme.PagePadding
 import cn.stickykee.nativeapp.ui.theme.RowSpec
+import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 import cn.stickykee.nativeapp.ui.theme.motionMs
 
 /**
- * 小米（HyperOS）设置主页的行：左侧彩色圆角方块图标 + 标题 + 副标题 + 右侧状态文字 + chevron。
- * 沿用全局 HyperOS 口径：行高 54/68dp、分割线左 inset 16dp、MD3 状态层（无 ripple、无 scale）。
- * [glyphColor]/[glyph] 为该项的固定语义色与 filled 图标，深浅主题下都配白色图标。
+ * 设置主页的行：左侧彩色圆角方块图标 + 标题 + 副标题 + 右侧状态文字 + chevron。
+ * 行高/分割线/图标尺寸/圆角/状态层全部走统一变量表（系统默认主题 = 飞牛规范），
+ * 无 ripple、无 scale；[glyphColor]/[glyph] 为该语义项的颜色与 filled 图标。
  */
 @Composable
 fun SettingEntryRow(
@@ -92,18 +93,19 @@ fun SettingEntryRow(
             .padding(horizontal = PagePadding.horizontal),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 小米式彩色圆角方块图标（28dp 方块，白色 filled 图标 18dp；圆角 10dp ≈ 方块的 1/3，观感圆润）
+        // 彩色圆角方块图标：尺寸/圆角/字图形大小全部走统一变量（飞牛默认 28dp / 10dp / 18dp）
+        val m = ThemeRuntime.view.metrics
         Box(
             modifier = Modifier
-                .size(28.dp)
-                .background(glyphColor, HyperStyle.shape(10.dp)),
+                .size(m.dp(MetricKeys.ROW_GLYPH_BOX, "SettingEntryRow"))
+                .background(glyphColor, HyperStyle.shape(m.dp(MetricKeys.ROW_GLYPH_RADIUS, "SettingEntryRow"))),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = glyph,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(18.dp),
+                tint = p.onAccent,
+                modifier = Modifier.size(m.dp(MetricKeys.ICON_SIZE_SM, "SettingEntryRow")),
             )
         }
         Spacer(Modifier.width(t.space3))
