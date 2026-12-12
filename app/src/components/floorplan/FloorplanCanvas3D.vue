@@ -1507,7 +1507,11 @@ function animateCameraTo(pos, target, ms = 320) {
 }
 
 function fitCamera() {
+  if (!camera) return
   camera.position.copy(fitCameraPosition())
+  // 轨道中心必须先归零：否则 recenter 会以旧的（聚焦过的）target 为准，
+  // 相机被平移 + lookAt 到偏心的目标，模型会斜着跑偏。
+  if (controls) controls.target.set(0, 0, 0)
   camera.lookAt(0, 0, 0)
   recenterFitVertical()
 }
