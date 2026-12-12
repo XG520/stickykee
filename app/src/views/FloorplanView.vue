@@ -1175,7 +1175,7 @@ const displayHeight = ref(0)                 // 查看态整页高度（到视�
 // 背景（3D 场景渐变）不再被页面内边距和卡片容器框住。
 const viewBleedStyle = computed(() => {
   if (editMode.value) return null
-  // 原生内嵌：舞台高度由 fitEmbedStage 用像素写死，这里只负责撑满 main，不再做 vw/dvh 出血
+  // 原生内嵌：舞台就是 WebView 视口（main 在 CSS 里 fixed inset:0），撑满即可，不做 vw/dvh 出血
   if (embedMode.value) return { width: '100%', height: '100%' }
   return {
     width: '100vw',
@@ -3022,54 +3022,66 @@ onMounted(async () => {
 
   if (embedMode) {
     document.documentElement.classList.add('fp-embed-native')
-    // WebView 里 100dvh/100vh/min-h-screen 全部算成 0（原生壳内没有稳定的 visual viewport 单位），
-    // 导致 main/画布容器塌成 0 高、3D 不可见。内嵌态直接用 innerHeight 写死像素高度链。
-    // 原生舞台尺寸（dp == CSS px，由 FpNative 侧 onSizeChanged 回传），优先于 innerHeight
-    const stageBox = { w: 0, h: 0 }
-    const fitEmbedStage = () => {
-      const h = Math.round(stageBox.h || window.innerHeight || document.documentElement.clientHeight || 600)
-      const w = Math.round(stageBox.w || window.innerWidth || 360)
-      const app = document.getElementById('app')
-      const chain = [document.documentElement, document.body, app, app && app.firstElementChild]
-      chain.forEach((el) => {
-        if (!el) return
-        el.style.height = h + 'px'
-        el.style.minHeight = '0px'
-        el.style.maxHeight = 'none'
-        el.style.width = w + 'px'
-        el.style.maxWidth = 'none'
-      })
-      document.querySelectorAll('main').forEach((m) => {
-        m.style.height = h + 'px'
-        m.style.minHeight = '0px'
-        m.style.maxWidth = 'none'
-        m.style.width = w + 'px'
-        m.style.margin = '0'
-        m.style.padding = '0'
-      })
-    }
+    // 原生面板叠在舞台之上，WebView 自身尺寸全程不变，所以这里用原生回传的
+    // 「可视带」像素高度撑起 main（见 main.css 的 position:absolute），
+    // 面板折叠时页面高度连续变化，画布跟着逐帧同步，但不会被 WebView 拉伸。
     let embedPlanState = false
-    // 原生端舞台尺寸变化（首次布局 / 底部面板拖动都会触发）：重排高度并重新取景
+    let embedRefitTimer = 0
+    const fitEmbedStage = (w, h) => {
+      if (!w || !h) return
+      const pxH = `${Math.round(h)}px`
+      const mainEl = document.querySelector('main')
+      if (mainEl) {
+        mainEl.style.height = pxH
+        mainEl.style.width = `${Math.round(w)}px`
+      }
+      const appEl = document.getElementById('app')
+      if (appEl) appEl.style.height = pxH
+      // 视图根链上可能残留 100dvh（= WebView 高度），会让画布比可视带高、下半截被原生面板盖住
+      let el = document.querySelector('canvas')?.parentElement
+      while (el && el !== appEl) {
+        el.style.height = '100%'
+        el.style.minHeight = '0'
+        el.style.maxHeight = '100%'
+        el = el.parentElement
+      }
+    }
+    // 原生端舞台尺寸变化（首次布局 / 面板展开收起都会触发）。
+    // 页面高度立即跟随（画布逐帧同步），相机取景等尺寸稳定后再缓动一次，
+    // 避免动画途中反复重算取景导致「忽近忽远」的抖动。
     window.__fpSetStage = (w, h) => {
       if (!w || !h) return
-      stageBox.w = w
-      stageBox.h = h
-      fitEmbedStage()
-      window.setTimeout(() => {
+      fitEmbedStage(w, h)
+      if (embedRefitTimer) window.clearTimeout(embedRefitTimer)
+      embedRefitTimer = window.setTimeout(() => {
         if (canvas3d.value && canvas3d.value.setPlanMode) canvas3d.value.setPlanMode(embedPlanState)
-      }, 60)
+      }, 120)
     }
-    window.__fpFitStage = fitEmbedStage
     // 窄竖屏舞台：相机稍微拉近，模型更饱满
     if (canvas3d.value && canvas3d.value.setFitScale) canvas3d.value.setFitScale(0.95)
-    fitEmbedStage()
-    embedFitTimer = window.setTimeout(fitEmbedStage, 400)
-    // 首帧容器还是 0 高时相机按错误尺寸取景，撑开花布后重新适配一次
-    ;[600, 1400].forEach((ms) => window.setTimeout(() => {
-      if (embedMode && canvas3d.value && canvas3d.value.reset) canvas3d.value.reset()
-    }, ms))
-    window.addEventListener('resize', fitEmbedStage)
+    // 首帧容器尺寸可能还没稳定，稍后再平滑取景一次
+    window.setTimeout(() => {
+      if (canvas3d.value && canvas3d.value.setPlanMode) canvas3d.value.setPlanMode(embedPlanState)
+    }, 500)
     window.__fpEmbed = {
+      // 原生主题同步：页面底色 + 3D 舞台底色 + 深浅类，保证 WebView 与原生壳一体
+      setTheme: (hex, dark) => {
+        const c = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex : ''
+        document.documentElement.classList.toggle('dark', Boolean(dark))
+        const apply = (el) => {
+          if (!el) return
+          el.style.background = c
+        }
+        apply(document.documentElement)
+        apply(document.body)
+        const app = document.getElementById('app')
+        if (app) {
+          apply(app)
+          apply(app.firstElementChild)
+        }
+        document.querySelectorAll('main').forEach(apply)
+        if (canvas3d.value && canvas3d.value.setSceneBg) canvas3d.value.setSceneBg(c)
+      },
       reset: () => { embedPlanState = false; return canvas3d.value && canvas3d.value.setPlanMode(false) },
       plan: (on) => { embedPlanState = Boolean(on); return canvas3d.value && canvas3d.value.setPlanMode(Boolean(on)) },
       focus: (id) => canvas3d.value && canvas3d.value.focusDevice(id),
@@ -3098,11 +3110,7 @@ onBeforeUnmount(() => {
   if (embedTimer) window.clearTimeout(embedTimer)
   if (embedMode) {
     document.documentElement.classList.remove('fp-embed-native')
-    if (embedFitTimer) window.clearTimeout(embedFitTimer)
-    if (window.__fpFitStage) {
-      window.removeEventListener('resize', window.__fpFitStage)
-      delete window.__fpFitStage
-    }
+    delete window.__fpSetStage
     delete window.__fpEmbed
   }
 })

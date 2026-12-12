@@ -1178,19 +1178,34 @@ html.fp-embed-native body {
   overflow: hidden !important;
 }
 
-/* 高度链：WebView 内核里 100dvh / 100vh / min-h-screen 会算成 0，导致
-   main 与画布容器塌成 0 高、3D 不可见。这里**不要**用 dvh/vh 写 !important
-   高度（那会把 JS 写入的像素高度再压回 0），改由 FloorplanView 内嵌分支
-   直接写 inline 像素高度（见 fitEmbedStage）。此处只解除滚动与内边距。 */
+/* 高度链：WebView 内核里 100dvh / 100vh / min-h-screen 会算成 0，导致 main 与画布
+   容器塌成 0 高、3D 不可见。内嵌态让 main 绝对定位贴住视口顶部，高度由原生回传的
+   「可视带」像素值给定（JS 写入 inline height）。
+   注意：原生面板现在叠在舞台上，WebView 自身尺寸全程不变，所以这里只改页面高度，
+   不会再触发 WebView 重排缩放（那正是折叠中间帧被纵向拉伸的原因）。 */
+html.fp-embed-native main {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+/* 内嵌态下 App 根与视图根都写死了 100dvh（=WebView 自身高度，比可视带高），
+   会把画布撑出 main 之外、被原生面板盖掉下半截。这里把视口级高度统一改成
+   跟随 main 的像素高度。 */
+html.fp-embed-native #app > *,
+html.fp-embed-native #app > * > * {
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+}
 html.fp-embed-native,
 html.fp-embed-native body,
 html.fp-embed-native #app {
   min-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-}
-html.fp-embed-native main {
-  max-width: none !important;
   margin: 0 !important;
   padding: 0 !important;
 }

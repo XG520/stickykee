@@ -8,6 +8,13 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,10 +54,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -69,6 +79,8 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -126,6 +138,7 @@ fun FloorplanScreen(
     var showPods by remember { mutableStateOf(true) }
     var layersOpen by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(null) }
+    var sheetMinimal by remember { mutableStateOf(false) }
     var stageW by remember { mutableStateOf(0f) }
     var stageH by remember { mutableStateOf(0f) }
     var stageTopPx by remember { mutableStateOf(0f) }
@@ -176,18 +189,46 @@ fun FloorplanScreen(
     // ---- 把「真正可见的舞台尺寸」推给 web ----------------------------------
     // 底部面板是叠在舞台之上的，WebView 自身比可见区高一截；只按 WebView 尺寸取景会让
     // 模型偏小、下半截被面板挡住。这里取「面板顶 − 舞台顶」作为有效取景高度。
+    // 面板展开/收起是 320ms 的连续动画，尺寸每帧都在变 → conflate + 60ms 节流，
+    // 只推最新值（web 那边收到后做相机缓动，两边才不会互相抖）。
     val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(stageW, stageH, stageTopPx, sheetTopPx, webReady) {
-        if (stageW <= 0f || !webReady) return@LaunchedEffect
-        val visiblePx = if (sheetTopPx > stageTopPx && stageTopPx > 0f) {
-            (sheetTopPx - stageTopPx).coerceAtLeast(180f * density.density)
-        } else {
-            stageH
+    LaunchedEffect(webReady) {
+        if (!webReady) return@LaunchedEffect
+        snapshotFlow {
+            val visiblePx = if (sheetTopPx > stageTopPx && stageTopPx > 0f) {
+                (sheetTopPx - stageTopPx).coerceAtLeast(180f * density.density)
+            } else {
+                stageH
+            }
+            Triple(stageW, visiblePx, density.density)
         }
-        val wDp = (stageW / density.density).toInt()
-        val hDp = (visiblePx / density.density).toInt()
+            .conflate()
+            .collect { (w, hPx, d) ->
+                if (w <= 0f || hPx <= 0f) return@collect
+                val wDp = (w / d).toInt()
+                val hDp = (hPx / d).toInt()
+                webView.value?.evaluateJavascript(
+                    "window.__fpSetStage && window.__fpSetStage($wDp,$hDp)",
+                    null,
+                )
+                delay(24)
+            }
+    }
+
+    // 选设备时自动展开面板（极简态下点浮标也能直接看到控制）
+    LaunchedEffect(selectedId) {
+        if (selectedId != null) sheetMinimal = false
+    }
+
+    // ---- 原生主题 → web 背景 -------------------------------------------------
+    // 3D 场景底色不再固定写死在户型文档里，而是跟随原生当前主题的面底色，
+    // 深浅切换 / 换主题包时 WebView 里的舞台背景同步变化。
+    val themeBgHex = remember(p.flatBackground) { hexOf(p.flatBackground) }
+    val themeIsDark = remember(p.flatBackground) { p.flatBackground.luminance() < 0.5f }
+    LaunchedEffect(themeBgHex, themeIsDark, webReady) {
+        if (!webReady) return@LaunchedEffect
         webView.value?.evaluateJavascript(
-            "window.__fpSetStage && window.__fpSetStage($wDp,$hDp)",
+            "window.__fpEmbed && window.__fpEmbed.setTheme('$themeBgHex', $themeIsDark)",
             null,
         )
     }
@@ -323,48 +364,83 @@ fun FloorplanScreen(
                     )
                 }
             }
+        }
 
-            // ---- 底部面板（概览 / 设备两态）----
-            if (!loading) {
-                FpSheetSurface(
-                    modifier = Modifier.onGloballyPositioned { c -> sheetTopPx = c.positionInRoot().y },
-                ) {
-                    FpSheetHandle()
-                    if (selected != null) {
-                        Column(
-                            modifier = Modifier
-                                .heightIn(max = 480.dp)
-                                .verticalScroll(rememberScrollState())
-                                .padding(bottom = 18.dp),
-                        ) {
-                            FloorplanDeviceSheet(d = selected, actions = actions, onBack = { selectedId = null })
-                            Spacer(Modifier.height(12.dp))
-                            DeviceScenes(scenes) { s -> run { sceneApi.triggerScene(s.entityId) } }
+        // ---- 底部面板（概览 / 设备两态）----
+        // 叠在舞台之上，而不是与舞台并排：折叠时 WebView 尺寸完全不变，
+        // 不会出现「WebView 重排瞬间把旧画面纵向拉伸」的错误中间帧。
+        if (!loading) {
+            FpSheetSurface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onGloballyPositioned { c -> sheetTopPx = c.positionInRoot().y },
+            ) {
+                    // 展开 ⇄ 极简 用高度补间过渡：面板高度连续变化，舞台跟着连续长/缩，
+                    // 3D 那边同一时间做相机缓动，观感才顺（硬切会一顿一顿地跳）。
+                    AnimatedContent(
+                        targetState = sheetMinimal,
+                        transitionSpec = {
+                            (
+                                fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(120))
+                                ).using(
+                                SizeTransform(
+                                    clip = true,
+                                    sizeAnimationSpec = { _, _ -> tween(1600, easing = FastOutSlowInEasing) },
+                                ),
+                            )
+                        },
+                        label = "fp-sheet-state",
+                    ) { minimal ->
+                        if (minimal) {
+                            FpSheetMiniBar(
+                                running = devices.count { it.on },
+                                total = devices.size,
+                                onExpand = { sheetMinimal = false },
+                            )
+                        } else {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                FpSheetHeader(onCollapse = {
+                                    selectedId = null
+                                    sheetMinimal = true
+                                })
+                                if (selected != null) {
+                                    Column(
+                                        modifier = Modifier
+                                            .heightIn(max = 480.dp)
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(bottom = 18.dp),
+                                    ) {
+                                        FloorplanDeviceSheet(d = selected, actions = actions, onBack = { selectedId = null })
+                                        Spacer(Modifier.height(12.dp))
+                                        DeviceScenes(scenes) { s -> run { sceneApi.triggerScene(s.entityId) } }
+                                    }
+                                } else {
+                                    FloorplanOverviewSheet(
+                                        devices = devices,
+                                        rooms = rooms,
+                                        focusRoomId = null,
+                                        scenes = scenes,
+                                        onEdit = onEdit,
+                                        onFocusRoom = { roomId -> webView.value?.evaluateJavascript("window.__fpEmbed && window.__fpEmbed.room('$roomId')", null) },
+                                        onAllOn = {
+                                            devices.filter { it.domain == "light" && !it.on }.forEach { d ->
+                                                run { control.setBrightness(store, d, d.brightness.coerceAtLeast(60)) }
+                                            }
+                                        },
+                                        onAllOff = {
+                                            devices.filter { it.domain == "light" && it.on }.forEach { d ->
+                                                run { control.toggle(store, d) }
+                                            }
+                                        },
+                                        onScene = { s -> run { sceneApi.triggerScene(s.entityId) } },
+                                    )
+                                }
+                            }
                         }
-                    } else {
-                        FloorplanOverviewSheet(
-                            devices = devices,
-                            rooms = rooms,
-                            focusRoomId = null,
-                            scenes = scenes,
-                            onEdit = onEdit,
-                            onFocusRoom = { roomId -> webView.value?.evaluateJavascript("window.__fpEmbed && window.__fpEmbed.room('$roomId')", null) },
-                            onAllOn = {
-                                devices.filter { it.domain == "light" && !it.on }.forEach { d ->
-                                    run { control.setBrightness(store, d, d.brightness.coerceAtLeast(60)) }
-                                }
-                            },
-                            onAllOff = {
-                                devices.filter { it.domain == "light" && it.on }.forEach { d ->
-                                    run { control.toggle(store, d) }
-                                }
-                            },
-                            onScene = { s -> run { sceneApi.triggerScene(s.entityId) } },
-                        )
                     }
                 }
             }
-        }
 
         SnackbarHost(
             hostState = snackbar,
@@ -420,6 +496,9 @@ private class FpWebBridge(
         main.post { onReady() }
     }
 }
+
+/** Compose 颜色 → #RRGGBB（给 web 的 CSS / three.js 用）。 */
+private fun hexOf(c: Color): String = "#%06X".format(0xFFFFFF and c.toArgb())
 
 /** debug 包的本地联调地址（存在 files/fp_dev_url 时生效），正式包永远走 baseUrl。 */
 private fun devOverrideUrl(context: android.content.Context): String? {

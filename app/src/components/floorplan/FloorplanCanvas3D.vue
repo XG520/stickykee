@@ -136,6 +136,8 @@ function toScene(x, y) {
 }
 
 let bgGradient = null
+// 原生内嵌时由 APK 主题指定的舞台底色（空串表示仍用户型文档里的 lighting.backgroundColor）
+let themeBgOverride = ''
 function shadeHex(hex, factor) {
   const raw = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex.slice(1) : 'cbc8be'
   const channels = [0, 2, 4].map((i) => Math.round(parseInt(raw.slice(i, i + 2), 16) * factor))
@@ -144,7 +146,8 @@ function shadeHex(hex, factor) {
 function applyRenderBackground(backgroundColor = props.floor.lighting?.backgroundColor) {
   if (!scene || !THREE) return
   // 低亮度渐变跟随昼夜色调，但避免浅色背景压过户型模型。
-  const topColor = /^#[0-9a-f]{6}$/i.test(backgroundColor || '') ? backgroundColor : '#cbc8be'
+  const src = themeBgOverride || backgroundColor
+  const topColor = /^#[0-9a-f]{6}$/i.test(src || '') ? src : '#cbc8be'
   const c = document.createElement('canvas')
   c.width = 4; c.height = 256
   const ctx = c.getContext('2d')
@@ -1469,16 +1472,42 @@ function makeFloorMaterial(preset, colorHex) {
 // 使背景底图/地面在 2D 与 3D 下的显示大小保持一致。
 // 取景缩放：原生内嵌（WebView 窄竖屏舞台）时把相机拉近一点，模型不至于缩在中间
 let fitScale = 1
-function fitCamera() {
+// 只算不落：fit 之后相机该在哪（不做实际赋值，供缓动补间用）
+function fitCameraPosition() {
   const W = props.canvas.w, H = props.canvas.h
-  const radius = Math.hypot(W, H) / 2           // 覆盖整个地面的外接圆半径
+  const radius = Math.hypot(W, H) / 2
   const vFov = (camera.fov * Math.PI) / 180
   const aspect = camera.aspect || 1
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect)
-  // 用较小的视场角（水平/垂直）反推距离，保证整块地面都可见
   const dist = (radius / Math.sin(Math.min(vFov, hFov) / 2)) * fitScale
-  const pitch = 50 * Math.PI / 180              // 俯视角度，兼顾立体感与 2D 一致性
-  camera.position.set(0, dist * Math.sin(pitch), dist * Math.cos(pitch))
+  const pitch = 50 * Math.PI / 180
+  return new THREE.Vector3(0, dist * Math.sin(pitch), dist * Math.cos(pitch))
+}
+
+// 相机补间：原生壳里舞台高度连续变化时，取景跟着平滑过渡，而不是一帧切过去
+let camTweenRaf = 0
+function animateCameraTo(pos, target, ms = 320) {
+  if (!camera || !controls || !pos) return
+  const from = camera.position.clone()
+  const fromTarget = controls.target.clone()
+  const toTarget = target ? target.clone() : controls.target.clone()
+  const t0 = performance.now()
+  if (camTweenRaf) cancelAnimationFrame(camTweenRaf)
+  const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2)
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / ms)
+    const e = ease(k)
+    camera.position.lerpVectors(from, pos, e)
+    controls.target.lerpVectors(fromTarget, toTarget, e)
+    camera.lookAt(controls.target)
+    controls.update()
+    camTweenRaf = k < 1 ? requestAnimationFrame(step) : 0
+  }
+  step()
+}
+
+function fitCamera() {
+  camera.position.copy(fitCameraPosition())
   camera.lookAt(0, 0, 0)
 }
 
@@ -1651,6 +1680,11 @@ defineExpose({
     return out
   },
   holdWidth: () => (holder.value ? holder.value.getBoundingClientRect().width : 0),
+  // 原生 APK 主题色 → 舞台底色（空串恢复户型文档里的渲染背景）
+  setSceneBg: (hex) => {
+    themeBgOverride = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex : ''
+    applyRenderBackground()
+  },
   setFitScale: (v) => {
     fitScale = Number(v) > 0 ? Number(v) : 1
     if (camera && controls) {
@@ -1659,21 +1693,17 @@ defineExpose({
     }
   },
   // 平面/三维：平面=近正俯视（相机拉到目标点正上方），三维=复位默认斜俯视
+  // 内嵌壳里舞台高度会随底部面板收起/展开连续变化，这里用缓动补间代替硬切，
+  // 观感上就是相机平滑地推近/拉远，不会一顿一顿地跳。
   setPlanMode: (on) => {
     if (!camera || !controls) return
     const dist = viewDistance()
     const t = controls.target.clone()
     t.y = 0
-    controls.target.copy(t)
-    if (on) {
-      camera.position.set(t.x, dist * 1.6 * fitScale, t.z + dist * 0.015 * fitScale)
-    } else {
-      fitCamera()
-      controls.update()
-      updateCompass()
-      return
-    }
-    controls.update()
+    const to = on
+      ? new THREE.Vector3(t.x, dist * 1.6 * fitScale, t.z + dist * 0.015 * fitScale)
+      : fitCameraPosition()
+    animateCameraTo(to, on ? t : new THREE.Vector3(0, 0, 0))
     updateCompass()
   },
   focusDevice: (id) => {

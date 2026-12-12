@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -504,8 +508,83 @@ fun FpSheetSurface(
             .fillMaxWidth()
             .clip(shape)
             .background(Brush.verticalGradient(listOf(p.bgGlass1, p.cardBg)))
-            .border(BorderStroke(0.8.dp, p.hairline), shape),
+            .border(BorderStroke(0.8.dp, p.hairline), shape)
+            // 全面屏手势条留白：面板贴屏幕底时内容不被系统条压住（极简态尤其明显）
+            .navigationBarsPadding(),
         content = content,
     )
+}
+
+/** 展开态面板头：只保留中间那根横条，点它（或点这条 34dp 带）收成极简条。 */
+@Composable
+fun FpSheetHeader(onCollapse: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .fpClick(onCollapse),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(44.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(p.hairline),
+        )
+    }
+}
+
+/** 极简态：一根横条 + 一行状态，点整条回到完整面板（不额外加按钮）。 */
+@Composable
+fun FpSheetMiniBar(running: Int, total: Int, onExpand: () -> Unit) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fpClick(onExpand),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(p.hairline),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .padding(start = 20.dp, end = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (running > 0) p.ok else p.textLow),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "$running 台运行",
+                style = t.fontSM.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                color = p.textHi,
+            )
+            Text(
+                text = " · 共 $total 台",
+                style = t.fontXS,
+                color = p.textLow,
+            )
+        }
+    }
 }
 
