@@ -22,6 +22,8 @@ enum class Tab(val label: String) {
 /** 外壳内的详情页（覆盖在底栏之上，系统返回键退栈）。 */
 sealed interface Detail {
     data object Map : Detail
+    /** 足迹 / 轨迹回放独立窗口：从地图页进入，自带 MapView 与播放条 */
+    data object TrackReplay : Detail
     data object Devices : Detail
     data object Conversations : Detail
     data object Life : Detail
@@ -55,6 +57,8 @@ sealed interface Detail {
     /** 购物清单页：openAdd=true 时进入即打开新增弹层（对齐「加购物项」快捷操作）。 */
     data class Shopping(val openAdd: Boolean = false) : Detail
     data object Floorplan : Detail
+    /** 户型图编辑：原生页只读展示，编辑仍走 Web（`/apk/floorplan?edit=1`）。 */
+    data object FloorplanEditor : Detail
     data object AutomationEditor : Detail
     data class Chat(val user: String) : Detail
     /** 原生卡片编辑器（按 pageId + cardId 定位） */

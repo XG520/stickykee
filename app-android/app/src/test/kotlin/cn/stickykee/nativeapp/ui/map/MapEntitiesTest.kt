@@ -102,6 +102,70 @@ class MapEntitiesTest {
     }
 
     @Test
+    fun trackSources_mapsPersonsToDeviceTrackersAndDeduplicates() {
+        val sources = MapEntities.trackSources(
+            listOf(
+                entity("person.a", name = "阿米", attrs = """{"latitude":31.2,"longitude":121.5,"source":"device_tracker.phone_a"}"""),
+                entity("device_tracker.phone_a", name = "小米15-3", attrs = null),
+                entity("person.b", name = "无源", attrs = """{"latitude":31.2,"longitude":121.5}"""),
+                entity("device_tracker.old", name = "旧设备", attrs = null),
+                entity("light.c", attrs = """{"latitude":31.2,"longitude":121.5}"""),
+            ),
+        )
+        // person 的 source 与同名 device_tracker 合并为一个设备源，按名称排序
+        assertEquals(3, sources.size)
+        assertTrue(sources.all { it.isDevice || it.entityId == "person.b" })
+        val ids = sources.map { it.entityId }
+        assertTrue(ids.contains("device_tracker.phone_a"))
+        assertTrue(ids.contains("device_tracker.old"))
+        assertEquals(1, ids.count { it == "device_tracker.phone_a" })
+        assertEquals("小米15-3", sources.first { it.entityId == "device_tracker.phone_a" }.name)
+    }
+
+    @Test
+    fun trackSources_keepsDeviceWithoutCurrentCoordinates() {
+        val sources = MapEntities.trackSources(
+            listOf(entity("device_tracker.no_gps", name = "只有历史", attrs = """{"source":"gps"}""")),
+        )
+        assertEquals(1, sources.size)
+        assertTrue(sources[0].isDevice)
+        assertEquals("device_tracker.no_gps", sources[0].entityId)
+    }
+
+    @Test
+    fun trackSources_prefersDeviceLocationSensor() {
+        val sources = MapEntities.trackSources(
+            listOf(
+                // 设备下「所在位置」传感器：原生上报 lat/lng，是定位历史的真正载体
+                entity("sensor.xiao_mi_15_3_suo_zai_wei_zhi_2", name = "小米15-3 所在位置 2", attrs = """{"lat":31.2,"lng":121.5}"""),
+                // 同为 GPS 组但名字不是位置传感器，不应混进来源列表
+                entity("sensor.xiao_mi_15_3_che_su", name = "小米15-3 车速", attrs = """{"lat":31.2,"lng":121.5}"""),
+                // Web 端上报 latitude/longitude 的位置传感器
+                entity("sensor.other_location", name = "客厅位置", attrs = """{"latitude":31.2,"longitude":121.5}"""),
+                entity("device_tracker.phone_a", name = "小米15-3", attrs = null),
+                entity("person.a", name = "阿米", attrs = """{"source":"device_tracker.phone_a"}"""),
+            ),
+        )
+        assertEquals(3, sources.size)
+        assertTrue(sources.take(2).all { it.isLocationSensor })
+        assertEquals("sensor.xiao_mi_15_3_suo_zai_wei_zhi_2", sources[0].entityId)
+        assertEquals("小米15-3", sources[0].deviceName)
+        assertEquals("客厅位置", sources[1].name)
+        assertEquals("device_tracker.phone_a", sources[2].entityId)
+        assertTrue(sources[2].isDevice)
+    }
+
+    @Test
+    fun trackSources_keepsLocationSensorWithoutCurrentCoordinates() {
+        val sources = MapEntities.trackSources(
+            listOf(entity("sensor.x_suo_zai_wei_zhi", name = "小米 所在位置")),
+        )
+        assertEquals(1, sources.size)
+        assertTrue(sources[0].isLocationSensor)
+        assertEquals("小米", sources[0].deviceName)
+    }
+
+    @Test
     fun homeCount_countsOnlyHomeState() {
         val persons = MapEntities.parsePersons(
             listOf(

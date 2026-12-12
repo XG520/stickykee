@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
@@ -64,7 +63,6 @@ import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.model.FinStats
 import cn.stickykee.nativeapp.common.model.FinTransaction
 import cn.stickykee.nativeapp.ui.components.GlassCard
-import cn.stickykee.nativeapp.ui.components.GlassTopBar
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.ProgressBar
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
@@ -99,7 +97,6 @@ fun LifeHomeScreen(
     onFloorplanClick: () -> Unit,
     onAutomationClick: () -> Unit,
     onSettingsClick: () -> Unit,
-    onBack: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -137,32 +134,15 @@ fun LifeHomeScreen(
             statsJob.await().onSuccess { stats = it }.onFailure { failed += "账本" }
             recentJob.await().onSuccess { recent = it }.onFailure { failed += "最近账目" }
         }
-        error = if (failed.isEmpty()) "" else "${failed.joinToString("、")}加载失败，点击右上角刷新重试"
+        error = if (failed.isEmpty()) "" else "${failed.joinToString("、")}加载失败，点击上方刷新或此提示重试"
         loading = false
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            GlassTopBar(
-                title = "生活",
-                navigationContent = {
-                    IconButtonSlot(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回桌面",
-                        onClick = onBack,
-                    )
-                },
-                actionsContent = {
-                    IconButtonSlot(
-                        icon = Icons.Outlined.Refresh,
-                        contentDescription = "刷新",
-                        onClick = { refreshTick += 1 },
-                    )
-                },
-            )
-        },
-    ) { innerPadding ->
+    // 顶部不再放返回箭头 / 标题栏：页头已有「生活」大标题，返回走系统返回键弹栈。
+    // 刷新挪到页头右侧，避免去掉顶栏后丢失手动重试入口。
+    // Scaffold 的 innerPadding 自身已含状态栏 inset，不要再加 statusBarsPadding（会双倍留白、
+    // 让整页内容下坠）；去掉顶栏后内容直接顶到状态栏下方。
+    Scaffold(containerColor = Color.Transparent) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
             contentPadding = PaddingValues(t.space3),
@@ -173,6 +153,7 @@ fun LifeHomeScreen(
                     todayText = todayLabel(today),
                     financeVisible = financeVisible,
                     onLedgerClick = onLedgerClick,
+                    onRefresh = { refreshTick += 1 },
                 )
             }
 
@@ -282,6 +263,7 @@ private fun LifeHeader(
     todayText: String,
     financeVisible: Boolean,
     onLedgerClick: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -315,6 +297,23 @@ private fun LifeHeader(
                     Text(text = "账本明细", style = t.fontXS, color = p.textMid)
                 }
             }
+            Spacer(Modifier.width(t.space2))
+        }
+        // 原顶栏刷新按钮下放到页头，去掉顶栏后仍可手动重试
+        Box(
+            modifier = Modifier
+                .height(36.dp)
+                .background(p.bgGlass2, HyperStyle.shape(t.radiusPill))
+                .clickable(onClick = onRefresh)
+                .padding(horizontal = t.space2),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Refresh,
+                contentDescription = "刷新",
+                tint = p.textMid,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

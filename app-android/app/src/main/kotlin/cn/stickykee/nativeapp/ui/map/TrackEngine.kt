@@ -37,6 +37,23 @@ object TrackEngine {
         return (p1.lat + (p2.lat - p1.lat) * ratio) to (p1.lng + (p2.lng - p1.lng) * ratio)
     }
 
+    /**
+     * vTime 之前（含）已经走过的点数量，用于地图上渐进绘制「已走过路径」。
+     * 返回 0..points.size；配合 [samplePositionAt] 的当前插值点拼出高亮线。
+     */
+    fun walkedCount(points: List<TrackPoint>, vTime: Long): Int {
+        if (points.isEmpty()) return 0
+        if (vTime < points.first().t) return 0
+        if (vTime >= points.last().t) return points.size
+        var low = 0
+        var high = points.size - 1
+        while (low < high) {
+            val mid = (low + high) / 2
+            if (points[mid].t <= vTime) low = mid + 1 else high = mid
+        }
+        return low
+    }
+
     /** 当前进度 0..1。 */
     fun progressAt(vTime: Long, from: Long, to: Long): Float {
         if (to <= from) return 0f
@@ -53,6 +70,9 @@ object TrackEngine {
                 val min = durationMs / 60000
                 return if (min < 60) "$min 分钟" else "${min / 60} 小时 ${min % 60} 分"
             }
+        /** 平均速度（公里/小时），时长为 0 时显示「—」。 */
+        val avgSpeedText: String
+            get() = if (durationMs <= 0L) "—" else "%.1f km/h".format(meters * 3.6 / (durationMs / 1000.0))
     }
 
     fun stats(points: List<TrackPoint>): Stats {

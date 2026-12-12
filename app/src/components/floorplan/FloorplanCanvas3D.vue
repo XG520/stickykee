@@ -1629,6 +1629,48 @@ defineExpose({
     return draft.points.length
   },
   clearDraft: () => clearDraft(),
+  // ---- 原生内嵌（?embed=1）用 ----
+  // 设备图标的屏幕位置（相对画布左上，CSS px），原生浮标据此对齐；
+  // 元素不可见（被裁掉/未就位）时不返回，原生那边自然就不画浮标。
+  projectDeviceAnchors: () => {
+    if (!holder.value || !camera) return []
+    const rect = holder.value.getBoundingClientRect()
+    const out = []
+    for (const n of deviceNodes) {
+      const el = n.obj && n.obj.element
+      if (!el || el.style.display === 'none' || el.style.visibility === 'hidden') continue
+      const r = el.getBoundingClientRect()
+      if (!r.width || !r.height) continue
+      const x = r.left + r.width / 2 - rect.left
+      const y = r.top + r.height / 2 - rect.top
+      if (x < -60 || y < -60 || x > rect.width + 60 || y > rect.height + 60) continue
+      out.push({ id: n.id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, s: Math.round(Math.max(28, r.width)) })
+    }
+    return out
+  },
+  holdWidth: () => (holder.value ? holder.value.getBoundingClientRect().width : 0),
+  // 平面/三维：平面=近正俯视（相机拉到目标点正上方），三维=复位默认斜俯视
+  setPlanMode: (on) => {
+    if (!camera || !controls) return
+    const dist = viewDistance()
+    const t = controls.target.clone()
+    t.y = 0
+    controls.target.copy(t)
+    if (on) {
+      camera.position.set(t.x, dist * 1.6, t.z + dist * 0.015)
+    } else {
+      fitCamera()
+      controls.update()
+      updateCompass()
+      return
+    }
+    controls.update()
+    updateCompass()
+  },
+  focusDevice: (id) => {
+    const dev = (props.floor.devices || []).find((d) => d.id === id)
+    if (dev) focusOn(dev.x, dev.y)
+  },
 })
 
 // 视角聚焦到文档坐标：相机与轨道中心同步平移，保持当前俯角与距离

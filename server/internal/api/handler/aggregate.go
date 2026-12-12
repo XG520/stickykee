@@ -365,6 +365,8 @@ func filterBlockedHistory(raw []json.RawMessage, blocked map[string]struct{}) []
 // extractTrackPoints 解析 HA /api/history/period 返回的「按实体分组」历史结构，
 // 提取带有效经纬度的定位点（按记录顺序）。HA 结构：[]分组[]记录{ entity_id, state, attributes, last_changed }。
 // 指定 entityID 时仅取该实体的记录；attributes 缺经纬度（如未上报 GPS 的状态）的记录被跳过。
+// 坐标键兼容两套上报口径：Web 端 / HA 官方 device_tracker 用 latitude/longitude，
+// 原生端「所在位置」等传感器（geocoded_location）用短名 lat/lng。
 func extractTrackPoints(raw []json.RawMessage, entityID string) []trackPoint {
 	var pts []trackPoint
 	for _, groupRaw := range raw {
@@ -384,6 +386,11 @@ func extractTrackPoints(raw []json.RawMessage, entityID string) []trackPoint {
 			lat, okLat := toFloat(rec.Attributes["latitude"])
 			lng, okLng := toFloat(rec.Attributes["longitude"])
 			if !okLat || !okLng {
+				// 原生端位置传感器（sensor.*_suo_zai_wei_zhi / geocoded_location）用短名上报
+				lat, okLat = toFloat(rec.Attributes["lat"])
+				lng, okLng = toFloat(rec.Attributes["lng"])
+			}
+			if !okLat || !okLng || (lat == 0 && lng == 0) {
 				continue
 			}
 			pts = append(pts, trackPoint{T: parseTimeMs(rec.LastChanged), Lat: lat, Lng: lng})

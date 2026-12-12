@@ -1,4 +1,4 @@
-﻿package cn.stickykee.nativeapp.ui.map
+package cn.stickykee.nativeapp.ui.map
 
 import android.Manifest
 import android.content.Context
@@ -11,21 +11,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.Icon
@@ -40,7 +41,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,8 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.api.ApiClient
-import cn.stickykee.nativeapp.common.api.TrackApi
-import cn.stickykee.nativeapp.common.api.TrackPoint
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.Chip
@@ -78,12 +76,8 @@ import com.amap.api.maps.model.MyLocationStyle
 import com.amap.api.maps.model.Polyline
 import com.amap.api.maps.model.PolylineOptions
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * 原生高德地图页（设计文档 §8：地图显示 → 高德 Android SDK）。
@@ -91,26 +85,24 @@ import java.util.Locale
  * 能力：MapView 生命周期对齐、蓝点定位、指南针；
  * 家/区域标记与范围圆、人员位置标记（用户头像 / HA 实体图片 / 首字兜底）、
  * 标准 / 卫星 / 夜间图层与 3D 建筑俯视视角、交通路况；
- * 移动轨迹回放（选人员 + 时间范围 → 轨迹线 + 时间戳标注 + 平滑移动 marker），
- * 与 Web 端 HomeMap.vue 行为对齐（1x = 整条轨迹 60s 播完，倍速叠加）；
  * 路线规划（我的位置 → 家 / 地图选点）。
+ * 「足迹回放」是独立窗口 [TrackReplayScreen]，本页只提供入口，不在此地图上叠加回放。
  *
- * @param entityStore 实时实体仓库（人员/区域列表来源），为 null 时隐藏轨迹功能。
- * @param trackApi    轨迹数据接口，为 null 时隐藏轨迹功能。
+ * @param entityStore 实时实体仓库（人员/区域列表来源）。
+ * @param onOpenTracks 打开独立足迹回放窗口；为 null 时隐藏入口。
  * @param apiClient   用于经后端代理加载 HA entity_picture（可选）。
  * @param instanceId  当前实例 id，配合 [apiClient] 使用。
  */
 @Composable
 fun MapScreen(
-    onBack: () -> Unit,
     entityStore: EntityStateStore? = null,
-    trackApi: TrackApi? = null,
     apiClient: ApiClient? = null,
     instanceId: Long = 0L,
+    onOpenTracks: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val trackEnabled = entityStore != null && trackApi != null
+    val trackEnabled = onOpenTracks != null
     val p = LocalPalette.current
     val t = DesignTokens
 
@@ -124,11 +116,15 @@ fun MapScreen(
     val amap = remember {
         mapView.map.apply {
             myLocationStyle = MyLocationStyle().apply {
-                myLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
+                // 只定位一次并居中，之后不再跟随蓝点抢占镜头：
+                // LOCATION_TYPE_LOCATION_ROTATE / FOLLOW 会在每次定位回调把镜头锁回我的位置，
+                // 导致点「回到家」「全览」「定位到 TA」或轨迹视野适配后又被自动拉回当前位置。
+                myLocationType(MyLocationStyle.LOCATION_TYPE_LOCATE)
                 radiusFillColor(0x3000B4DB)
                 strokeColor(0x00000000)
             }
-            uiSettings.isMyLocationButtonEnabled = true
+            // SDK 自带定位按钮固定在右下，会与右下工具组重叠：关闭后由工具组提供「回到我的位置」
+            uiSettings.isMyLocationButtonEnabled = false
             uiSettings.isZoomControlsEnabled = false
             uiSettings.isCompassEnabled = true
             isMyLocationEnabled = ContextCompat.checkSelfPermission(
@@ -151,29 +147,6 @@ fun MapScreen(
         }
     }
 
-    // ---- 轨迹回放状态 ----
-    var panelOpen by remember { mutableStateOf(false) }
-    var selectedEntity by remember { mutableStateOf<String?>(null) }
-    var rangeHours by remember { mutableStateOf<Int?>(6) } // 默认近6小时；null=全部
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    var points by remember { mutableStateOf<List<TrackPoint>>(emptyList()) }
-    var from by remember { mutableStateOf<Long?>(null) }
-    var to by remember { mutableStateOf<Long?>(null) }
-    var playing by remember { mutableStateOf(false) }
-    var vTime by remember { mutableStateOf(0L) }
-    var speed by remember { mutableStateOf(1.0) }
-    var timeText by remember { mutableStateOf("") }
-
-    // 地图元素引用（不触发重组）
-    var polyline by remember { mutableStateOf<Polyline?>(null) }
-    var labelMarkers by remember { mutableStateOf<List<Marker>>(emptyList()) }
-    var movingMarker by remember { mutableStateOf<Marker?>(null) }
-    var trackStartMarker by remember { mutableStateOf<Marker?>(null) }
-    var trackEndMarker by remember { mutableStateOf<Marker?>(null) }
-    var lastFollowMs by remember { mutableStateOf(0L) }
-
     // 人员 / 家·区域标记：从实时实体表解析（口径与 Web 端 usePersonMarkers / useZones 一致）。
     // avatars 作为重组键：上传头像或资料刷新后，标记图标随之重算。
     val entityStates = if (entityStore != null) {
@@ -193,158 +166,6 @@ fun MapScreen(
     var style by remember { mutableStateOf(MapViewStyle()) }
     var layerPanelOpen by remember { mutableStateOf(false) }
 
-    fun fmt(ms: Long): String = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ms))
-
-    fun clearTrack() {
-        runCatching { polyline?.remove() }; polyline = null
-        labelMarkers.forEach { runCatching { it.remove() } }; labelMarkers = emptyList()
-        runCatching { movingMarker?.remove() }; movingMarker = null
-        runCatching { trackStartMarker?.remove() }; trackStartMarker = null
-        runCatching { trackEndMarker?.remove() }; trackEndMarker = null
-        points = emptyList(); from = null; to = null
-        playing = false; vTime = 0L; timeText = ""
-    }
-
-    fun updateMoving() {
-        val pos = TrackEngine.samplePositionAt(points, vTime) ?: return
-        val gcj = toGcj(pos.first, pos.second)
-        runCatching { movingMarker?.position = gcj }
-        // 回放跟随：约每 200ms 移动一次镜头，避免逐帧动画压垮地图渲染
-        if (style.followTrack && playing && System.currentTimeMillis() - lastFollowMs > 200) {
-            lastFollowMs = System.currentTimeMillis()
-            runCatching { amap.moveCamera(CameraUpdateFactory.newLatLng(gcj)) }
-        }
-    }
-
-    fun drawTrack(amapObj: AMap, pts: List<TrackPoint>) {
-        runCatching { polyline?.remove() }
-        labelMarkers.forEach { runCatching { it.remove() } }
-        runCatching { movingMarker?.remove() }
-        runCatching { trackStartMarker?.remove() }; trackStartMarker = null
-        runCatching { trackEndMarker?.remove() }; trackEndMarker = null
-        if (pts.isEmpty()) return
-
-        val gcj = pts.map { toGcj(it.lat, it.lng) }
-
-        // 轨迹线（#6366f1，宽 4，0.9 透明度）
-        polyline = amapObj.addPolyline(
-            PolylineOptions().addAll(gcj)
-                .color(android.graphics.Color.argb(229, 0x63, 0x66, 0xF1))
-                .width(4f).zIndex(10f),
-        )
-
-        // 时间戳标注点（至多 12 个）
-        val step = maxOf(1, pts.size / 12)
-        val list = mutableListOf<Marker>()
-        var i = 0
-        while (i < pts.size) {
-            list.add(
-                amapObj.addMarker(
-                    MarkerOptions().position(gcj[i]).title(fmt(pts[i].t))
-                        .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)),
-                ),
-            )
-            i += step
-        }
-        labelMarkers = list
-
-        // 起终点标记：起点绿、终点红，配合时间戳标注看清轨迹方向
-        trackStartMarker = amapObj.addMarker(
-            MarkerOptions().position(gcj.first()).anchor(0.5f, 0.5f)
-                .title("起点 · " + fmt(pts.first().t))
-                .icon(MapMarkerIcons.trackEnd(start = true)).zIndex(14f),
-        )
-        trackEndMarker = amapObj.addMarker(
-            MarkerOptions().position(gcj.last()).anchor(0.5f, 0.5f)
-                .title("终点 · " + fmt(pts.last().t))
-                .icon(MapMarkerIcons.trackEnd(start = false)).zIndex(14f),
-        )
-
-        // 移动 marker：优先用选中人员头像，未加载时先显示默认圆点
-        val pm = persons.firstOrNull { it.entityId == selectedEntity }
-        movingMarker = amapObj.addMarker(
-            MarkerOptions().position(gcj.first()).anchor(0.5f, 0.5f)
-                .title(pm?.name ?: "轨迹回放")
-                .icon(MapMarkerIcons.person(pm?.name ?: "轨迹", true)).zIndex(16f),
-        )
-
-        // 视野适配
-        if (gcj.size > 1) {
-            val b = LatLngBounds.Builder().apply { gcj.forEach { include(it) } }.build()
-            runCatching { amapObj.animateCamera(CameraUpdateFactory.newLatLngBounds(b, 100)) }
-        }
-    }
-
-    fun generateTrack() {
-        val entity = selectedEntity ?: run { error = "请选择人员"; return }
-        val api = trackApi ?: return
-        loading = true; error = null
-        playing = false
-        scope.launch {
-            try {
-                val nowSec = System.currentTimeMillis() / 1000
-                val startSec = rangeHours?.let { nowSec - it * 3600L }
-                val endSec = rangeHours?.let { nowSec }
-                val result = api.track(entity, startSec, endSec)
-                if (result.points.isEmpty()) {
-                    clearTrack()
-                    error = "所选时间范围内没有可用的轨迹数据"
-                } else {
-                    points = result.points
-                    from = result.from ?: result.points.first().t
-                    to = result.to ?: result.points.last().t
-                    vTime = from ?: 0L
-                    playing = false
-                    timeText = fmt(vTime)
-                    drawTrack(amap, result.points)
-                    // 回放 marker 换成选中人员头像（与人员标记同源）
-                    val pm = persons.firstOrNull { it.entityId == selectedEntity }
-                    if (pm != null) launch {
-                        val key = pm.avatar.ifBlank { pm.picture }
-                        val bm = if (pm.avatar.isNotEmpty()) {
-                            withContext(Dispatchers.IO) { AvatarRepository.decode(pm.avatar) }
-                        } else if (apiClient != null) {
-                            MapMarkerIcons.loadEntityPicture(apiClient, instanceId, pm.entityId)
-                        } else null
-                        if (bm != null) runCatching {
-                            movingMarker?.setIcon(MapMarkerIcons.person(pm.name, true, key, bm))
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                error = "轨迹加载失败：${e.message}"
-            } finally {
-                loading = false
-            }
-        }
-    }
-
-    // 播放帧循环（vsync 驱动，对齐 Web requestAnimationFrame）
-    LaunchedEffect(playing, from, to, speed) {
-        val f = from ?: return@LaunchedEffect
-        val t = to ?: return@LaunchedEffect
-        if (!playing) return@LaunchedEffect
-        val rate = TrackEngine.calculateRate(f, t, speed)
-        var last = withFrameNanos { it }
-        var lastLabelMs = 0L
-        while (isActive && playing) {
-            withFrameNanos { now ->
-                val dtMs = (now - last) / 1_000_000.0
-                last = now
-                if (dtMs > 0) {
-                    var nv = vTime + (dtMs * rate).toLong()
-                    if (nv >= t) { nv = t; playing = false }
-                    vTime = nv
-                    updateMoving()
-                    val nowMs = now / 1_000_000
-                    if (!playing || nowMs - lastLabelMs > 200) {
-                        timeText = fmt(vTime)
-                        lastLabelMs = nowMs
-                    }
-                }
-            }
-        }
-    }
 
     // ---- 路线规划状态 ----
     var routeMode by remember { mutableStateOf(RouteMode.DRIVE) }
@@ -519,6 +340,11 @@ fun MapScreen(
         runCatching { amap.animateCamera(CameraUpdateFactory.newLatLngZoom(c, 16f)) }
     }
 
+    fun focusMine() {
+        val c = myGcj ?: return
+        runCatching { amap.animateCamera(CameraUpdateFactory.newLatLngZoom(c, 16f)) }
+    }
+
     fun overview() {
         val all = buildList {
             homeGcj?.let { add(it) }
@@ -551,34 +377,37 @@ fun MapScreen(
         onDispose { amap.setOnMapClickListener(null) }
     }
 
-    // 三个底部面板互斥，避免叠在一起挤压地图
+    // 两个底部面板互斥，避免叠在一起挤压地图
     fun togglePanel(which: String) {
         when (which) {
-            "track" -> { panelOpen = !panelOpen; routePanelOpen = false; layerPanelOpen = false }
-            "route" -> { routePanelOpen = !routePanelOpen; panelOpen = false; layerPanelOpen = false }
-            "layer" -> { layerPanelOpen = !layerPanelOpen; panelOpen = false; routePanelOpen = false }
+            "route" -> { routePanelOpen = !routePanelOpen; layerPanelOpen = false }
+            "layer" -> { layerPanelOpen = !layerPanelOpen; routePanelOpen = false }
         }
     }
 
+    // 右下工具组高度（5 个图标 + 间距 + 上下留白）：浮动面板据此上移让位，避免按钮与面板重叠
+    val toolColumnHeight = t.iconButtonSize * 5 + t.space2 * 4 + t.space3 * 2
+
     Box(Modifier.fillMaxSize()) {
+        // 浮动面板统一为右下窄卡片：宽度封顶 + 内部滚动/高度封顶，尽量少遮挡地图
+        val panelCardModifier = Modifier
+            .align(Alignment.BottomEnd)
+            .fillMaxWidth(0.72f)
+            .widthIn(max = 320.dp)
+            .navigationBarsPadding()
+            .padding(end = t.space3, bottom = toolColumnHeight + t.space2)
+
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
-        // 返回按钮
-        IconButtonSlot(
-            icon = Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "返回",
-            onClick = onBack,
-            modifier = Modifier.padding(t.space3).align(Alignment.TopStart),
-            tint = p.accentInk,
-        )
-
-        // 顶部摘要：家的范围 + 在家人数（与 Web 端地图卡同口径）
+        // 顶部摘要：家的范围 + 在家人数（与 Web 端地图卡同口径），避开状态栏
+        // 地图页不显示返回箭头，退出走系统返回键（ShellScreen 的 BackHandler 弹栈）
         if (persons.isNotEmpty() || homeZoneMark != null) {
             GlassCard(
                 shape = RoundedCornerShape(t.radiusSheet),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = t.space3, top = t.space3 + t.minTouch),
+                    .statusBarsPadding()
+                    .padding(start = t.space3, top = t.space3),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -604,18 +433,22 @@ fun MapScreen(
             }
         }
 
-        // 右上角工具组：轨迹回放 / 路线规划 / 图层与 3D / 回到家
+        // 右下工具组：足迹回放 / 路线规划 / 图层与 3D / 回到家 / 回到我的位置
+        // 单列竖排 + 避开导航栏，替代原先压在状态栏区域的一列按钮
         Column(
-            modifier = Modifier.align(Alignment.TopEnd).padding(t.space3),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(t.space3),
             verticalArrangement = Arrangement.spacedBy(t.space2),
             horizontalAlignment = Alignment.End,
         ) {
             if (trackEnabled) {
                 IconButtonSlot(
-                    icon = if (panelOpen) Icons.Outlined.Close else Icons.Outlined.PlayArrow,
-                    contentDescription = "轨迹回放",
-                    onClick = { togglePanel("track") },
-                    tint = if (panelOpen) p.accentInk else p.textMid,
+                    icon = Icons.Outlined.Timeline,
+                    contentDescription = "足迹回放",
+                    onClick = { onOpenTracks?.invoke() },
+                    tint = p.textMid,
                 )
             }
             IconButtonSlot(
@@ -636,154 +469,30 @@ fun MapScreen(
                 onClick = { focusHome() },
                 tint = p.textMid,
             )
+            IconButtonSlot(
+                icon = Icons.Outlined.MyLocation,
+                contentDescription = "回到我的位置",
+                onClick = { focusMine() },
+                tint = p.textMid,
+            )
         }
 
-        // 轨迹回放面板
-        if (trackEnabled && panelOpen) {
-            GlassCard(
-                shape = RoundedCornerShape(t.radiusSheet),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(t.space3),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(t.space3),
-                ) {
-                    SectionHeader(title = "轨迹回放")
-
-                    // 人员选择（与地图头像标记同一份数据）
-                    Text(text = "选择人员", style = t.fontSM.copy(color = p.textLow))
-                    if (persons.isEmpty()) {
-                        Text(text = "暂无带位置的人员实体", style = t.fontSM.copy(color = p.textLow))
-                    }
-                    LazyRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(t.space2),
-                    ) {
-                        items(persons, key = { it.entityId }) { per ->
-                            Chip(
-                                text = per.name,
-                                selected = selectedEntity == per.entityId,
-                                onClick = { selectedEntity = per.entityId },
-                                tone = if (selectedEntity == per.entityId) ChipTone.Accent else ChipTone.Neutral,
-                            )
-                        }
-                    }
-
-                    // 时间范围（横向滚动，避免多选项被挤压成竖排）
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        items(listOf(1 to "近1小时", 6 to "近6小时", 24 to "近24小时", 168 to "近7天")) { (h, label) ->
-                            Chip(
-                                text = label,
-                                selected = rangeHours == h,
-                                onClick = { rangeHours = if (rangeHours == h) null else h },
-                                tone = if (rangeHours == h) ChipTone.Accent else ChipTone.Neutral,
-                            )
-                        }
-                    }
-
-                    PrimaryButton(
-                        text = if (loading) "加载轨迹中…" else "生成轨迹",
-                        onClick = { generateTrack() },
-                        enabled = !loading && selectedEntity != null,
-                        loading = loading,
-                        fullWidth = true,
-                    )
-
-                    error?.let { err ->
-                        Text(text = err, style = t.fontSM.copy(color = p.err))
-                    }
-
-                    // 播放控制
-                    if (points.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(t.space2))
-                        val st = TrackEngine.stats(points)
-                        Text(
-                            text = "${st.points} 个定位点 · ${st.distanceText} · ${st.durationText} · ${fmt(from ?: 0L)} ~ ${fmt(to ?: 0L)}",
-                            style = t.fontSM.copy(color = p.textLow),
-                        )
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            IconButtonSlot(
-                                icon = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                contentDescription = if (playing) "暂停" else "播放",
-                                onClick = {
-                                    if (playing) playing = false
-                                    else {
-                                        if (vTime >= (to ?: 0L)) vTime = from ?: 0L
-                                        playing = true
-                                    }
-                                },
-                                tint = p.accentInk,
-                            )
-                            IconButtonSlot(
-                                icon = Icons.Outlined.FastForward,
-                                contentDescription = "快进",
-                                onClick = {
-                                    val f = from; val t = to
-                                    if (f != null && t != null) {
-                                        vTime = (vTime + ((t - f) * 0.1).toLong()).coerceAtMost(t)
-                                        updateMoving(); timeText = fmt(vTime)
-                                    }
-                                },
-                                tint = p.accentInk,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                text = timeText,
-                                style = t.fontMD.copy(color = p.textHi, fontFamily = t.moneyFont),
-                            )
-                        }
-
-                        Slider(
-                            value = if (from != null && to != null) TrackEngine.progressAt(vTime, from!!, to!!) else 0f,
-                            onValueChange = { pr ->
-                                val f = from; val t = to
-                                if (f != null && t != null) {
-                                    vTime = TrackEngine.timeAtProgress(pr, f, t)
-                                    updateMoving(); timeText = fmt(vTime)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                            listOf(0.5, 1.0, 2.0, 4.0, 8.0).forEach { s ->
-                                Chip(
-                                    text = "${s}x",
-                                    selected = speed == s,
-                                    onClick = { speed = s },
-                                    tone = if (speed == s) ChipTone.Accent else ChipTone.Neutral,
-                                )
-                            }
-                        }
-
-                        SecondaryButton(
-                            text = "清除轨迹",
-                            onClick = { clearTrack() },
-                            fullWidth = true,
-                        )
-                    }
-                }
-            }
-        }
 
         // 路线规划面板
         if (routePanelOpen) {
             GlassCard(
                 shape = RoundedCornerShape(t.radiusSheet),
-                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(t.space3),
+                modifier = panelCardModifier,
             ) {
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space3),
                 ) {
                     SectionHeader(title = "路线规划")
 
-                    // 方式选择（本批开放驾车/步行/骑行；公交需逆地理取起点城市，下批补）
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        listOf(RouteMode.DRIVE, RouteMode.WALK, RouteMode.RIDE).forEach { m ->
+                    // 方式选择（横向滚动，窄面板下不挤压）
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        items(listOf(RouteMode.DRIVE, RouteMode.WALK, RouteMode.RIDE)) { m ->
                             Chip(
                                 text = m.label,
                                 selected = routeMode == m,
@@ -834,16 +543,16 @@ fun MapScreen(
         if (layerPanelOpen) {
             GlassCard(
                 shape = RoundedCornerShape(t.radiusSheet),
-                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(t.space3),
+                modifier = panelCardModifier,
             ) {
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space3),
                 ) {
                     SectionHeader(title = "图层与 3D")
 
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night).forEach { layer ->
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        items(listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night)) { layer ->
                             Chip(
                                 text = layer.label,
                                 selected = style.layer == layer,
@@ -853,25 +562,23 @@ fun MapScreen(
                         }
                     }
 
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        Chip(
-                            text = "3D 建筑",
-                            selected = style.is3D,
-                            onClick = { style = MapLayers.with3D(style, !style.is3D) },
-                            tone = if (style.is3D) ChipTone.Accent else ChipTone.Neutral,
-                        )
-                        Chip(
-                            text = "实时路况",
-                            selected = style.traffic,
-                            onClick = { style = style.copy(traffic = !style.traffic) },
-                            tone = if (style.traffic) ChipTone.Accent else ChipTone.Neutral,
-                        )
-                        Chip(
-                            text = "回放跟随",
-                            selected = style.followTrack,
-                            onClick = { style = style.copy(followTrack = !style.followTrack) },
-                            tone = if (style.followTrack) ChipTone.Accent else ChipTone.Neutral,
-                        )
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        item {
+                            Chip(
+                                text = "3D 建筑",
+                                selected = style.is3D,
+                                onClick = { style = MapLayers.with3D(style, !style.is3D) },
+                                tone = if (style.is3D) ChipTone.Accent else ChipTone.Neutral,
+                            )
+                        }
+                        item {
+                            Chip(
+                                text = "实时路况",
+                                selected = style.traffic,
+                                onClick = { style = style.copy(traffic = !style.traffic) },
+                                tone = if (style.traffic) ChipTone.Accent else ChipTone.Neutral,
+                            )
+                        }
                     }
 
                     Text(text = "俯仰角 ${style.tilt.toInt()}°（可双指下滑调整）", style = t.fontSM.copy(color = p.textLow))
@@ -901,10 +608,10 @@ fun MapScreen(
 
         // 点击人员标记后的信息卡（面板打开时让位给面板）
         val picked = selectedPerson
-        if (picked != null && !panelOpen && !routePanelOpen && !layerPanelOpen) {
+        if (picked != null && !routePanelOpen && !layerPanelOpen) {
             GlassCard(
                 shape = RoundedCornerShape(t.radiusSheet),
-                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(t.space3),
+                modifier = panelCardModifier,
             ) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(t.space2)) {
                     SectionHeader(title = picked.name)

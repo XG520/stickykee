@@ -1169,3 +1169,18 @@ html[data-material="paper"] .hc-card-holder {
   background-image: radial-gradient(rgb(var(--c-on-surface) / 0.025) 1px, transparent 1px);
   background-size: 4px 4px;
 }
+/* ===== 原生内嵌户型图（WebView ?embed=1）=====
+   3D 模型由 web 渲染，头部/面板/浮标都在原生；这里让页面自身透明并把
+   背景交还给原生窗口，避免圆形/圆角边缘出现一层米色底。 */
+html.fp-embed-native,
+html.fp-embed-native body {
+  background: transparent !important;
+  overflow: hidden !important;
+}
+html.fp-embed-native body::before,
+html.fp-embed-native body::after {
+  display: none !important;
+}
+html.fp-embed-native .hc-statusbar-scrim {
+  display: none !important;
+}

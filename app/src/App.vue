@@ -18,7 +18,7 @@
            APK 移动端：完全移除顶栏（品牌/全屏/通知/聊天/退出），所有入口下沉到底栏；
            Web 端：保持原样（TheHeader + TheNavBar 双行顶栏）。
            沉浸/全屏模式：两端都折叠顶栏。 -->
-      <template v-if="!ui.immersive && !isApk">
+      <template v-if="!ui.immersive && !isApk && !embedMode">
         <TheHeader />
 
         <!-- 桌面端顶部导航（手机端整个容器隐藏，避免留出 pt-4 空档） -->
@@ -56,8 +56,9 @@
            keep-alive 缓存首页与地图页：仪表盘卡片数多（含地图卡）、地图页含高德
            实例（重建需重新拉 SDK 与全部瓦片），移动端切走再切回秒回，
            HA 实时数据仍经 store 推送保持新鲜。 -->
-      <main class="max-w-screen-2xl mx-auto px-4 sm:px-6 pt-3 md:pt-5 pb-0 md:pb-10"
-            :class="{ 'pt-0': isApk }">
+      <main :class="embedMode
+              ? 'w-full h-[100dvh] p-0 m-0 overflow-hidden bg-transparent'
+              : 'max-w-screen-2xl mx-auto px-4 sm:px-6 pt-3 md:pt-5 pb-0 md:pb-10'">
         <router-view v-slot="{ Component }">
           <keep-alive include="HomeView,MapView">
             <component :is="Component" />
@@ -67,20 +68,20 @@
 
       <!-- ========== APK 专用组件 ==========
            ChatFab + 消息中心只在 APK 移动端挂载；Web 端不受影响。 -->
-      <ChatFab v-if="isApk" />
+      <ChatFab v-if="isApk && !embedMode" />
       <!-- 消息中心：Teleport 到 body，仅打开时显示；两端共用，不依赖顶栏是否存在 -->
-      <MessageCenter />
+      <MessageCenter v-if="!embedMode" />
 
       <!-- 移动端底部 Tab（沉浸模式 / 首页仪表盘编辑态折叠：编辑操作栏在同一位置，避免互相遮挡）。
            账本子应用使用自己的 5 位底栏，此处按路由隐藏，避免同屏出现两个底栏。
            外包 transition：进出时向下滑出/滑入，避免突兀消失。
            注意：MobileTabBar 内部已区分 APK vs Web 的 items 配置。 -->
       <transition name="hc-slide-up">
-        <MobileTabBar v-if="!ui.dashEditing && !hideGlobalTab" />
+        <MobileTabBar v-if="!ui.dashEditing && !hideGlobalTab && !embedMode" />
       </transition>
 
       <!-- 全局设备抽屉：概览卡/统计卡/房间概览点击后按条件过滤展示设备（store.deviceDrawer 驱动） -->
-      <DeviceDrawer />
+      <DeviceDrawer v-if="!embedMode" />
 
       <!-- 全局语音通话覆盖层（来电/通话中界面，WebRTC mesh） -->
       <CallOverlay />
@@ -173,6 +174,13 @@ let profilesTimer = 0
 const isPublic = computed(() => !!route.meta.public)
 // 账本子应用（/inventory/finance/*）自带 5 位底栏，隐藏全局底栏。
 const hideGlobalTab = computed(() => route.path.startsWith('/inventory/finance') || !!route.meta.hideGlobalTab)
+
+/**
+ * 原生内嵌态（`?embed=1`）：只保留页面内容，去掉应用外壳与所有全局浮层。
+ * 原生 APK 的户型图页用 WebView 承载 3D 模型，头部/面板/浮标都在原生侧，
+ * 这里多渲染任何一个底栏/抽屉都会和原生 UI 打架。
+ */
+const embedMode = computed(() => route.query.embed === '1')
 // APK 横屏：全局底栏 / 账本底栏都改为右侧竖栏，页面内容让出右侧宽度（沉浸模式与编辑态底栏收起时不占位）
 const financeTabRail = computed(() => isApk && orientation.landscape && orientation.compact
   && route.path.startsWith('/inventory/finance'))

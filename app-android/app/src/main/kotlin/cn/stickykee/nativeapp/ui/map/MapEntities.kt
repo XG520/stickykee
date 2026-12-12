@@ -34,6 +34,8 @@ data class PersonMark(
     val picture: String,
     /** 位置描述：location_name / source / state 依次兜底。 */
     val location: String,
+    /** HA person 实体指向的定位源（通常是 device_tracker.xxx），用于关联设备定位历史。 */
+    val source: String = "",
     /** GPS 精度（米），无则 null。 */
     val accuracy: Double?,
 )
@@ -45,6 +47,26 @@ data class ZoneMark(
     val lng: Double,
     val radius: Double,
     val isHome: Boolean,
+)
+
+/**
+ * 轨迹数据源。
+ *
+ * 设备实际把定位历史写在**设备下的「所在位置」传感器**里
+ * （geocoded_location，例如 sensor.xiao_mi_15_3_suo_zai_wei_zhi_2），
+ * 其 attributes 带 latitude/longitude（Web 上报）或 lat/lng（原生上报）；
+ * 官方 device_tracker 的历史状态常常只有 home/not_home，坐标点很少。
+ * 因此传感器源优先，device_tracker / person 作为兼容兜底。
+ * 后端 /history/track 按 entity 查 HA /api/history/period 并抽经纬度。
+ */
+data class TrackSource(
+    val entityId: String,
+    val name: String,
+    val isDevice: Boolean,
+    /** 是否为设备下「所在位置」传感器（定位历史的主要载体）。 */
+    val isLocationSensor: Boolean = false,
+    /** 传感器归属的设备名（从 friendly_name 剥离「所在位置」得到），用于关联人员头像。 */
+    val deviceName: String = "",
 )
 
 object MapEntities {
@@ -79,6 +101,7 @@ object MapEntities {
             picture = str(a, "entity_picture"),
             location = str(a, "location_name").ifBlank { str(a, "source") }
                 .ifBlank { e.state },
+            source = str(a, "source"),
             accuracy = num(a, "gps_accuracy"),
         )
     }.sortedBy { it.name.lowercase() }
@@ -100,6 +123,73 @@ object MapEntities {
             isHome = e.entityId == "zone.home",
         )
     }.sortedWith(compareByDescending<ZoneMark> { it.isHome }.thenBy { it.name.lowercase() })
+
+    /**
+     * 轨迹可选来源：优先「位置传感器」（设备下的 geocoded_location / 所在位置），
+     * 再登记 device_tracker，并把 person 经 attributes.source 映射到它的 device_tracker。
+     * 按 entityId 去重，传感器排前、其余按名称排序。
+     * 不要求当前 attributes 带经纬度——设备可能只在历史里上报过定位。
+     */
+    fun trackSources(entities: Collection<DisplayEntity>): List<TrackSource> {
+        val sensors = linkedMapOf<String, TrackSource>()
+        val out = linkedMapOf<String, TrackSource>()
+        val persons = mutableListOf<Pair<DisplayEntity, Map<String, JsonElement>?>>()
+        entities.forEach { e ->
+            val domain = e.domain.ifBlank { DomainOf(e.entityId) }
+            when {
+                domain == "sensor" && isLocationSensor(e, attrs(e.attributes)) -> {
+                    val name = e.friendlyName.ifBlank { e.entityId }
+                    sensors[e.entityId] = TrackSource(
+                        entityId = e.entityId,
+                        name = name,
+                        isDevice = false,
+                        isLocationSensor = true,
+                        deviceName = deviceNameOf(e),
+                    )
+                }
+                domain == "device_tracker" -> out[e.entityId] = TrackSource(
+                    e.entityId, e.friendlyName.ifBlank { e.entityId }, true,
+                )
+                domain == "person" -> persons.add(e to attrs(e.attributes))
+            }
+        }
+        persons.forEach { (e, a) ->
+            val name = e.friendlyName.ifBlank { e.entityId }
+            val src = a?.let { str(it, "source") }.orEmpty()
+            if (src.startsWith("device_tracker.")) {
+                out.putIfAbsent(src, TrackSource(src, name, true))
+            } else if (a != null && num(a, "latitude") != null) {
+                // 没有 source 的兜底：person 自身带经纬度时仍可用（HA 历史可能记录了坐标）
+                out.putIfAbsent(e.entityId, TrackSource(e.entityId, name, false))
+            }
+        }
+        // 位置传感器是定位历史的真正载体，放在列表最前，默认选中它
+        return sensors.values + out.values.sortedBy { it.name.lowercase() }
+    }
+
+    /** 设备下「所在位置」传感器识别：中文名 / entity_id 拼音 / 长名经纬度属性。 */
+    private fun isLocationSensor(e: DisplayEntity, a: Map<String, JsonElement>?): Boolean {
+        val id = e.entityId.substringAfter('.').lowercase()
+        val name = e.friendlyName
+        if (name.contains("所在位置") || name.contains("地理位置") ||
+            id.contains("suo_zai_wei_zhi") || id.contains("geocoded_location")
+        ) return true
+        // 兜底：名称/ID 带「位置」且当前 attributes 有坐标（Web 长名 / 原生短名均可）。
+        // 车速、GPS 精度等同源 GPS 组传感器也带 lat/lng，但名称不含「位置」，不会被误收。
+        val hasGeo = a != null && (
+            (num(a, "latitude") != null && num(a, "longitude") != null) ||
+                (num(a, "lat") != null && num(a, "lng") != null)
+            )
+        return hasGeo && (name.contains("位置") || id.contains("location"))
+    }
+
+    /** 「小米15-3 所在位置 2」→「小米15-3」，用于把传感器关联回设备/人员。 */
+    private fun deviceNameOf(e: DisplayEntity): String {
+        val name = e.friendlyName.trim()
+        val idx = name.indexOf("所在位置")
+        if (idx > 0) return name.substring(0, idx).trim().trimEnd('-', ' ', '_', '·')
+        return ""
+    }
 
     /** 家的区域：优先 zone.home，没有时退回第一个 zone（与 Web 端 homeZone 一致）。 */
     fun homeZone(zones: List<ZoneMark>): ZoneMark? = zones.firstOrNull { it.isHome } ?: zones.firstOrNull()

@@ -50,6 +50,7 @@ import cn.stickykee.nativeapp.common.api.InstanceApi
 import cn.stickykee.nativeapp.common.api.InstanceInfo
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.api.RecurringApi
+import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.common.api.SceneApi
 import cn.stickykee.nativeapp.common.api.TrackApi
 import cn.stickykee.nativeapp.common.model.CardLayout
@@ -71,6 +72,7 @@ import cn.stickykee.nativeapp.service.SensorHeartbeatService
 import android.util.Log
 import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
+import cn.stickykee.nativeapp.ui.floorplan.FloorplanScreen
 import cn.stickykee.nativeapp.ui.card.CardLayoutStore
 import cn.stickykee.nativeapp.ui.cardeditor.CardEditorScreen
 import cn.stickykee.nativeapp.ui.finance.AccountsScreen
@@ -92,6 +94,7 @@ import cn.stickykee.nativeapp.ui.im.ChatScreen
 import cn.stickykee.nativeapp.ui.im.ConversationsScreen
 import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
 import cn.stickykee.nativeapp.ui.map.MapScreen
+import cn.stickykee.nativeapp.ui.map.TrackReplayScreen
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
 import cn.stickykee.nativeapp.ui.settings.SettingsContext
 import cn.stickykee.nativeapp.ui.settings.SettingsSectionScreen
@@ -165,6 +168,7 @@ fun ShellScreen(
     val entityApi = remember(apiClient, instanceId) { EntityApi(apiClient, instanceId) }
     val sceneApi = remember(apiClient, instanceId) { SceneApi(apiClient, instanceId) }
     val trackApi = remember(apiClient, instanceId) { TrackApi(apiClient, instanceId) }
+    val prefsApi = remember(apiClient) { PrefsApi(apiClient) }
 
     val wsClient = remember { WsClient(store) }
     val wsStatus by wsClient.status.collectAsState()
@@ -538,6 +542,12 @@ fun ShellScreen(
 
         else -> when (detail) {
             Detail.Map -> MapScreen(
+                entityStore = store,
+                apiClient = apiClient,
+                instanceId = instanceId,
+                onOpenTracks = { push(Detail.TrackReplay) },
+            )
+            Detail.TrackReplay -> TrackReplayScreen(
                 onBack = ::pop,
                 entityStore = store,
                 trackApi = trackApi,
@@ -561,7 +571,6 @@ fun ShellScreen(
                 onFloorplanClick = { push(Detail.Floorplan) },
                 onAutomationClick = { push(Detail.AutomationEditor) },
                 onSettingsClick = { push(Detail.Settings) },
-                onBack = ::pop,
             )
             Detail.Settings -> SettingsScreen(
                 ctx = buildSettingsCtx(onThemeStore = { push(Detail.ThemeStore) }),
@@ -672,8 +681,18 @@ fun ShellScreen(
                 openAddOnStart = detail.openAdd,
             )
 
-            Detail.Floorplan -> WebEditorHost(
-                url = "$baseUrl/apk/floorplan",
+            Detail.Floorplan -> FloorplanScreen(
+                prefsApi = prefsApi,
+                entityApi = entityApi,
+                sceneApi = sceneApi,
+                store = store,
+                webUrl = "$baseUrl/apk/floorplan",
+                onBack = ::pop,
+                onEdit = { push(Detail.FloorplanEditor) },
+            )
+
+            Detail.FloorplanEditor -> WebEditorHost(
+                url = "$baseUrl/apk/floorplan?edit=1",
                 token = session.token,
                 serverUrl = baseUrl,
                 onBack = ::pop,

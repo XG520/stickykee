@@ -73,7 +73,7 @@
           </div>
 
           <!-- 左上浮层：楼层切换 + 当前选中对象（点一下跳到右侧属性页） -->
-          <div class="absolute top-2 z-10 flex items-center gap-1.5 max-w-[calc(100%-9.5rem)]"
+          <div v-if="!embedMode" class="absolute top-2 z-10 flex items-center gap-1.5 max-w-[calc(100%-9.5rem)]"
             :class="editMode ? 'left-[4.75rem]' : 'left-2'">
             <div class="flex items-center gap-0.5 px-1 py-1" :class="editMode ? 'rounded-full border border-border bg-surface/85 backdrop-blur shadow-md' : ''">
               <span class="material-symbols-outlined text-sm text-muted ml-1.5" aria-hidden="true">layers</span>
@@ -175,7 +175,7 @@
 
           <!-- 浏览态房间快捷控制入口：保持轻量透明，不遮挡模型 -->
           <button
-            v-if="selectedRoom && !editMode"
+            v-if="selectedRoom && !editMode && !embedMode"
             class="absolute bottom-3 left-3 rounded-lg px-3 py-2 flex items-center gap-2 text-left text-on-surface/80 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             @click="openRoomDevices"
           >
@@ -241,7 +241,7 @@
 
         <!-- 移动端：底部横向滚动设备胶囊条（按房间分组）；查看态浮在场景上，保持背景整页铺满 -->
         <div
-          v-if="mobileGroups.length"
+          v-if="mobileGroups.length && !embedMode"
           class="lg:hidden px-3 py-2 flex gap-4 overflow-x-auto overscroll-x-contain"
           :class="editMode ? 'border-t border-border shrink-0' : 'absolute bottom-0 left-0 right-0 z-10 border-t border-border/60 bg-background/70 backdrop-blur-md'"
           role="list" aria-label="当前楼层设备"
@@ -1122,6 +1122,8 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
+const route = useRoute()
 import FloorplanCanvas3D from '@/components/floorplan/FloorplanCanvas3D.vue'
 import FloorplanToolbar from '@/components/floorplan/FloorplanToolbar.vue'
 import DevicePalette from '@/components/floorplan/DevicePalette.vue'
@@ -1491,6 +1493,11 @@ function openMore(entityId) { if (entityId) moreEntityId.value = entityId }
 
 // ================= 画布事件 =================
 function onDeviceClick(dev) {
+  // 原生内嵌：设备面板是原生的，点模型只通知宿主（id + 平面坐标，供镜头聚焦）
+  if (embedMode) {
+    try { window.FpNative && window.FpNative.tap(dev.id, String(Math.round(dev.x)), String(Math.round(dev.y))) } catch (e) { /* ignore */ }
+    return
+  }
   if (editMode.value) {
     multiKeys.value = []
     selectedId.value = dev.id; selectedRoomId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedLightId.value = ''; selectedFloorId.value = ''; selectedOpeningId.value = ''
@@ -1526,6 +1533,9 @@ function onWallClick(w) {
 function onWallMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function onRoomMoved() { /* 位置已写入文档，深监听自动保存 */ }
 function onBlankClick() {
+  if (embedMode) {
+    try { window.FpNative && window.FpNative.blank() } catch (e) { /* ignore */ }
+  }
   multiKeys.value = []
   selectedRoomId.value = ''; selectedId.value = ''; selectedFurnitureId.value = ''; selectedWallId.value = ''; selectedFloorId.value = ''; selectedLightId.value = ''; selectedOpeningId.value = ''
 }
@@ -2965,6 +2975,37 @@ watch(diveExit, (on) => {
 })
 
 let stopWatch = null
+
+// ---- 原生内嵌（?embed=1）：三件事 ----
+// 1) 只留 3D 画面（楼层条/底栏/右侧栏/设备抽屉都交给原生）；
+// 2) 每 80ms 把设备图标的屏幕位置回传给原生，原生浮标据此贴到模型上；
+// 3) 设备点选/空白点选通过 JS 桥交给原生，弹原生面板。
+const embedMode = typeof route !== 'undefined' && route.query && route.query.embed === '1'
+
+let embedTimer = 0
+let embedReadySent = false
+
+function embedPost(anchors) {
+  const host = window.FpNative
+  if (!host) return
+  try {
+    host.anchors(JSON.stringify(anchors))
+  } catch (e) { /* 宿主未注入时忽略 */ }
+}
+
+function pumpEmbed() {
+  if (!embedMode) return
+  const c = canvas3d.value
+  if (c && c.projectDeviceAnchors) {
+    embedPost({ stage: Math.round(c.holdWidth ? c.holdWidth() : 0), items: c.projectDeviceAnchors() })
+    if (!embedReadySent) {
+      embedReadySent = true
+      try { window.FpNative && window.FpNative.ready() } catch (e) { /* ignore */ }
+    }
+  }
+  embedTimer = window.setTimeout(pumpEmbed, 80)
+}
+
 onMounted(async () => {
   window.addEventListener('resize', onResize)
   window.addEventListener('keydown', onGlobalKey)
@@ -2974,6 +3015,27 @@ onMounted(async () => {
   if (store.ready && store.activeID > 0) loadRegistry()
   // 实例切换 → 注册表变化，重新拉取（文档为用户级，不随实例变）
   stopWatch = watch(() => store.activeID, (id) => { if (id > 0) loadRegistry(true) })
+
+  if (embedMode) {
+    document.documentElement.classList.add('fp-embed-native')
+    window.__fpEmbed = {
+      reset: () => canvas3d.value && canvas3d.value.setPlanMode(false),
+      plan: (on) => canvas3d.value && canvas3d.value.setPlanMode(Boolean(on)),
+      focus: (id) => canvas3d.value && canvas3d.value.focusDevice(id),
+      // 房间聚焦：把镜头挪到房间多边形重心（原生点房间卡时调用）
+      room: (id) => {
+        const r = (floor.value.rooms || []).find((x) => x.id === id)
+        if (!r || !r.poly || r.poly.length < 3 || !canvas3d.value) return
+        let sx = 0
+        let sy = 0
+        for (const p of r.poly) { sx += p[0]; sy += p[1] }
+        canvas3d.value.focusOn(sx / r.poly.length, sy / r.poly.length)
+      },
+      floor: (i) => { floorIdx.value = Number(i) || 0 },
+      reload: () => { loadDoc() },
+    }
+    pumpEmbed()
+  }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
@@ -2982,5 +3044,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointermove', onFurniturePaletteMove)
   if (saveTimer) clearTimeout(saveTimer)
   if (stopWatch) stopWatch()
+  if (embedTimer) window.clearTimeout(embedTimer)
+  if (embedMode) {
+    document.documentElement.classList.remove('fp-embed-native')
+    delete window.__fpEmbed
+  }
 })
 </script>
+

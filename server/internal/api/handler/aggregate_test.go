@@ -46,6 +46,29 @@ func TestExtractTrackPoints(t *testing.T) {
 	}
 }
 
+// 设备下「所在位置」传感器（geocoded_location）的历史：原生端短名 lat/lng，
+// Web 端长名 latitude/longitude，两者都要能抽出轨迹点。
+func TestExtractTrackPointsLocationSensor(t *testing.T) {
+	id := "sensor.xiao_mi_15_3_suo_zai_wei_zhi_2"
+	raw := mkTrackGroup(`[
+		{"entity_id":"sensor.xiao_mi_15_3_suo_zai_wei_zhi_2","state":"北京市朝阳区","attributes":{"lat":39.90,"lng":116.40},"last_changed":"2026-12-04T10:00:00+00:00"},
+		{"entity_id":"sensor.xiao_mi_15_3_suo_zai_wei_zhi_2","state":"北京市朝阳区","attributes":{"lat":39.91,"lng":116.41},"last_changed":"2026-12-04T10:05:00+00:00"},
+		{"entity_id":"sensor.xiao_mi_15_3_suo_zai_wei_zhi_2","state":"unavailable","attributes":{},"last_changed":"2026-12-04T10:06:00+00:00"},
+		{"entity_id":"sensor.xiao_mi_15_3_suo_zai_wei_zhi_2","state":"未知","attributes":{"lat":0,"lng":0},"last_changed":"2026-12-04T10:08:00+00:00"},
+		{"entity_id":"sensor.xiao_mi_15_3_suo_zai_wei_zhi_2","state":"北京市海淀区","attributes":{"latitude":39.92,"longitude":116.42},"last_changed":"2026-12-04T10:10:00+00:00"}
+	]`)
+	pts := extractTrackPoints(raw, id)
+	if len(pts) != 3 {
+		t.Fatalf("expected 3 points, got %d", len(pts))
+	}
+	if pts[0].Lat != 39.90 || pts[0].Lng != 116.40 {
+		t.Fatalf("lat/lng short keys not parsed: %+v", pts[0])
+	}
+	if pts[2].Lat != 39.92 || pts[2].Lng != 116.42 {
+		t.Fatalf("latitude/longitude long keys not parsed: %+v", pts[2])
+	}
+}
+
 func TestDecimateTrackPoints(t *testing.T) {
 	src := make([]trackPoint, 101)
 	for i := range src {

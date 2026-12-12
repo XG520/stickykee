@@ -221,7 +221,7 @@ func (c *Rest) GetHistory(ctx context.Context, entityIDs []string, start time.Ti
 	return out, nil
 }
 
-// GetTrackHistory 拉取单个实体（device_tracker/person）在 [start,end] 内的「全属性」历史，
+// GetTrackHistory 拉取单个实体（位置传感器 / device_tracker / person）在 [start,end] 内的「全属性」历史，
 // 用于轨迹回放。与 GetHistory 不同：
 //   - minimal_response=false：每条记录都带完整 attributes（含 latitude/longitude），
 //     否则移动中仅属性变化的点会被丢掉，轨迹只剩首点；

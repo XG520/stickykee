@@ -27,7 +27,8 @@ class TrackApi(
 ) {
     /**
      * 拉取指定实体的移动轨迹。
-     * @param entity 实体 id（device_tracker.xxx / person.xxx）
+     * @param entity 实体 id（优先设备下的 sensor.*_suo_zai_wei_zhi / geocoded_location，
+     *               兼容 device_tracker.xxx / person.xxx）
      * @param startSec 可选起始 unix 秒
      * @param endSec 可选结束 unix 秒
      */
