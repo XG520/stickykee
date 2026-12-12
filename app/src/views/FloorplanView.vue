@@ -3039,7 +3039,7 @@ onMounted(async () => {
       if (appEl) appEl.style.height = pxH
       // 视图根链上可能残留 100dvh（= WebView 高度），会让画布比可视带高、下半截被原生面板盖住
       let el = document.querySelector('canvas')?.parentElement
-      while (el && el !== appEl) {
+      while (el && el !== appEl && el !== mainEl) {
         el.style.height = '100%'
         el.style.minHeight = '0'
         el.style.maxHeight = '100%'
