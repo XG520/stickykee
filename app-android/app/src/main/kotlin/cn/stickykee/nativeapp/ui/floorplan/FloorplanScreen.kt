@@ -187,7 +187,13 @@ fun FloorplanScreen(
                             settings.loadWithOverviewMode = false
                             settings.useWideViewPort = false
                             webViewClient = WebViewClient()
-                            addJavascriptInterface(
+                            // debug 包把页面的 console 输出打进 logcat（tag=FPWEB），便于联调
+                            webChromeClient = object : android.webkit.WebChromeClient() {
+                                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
+                                    android.util.Log.d("FPWEB", "${msg.message()} @${msg.lineNumber()}")
+                                    return true
+                                }
+                            }                            addJavascriptInterface(
                                 FpWebBridge(
                                     onAnchors = { list -> anchors = list },
                                     onTap = { id -> selectedId = id },
