@@ -43,6 +43,38 @@ object TrackEngine {
         return ((vTime - from).toDouble() / (to - from).toDouble()).coerceIn(0.0, 1.0).toFloat()
     }
 
+/** 轨迹统计：总里程（米）、时长（毫秒）、点数。用于轨迹面板摘要，纯逻辑便于单测。 */
+    data class Stats(val points: Int, val meters: Double, val durationMs: Long) {
+        /** 格式化里程：不足 1km 显示米，否则公里保留 2 位。 */
+        val distanceText: String
+            get() = if (meters < 1000) "${meters.toInt()} 米" else "%.2f 公里".format(meters / 1000)
+        val durationText: String
+            get() {
+                val min = durationMs / 60000
+                return if (min < 60) "$min 分钟" else "${min / 60} 小时 ${min % 60} 分"
+            }
+    }
+
+    fun stats(points: List<TrackPoint>): Stats {
+        if (points.isEmpty()) return Stats(0, 0.0, 0L)
+        var meters = 0.0
+        for (i in 1 until points.size) {
+            meters += haversine(points[i - 1], points[i])
+        }
+        val duration = (points.last().t - points.first().t).coerceAtLeast(0L)
+        return Stats(points.size, meters, duration)
+    }
+
+    private fun haversine(a: TrackPoint, b: TrackPoint): Double {
+        val r = 6371000.0
+        val rad = Math.PI / 180
+        val dLat = (b.lat - a.lat) * rad
+        val dLng = (b.lng - a.lng) * rad
+        val s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+        return 2 * r * Math.asin(Math.sqrt(s))
+    }
+
     /** 按进度 0..1 反算 vTime。 */
     fun timeAtProgress(p: Float, from: Long, to: Long): Long {
         if (to <= from) return from

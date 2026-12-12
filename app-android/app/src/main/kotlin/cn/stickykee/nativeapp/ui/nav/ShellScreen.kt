@@ -537,7 +537,13 @@ fun ShellScreen(
         }
 
         else -> when (detail) {
-            Detail.Map -> MapScreen(onBack = ::pop, entityStore = store, trackApi = trackApi)
+            Detail.Map -> MapScreen(
+                onBack = ::pop,
+                entityStore = store,
+                trackApi = trackApi,
+                apiClient = apiClient,
+                instanceId = instanceId,
+            )
             Detail.Devices -> DevicesScreen(entityApi = entityApi, sceneApi = sceneApi, store = store, onBack = ::pop)
             Detail.Conversations -> ConversationsScreen(api = imApi, onOpenChat = { push(Detail.Chat(it)) }, onBack = ::pop)
             Detail.Life -> LifeHomeScreen(

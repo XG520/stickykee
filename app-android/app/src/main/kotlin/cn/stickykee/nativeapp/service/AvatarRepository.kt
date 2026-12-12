@@ -23,6 +23,9 @@ object AvatarRepository {
     private val _avatars = MutableStateFlow<Map<String, String>>(emptyMap())
     val avatars: StateFlow<Map<String, String>> = _avatars.asStateFlow()
 
+    /** username → 完整资料（含关联实体），供「实体 → 头像」反查。 */
+    private val _profiles = MutableStateFlow<Map<String, UserApi.UserProfile>>(emptyMap())
+
     private var api: ApiClient? = null
 
     fun attach(api: ApiClient) { this.api = api }
@@ -33,12 +36,26 @@ object AvatarRepository {
     suspend fun load() {
         val a = api ?: return
         runCatching { UserApi(a).profiles() }
-            .onSuccess { list -> _avatars.value = list.associate { it.username to it.avatar } }
+            .onSuccess { list ->
+                _profiles.value = list.associateBy { it.username }
+                _avatars.value = list.associate { it.username to it.avatar }
+            }
+    }
+
+    /**
+     * 实体关联头像：用户在设置里把某个 device_tracker/person 实体关联到账号后，
+     * 地图标记优先展示其自定义头像（对齐 Web 端 avatarForEntity）。
+     */
+    fun avatarForEntity(entityId: String): String {
+        if (entityId.isEmpty()) return ""
+        return _profiles.value.values.firstOrNull { entityId in it.entities }?.avatar.orEmpty()
     }
 
     /** 写入/更新单个用户头像（上传成功、收到单条资料时用）。 */
     fun put(username: String, avatar: String) {
         _avatars.value = _avatars.value + (username to avatar)
+        val prev = _profiles.value[username]
+        if (prev != null) _profiles.value = _profiles.value + (username to prev.copy(avatar = avatar))
     }
 
     // ---- data URL → Bitmap 解码（进程内 LRU，上限 CACHE_MAX，避免无界增长） ----

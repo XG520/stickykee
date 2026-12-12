@@ -96,7 +96,7 @@ app-android/
 │       │   ├── device/DevicesScenesScreen.kt
 │       │   ├── im/                         # 会话列表/聊天窗/灯箱/语音通话 overlay
 │       │   │   └── …
-│       │   ├── map/MapScreen.kt            # 地图：高德 Android SDK（地图/轨迹回放/路线规划）
+│       │   ├── map/MapScreen.kt            # 地图：高德 Android SDK（家/人员头像标记、3D/卫星图层、轨迹回放、路线规划）
 │       │   ├── settings/SettingsScreen.kt
 │       │   └── web/WebEditorHost.kt        # ★ 重型页 WebView 容器（见 §6）
 │       ├── service/
@@ -188,7 +188,7 @@ getAppVersion / deviceUid / downloadAndInstallApk
 | 来电横幅 | `callNotification` 系列 | 同协议移植 |
 | TTS | `EdgeTTS` | 照抄 |
 | GPS 上报 | `NativeSensorReporter` + HA webhook | `GpsTracker` |
-| 地图显示 | （现有走 WebView 高德 JS） | **高德 Android SDK**（MapView + 路线规划 SDK + 轨迹回放原生重写） |
+| 地图显示 | （现有走 WebView 高德 JS） | **高德 Android SDK**（MapView + 路线规划 SDK + 轨迹回放原生重写；家/区域范围圈、人员头像标记、标准/卫星/夜间 + 3D 建筑俯视、路况、轨迹起终点与跟随回放） |
 | 扫码 | `BarcodeScannerActivity` | 照抄（CameraX+MLKit） |
 | 自动记账 | `FinanceNotificationService` | 照抄（NotificationListenerService） |
 | 库存提醒闹钟 | `StockReminder` | 照抄 |
