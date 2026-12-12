@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,10 +72,12 @@ import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
+import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkButton
 import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkChip
 import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skPressable
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -405,13 +408,14 @@ fun MapScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // 浮层几何：面板贴在工具组左侧、与按钮列底对齐，宽度封顶 —— 地图始终保留中央视野
+        // 浮层几何：先按屏幕占比定宽，再让出右侧按钮列与底部安全区，最后封顶 ——
+        // 顺序不能反：padding 在前会把卡片内容宽度吃掉，胶囊会被切掉半边
         val panelCardModifier = Modifier
             .align(Alignment.BottomEnd)
-            .fillMaxWidth(0.66f)
-            .widthIn(max = 292.dp)
-            .navigationBarsPadding()
+            .fillMaxWidth(0.88f)
             .padding(end = t.space3 + t.iconButtonSize + t.space2, bottom = t.space3)
+            .widthIn(max = 286.dp)
+            .navigationBarsPadding()
 
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
@@ -496,10 +500,10 @@ fun MapScreen(
                     Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space2),
                 ) {
-                    // 方式选择（横向滚动，窄面板下不挤压）
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        items(listOf(RouteMode.DRIVE, RouteMode.WALK, RouteMode.RIDE)) { m ->
-                            SkChip(
+                    // 方式选择：三等分（不做横向滚动，避免第三项被面板边缘裁掉）
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        listOf(RouteMode.DRIVE, RouteMode.WALK, RouteMode.RIDE).forEach { m ->
+                            MapChip(
                                 text = m.label,
                                 selected = routeMode == m,
                                 onClick = { routeMode = m },
@@ -554,9 +558,9 @@ fun MapScreen(
                     Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space2),
                 ) {
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        items(listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night)) { layer ->
-                            SkChip(
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night).forEach { layer ->
+                            MapChip(
                                 text = layer.label,
                                 selected = style.layer == layer,
                                 onClick = { style = MapLayers.withLayer(style, layer) },
@@ -564,26 +568,22 @@ fun MapScreen(
                         }
                     }
 
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        item {
-                            SkChip(
-                                text = "3D 建筑",
-                                selected = style.is3D,
-                                onClick = { style = MapLayers.with3D(style, !style.is3D) },
-                            )
-                        }
-                        item {
-                            SkChip(
-                                text = "实时路况",
-                                selected = style.traffic,
-                                onClick = { style = style.copy(traffic = !style.traffic) },
-                            )
-                        }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        MapChip(
+                            text = "3D 建筑",
+                            selected = style.is3D,
+                            onClick = { style = MapLayers.with3D(style, !style.is3D) },
+                        )
+                        MapChip(
+                            text = "实时路况",
+                            selected = style.traffic,
+                            onClick = { style = style.copy(traffic = !style.traffic) },
+                        )
                     }
 
                     Text(
-                        text = "俯仰角 ${style.tilt.toInt()}°（双指下滑可调）",
-                        style = t.fontSM.copy(color = p.textMid),
+                        text = "俯仰角 ${style.tilt.toInt()}° · 双指下滑可调",
+                        style = t.fontXS.copy(color = p.textMid),
                     )
                     Slider(
                         value = style.tilt,
@@ -647,25 +647,97 @@ fun MapScreen(
 }
 
 /**
- * 透明浮层的文字光晕：浮层没有底色，靠「墨色的反色」勾一圈柔光把字托出来，
- * 白字配黑晕、深字配白晕 —— 日间浅底图与卫星/夜间深底图都能读，且比铺一块卡片少遮挡 90% 的地图。
+ * 地图浮层统一容器：**磨砂玻璃**面板。
+ *
+ * 纯透明浮层在真实底图上读不清（乡镇名、道路名、绿地色块全都穿过文字），
+ * 纯不透明卡片又会把地图糊掉一块。这里取中间值：卡片底色 88% 不透明 + 22dp 圆角 + 12dp 柔阴影，
+ * 地图纹理仍隐约透出（能感知所处区域），文字对比度则始终达标 —— 这是 Apple/高德地图浮层的常规口径。
  */
-private fun mapHaloFor(ink: Color): Shadow = Shadow(
-    color = if (ink.luminance() > 0.5f) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.9f),
-    offset = Offset(0f, 0f),
-    blurRadius = 14f,
-)
-
-/** 浮层小标题：字重 + 光晕，替代卡片里那条灰色 micro label */
 @Composable
-private fun MapPanelHeader(ink: Color, text: String) {
-    Text(
-        text = text,
-        style = DesignTokens.fontSM.copy(
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
-            shadow = mapHaloFor(ink),
-        ),
-        color = ink,
+private fun MapGlassCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .shadow(12.dp, shape, clip = false)
+            .clip(shape)
+            .background(p.cardBg.copy(alpha = 0.88f))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content,
     )
+}
+
+/** 顶部摘要用的薄玻璃胶囊：比面板更矮更窄，只承载一行文字 */
+@Composable
+private fun MapGlassPill(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .shadow(8.dp, shape, clip = false)
+            .clip(shape)
+            .background(p.cardBg.copy(alpha = 0.86f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** 面板内胶囊：比玻璃面板更亮一档的实心底 + 细描边，未选中也看得清（SkChip 在玻璃上会糊成一片） */
+@Composable
+private fun MapChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(if (selected) p.accent else Sk.surfaceHigh())
+            .then(
+                if (selected) Modifier
+                else Modifier.border(1.dp, p.divider.copy(alpha = 0.55f), CircleShape),
+            )
+            .skPressable(scaleTo = 0.94f, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = SkType.sub.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            color = if (selected) p.onAccent else p.textHi,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 面板标题：强调色短竖条 + 粗体标题，替代原来的灰色 micro label */
+@Composable
+private fun MapPanelTitle(text: String) {
+    val p = LocalPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(p.accent),
+        )
+        Text(
+            text = text,
+            style = DesignTokens.fontMD.copy(fontWeight = FontWeight.Bold),
+            color = p.textHi,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
 }
