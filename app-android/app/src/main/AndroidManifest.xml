@@ -17,6 +17,8 @@
 
     <!-- 传感器采集：开机自启心跳服务 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 每日库存提醒：定点触发（未授权时退化为 inexact 闹钟） -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- bluetooth 类传感器在 SENSOR_DEFS 中无 key，不实现采集；保留声明以对齐旧壳权限清单 -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
@@ -116,6 +118,16 @@
             android:name=".receiver.SensorBootReceiver"
             android:exported="true">
             <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 每日库存提醒：AlarmManager 定点触发 + 开机后重新排程 -->
+        <receiver
+            android:name=".receiver.StockReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="cn.stickykee.nativeapp.STOCK_REMINDER" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>

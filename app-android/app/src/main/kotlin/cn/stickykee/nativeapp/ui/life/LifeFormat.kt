@@ -243,10 +243,12 @@ fun dayGroups(items: List<FinTransaction>, today: String, yesterday: String): Li
     }
 }
 
-/** 库存统计（对齐服务端 InventoryStats：total/expiring/low_stock）。 */
+/** 库存统计（对齐服务端 InventoryStats：total/total_value/expiring/expired/low_stock）。 */
 data class InventoryOverview(
     val total: Double = 0.0,
+    val totalValue: Double = 0.0,
     val expiring: Int = 0,
+    val expired: Int = 0,
     val lowStock: Int = 0,
 ) {
     val hasAlert: Boolean get() = expiring > 0 || lowStock > 0
@@ -264,7 +266,9 @@ fun parseInventoryStats(json: JsonElement): InventoryOverview {
     }
     return InventoryOverview(
         total = number("total"),
+        totalValue = number("total_value"),
         expiring = number("expiring").toInt(),
+        expired = number("expired").toInt(),
         lowStock = number("low_stock").toInt(),
     )
 }

@@ -1,11 +1,15 @@
 package cn.stickykee.nativeapp.common.api
 
+import cn.stickykee.nativeapp.common.model.FinCategory
 import cn.stickykee.nativeapp.common.model.InventoryBatch
 import cn.stickykee.nativeapp.common.model.InventoryItem
 import cn.stickykee.nativeapp.common.model.InventoryLocation
 import cn.stickykee.nativeapp.common.model.InventoryLog
 import cn.stickykee.nativeapp.common.model.ShoppingItem
+import cn.stickykee.nativeapp.common.model.StockExportFile
 import cn.stickykee.nativeapp.common.model.stickyJson
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -57,14 +61,43 @@ class InventoryApi(private val api: ApiClient) {
         locationId: Long? = null,
         category: String? = null,
         keyword: String? = null,
+        expiringDays: Int? = null,
+        lowStock: Boolean = false,
     ): List<InventoryItem> = listOrEmpty(
         "inventory/items",
         mapOf(
             "location" to locationId?.toString(),
             "category" to category,
             "q" to keyword,
+            "expiring_days" to expiringDays?.toString(),
+            "low_stock" to if (lowStock) "1" else null,
         ),
     )
+
+    /** 统一分类树（与记账、计划共用同一份分类数据）。 */
+    suspend fun getCategories(): List<FinCategory> = listOrEmpty("inventory/categories")
+
+    /** CSV 导出：服务端返回 {filename, content}（带 BOM）。 */
+    suspend fun exportCsv(): StockExportFile =
+        stickyJson.decodeFromJsonElement<StockExportFile>(api.getJson("inventory/export"))
+
+    /** 物品图片：本地压缩后的字节流上传，字段名 `file`（服务端上限 8MB，需要 filename 才能被识别为文件域）。 */
+    suspend fun uploadItemImage(itemId: Long, bytes: ByteArray): InventoryItem {
+        val element = api.postMultipart("inventory/items/$itemId/image") {
+            append(
+                "file",
+                bytes,
+                Headers.build {
+                    append(HttpHeaders.ContentType, "image/jpeg")
+                    append(HttpHeaders.ContentDisposition, "filename=\"stock_image.jpg\"")
+                },
+            )
+        }
+        return stickyJson.decodeFromJsonElement<InventoryItem>(element)
+    }
+
+    /** 图片字节：image_path 形如 /api/v1/inventory-files/inventory/xxx.jpg。 */
+    suspend fun imageBytes(imagePath: String): ByteArray = api.getBytes(imagePath)
 
     suspend fun createItem(input: InventoryItem): InventoryItem =
         api.post("inventory/items", input)
@@ -92,11 +125,13 @@ class InventoryApi(private val api: ApiClient) {
     suspend fun addBatch(itemId: Long, input: InventoryBatch): InventoryBatch =
         api.post("inventory/items/$itemId/batches", input)
 
+    /** 按 FEFO 消耗单个批次（服务端 body 字段为 `qty`）。 */
     suspend fun consumeBatch(id: Long, quantity: Double): JsonElement =
-        api.postJson("inventory/batches/$id/consume", buildJsonObject { put("quantity", quantity) })
+        api.postJson("inventory/batches/$id/consume", buildJsonObject { put("qty", quantity) })
 
-    suspend fun discardBatch(id: Long, quantity: Double): JsonElement =
-        api.postJson("inventory/batches/$id/discard", buildJsonObject { put("quantity", quantity) })
+    /** 整批丢弃（服务端不读 body，整批记 discard 流水）。 */
+    suspend fun discardBatch(id: Long): JsonElement =
+        api.postJson("inventory/batches/$id/discard")
 
     suspend fun moveBatch(id: Long, locationId: Long): JsonElement =
         api.postJson("inventory/batches/$id/move", buildJsonObject { put("location_id", locationId) })
@@ -148,9 +183,25 @@ class InventoryApi(private val api: ApiClient) {
         api.postUnit("inventory/shopping-list/$id/check", buildJsonObject { put("done", done) })
     }
 
-    /** 标记已购买并入库。 */
-    suspend fun purchaseShoppingItem(id: Long): JsonElement =
-        api.postJson("inventory/shopping-list/$id/purchase")
+    /**
+     * 标记已购买并入库（服务端要求 body，空 body 会 400）。
+     * locationId<=0 时服务端用物品默认位置；entryDate 留空由服务端取今天。
+     */
+    suspend fun purchaseShoppingItem(
+        id: Long,
+        locationId: Long = 0L,
+        quantity: Double = 1.0,
+        entryPrice: Double = 0.0,
+        expiryDate: String = "",
+    ): JsonElement = api.postJson(
+        "inventory/shopping-list/$id/purchase",
+        buildJsonObject {
+            put("location_id", locationId)
+            put("quantity", quantity)
+            put("entry_price", entryPrice)
+            put("expiry_date", expiryDate)
+        },
+    )
 
     suspend fun deleteShoppingItem(id: Long) {
         api.delete<JsonElement>("inventory/shopping-list/$id")

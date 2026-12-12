@@ -1177,6 +1177,23 @@ html.fp-embed-native body {
   background: transparent !important;
   overflow: hidden !important;
 }
+
+/* 高度链：WebView 内核里 100dvh / 100vh / min-h-screen 会算成 0，导致
+   main 与画布容器塌成 0 高、3D 不可见。这里**不要**用 dvh/vh 写 !important
+   高度（那会把 JS 写入的像素高度再压回 0），改由 FloorplanView 内嵌分支
+   直接写 inline 像素高度（见 fitEmbedStage）。此处只解除滚动与内边距。 */
+html.fp-embed-native,
+html.fp-embed-native body,
+html.fp-embed-native #app {
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+html.fp-embed-native main {
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
 html.fp-embed-native body::before,
 html.fp-embed-native body::after {
   display: none !important;

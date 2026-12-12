@@ -98,3 +98,12 @@ data class ShoppingItem(
     @SerialName("created_by") val createdBy: String, // 创建人
     @SerialName("created_at") val createdAt: String, // 创建时间
 )
+
+/**
+ * CSV 导出结果（GET /inventory/export）：服务端已带 BOM，文件名含日期。
+ */
+@Serializable
+data class StockExportFile(
+    val filename: String = "",
+    val content: String = "",
+)

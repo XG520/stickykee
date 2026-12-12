@@ -28,9 +28,11 @@ object NotificationService {
     private const val CHANNEL_IM = "stickykee_native_im"
     private const val CHANNEL_IM_DND = "stickykee_native_im_dnd"
     private const val CHANNEL_CALL = "stickykee_native_call"
+    private const val CHANNEL_STOCK = "stickykee_native_stock"
 
     private const val MSG_NOTIFICATION_ID = 20301
     private const val CALL_NOTIFICATION_ID = 20302
+    private const val STOCK_NOTIFICATION_ID = 20303
 
     fun showMessage(context: Context, title: String, body: String, silent: Boolean = false) {
         if (!hasPostNotificationPermission(context)) return
@@ -84,12 +86,37 @@ object NotificationService {
         manager(context).cancel(CALL_NOTIFICATION_ID)
     }
 
+    /**
+     * 每日库存提醒（对齐 Web stockReminder）：后台定时触发，正文是最近一次打开库存页时
+     * 保存的摘要（临期 / 已过期 / 需补货）。数据由 StockReminderReceiver 从 NativePrefs 读取。
+     */
+    fun showStockReminder(context: Context, body: String) {
+        if (!hasPostNotificationPermission(context)) return
+
+        ensureChannels(context)
+
+        val text = body.ifBlank { "打开库存页查看临期与补货提醒" }
+        manager(context).notify(
+            STOCK_NOTIFICATION_ID,
+            NotificationCompat.Builder(context, CHANNEL_STOCK)
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("库存提醒")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(launchIntent(context, STOCK_NOTIFICATION_ID))
+                .build(),
+        )
+    }
+
     // ---------- 内部 ----------
 
     private fun manager(context: Context): NotificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private fun hasPostNotificationPermission(context: Context): Boolean {
+    fun hasPostNotificationPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             return ContextCompat.checkSelfPermission(
                 context,
@@ -99,12 +126,12 @@ object NotificationService {
         return true
     }
 
-    private fun launchIntent(context: Context): PendingIntent {
+    private fun launchIntent(context: Context, requestCode: Int = MSG_NOTIFICATION_ID): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(
             context,
-            MSG_NOTIFICATION_ID,
+            requestCode,
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -153,6 +180,20 @@ object NotificationService {
         if (nm.getNotificationChannel(CHANNEL_CALL) == null) {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_CALL, "语音通话", NotificationManager.IMPORTANCE_HIGH),
+            )
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_STOCK) == null) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_STOCK, "库存提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "每日库存临期与补货提醒"
+                    setSound(Settings.System.DEFAULT_NOTIFICATION_URI, attrs)
+                    enableVibration(true)
+                },
             )
         }
     }

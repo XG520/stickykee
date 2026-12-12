@@ -1,5 +1,6 @@
 ﻿package cn.stickykee.nativeapp.ui.shopping
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -29,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import cn.stickykee.nativeapp.common.api.InventoryApi
+import cn.stickykee.nativeapp.common.model.InventoryLocation
 import cn.stickykee.nativeapp.common.model.ShoppingItem
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
@@ -66,6 +69,26 @@ fun ShoppingScreen(
     val newNote = remember { mutableStateOf("") } // 新增备注
     val saving = remember { mutableStateOf(false) } // 保存中状态
 
+    // 购买入库弹层（对齐 Web：服务端要求 location_id > 0，需选库位）
+    val locations = remember { mutableStateOf<List<InventoryLocation>>(emptyList()) }
+    val purchaseItem = remember { mutableStateOf<ShoppingItem?>(null) }
+    val purchaseLocationId = remember { mutableStateOf(0L) }
+    val purchaseQuantity = remember { mutableStateOf("1.0") }
+    val purchasePrice = remember { mutableStateOf("") }
+    val purchaseExpiry = remember { mutableStateOf("") }
+    val purchaseError = remember { mutableStateOf("") }
+    val purchasing = remember { mutableStateOf(false) }
+
+    fun openPurchase(item: ShoppingItem) {
+        purchaseError.value = ""
+        purchaseItem.value = item
+        purchaseQuantity.value =
+            if (item.quantity == item.quantity.toLong().toDouble()) item.quantity.toLong().toString() else item.quantity.toString()
+        purchasePrice.value = ""
+        purchaseExpiry.value = ""
+        purchaseLocationId.value = locations.value.firstOrNull()?.id ?: 0L
+    }
+
     // 刷新列表
     fun refresh() {
         scope.launch {
@@ -78,6 +101,31 @@ fun ShoppingScreen(
         }
     }
 
+    fun submitPurchase() {
+        val target = purchaseItem.value ?: return
+        val locationId = purchaseLocationId.value
+        if (locationId <= 0L) {
+            purchaseError.value = "请选择入库位置"
+            return
+        }
+        purchasing.value = true
+        scope.launch {
+            runCatching {
+                api.purchaseShoppingItem(
+                    id = target.id,
+                    locationId = locationId,
+                    quantity = purchaseQuantity.value.trim().toDoubleOrNull() ?: 1.0,
+                    entryPrice = purchasePrice.value.trim().toDoubleOrNull() ?: 0.0,
+                    expiryDate = purchaseExpiry.value.trim(),
+                )
+            }.onSuccess {
+                purchaseItem.value = null
+                refresh()
+            }.onFailure { purchaseError.value = it.message ?: "入库失败" }
+            purchasing.value = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         isLoading.value = true // 首次进入开始加载
         try {
@@ -85,6 +133,9 @@ fun ShoppingScreen(
         } finally {
             isLoading.value = false // 首次加载结束
         }
+        // 入库需要选库位，先取一份位置列表
+        runCatching { locations.value = api.getLocations() }
+        purchaseLocationId.value = locations.value.firstOrNull()?.id ?: 0L
         // 生活概览「加购物项」直达：进入页面即打开新增弹层
         if (openAddOnStart) showAddSheet.value = true
     }
@@ -190,17 +241,14 @@ fun ShoppingScreen(
                                         )
                                     }
                                 }
-                                IconButtonSlot(
-                                    icon = Icons.Outlined.Check,
-                                    contentDescription = "入库",
-                                    onClick = {
-                                        scope.launch {
-                                            api.purchaseShoppingItem(item.id) // 入库
-                                            refresh() // 刷新列表
-                                        }
-                                    },
-                                    tint = p.ok
-                                )
+                                if (!item.checked) {
+                                    IconButtonSlot(
+                                        icon = Icons.Outlined.Check,
+                                        contentDescription = "入库",
+                                        onClick = { openPurchase(item) }, // 选库位后入库（服务端要求 location_id）
+                                        tint = p.ok
+                                    )
+                                }
                                 IconButtonSlot(
                                     icon = Icons.Outlined.Delete,
                                     contentDescription = "删除",
@@ -286,6 +334,68 @@ fun ShoppingScreen(
                     },
                     enabled = !saving.value,
                     loading = saving.value,
+                    fullWidth = true
+                )
+            }
+        }
+    }
+
+    purchaseItem.value?.let { target ->
+        GlassSheet(
+            title = "入库 · ${target.name}",
+            onDismissRequest = { purchaseItem.value = null }
+        ) {
+            Column(
+                modifier = Modifier.padding(t.space3),
+                verticalArrangement = Arrangement.spacedBy(t.space2)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(t.space1)
+                ) {
+                    if (locations.value.isEmpty()) {
+                        Text(text = "还没有库位，请先在库存页添加", style = t.fontXS, color = p.warn)
+                    } else {
+                        locations.value.forEach { location ->
+                            Chip(
+                                text = location.name,
+                                selected = purchaseLocationId.value == location.id,
+                                onClick = { purchaseLocationId.value = location.id },
+                                tone = if (purchaseLocationId.value == location.id) ChipTone.Accent else ChipTone.Neutral
+                            )
+                        }
+                    }
+                }
+                GlassField(
+                    value = purchaseQuantity.value,
+                    onValueChange = { purchaseQuantity.value = it },
+                    placeholder = "数量",
+                    keyboardType = KeyboardType.Decimal
+                )
+                Spacer(modifier = Modifier.height(t.space1))
+                GlassField(
+                    value = purchasePrice.value,
+                    onValueChange = { purchasePrice.value = it },
+                    placeholder = "单价（可选，记账用）",
+                    keyboardType = KeyboardType.Decimal
+                )
+                Spacer(modifier = Modifier.height(t.space1))
+                GlassField(
+                    value = purchaseExpiry.value,
+                    onValueChange = { purchaseExpiry.value = it },
+                    placeholder = "过期日 yyyy-MM-dd（可选）"
+                )
+                if (purchaseError.value.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(t.space1))
+                    Text(text = purchaseError.value, style = t.fontXS, color = p.err)
+                }
+                Spacer(modifier = Modifier.height(t.space3))
+                PrimaryButton(
+                    text = if (purchasing.value) "入库中..." else "确认入库",
+                    onClick = { if (!purchasing.value) submitPurchase() },
+                    enabled = !purchasing.value,
                     fullWidth = true
                 )
             }

@@ -16,6 +16,9 @@ object NativePrefs {
     private const val KEY_TOKEN = "finance_auto_token"
     private const val KEY_IM_DND = "hc_im_dnd"
     private const val KEY_CALL_RINGTONE = "call_ringtone_uri"
+    private const val KEY_STOCK_REMINDER_ON = "hc_stock_reminder_on"
+    private const val KEY_STOCK_REMINDER_TIME = "hc_stock_reminder_time"
+    private const val KEY_STOCK_REMINDER_SUMMARY = "hc_stock_reminder_summary"
 
     // 传感器上下文（SensorContextStore）与后台上传共用同一个 SharedPreferences：
     // 两者都跑在无协程的后台线程，必须用同步读写。
@@ -71,5 +74,30 @@ object NativePrefs {
 
     fun setCallRingtoneUri(context: Context, uri: String) {
         prefs(context).edit().putString(KEY_CALL_RINGTONE, uri).apply()
+    }
+
+    // ---------- 每日库存提醒（对齐 Web 端 hc_stock_reminder，Receiver 无协程必须同步读写） ----------
+
+    fun isStockReminderEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_STOCK_REMINDER_ON, false)
+
+    fun setStockReminderEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_STOCK_REMINDER_ON, enabled).apply()
+    }
+
+    /** 提醒时刻，格式 HH:mm（默认 09:00）。 */
+    fun stockReminderTime(context: Context): String =
+        prefs(context).getString(KEY_STOCK_REMINDER_TIME, "09:00").orEmpty()
+
+    fun setStockReminderTime(context: Context, time: String) {
+        prefs(context).edit().putString(KEY_STOCK_REMINDER_TIME, time).apply()
+    }
+
+    /** 摘要在库存页每次刷新时写入：提醒正文即「最近一次打开库存页」时的临期/补货情况。 */
+    fun stockReminderSummary(context: Context): String =
+        prefs(context).getString(KEY_STOCK_REMINDER_SUMMARY, "").orEmpty()
+
+    fun setStockReminderSummary(context: Context, summary: String) {
+        prefs(context).edit().putString(KEY_STOCK_REMINDER_SUMMARY, summary).apply()
     }
 }

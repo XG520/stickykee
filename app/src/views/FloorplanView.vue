@@ -1175,6 +1175,8 @@ const displayHeight = ref(0)                 // 查看态整页高度（到视�
 // 背景（3D 场景渐变）不再被页面内边距和卡片容器框住。
 const viewBleedStyle = computed(() => {
   if (editMode.value) return null
+  // 原生内嵌：舞台高度由 fitEmbedStage 用像素写死，这里只负责撑满 main，不再做 vw/dvh 出血
+  if (embedMode.value) return { width: '100%', height: '100%' }
   return {
     width: '100vw',
     marginLeft: 'calc(50% - 50vw)',
@@ -1191,6 +1193,7 @@ function syncDisplayHeight() {
 // 出血配套：抵消外包主区域的上下内边距，避免出现整页滚动条（横向 100vw 出血会吃掉滚动条宽度）
 const bleedClass = computed(() => {
   if (editMode.value) return ''
+  if (embedMode.value) return ''
   return (isApk ? '' : '-mt-3 md:-mt-5 ') + 'md:-mb-10'
 })
 const wallH = ref(2.8)                        // 画墙默认墙高（米）
@@ -2983,6 +2986,7 @@ let stopWatch = null
 const embedMode = typeof route !== 'undefined' && route.query && route.query.embed === '1'
 
 let embedTimer = 0
+let embedFitTimer = 0
 let embedReadySent = false
 
 function embedPost(anchors) {
@@ -3018,9 +3022,56 @@ onMounted(async () => {
 
   if (embedMode) {
     document.documentElement.classList.add('fp-embed-native')
+    // WebView 里 100dvh/100vh/min-h-screen 全部算成 0（原生壳内没有稳定的 visual viewport 单位），
+    // 导致 main/画布容器塌成 0 高、3D 不可见。内嵌态直接用 innerHeight 写死像素高度链。
+    // 原生舞台尺寸（dp == CSS px，由 FpNative 侧 onSizeChanged 回传），优先于 innerHeight
+    const stageBox = { w: 0, h: 0 }
+    const fitEmbedStage = () => {
+      const h = Math.round(stageBox.h || window.innerHeight || document.documentElement.clientHeight || 600)
+      const w = Math.round(stageBox.w || window.innerWidth || 360)
+      const app = document.getElementById('app')
+      const chain = [document.documentElement, document.body, app, app && app.firstElementChild]
+      chain.forEach((el) => {
+        if (!el) return
+        el.style.height = h + 'px'
+        el.style.minHeight = '0px'
+        el.style.maxHeight = 'none'
+        el.style.width = w + 'px'
+        el.style.maxWidth = 'none'
+      })
+      document.querySelectorAll('main').forEach((m) => {
+        m.style.height = h + 'px'
+        m.style.minHeight = '0px'
+        m.style.maxWidth = 'none'
+        m.style.width = w + 'px'
+        m.style.margin = '0'
+        m.style.padding = '0'
+      })
+    }
+    let embedPlanState = false
+    // 原生端舞台尺寸变化（首次布局 / 底部面板拖动都会触发）：重排高度并重新取景
+    window.__fpSetStage = (w, h) => {
+      if (!w || !h) return
+      stageBox.w = w
+      stageBox.h = h
+      fitEmbedStage()
+      window.setTimeout(() => {
+        if (canvas3d.value && canvas3d.value.setPlanMode) canvas3d.value.setPlanMode(embedPlanState)
+      }, 60)
+    }
+    window.__fpFitStage = fitEmbedStage
+    // 窄竖屏舞台：相机稍微拉近，模型更饱满
+    if (canvas3d.value && canvas3d.value.setFitScale) canvas3d.value.setFitScale(0.8)
+    fitEmbedStage()
+    embedFitTimer = window.setTimeout(fitEmbedStage, 400)
+    // 首帧容器还是 0 高时相机按错误尺寸取景，撑开花布后重新适配一次
+    ;[600, 1400].forEach((ms) => window.setTimeout(() => {
+      if (embedMode && canvas3d.value && canvas3d.value.reset) canvas3d.value.reset()
+    }, ms))
+    window.addEventListener('resize', fitEmbedStage)
     window.__fpEmbed = {
-      reset: () => canvas3d.value && canvas3d.value.setPlanMode(false),
-      plan: (on) => canvas3d.value && canvas3d.value.setPlanMode(Boolean(on)),
+      reset: () => { embedPlanState = false; return canvas3d.value && canvas3d.value.setPlanMode(false) },
+      plan: (on) => { embedPlanState = Boolean(on); return canvas3d.value && canvas3d.value.setPlanMode(Boolean(on)) },
       focus: (id) => canvas3d.value && canvas3d.value.focusDevice(id),
       // 房间聚焦：把镜头挪到房间多边形重心（原生点房间卡时调用）
       room: (id) => {
@@ -3047,6 +3098,11 @@ onBeforeUnmount(() => {
   if (embedTimer) window.clearTimeout(embedTimer)
   if (embedMode) {
     document.documentElement.classList.remove('fp-embed-native')
+    if (embedFitTimer) window.clearTimeout(embedFitTimer)
+    if (window.__fpFitStage) {
+      window.removeEventListener('resize', window.__fpFitStage)
+      delete window.__fpFitStage
+    }
     delete window.__fpEmbed
   }
 })

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -50,6 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
@@ -120,6 +124,10 @@ fun FloorplanScreen(
     var showPods by remember { mutableStateOf(true) }
     var layersOpen by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(null) }
+    var stageW by remember { mutableStateOf(0f) }
+    var stageH by remember { mutableStateOf(0f) }
+    var stageTopPx by remember { mutableStateOf(0f) }
+    var sheetTopPx by remember { mutableStateOf(0f) }
     val webView = remember { mutableStateOf<WebView?>(null) }
 
     // ---- 数据（设备/房间来自 prefs，设备控制走原生 API）----
@@ -163,6 +171,25 @@ fun FloorplanScreen(
     // 调试用：debug 包里若存在 files/fp_dev_url，就优先用它（配合 adb reverse 做本地联调）
     val resolvedUrl = remember(webUrl) { devOverrideUrl(context) ?: webUrl }
 
+    // ---- 把「真正可见的舞台尺寸」推给 web ----------------------------------
+    // 底部面板是叠在舞台之上的，WebView 自身比可见区高一截；只按 WebView 尺寸取景会让
+    // 模型偏小、下半截被面板挡住。这里取「面板顶 − 舞台顶」作为有效取景高度。
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(stageW, stageH, stageTopPx, sheetTopPx, webReady) {
+        if (stageW <= 0f || !webReady) return@LaunchedEffect
+        val visiblePx = if (sheetTopPx > stageTopPx && stageTopPx > 0f) {
+            (sheetTopPx - stageTopPx).coerceAtLeast(180f * density.density)
+        } else {
+            stageH
+        }
+        val wDp = (stageW / density.density).toInt()
+        val hDp = (visiblePx / density.density).toInt()
+        webView.value?.evaluateJavascript(
+            "window.__fpSetStage && window.__fpSetStage($wDp,$hDp)",
+            null,
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(p.flatBackground)) {
         Column(modifier = Modifier.fillMaxSize()) {
             FloorplanHeader(
@@ -175,18 +202,50 @@ fun FloorplanScreen(
             )
 
             // ---- 舞台：web 3D + 原生浮标 / 工具 / 图层 ----
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            // 舞台尺寸由 Compose 精确回传给 web（内嵌态 WebView 的 innerHeight 与可视区不一致，
+            // 直接用它取景会导致模型偏小且有底部留白）。
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f)
+                    .onGloballyPositioned { c ->
+                        stageTopPx = c.positionInRoot().y
+                    }
+                    .onSizeChanged { size ->
+                        stageW = size.width.toFloat()
+                        stageH = size.height.toFloat()
+                    },
+            ) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            if ((ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                                WebView.setWebContentsDebuggingEnabled(true)
+                            }
                             setBackgroundColor(AndroidColor.TRANSPARENT)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.mediaPlaybackRequiresUserGesture = false
                             settings.loadWithOverviewMode = false
                             settings.useWideViewPort = false
-                            webViewClient = WebViewClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    // debug 探针：确认 canvas 尺寸、容器高度与当前文本
+                                    val js = "(function(){function R(e){if(!e)return null;var r=e.getBoundingClientRect();" +
+                                        "var s=getComputedStyle(e);return [Math.round(r.width),Math.round(r.height),Math.round(r.top),s.display,s.height,s.position];}" +
+                                        "var c=document.querySelector('canvas');var m=document.querySelector('main');" +
+                                        "var a=document.getElementById('app');var root=a&&a.firstElementChild;" +
+                                        "return JSON.stringify({vw:innerWidth,vh:innerHeight,htmlCls:document.documentElement.className," +
+                                        "body:R(document.body),app:R(a),root:R(root),rootCls:root?root.className.slice(0,80):null," +
+                                        "main:R(m),mainCls:m?m.className.slice(0,90):null,canvas:R(c)," +
+                                        "text:document.body.innerText.slice(0,90)});})()"
+                                    Handler(Looper.getMainLooper()).postDelayed({
+                                        view.evaluateJavascript(js) { Log.d("FPWEB", "probe3s=$it") }
+                                    }, 3000)
+                                    Handler(Looper.getMainLooper()).postDelayed({
+                                        view.evaluateJavascript(js) { Log.d("FPWEB", "probe7s=$it") }
+                                    }, 7000)
+                                }
+                            }
                             // debug 包把页面的 console 输出打进 logcat（tag=FPWEB），便于联调
                             webChromeClient = object : android.webkit.WebChromeClient() {
                                 override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
@@ -273,7 +332,9 @@ fun FloorplanScreen(
 
             // ---- 底部面板（概览 / 设备两态）----
             if (!loading) {
-                FpSheetSurface {
+                FpSheetSurface(
+                    modifier = Modifier.onGloballyPositioned { c -> sheetTopPx = c.positionInRoot().y },
+                ) {
                     FpSheetHandle()
                     if (selected != null) {
                         Column(

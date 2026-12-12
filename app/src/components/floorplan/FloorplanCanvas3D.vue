@@ -1467,6 +1467,8 @@ function makeFloorMaterial(preset, colorHex) {
 
 // 初始视角：与 2D 一致地框住整块画布地面（canvas.w × canvas.h），
 // 使背景底图/地面在 2D 与 3D 下的显示大小保持一致。
+// 取景缩放：原生内嵌（WebView 窄竖屏舞台）时把相机拉近一点，模型不至于缩在中间
+let fitScale = 1
 function fitCamera() {
   const W = props.canvas.w, H = props.canvas.h
   const radius = Math.hypot(W, H) / 2           // 覆盖整个地面的外接圆半径
@@ -1474,7 +1476,7 @@ function fitCamera() {
   const aspect = camera.aspect || 1
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect)
   // 用较小的视场角（水平/垂直）反推距离，保证整块地面都可见
-  const dist = radius / Math.sin(Math.min(vFov, hFov) / 2)
+  const dist = (radius / Math.sin(Math.min(vFov, hFov) / 2)) * fitScale
   const pitch = 50 * Math.PI / 180              // 俯视角度，兼顾立体感与 2D 一致性
   camera.position.set(0, dist * Math.sin(pitch), dist * Math.cos(pitch))
   camera.lookAt(0, 0, 0)
@@ -1649,6 +1651,13 @@ defineExpose({
     return out
   },
   holdWidth: () => (holder.value ? holder.value.getBoundingClientRect().width : 0),
+  setFitScale: (v) => {
+    fitScale = Number(v) > 0 ? Number(v) : 1
+    if (camera && controls) {
+      fitCamera()
+      controls.update()
+    }
+  },
   // 平面/三维：平面=近正俯视（相机拉到目标点正上方），三维=复位默认斜俯视
   setPlanMode: (on) => {
     if (!camera || !controls) return
@@ -1657,7 +1666,7 @@ defineExpose({
     t.y = 0
     controls.target.copy(t)
     if (on) {
-      camera.position.set(t.x, dist * 1.6, t.z + dist * 0.015)
+      camera.position.set(t.x, dist * 1.6 * fitScale, t.z + dist * 0.015 * fitScale)
     } else {
       fitCamera()
       controls.update()
