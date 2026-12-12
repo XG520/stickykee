@@ -1392,13 +1392,7 @@ fun StockScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        FormField(
-                            label = "分类",
-                            value = itemCategory.value,
-                            onValueChange = { itemCategory.value = it },
-                            placeholder = "分类",
-                            modifier = Modifier.weight(1f),
-                        )
+                        // 分类只从上面的已定义分类胶囊里选，这里不再给手输入口（原来两处并存会打架）
                         FormField(
                             label = "单位",
                             value = itemUnit.value,

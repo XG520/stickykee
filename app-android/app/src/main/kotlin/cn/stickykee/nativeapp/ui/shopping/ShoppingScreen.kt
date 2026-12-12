@@ -1,4 +1,4 @@
-﻿package cn.stickykee.nativeapp.ui.shopping
+package cn.stickykee.nativeapp.ui.shopping
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -44,6 +44,7 @@ import cn.stickykee.nativeapp.ui.components.GlassField
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkCategoryField
 import cn.stickykee.nativeapp.ui.design.SkDateField
 import cn.stickykee.nativeapp.ui.design.SkEmpty
 import cn.stickykee.nativeapp.ui.design.SkIconButton
@@ -72,7 +73,8 @@ fun ShoppingScreen(
     val newName = remember { mutableStateOf("") } // 新增物品名
     val newQuantity = remember { mutableStateOf("1.0") } // 新增数量
     val newUnit = remember { mutableStateOf("个") } // 新增单位
-    val newCategory = remember { mutableStateOf("") } // 新增分类
+    val newCategory = remember { mutableStateOf("") } // 新增分类（从已定义分类中选择）
+    val categoryOptions = remember { mutableStateOf<List<String>>(emptyList()) } // 可选分类
     val newNote = remember { mutableStateOf("") } // 新增备注
     val saving = remember { mutableStateOf(false) } // 保存中状态
 
@@ -142,6 +144,13 @@ fun ShoppingScreen(
         }
         // 入库需要选库位，先取一份位置列表
         runCatching { locations.value = api.getLocations() }
+        // 分类只能从已定义的库存分类里选（不再手打字符串）
+        runCatching {
+            categoryOptions.value = api.getCategories()
+                .filter { it.moduleInventory && it.type != "income" && it.parentId == 0L }
+                .map { it.name }
+                .distinct()
+        }
         purchaseLocationId.value = locations.value.firstOrNull()?.id ?: 0L
         // 生活概览「加购物项」直达：进入页面即打开新增弹层
         if (openAddOnStart) showAddSheet.value = true
@@ -292,10 +301,10 @@ fun ShoppingScreen(
                     placeholder = "单位"
                 )
                 Spacer(modifier = Modifier.height(t.space1))
-                GlassField(
+                SkCategoryField(
                     value = newCategory.value,
-                    onValueChange = { newCategory.value = it },
-                    placeholder = "分类"
+                    categories = categoryOptions.value,
+                    onSelect = { newCategory.value = it },
                 )
                 Spacer(modifier = Modifier.height(t.space1))
                 GlassField(

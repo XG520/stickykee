@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -282,8 +283,15 @@ data class TypeView(
             "sans" -> FontFamily.SansSerif
             "serif" -> FontFamily.Serif
             "mono" -> FontFamily.Monospace
-            "rounded" -> FontFamily.Cursive
+            // 「手写」原来映射 FontFamily.Cursive —— Android 的 cursive 只有拉丁字形，
+            // 中文全部掉字（只剩英文可读）。改成内置的 LXGW 文楷（楷体手写感 + 全中文覆盖）。
+            "rounded" -> HandwritingFamily
             else -> FontFamily.Default
+        }
+
+        /** 内置手写体（LXGW 文楷，OFL）：拉丁与中文都有字形，切到「手写」不再缺字 */
+        val HandwritingFamily: FontFamily by lazy {
+            FontFamily(Font(cn.stickykee.nativeapp.R.font.lxgw_wenkai))
         }
     }
 }

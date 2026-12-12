@@ -325,18 +325,13 @@ fun AddTransactionScreen(
             ) {
                 IconButtonSlot(icon = Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", onClick = onSaved)
                 Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = if (editing != null) "编辑" else "记一笔",
-                        style = t.fontXS.copy(letterSpacing = 1.4.sp, color = p.textLow),
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = if (editing != null) "修改这一笔" else "快速记一笔",
-                        style = t.fontMD.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.textHi),
-                        maxLines = 1,
-                    )
-                }
+                // 标题只留一行：原来「记一笔 / 快速记一笔」上下重复同一件事
+                Text(
+                    text = if (editing != null) "编辑这一笔" else "记一笔",
+                    style = t.fontMD.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = p.textHi),
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(t.radiusPill))

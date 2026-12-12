@@ -133,7 +133,6 @@ fun ConversationsScreen(
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             SkHero(
                 title = "消息",
-                overline = "IM",
                 subtitle = when {
                     state.loading && state.items.isEmpty() -> "正在拉取会话…"
                     visible.isEmpty() -> "还没有会话"

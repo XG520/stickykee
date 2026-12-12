@@ -13,13 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,12 +40,11 @@ private val ISO_DATE: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
  * 之前各处日期都是普通输入框，要求用户自己敲 `2026-12-12` —— 键盘切数字/横线、
  * 少一位、写成 `2026-1-5` 都要靠服务端报错才发现。这里改成点开系统日历选：
  *  - 外观与 [SkField] 同一套（微标签 + 柔光底槽 + 主题圆角），嵌在任何页面都不突兀；
- *  - 点击整行弹出 Material3 日历，确定后回写 `yyyy-MM-dd`；
+ *  - 点击整行弹出主题化日历（[SkCalendarDialog]），确定后回写 `yyyy-MM-dd`；
  *  - [optional] = true 时右侧多一个清除键（过期日、筛选区间这类可留空的字段）。
  *
  * 日期的「天」用 UTC 换算与 DatePicker 的毫秒互转，避免时区偏移导致差一天。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SkDateField(
     value: String,
@@ -110,24 +104,15 @@ fun SkDateField(
 
     if (open) {
         val initial = parseIsoDate(value) ?: LocalDate.now()
-        val state = rememberDatePickerState(initialSelectedDateMillis = dateToUtcMillis(initial))
-        DatePickerDialog(
-            onDismissRequest = { open = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        state.selectedDateMillis?.let { onValueChange(fromUtcMillis(it)) }
-                        open = false
-                    },
-                ) { Text("确定") }
+        // 用主题化日历（SkCalendarDialog）替代 Material3 DatePicker：默认长相太出戏
+        SkCalendarDialog(
+            initial = initial,
+            onDismiss = { open = false },
+            onConfirm = {
+                onValueChange(it.format(ISO_DATE))
+                open = false
             },
-            dismissButton = {
-                TextButton(onClick = { open = false }) { Text("取消") }
-            },
-        ) {
-            // showModeToggle = false：只有日历视图，不提供「手动输入」入口
-            DatePicker(state = state, showModeToggle = false)
-        }
+        )
     }
 }
 

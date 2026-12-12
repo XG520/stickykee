@@ -96,7 +96,6 @@ fun SettingsScreen(
         ) {
             SkHero(
                 title = "设置",
-                overline = "APP SETTINGS",
                 subtitle = "账号 · 连接 · 外观 · 生活",
             )
 

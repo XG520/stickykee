@@ -1,4 +1,4 @@
-﻿package handler
+package handler
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 
 	"stickykee/server/internal/auth"
 	"stickykee/server/internal/ha"
+	"stickykee/server/internal/ha/client"
 	"stickykee/server/internal/ha/model"
 	"stickykee/server/internal/store"
 )
@@ -177,6 +178,15 @@ func (h *Aggregate) Track(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pts := extractTrackPoints(hist, entity)
+	// 兜底：HA 某些版本/配置下，长区间历史只有「起点状态」这一条记录带完整 attributes，
+	// 于是整段轨迹只剩 1 个点（前端表现为「0 米、1 个定位点」）。
+	// 这时把区间切段，每段单独查一次（include_start_time_state 保证每段至少一个带坐标的点），
+	// 合并成可用的轨迹：24h 内约 40 个采样点，够画出移动方向。
+	if len(pts) < 2 {
+		if sampled := sampleTrackByChunks(r.Context(), rst, entity, start, end, 40); len(sampled) > len(pts) {
+			pts = sampled
+		}
+	}
 	sort.Slice(pts, func(i, j int) bool { return pts[i].T < pts[j].T })
 	pts = decimateTrackPoints(pts, maxPoints)
 	var from, to int64
@@ -399,8 +409,44 @@ func extractTrackPoints(raw []json.RawMessage, entityID string) []trackPoint {
 	return pts
 }
 
-// decimateTrackPoints 对点序列按索引等间隔抽样，把长度压到 max（保留首尾点）。
-// n<=max 时原样拷贝返回；max<=0 返回空切片（保证 JSON 序列化为 [] 而非 null）。
+// sampleTrackByChunks 分段采样轨迹：把 [start,end] 切成 chunkN 段，逐段查 HA 历史。
+//
+// 为什么需要它：HA 的 history/period 在部分版本里，即使显式传 minimal_response=false，
+// 也只有「区间起点状态」那条记录带完整 attributes，后续记录只剩 state/last_changed。
+// 结果就是长区间轨迹永远只有 1 个坐标点（前端显示 0 米 / 1 个定位点）。
+// 分段查询后，每段都能拿到「该段起点的完整状态」（含 lat/lng），把 n 个分段拼起来即得到
+// 一条按 chunkN 个采样点近似的轨迹。chunkN 上限固定，保证单次请求对 HA 的负载可控。
+func sampleTrackByChunks(ctx context.Context, rst *client.Rest, entity string, start, end time.Time, chunkN int) []trackPoint {
+	if rst == nil || chunkN < 2 || !end.After(start) {
+		return nil
+	}
+	step := end.Sub(start) / time.Duration(chunkN)
+	if step < time.Minute {
+		step = time.Minute
+	}
+	out := make([]trackPoint, 0, chunkN)
+	var lastT int64 = -1
+	for s := start; s.Before(end); s = s.Add(step) {
+		e := s.Add(step)
+		if e.After(end) {
+			e = end
+		}
+		hist, err := rst.GetTrackHistory(ctx, entity, s, e)
+		if err != nil {
+			continue
+		}
+		for _, p := range extractTrackPoints(hist, entity) {
+			if p.T == lastT {
+				continue
+			}
+			lastT = p.T
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// decimateTrackPoints 对点序列按索引等间隔抽样，把长度压到 max（保留首尾点）。// n<=max 时原样拷贝返回；max<=0 返回空切片（保证 JSON 序列化为 [] 而非 null）。
 func decimateTrackPoints(pts []trackPoint, max int) []trackPoint {
 	n := len(pts)
 	if n == 0 || max <= 0 {

@@ -124,7 +124,6 @@ fun DevicesScreen(
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 SkHero(
                     title = "设备·场景",
-                    overline = "HOME ASSISTANT",
                     subtitle = subtitle,
                     onBack = onBack,
                     actions = {

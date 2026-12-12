@@ -3,6 +3,8 @@ package cn.stickykee.nativeapp.ui.map
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,12 +55,19 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
+import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
 import cn.stickykee.nativeapp.ui.design.SkButton
-import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkButtonStyle
+import cn.stickykee.nativeapp.ui.design.SkGlassCard
+import cn.stickykee.nativeapp.ui.design.SkGlassChip
+import cn.stickykee.nativeapp.ui.design.SkGlassOption
+import cn.stickykee.nativeapp.ui.design.SkGlassPill
+import cn.stickykee.nativeapp.ui.design.SkGlassSelectRow
 import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkPanelTitle
 import cn.stickykee.nativeapp.ui.design.SkSectionLabel
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
@@ -93,6 +102,7 @@ import java.util.Locale
  *
  * @param onBack 返回主地图（系统返回键由 ShellScreen 的 BackHandler 弹栈）。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrackReplayScreen(
     onBack: () -> Unit,
@@ -144,6 +154,7 @@ fun TrackReplayScreen(
 
     // ---- 行程选择 / 图层 ----
     var settingsOpen by remember { mutableStateOf(true) }
+    var sourcePickerOpen by remember { mutableStateOf(false) }
     var selectedEntity by remember { mutableStateOf<String?>(null) }
     var rangeHours by remember { mutableStateOf<Int?>(24) } // null = 近 30 天
     var layer by remember { mutableStateOf(MapLayer.Normal) }
@@ -431,11 +442,8 @@ fun TrackReplayScreen(
                 onClick = onBack,
                 tint = p.accentInk,
             )
-            SkSurface(
-                tint = p.accent,
-                tintAlpha = 0.06f,
+            SkGlassPill(
                 modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(t.space2),
             ) {
                 Column {
                     Text(text = "足迹回放", style = t.fontMD.copy(color = p.textHi), maxLines = 1)
@@ -458,46 +466,40 @@ fun TrackReplayScreen(
 
         // 行程设置卡（右上窄卡）：设备 / 时间范围 / 图层 / 跟随，生成后自动收起
         if (settingsOpen) {
-            SkSurface(
-                tint = p.accent,
-                tintAlpha = 0.06f,
+            SkGlassCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .fillMaxWidth(0.78f)
-                    .widthIn(max = 340.dp)
                     .statusBarsPadding()
-                    .padding(top = t.minTouch + t.space3 + t.space2, end = t.space3),
+                    .padding(top = t.minTouch + t.space3 + t.space2, end = t.space3)
+                    .fillMaxWidth(0.82f)
+                    .widthIn(max = 340.dp),
             ) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space2),
                 ) {
-                    SkSectionLabel("行程设置")
+                    SkPanelTitle("行程设置")
 
                     Text(text = "选择定位来源（设备下的位置传感器）", style = t.fontSM.copy(color = p.textLow))
-                    selectedEntity?.let {
-                        Text(
-                            text = "数据源：$it" + if (currentSource?.isLocationSensor == true) " · 所在位置" else "",
-                            style = t.fontXS.copy(color = p.textLow),
-                        )
-                    }
                     if (sources.isEmpty()) {
                         Text(text = "暂无可用的 HA 定位来源（设备下「所在位置」传感器）", style = t.fontSM.copy(color = p.textLow))
-                    }
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        items(sources, key = { it.entityId }) { src ->
-                            SkChip(
-                                text = src.name,
-                                selected = selectedEntity == src.entityId,
-                                onClick = { selectedEntity = src.entityId },
-                                
-                            )
-                        }
+                    } else {
+                        // 来源可能很多、名字很长：面板里只留一行「当前选择」，点开走底部弹层列表
+                        SkGlassSelectRow(
+                            label = "定位来源",
+                            value = currentSource?.name ?: "",
+                            placeholder = "请选择定位来源",
+                            onClick = { sourcePickerOpen = true },
+                        )
                     }
 
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        items(listOf(1 to "近1小时", 6 to "近6小时", 24 to "近24小时", 168 to "近7天", 720 to "近30天")) { (h, label) ->
-                            SkChip(
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(t.space2),
+                        verticalArrangement = Arrangement.spacedBy(t.space1),
+                    ) {
+                        listOf(1 to "近1小时", 6 to "近6小时", 24 to "近24小时", 168 to "近7天", 720 to "近30天").forEach { (h, label) ->
+                            SkGlassChip(
                                 text = label,
                                 selected = rangeHours == h,
                                 onClick = { rangeHours = if (rangeHours == h) null else h },
@@ -505,31 +507,28 @@ fun TrackReplayScreen(
                         }
                     }
 
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        items(listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night)) { l ->
-                            SkChip(
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(t.space2),
+                        verticalArrangement = Arrangement.spacedBy(t.space1),
+                    ) {
+                        listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night).forEach { l ->
+                            SkGlassChip(
                                 text = l.label,
                                 selected = layer == l,
                                 onClick = { layer = l },
                             )
                         }
-                    }
-
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        item {
-                            SkChip(
-                                text = "3D 建筑",
-                                selected = buildings3D,
-                                onClick = { buildings3D = !buildings3D },
-                            )
-                        }
-                        item {
-                            SkChip(
-                                text = "镜头跟随",
-                                selected = follow,
-                                onClick = { follow = !follow },
-                            )
-                        }
+                        SkGlassChip(
+                            text = "3D 建筑",
+                            selected = buildings3D,
+                            onClick = { buildings3D = !buildings3D },
+                        )
+                        SkGlassChip(
+                            text = "镜头跟随",
+                            selected = follow,
+                            onClick = { follow = !follow },
+                        )
                     }
 
                     SkButton(
@@ -544,15 +543,14 @@ fun TrackReplayScreen(
             }
         }
 
-        // 底部播放条：行程摘要 + 进度 + 控制（高德足迹式行程卡）
-        SkSurface(
-            tint = p.accent,
-                tintAlpha = 0.06f,
+        // 底部播放条：行程摘要 + 进度 + 控制（玻璃卡，与地图浮层同一套材质）
+        SkGlassCard(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(t.space3),
+                .padding(horizontal = t.space2, vertical = t.space2)
+                .fillMaxWidth()
+                .widthIn(max = 560.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(t.space2)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space2)) {
@@ -574,6 +572,14 @@ fun TrackReplayScreen(
                 }
 
                 if (points.isNotEmpty()) {
+                    // 只有 1 个点说明这段时间 HA 只存了「起点状态」，画不出轨迹：直接说清楚，
+                    // 而不是丢一个「0 米」让人以为轨迹功能坏了。
+                    if (points.size == 1) {
+                        Text(
+                            text = "该时段只有 1 个定位点（HA 只回存了区间起点状态），换更长时段或先让设备移动一段再试",
+                            style = t.fontXS.copy(color = p.textMid),
+                        )
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         listOf(
                             "里程" to st.distanceText,
@@ -603,7 +609,7 @@ fun TrackReplayScreen(
                     // 倍速单独一行，避免窄播放条里被裁切
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space1)) {
                         items(listOf(0.5, 1.0, 2.0, 4.0, 8.0)) { s ->
-                            SkChip(
+                            SkGlassChip(
                                 text = "${s}x",
                                 selected = speed == s,
                                 onClick = { speed = s },
@@ -660,8 +666,32 @@ fun TrackReplayScreen(
                     SkButton(
                         text = "清除行程",
                         onClick = { clearTrack(); settingsOpen = true },
+                        style = SkButtonStyle.Danger,
                         fillWidth = true,
                     )
+                }
+            }
+        }
+
+        // 定位来源选择：底部弹层（来源多、名字长，直接铺在面板里会把卡片撑成一张长表）
+        if (sourcePickerOpen) {
+            GlassSheet(
+                title = "选择定位来源",
+                onDismissRequest = { sourcePickerOpen = false },
+                scrollableContent = true,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(t.space2)) {
+                    sources.forEach { src ->
+                        SkGlassOption(
+                            title = src.name,
+                            subtitle = if (src.isLocationSensor) "设备下的「所在位置」传感器" else "HA 实体",
+                            selected = selectedEntity == src.entityId,
+                            onClick = {
+                                selectedEntity = src.entityId
+                                sourcePickerOpen = false
+                            },
+                        )
+                    }
                 }
             }
         }

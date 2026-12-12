@@ -2141,6 +2141,11 @@ private fun PillAction(text: String, onClick: () -> Unit, primary: Boolean = fal
 private fun AboutSection(ctx: SettingsContext, onBack: () -> Unit) {
     val context = LocalContext.current
     val p = LocalPalette.current
+    val versionName = remember(context) {
+        @Suppress("DEPRECATION")
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull()?.takeIf { it.isNotBlank() } ?: "—"
+    }
     SectionScaffold(sectionTitle(SettingIds.ABOUT), onBack) {
         // 应用身份卡：图标徽章 + 名称 + 版本，取代干巴巴的两行键值
         SkSurface(modifier = Modifier.fillMaxWidth()) {
@@ -2158,11 +2163,14 @@ private fun AboutSection(ctx: SettingsContext, onBack: () -> Unit) {
                     Spacer(Modifier.height(3.dp))
                     Text("原生客户端 · 智能家居工作台", style = SkType.sub, color = p.textMid)
                 }
-                SkRowValue(text = "0.0.1")
             }
         }
         Section("应用信息") {
-            SkRow(title = "版本号", sub = "Build 0.0.1", icon = Icons.Outlined.Info)
+            SkRow(
+                title = "版本号",
+                icon = Icons.Outlined.Info,
+                trailing = { SkRowValue(text = versionName) },
+            )
             SkRow(
                 title = "包名",
                 icon = Icons.Outlined.Devices,
