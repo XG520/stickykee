@@ -173,7 +173,7 @@ getAppVersion / deviceUid / downloadAndInstallApk
 - 新脚本 `app-android/scripts/build-android.ps1`：
   1. 版本一致性校验（app-android 内单一 `version.json`）
   2. `gradlew assembleRelease`（JDK17）
-  3. 签名：**新建独立 keystore**（`app-android/keystore/` 入库；不复用旧壳 keystore，避免沿用其已泄露的明文密码）；因 applicationId 不同，与旧 APK 并存、无覆盖安装逻辑
+  3. 签名：**新建独立 keystore**（`app-android/keystore/` 不入库，仅打包机本地持有；不复用旧壳 keystore）；因 applicationId 不同，与旧 APK 并存、无覆盖安装逻辑
   4. 产物 `app-android/release/stickykee-native.apk` + 分发目录
 - 版本号：从 `0.0.1` 起的独立版本线（versionCode 自 1 起，与旧 APK 的 1.x 线无版本比较关系）。版本号单一来源为 `app-android/version.json`，构建时由 `build.gradle.kts` 读取。
 - 发版通道：**沿用 Web 页面分发**——服务端 `/api/v1/app/download` 增加 native 分支（或新增 `/api/v1/app/download-native`），Web 端加「原生客户端」下载入口；按 applicationId/版本线区分，不影响旧 APK 下载。
