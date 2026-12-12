@@ -4247,6 +4247,7 @@ function applyFurnitureMaterial(root, fu) {
 // ---- 建筑结构层：地面 / 房间色块 / 墙体（按洞口断开）/ 门窗立体 ----
 async function buildArchitecture() {
   if (!scene || !archGroup || !THREE) return
+  fitBoxCache = null // 结构变了，取景居中用的包围盒要重算
   const gen = ++archToken
   clearArch()
   clearOpeningPicks()
