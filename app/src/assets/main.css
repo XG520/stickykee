@@ -1196,8 +1196,8 @@ html.fp-embed-native main {
 /* 内嵌态下 App 根与视图根都写死了 100dvh（=WebView 自身高度，比可视带高），
    会把画布撑出 main 之外、被原生面板盖掉下半截。这里把视口级高度统一改成
    跟随 main 的像素高度。 */
-html.fp-embed-native #app > *,
-html.fp-embed-native #app > * > * {
+html.fp-embed-native #app > *:not(main),
+html.fp-embed-native #app > * > *:not(main) {
   height: 100% !important;
   min-height: 0 !important;
   max-height: 100% !important;
