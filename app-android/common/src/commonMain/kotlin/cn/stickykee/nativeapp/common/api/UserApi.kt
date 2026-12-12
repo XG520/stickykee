@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -26,6 +27,14 @@ class UserApi(private val api: ApiClient) {
         val hasHaToken: Boolean,
         val financeView: Boolean,
         val financeOperate: Boolean,
+    )
+
+    /** 公开用户资料（GET /users/profiles）：头像为 data URL，空串表示未设置。 */
+    data class UserProfile(
+        val username: String,
+        val isAdmin: Boolean,
+        val avatar: String,
+        val entities: List<String>,
     )
 
     suspend fun list(): List<User> {
@@ -83,6 +92,35 @@ class UserApi(private val api: ApiClient) {
     /** 写某用户的 HA 个人 Token（空串清除并禁用）。 */
     suspend fun setHaToken(username: String, token: String) {
         api.putJson("users/$username/ha", buildJsonObject { put("token", token) })
+    }
+
+    /** 全部用户的公开资料（头像 + 关联实体），供聊天/会话头像与地图标记使用。 */
+    suspend fun profiles(): List<UserProfile> {
+        val arr = api.getJson("users/profiles").jsonArray
+        return arr.mapNotNull { el ->
+            val o = (el as? JsonObject) ?: return@mapNotNull null
+            UserProfile(
+                username = o.str("username") ?: return@mapNotNull null,
+                isAdmin = o.bool("is_admin"),
+                avatar = o.str("avatar").orEmpty(),
+                entities = o["entities"]?.jsonArray
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
+            )
+        }
+    }
+
+    /** 修改当前登录用户的头像；传空串清除。返回更新后的公开资料。 */
+    suspend fun updateSelfAvatar(avatar: String?): UserProfile {
+        val o = api.putJson("users/me", buildJsonObject {
+            put("avatar", avatar ?: "")
+        }).jsonObject
+        return UserProfile(
+            username = o.str("username").orEmpty(),
+            isAdmin = o.bool("is_admin"),
+            avatar = o.str("avatar").orEmpty(),
+            entities = o["entities"]?.jsonArray
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
+        )
     }
 
     private fun JsonObject.str(k: String): String? =

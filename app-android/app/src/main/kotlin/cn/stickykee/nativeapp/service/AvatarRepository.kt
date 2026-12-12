@@ -1,0 +1,93 @@
+package cn.stickykee.nativeapp.service
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import cn.stickykee.nativeapp.common.api.ApiClient
+import cn.stickykee.nativeapp.common.api.UserApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * 头像资料缓存：登录后拉一次 [UserApi.profiles]，建立 username → avatar(data URL) 映射，
+ * 供聊天 / 会话列表 / 设置页共享；服务端广播 reload(avatar) 时重新拉取。
+ * 自己的头像也走这份缓存（上传成功后写入），保证本机即时生效。
+ */
+object AvatarRepository {
+    private val _avatars = MutableStateFlow<Map<String, String>>(emptyMap())
+    val avatars: StateFlow<Map<String, String>> = _avatars.asStateFlow()
+
+    private var api: ApiClient? = null
+
+    fun attach(api: ApiClient) { this.api = api }
+
+    fun avatarOf(username: String): String = _avatars.value[username].orEmpty()
+
+    /** 拉取全量资料并刷新缓存；失败静默保留旧值。 */
+    suspend fun load() {
+        val a = api ?: return
+        runCatching { UserApi(a).profiles() }
+            .onSuccess { list -> _avatars.value = list.associate { it.username to it.avatar } }
+    }
+
+    /** 写入/更新单个用户头像（上传成功、收到单条资料时用）。 */
+    fun put(username: String, avatar: String) {
+        _avatars.value = _avatars.value + (username to avatar)
+    }
+
+    // ---- data URL → Bitmap 解码（带进程内缓存，头像小且用户数有限，不做淘汰） ----
+
+    private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
+
+    /** 把 `data:image/...;base64,...` 解码成 Bitmap；空串/失败返回 null。需在 IO 线程调用。 */
+    fun decode(dataUrl: String): Bitmap? {
+        if (dataUrl.isEmpty()) return null
+        bitmapCache[dataUrl]?.let { return it }
+        val comma = dataUrl.indexOf(',')
+        val raw = if (comma >= 0) dataUrl.substring(comma + 1) else dataUrl
+        val bm = runCatching {
+            val bytes = Base64.decode(raw, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+        if (bm != null) bitmapCache[dataUrl] = bm
+        return bm
+    }
+
+    /**
+     * 读取本地图片 URI，先按 [maxPx] 缩小最长边，再编码为 JPEG data URL。
+     * 缩放是为了把体积压到服务端 512KB 限制内；失败返回 null。IO 线程执行。
+     */
+    suspend fun loadAvatarDataUrl(context: Context, uri: Uri, maxPx: Int = 256): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                val longest = maxOf(bounds.outWidth, bounds.outHeight).takeIf { it > 0 } ?: return@withContext null
+                val scale = (maxPx.toFloat() / longest).coerceAtMost(1f)
+                // 先用 inSampleSize 粗采样降低内存，再精确缩放到目标尺寸
+                var sample = 1
+                while (sample * 2 <= (1f / scale).toInt()) sample *= 2
+                val raw = context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                } ?: return@withContext null
+                val bm = if (scale < 1f) {
+                    val w = (raw.width * scale).toInt().coerceAtLeast(1)
+                    val h = (raw.height * scale).toInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(raw, w, h, true)
+                } else raw
+                val out = ByteArrayOutputStream()
+                bm.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                "data:image/jpeg;base64,$b64"
+            }.getOrNull()
+        }
+}

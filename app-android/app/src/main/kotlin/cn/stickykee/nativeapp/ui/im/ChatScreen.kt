@@ -42,6 +42,8 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.DropdownMenu
@@ -50,7 +52,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,8 +73,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.common.api.AssistantName
+import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Message
+import cn.stickykee.nativeapp.service.AssistantPrefs
+import cn.stickykee.nativeapp.service.AvatarRepository
+import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import kotlinx.coroutines.launch
 
@@ -95,6 +105,27 @@ fun ChatScreen(
     val c = weChatPalette()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val avatars by AvatarRepository.avatars.collectAsState()
+    val myAvatar = avatars[currentUser].orEmpty()
+
+    // 助手会话（ha-assistant）：自定义形象优先于缓存与首字默认头像
+    val isAssistant = otherUser == AssistantUser
+    val assistantName by AssistantPrefs.name.collectAsState()
+    val assistantAvatar by AssistantPrefs.avatar.collectAsState()
+    val otherAvatar = if (isAssistant) assistantAvatar.ifBlank { avatars[otherUser].orEmpty() }
+    else avatars[otherUser].orEmpty()
+
+    // TTS：引擎 + 音色；edge 需拼成 edge:<voice> 传服务端，system 只走本机引擎
+    val ttsEngine by AssistantPrefs.ttsEngine.collectAsState()
+    val edgeVoice by AssistantPrefs.edgeVoice.collectAsState()
+    val autoTts by AssistantPrefs.chatTtsAuto.collectAsState()
+    val engineArg = {
+        if (ttsEngine == "edge" && edgeVoice.isNotBlank()) "edge:$edgeVoice" else ttsEngine
+    }
+
+    val tts = remember(context) { ChatTtsController(scope, context) }
+    val playback by tts.state.collectAsState()
+    DisposableEffect(tts) { onDispose { tts.release() } }
 
     var messages by remember(otherUser) { mutableStateOf<List<Message>>(emptyList()) }
     var loading by remember(otherUser) { mutableStateOf(true) }
@@ -106,6 +137,9 @@ fun ChatScreen(
     var showMenu by remember { mutableStateOf(false) }
     val listState = remember(otherUser) { LazyListState() }
 
+    var lastSeenId by remember(otherUser) { mutableStateOf(0L) }
+    var autoBaseline by remember(otherUser) { mutableStateOf(false) }
+
     suspend fun refresh(silent: Boolean) {
         if (!silent) {
             loading = true
@@ -113,7 +147,20 @@ fun ChatScreen(
         }
         val result = runCatching { api.history(otherUser) }
         result.fold(
-            onSuccess = { messages = it; error = null; loading = false },
+            onSuccess = { list ->
+                val arrived = if (autoBaseline) list.filter { it.id > lastSeenId } else emptyList()
+                messages = list
+                lastSeenId = list.maxOfOrNull { it.id } ?: lastSeenId
+                autoBaseline = true
+                error = null
+                loading = false
+                // 自动朗读只针对「新到达」的助手文字回复：首次拉历史、自己的消息、撤回消息都不读
+                if (autoTts && isAssistant && !tts.state.value.playing) {
+                    arrived.lastOrNull()
+                        ?.takeIf { it.type == "text" && it.from == AssistantUser && it.status != "recalled" }
+                        ?.let { tts.toggle(api, it.id, it.content, engineArg()) }
+                }
+            },
             onFailure = { error = it.imErrorMessage(); loading = false },
         )
     }
@@ -194,7 +241,8 @@ fun ChatScreen(
                 }
             }
             Text(
-                text = otherUser,
+                // 助手会话：自定义名称优先，未设置时回落到默认「智家助手」
+                text = if (isAssistant) assistantName.ifBlank { AssistantName } else otherUser,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.W600,
                 color = c.title,
@@ -281,6 +329,14 @@ fun ChatScreen(
                                 mine = message.from == currentUser,
                                 currentUser = currentUser,
                                 otherUser = otherUser,
+                                currentAvatar = myAvatar,
+                                otherAvatar = otherAvatar,
+                                showTts = isAssistant &&
+                                    message.type == "text" &&
+                                    message.from == AssistantUser &&
+                                    message.status != "recalled",
+                                playing = playback.playing && playback.messageId == message.id,
+                                onTts = { tts.toggle(api, message.id, message.content, engineArg()) },
                                 c = c,
                             )
                         }
@@ -364,6 +420,8 @@ private fun MessageRow(
     mine: Boolean,
     currentUser: String,
     otherUser: String,
+    currentAvatar: String,
+    otherAvatar: String,
     c: WeChatPalette,
 ) {
     Row(
@@ -372,7 +430,7 @@ private fun MessageRow(
         verticalAlignment = Alignment.Top,
     ) {
         if (!mine) {
-            WeChatAvatar(otherUser, 40.dp)
+            UserAvatar(otherUser, otherAvatar, 40.dp)
             Spacer(Modifier.width(8.dp))
         }
         Box(
@@ -393,7 +451,7 @@ private fun MessageRow(
         }
         if (mine) {
             Spacer(Modifier.width(8.dp))
-            WeChatAvatar(currentUser, 40.dp)
+            UserAvatar(currentUser, currentAvatar, 40.dp)
         }
     }
 }

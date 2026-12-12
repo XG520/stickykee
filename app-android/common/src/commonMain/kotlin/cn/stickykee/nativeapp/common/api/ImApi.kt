@@ -11,12 +11,21 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+
+/** Home Assistant 语音助手在聊天系统中的保留虚拟用户名（与服务端 im.go 对齐）。 */
+const val AssistantUser = "ha-assistant"
+
+/** 助手默认显示名（用户未自定义时使用）。 */
+const val AssistantName = "智家助手"
 
 /**
  * IM 消息 API（对齐 messages 路由）。
@@ -40,6 +49,38 @@ class ImApi(
 
     suspend fun contacts(): List<String> =
         api.get("messages/contacts")
+
+    /** 一个 HA 对话智能体。 */
+    data class AgentInfo(val id: String, val name: String, val engine: String)
+
+    /** 智能体列表 + 当前选中项。 */
+    data class AgentsResult(val agents: List<AgentInfo>, val selected: String)
+
+    /** 可用智能体列表与当前选中（GET messages/assistant/agents）。 */
+    suspend fun agents(): AgentsResult {
+        val o = api.getJson("messages/assistant/agents").jsonObject
+        val list = o["agents"]?.jsonArray?.mapNotNull { el ->
+            val a = el as? JsonObject ?: return@mapNotNull null
+            AgentInfo(
+                id = a["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null,
+                name = a["name"]?.jsonPrimitive?.contentOrNull ?: "",
+                engine = a["engine"]?.jsonPrimitive?.contentOrNull ?: "",
+            )
+        }.orEmpty()
+        return AgentsResult(list, o["selected"]?.jsonPrimitive?.contentOrNull ?: "")
+    }
+
+    /** 可用 TTS 引擎列表（GET messages/tts/services），如 ["edge","system"]。 */
+    suspend fun ttsServices(): List<String> =
+        api.getJson("messages/tts/services").jsonArray
+            .mapNotNull { it.jsonPrimitive.contentOrNull }
+
+    /** 拉取助手回复的 TTS 音频字节（GET messages/assistant/tts）；失败抛 [ApiException]。 */
+    suspend fun assistantTts(text: String, engine: String): ByteArray =
+        api.getBytes(
+            "messages/assistant/tts",
+            mapOf("text" to text, "engine" to engine),
+        )
 
     suspend fun history(user: String, limit: Int = 50, before: Long = 0): List<Message> =
         cipher.withKeyRecovery {

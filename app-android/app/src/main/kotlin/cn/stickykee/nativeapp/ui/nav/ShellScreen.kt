@@ -61,6 +61,8 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.realtime.WsClient
 import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
+import cn.stickykee.nativeapp.service.AssistantPrefs
+import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.service.DeviceSensorReporter
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.NotificationService
@@ -169,6 +171,22 @@ fun ShellScreen(
     val scope = rememberCoroutineScope()
     LaunchedEffect(wsClient) {
         wsClient.status.collect { Log.d("RealtimeWs", "status=$it") }
+    }
+
+    // 头像资料 / 助手偏好：登录后拉取一次，服务端广播 reload 时刷新
+    LaunchedEffect(apiClient, session.username) {
+        AvatarRepository.attach(apiClient)
+        AssistantPrefs.attach(apiClient)
+        AvatarRepository.load()
+        AssistantPrefs.load()
+    }
+    LaunchedEffect(wsClient) {
+        wsClient.events.collect { type ->
+            if (type == "reload") {
+                AvatarRepository.load()
+                AssistantPrefs.load()
+            }
+        }
     }
 
     val deviceId = remember {

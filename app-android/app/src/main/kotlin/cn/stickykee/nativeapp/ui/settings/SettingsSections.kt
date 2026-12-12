@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.AuthApi
@@ -70,11 +72,13 @@ import cn.stickykee.nativeapp.common.api.SensorApi
 import cn.stickykee.nativeapp.common.api.UserApi
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.sync.SyncConfig
+import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.SensorContextStore
 import cn.stickykee.nativeapp.ui.components.EmptyState
+import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
 import cn.stickykee.nativeapp.ui.components.GlassField
@@ -289,9 +293,46 @@ private fun StatusLine(text: String, isError: Boolean) {
 private fun AccountSection(ctx: SettingsContext, onBack: () -> Unit) {
     val s: UserSession = ctx.session
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val authApi = remember(ctx.apiClient) { AuthApi(ctx.apiClient) }
+    val userApi = remember(ctx.apiClient) { UserApi(ctx.apiClient) }
     val t = DesignTokens
     val p = LocalPalette.current
+
+    // 头像：本地选图 → 缩放压缩为 data URL → PUT /users/me；成功后即时刷新缓存与全局会话
+    var avatar by remember { mutableStateOf(s.avatar.orEmpty()) }
+    var avatarBusy by remember { mutableStateOf(false) }
+    var avatarMsg by remember { mutableStateOf("") }
+
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            avatarBusy = true; avatarMsg = ""
+            val data = AvatarRepository.loadAvatarDataUrl(context, uri)
+            if (data == null) { avatarMsg = "读取图片失败"; avatarBusy = false; return@launch }
+            runCatching { userApi.updateSelfAvatar(data) }
+                .onSuccess {
+                    AvatarRepository.put(s.username, data)
+                    avatar = data
+                    ctx.onSessionRefresh(s.copy(avatar = data))
+                    avatarMsg = "头像已更新"
+                }
+                .onFailure { avatarMsg = "上传失败：${errText(it)}" }
+            avatarBusy = false
+        }
+    }
+    fun clearAvatar() = scope.launch {
+        avatarBusy = true; avatarMsg = ""
+        runCatching { userApi.updateSelfAvatar("") }
+            .onSuccess {
+                AvatarRepository.put(s.username, "")
+                avatar = ""
+                ctx.onSessionRefresh(s.copy(avatar = ""))
+                avatarMsg = "已清除头像"
+            }
+            .onFailure { avatarMsg = "清除失败：${errText(it)}" }
+        avatarBusy = false
+    }
 
     var oldPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
@@ -322,6 +363,28 @@ private fun AccountSection(ctx: SettingsContext, onBack: () -> Unit) {
     }
 
     SectionScaffold(sectionTitle(SettingIds.ACCOUNT), onBack) {
+        Section("头像") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                UserAvatar(s.username, avatar.ifBlank { null }, 60.dp)
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    PrimaryButton(
+                        text = if (avatarBusy) "处理中…" else "上传头像",
+                        onClick = { if (!avatarBusy) avatarPicker.launch("image/*") },
+                        enabled = !avatarBusy,
+                    )
+                    if (avatar.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "清除头像",
+                            style = t.fontXS.copy(color = p.textLow),
+                            modifier = Modifier.clickable(enabled = !avatarBusy) { clearAvatar() },
+                        )
+                    }
+                }
+            }
+            if (avatarMsg.isNotEmpty()) StatusLine(avatarMsg, false)
+        }
         Section("账号信息") {
             LabeledValue("用户名", s.username)
             LabeledValue("管理员", if (s.isAdmin) "是" else "否")

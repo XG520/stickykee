@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Conversation
+import cn.stickykee.nativeapp.service.AvatarRepository
+import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import kotlinx.coroutines.launch
 
@@ -76,6 +79,7 @@ fun ConversationsScreen(
 ) {
     val c = weChatPalette()
     val scope = rememberCoroutineScope()
+    val avatars by AvatarRepository.avatars.collectAsState()
 
     var state by remember { mutableStateOf(ConvState(loading = true)) }
     var query by remember { mutableStateOf("") }
@@ -206,6 +210,7 @@ fun ConversationsScreen(
                 items(visible, key = { it.user }) { conv ->
                     ConversationRow(
                         conv = conv,
+                        avatar = avatars[conv.user].orEmpty(),
                         c = c,
                         onClick = {
                             scope.launch {
@@ -254,7 +259,7 @@ fun ConversationsScreen(
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                WeChatAvatar(name, 38.dp)
+                                UserAvatar(name, avatars[name].orEmpty(), 38.dp)
                                 Spacer(Modifier.width(12.dp))
                                 Text(name, color = c.title, fontSize = 15.sp)
                             }
@@ -270,7 +275,7 @@ fun ConversationsScreen(
 }
 
 @Composable
-private fun ConversationRow(conv: Conversation, c: WeChatPalette, onClick: () -> Unit) {
+private fun ConversationRow(conv: Conversation, avatar: String, c: WeChatPalette, onClick: () -> Unit) {
     Column {
         Row(
             modifier = Modifier
@@ -280,7 +285,7 @@ private fun ConversationRow(conv: Conversation, c: WeChatPalette, onClick: () ->
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WeChatAvatar(conv.user, 48.dp)
+            UserAvatar(conv.user, avatar, 48.dp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

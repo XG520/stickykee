@@ -44,6 +44,14 @@ class PrefsApi(private val api: ApiClient) {
         const val AI_CONFIG = "ai_config"
         const val BARCODE_CONFIG = "barcode_config"
         const val SENSOR_CONFIG = "sensor_config"
+        // 智能体 / 聊天 TTS（服务端 user_prefs 通用键值，无需改表）
+        const val HA_ASSIST_AGENT = "ha_assist_agent"
+        const val TTS_ENGINE = "tts_engine"
+        const val EDGE_VOICE = "edge_voice"
+        const val CHAT_TTS_AUTO = "chat_tts_auto"
+        const val TTS_RATE = "tts_rate"
+        const val ASSISTANT_AVATAR = "assistant_avatar"
+        const val ASSISTANT_NAME = "assistant_name"
     }
 
     companion object {
