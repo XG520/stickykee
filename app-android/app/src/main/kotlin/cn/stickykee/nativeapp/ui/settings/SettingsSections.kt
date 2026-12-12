@@ -16,12 +16,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +32,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
@@ -101,6 +107,23 @@ import cn.stickykee.nativeapp.ui.components.SecondaryButton
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.launcher.GridPreset
 import cn.stickykee.nativeapp.ui.theme.ACCENTS
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkButtonStyle
+import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkEmpty
+import cn.stickykee.nativeapp.ui.design.SkField
+import cn.stickykee.nativeapp.ui.design.SkIconBadge
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkRow
+import cn.stickykee.nativeapp.ui.design.SkRowValue
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkSegmented
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkSwitch
+import cn.stickykee.nativeapp.ui.design.SkTopBar
+import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.design.skGlow
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -147,7 +170,7 @@ fun SettingsSectionScreen(
     }
 }
 
-/** 二级页通用壳：顶栏 + 返回 + 滚动内容 */
+/** 二级页通用壳：v2 顶栏 + 返回 + 滚动内容（页边距 20dp、块间距 14dp，只用间距不画线） */
 @Composable
 private fun SectionScaffold(
     title: String,
@@ -158,27 +181,21 @@ private fun SectionScaffold(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            GlassTopBar(
+            SkTopBar(
                 title = title,
-                // 二级页都是顶层页（不在别的 Scaffold 内容里），顶栏必须自己给状态栏让位：
-                // Scaffold 只把状态栏 inset 计入内容 padding，不会推 topBar。
-                // 用组件默认的 true，所有二级页共用同一口径。
-                navigationContent = {
-                    IconButtonSlot(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回",
-                        onClick = onBack,
-                    )
-                },
+                onBack = onBack,
             )
         },
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().skGlow(LocalPalette.current.accentInk)) {
             Column(
                 modifier = Modifier
                     .padding(padding)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.space3),
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = Sk.pageH)
+                    .padding(top = 6.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 content = { content() },
             )
             // 确认弹层是浮层：放在滚动内容之外，不受滚动位置影响
@@ -193,10 +210,12 @@ private fun Section(
     action: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space2)) {
-            SectionHeader(title = title, actionContent = action)
-            content()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SkSectionLabel(text = title, trailing = { action() })
+        SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                content()
+            }
         }
     }
 }
@@ -222,43 +241,48 @@ private fun sensorGroupOf(key: String): String =
 /** 分组标题行：点击展开/收起，右侧显示该组已启用数。 */
 @Composable
 private fun GroupHeader(name: String, onCount: Int, total: Int, open: Boolean, onClick: () -> Unit) {
-    val t = DesignTokens
     val p = LocalPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(Sk.shape(16.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = t.space1),
+            .background(Sk.surfaceHigh(), Sk.shape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(t.space1),
     ) {
         Icon(
             imageVector = if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
             contentDescription = if (open) "收起" else "展开",
-            modifier = Modifier.size(t.iconSizeSm),
-            tint = p.textLow,
+            modifier = Modifier.size(18.dp),
+            tint = p.accentInk,
         )
-        Text(name, modifier = Modifier.weight(1f), style = t.fontSM.copy(color = p.textMid))
+        Spacer(Modifier.width(10.dp))
+        Text(name, modifier = Modifier.weight(1f), style = SkType.rowTitle, color = p.textHi)
         Text(
             "$onCount/$total",
-            style = t.fontXS.copy(color = p.textMid),
-            fontFamily = t.moneyFont,
+            style = SkType.sub.copy(fontFamily = DesignTokens.moneyFont),
+            color = if (onCount > 0) p.accentInk else p.textLow,
+            modifier = Modifier
+                .background(
+                    if (onCount > 0) p.accent.copy(alpha = 0.14f) else Color.Transparent,
+                    CircleShape,
+                )
+                .padding(horizontal = 9.dp, vertical = 3.dp),
         )
     }
 }
 
 @Composable
 private fun LabeledValue(label: String, value: String) {
-    ListItemRow(
-        title = label,
-        trailingContent = {
-            Text(
-                text = value,
-                style = DesignTokens.fontMD.copy(color = LocalPalette.current.textMid),
-                fontFamily = DesignTokens.moneyFont,
-            )
-        },
-    )
+    val p = LocalPalette.current
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = SkType.body, color = p.textHi)
+        Text(
+            text = value,
+            style = SkType.body.copy(color = p.textMid, fontFamily = DesignTokens.moneyFont),
+        )
+    }
 }
 
 /** 表单行：标签 + 输入域（支持密码掩码），接口与密钥 / 修改密码共用。 */
@@ -271,18 +295,17 @@ private fun FieldRow(
     secret: Boolean = false,
     hint: String? = null,
 ) {
-    val t = DesignTokens
     val p = LocalPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
-        Text(label, style = t.fontSM.copy(color = p.textMid))
-        GlassField(
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SkField(
             value = value,
             onValueChange = onValueChange,
             placeholder = placeholder,
+            label = label,
             visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             keyboardType = if (secret) KeyboardType.Password else if (label.contains("地址") || label.contains("URL")) KeyboardType.Uri else KeyboardType.Text,
         )
-        hint?.let { Text(it, style = t.fontXS.copy(color = p.textLow)) }
+        hint?.let { Text(it, style = SkType.sub, color = p.textLow) }
     }
 }
 
@@ -291,10 +314,23 @@ private fun FieldRow(
 private fun StatusLine(text: String, isError: Boolean) {
     if (text.isBlank()) return
     val p = LocalPalette.current
-    Text(
-        text = text,
-        style = DesignTokens.fontXS.copy(color = if (isError) p.err else p.accentInk),
-    )
+    val tone = if (isError) p.err else p.ok
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Sk.mix(p.cardBg, tone, 0.12f), Sk.shape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = tone,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = SkType.sub, color = p.textHi)
+    }
 }
 
 // ---------------- 账号 ----------------
@@ -376,7 +412,7 @@ private fun AccountSection(ctx: SettingsContext, onBack: () -> Unit) {
                 UserAvatar(s.username, avatar.ifBlank { null }, 60.dp)
                 Spacer(Modifier.width(16.dp))
                 Column {
-                    PrimaryButton(
+                    SkButton(
                         text = if (avatarBusy) "处理中…" else "上传头像",
                         onClick = { if (!avatarBusy) avatarPicker() },
                         enabled = !avatarBusy,
@@ -410,10 +446,10 @@ private fun AccountSection(ctx: SettingsContext, onBack: () -> Unit) {
             FieldRow("新密码", newPw, { newPw = it }, "新密码（至少 6 位）", secret = true)
             FieldRow("确认新密码", confirmPw, { confirmPw = it }, "再次输入新密码", secret = true)
             StatusLine(msg, msgErr)
-            PrimaryButton(
+            SkButton(
                 text = if (busy) "保存中…" else "保存",
                 onClick = { if (!busy) submit() },
-                fullWidth = true,
+                fillWidth = true,
                 enabled = !busy,
             )
         }
@@ -473,7 +509,7 @@ private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
                 checked = newIsAdmin,
                 onChange = { newIsAdmin = it },
             )
-            PrimaryButton(
+            SkButton(
                 text = "创建用户",
                 onClick = {
                     if (newUsername.isBlank() || newPassword.length < 6) {
@@ -485,7 +521,7 @@ private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
                         }
                     }
                 },
-                fullWidth = true,
+                fillWidth = true,
             )
         }
 
@@ -496,18 +532,18 @@ private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
                 else -> Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
                     list.forEach { u ->
                         val isSelf = u.username == self
-                        ListItemRow(
+                        SkRow(
                             title = u.username + if (isSelf) "（我）" else "",
                             sub = permSummary(u),
-                            trailingContent = {
+                            trailing = {
                                 Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                                    SecondaryButton(
+                                    SkButton(style = SkButtonStyle.Secondary, 
                                         text = if (expanded == u.username) "收起" else "编辑",
                                         onClick = {
                                             expanded = if (expanded == u.username) null else u.username
                                             pwDraft = ""
                                         },
-                                        fullWidth = false,
+                                        fillWidth = false,
                                     )
                                 }
                             },
@@ -545,7 +581,7 @@ private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
                                     },
                                 )
                                 Text("地图 Key 策略", style = t.fontXS.copy(color = p.textLow))
-                                SegmentedControl(
+                                SkSegmented(
                                     options = listOf("全局 Key", "本人 Key"),
                                     selectedIndex = if (u.mapUseAdmin) 0 else 1,
                                     onSelect = { i -> act { userApi.setMapPolicy(u.username, i == 0) } },
@@ -557,7 +593,7 @@ private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
                                     "输入新密码（至少 6 位）",
                                     secret = true,
                                 )
-                                SecondaryButton(
+                                SkButton(style = SkButtonStyle.Secondary, 
                                     text = "重置密码",
                                     onClick = {
                                         if (pwDraft.length < 6) { msg = "新密码至少 6 位"; msgErr = true }
@@ -566,13 +602,13 @@ private fun UsersSection(ctx: SettingsContext, onBack: () -> Unit) {
                                             pwDraft = ""
                                         }
                                     },
-                                    fullWidth = true,
+                                    fillWidth = true,
                                 )
                                 if (!isSelf) {
-                                    SecondaryButton(
+                                    SkButton(style = SkButtonStyle.Secondary, 
                                         text = "删除用户",
                                         onClick = { confirmDelete = u },
-                                        fullWidth = true,
+                                        fillWidth = true,
                                     )
                                 }
                             }
@@ -616,51 +652,41 @@ private fun DeviceHeroCard(
     connected: Boolean,
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
-    val shape = RoundedCornerShape(t.radiusCard)
+    val shape = Sk.shape(Sk.radiusCard)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(t.cardElevation, shape, clip = false)
-            // 必须是不透明底色：半透明 accentSoft 会让卡片阴影透上来形成灰雾（与 GlassCard 同口径）
-            .background(p.accentPale, shape)
-            .clip(shape)
-            .border(t.strokeWidth, p.hairline, shape)
-            .padding(t.space3),
-        verticalArrangement = Arrangement.spacedBy(t.space3),
+            .shadow(18.dp, shape, ambientColor = p.accent, spotColor = p.accent)
+            .background(Sk.mix(Sk.surface(), p.accent, 0.14f), shape)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .background(p.accent, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Smartphone,
-                    contentDescription = null,
-                    tint = p.onAccent,
-                    modifier = Modifier.size(t.iconSize + 4.dp),
-                )
-            }
-            Spacer(Modifier.size(t.space2))
+            SkIconBadge(
+                icon = Icons.Rounded.Smartphone,
+                tone = p.accentInk,
+                solid = true,
+                size = 46.dp,
+                glyphSize = 22.dp,
+            )
+            Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 // 状态点 + 文字双线索，放在有宽度约束的列内，避免长文案挤出卡片边缘
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                    Text("本机设备", style = t.fontXS.copy(color = p.textMid), maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("本机设备", style = SkType.sub, color = p.textMid, maxLines = 1)
                     Box(Modifier.size(6.dp).background(if (connected) p.ok else p.err, CircleShape))
                     Text(
                         if (connected) "已连接" else "未连接",
-                        style = t.fontXS.copy(color = if (connected) p.ok else p.err),
+                        style = SkType.label, color = if (connected) p.ok else p.err,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.size(t.space0))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     deviceName,
-                    style = t.fontLG.copy(fontWeight = FontWeight.SemiBold, color = p.textHi),
+                    style = SkType.title, color = p.textHi,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -671,19 +697,16 @@ private fun DeviceHeroCard(
             HeroStat(
                 label = "注册设备",
                 value = if (deviceCount >= 0) "$deviceCount" else "—",
-                icon = Icons.Outlined.Devices,
                 modifier = Modifier.weight(1f),
             )
             HeroStat(
                 label = "HA 实体",
                 value = if (entityCount >= 0) "$entityCount" else "—",
-                icon = Icons.Outlined.Sensors,
                 modifier = Modifier.weight(1f),
             )
             HeroStat(
                 label = "传感器",
                 value = "$sensorOn/$sensorTotal",
-                icon = Icons.Outlined.Tune,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -694,26 +717,23 @@ private fun DeviceHeroCard(
 private fun HeroStat(
     label: String,
     value: String,
-    icon: ImageVector,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
     Column(
         modifier = modifier
-            .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
-            .border(t.strokeWidth, p.hairline, RoundedCornerShape(t.radiusChip))
-            .padding(vertical = t.space2, horizontal = t.space1),
+            .background(Sk.surfaceHigh(), Sk.shape(18.dp))
+            .padding(vertical = 12.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(t.space0),
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = p.textMid, modifier = Modifier.size(t.iconSizeSm))
         Text(
             value,
-            style = t.fontLG.copy(fontWeight = FontWeight.SemiBold, fontFamily = t.moneyFont, color = p.textHi),
+            style = SkType.number,
+            color = p.textHi,
             maxLines = 1,
         )
-        Text(label, style = t.fontXS.copy(color = p.textLow), maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = SkType.label, color = p.textLow, maxLines = 1)
     }
 }
 
@@ -730,32 +750,33 @@ private fun DeviceSection(
     content: @Composable () -> Unit,
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(t.space2)) {
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .background(p.accentSoft, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = p.accentInk,
-                        modifier = Modifier.size(t.iconSizeSm),
-                    )
-                }
-                Spacer(Modifier.size(t.space2))
+                SkIconBadge(
+                    icon = icon,
+                    tone = p.accentInk,
+                    size = 38.dp,
+                    glyphSize = 19.dp,
+                )
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(title, style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi), maxLines = 1)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            title,
+                            style = SkType.rowTitle,
+                            color = p.textHi,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        action()
+                    }
                     if (hint != null) {
-                        Spacer(Modifier.size(t.space0))
-                        Text(hint, style = t.fontXS.copy(color = p.textLow), maxLines = 2)
+                        Spacer(Modifier.height(3.dp))
+                        Text(hint, style = SkType.sub, color = p.textLow, maxLines = 2)
                     }
                 }
-                action()
             }
             content()
         }
@@ -774,75 +795,69 @@ private fun DeviceRegistryItem(
     onDelete: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(p.bgGlass2, RoundedCornerShape(t.radiusChip))
-            .border(t.strokeWidth, p.hairline, RoundedCornerShape(t.radiusChip))
-            .padding(t.space2),
+            .background(Sk.surfaceHigh(), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .background(p.accentSoft, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (isThisClient) Icons.Outlined.Smartphone else Icons.Outlined.Public,
-                contentDescription = null,
-                tint = p.accentInk,
-                modifier = Modifier.size(t.iconSizeSm),
-            )
-        }
-        Spacer(Modifier.size(t.space2))
+        SkIconBadge(
+            icon = if (isThisClient) Icons.Outlined.Smartphone else Icons.Outlined.Public,
+            tone = p.accentInk,
+            size = 36.dp,
+            glyphSize = 18.dp,
+        )
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(t.space1),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     name,
-                    style = t.fontMD.copy(fontWeight = FontWeight.Medium, color = p.textHi),
+                    style = SkType.rowTitle,
+                    color = p.textHi,
                     maxLines = 1,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (isThisClient) {
                     Text(
                         "本机",
-                        style = t.fontXS.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
-                        modifier = Modifier
-                            .background(p.accentPale, RoundedCornerShape(HyperStyle.shapeXs))
-                            .padding(horizontal = t.space1, vertical = 2.dp),
+                        style = SkType.label.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.accentInk,
                         maxLines = 1,
+                        modifier = Modifier
+                            .background(p.accentPale, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 7.dp, vertical = 1.dp),
                     )
                 }
             }
-            Spacer(Modifier.size(t.space0))
+            Spacer(Modifier.height(3.dp))
             Text(
                 source + (if (entityCount >= 0) " · $entityCount 实体" else ""),
-                style = t.fontXS.copy(color = p.textMid),
+                style = SkType.sub,
+                color = p.textMid,
                 maxLines = 1,
             )
-            Spacer(Modifier.size(t.space0))
+            Spacer(Modifier.height(1.dp))
             Text(
                 deviceId,
-                style = t.fontXS.copy(fontFamily = t.moneyFont, color = p.textLow),
+                style = SkType.label.copy(fontFamily = DesignTokens.moneyFont),
+                color = p.textLow,
                 maxLines = 1,
             )
         }
-        Spacer(Modifier.size(t.space1))
-        Row(horizontalArrangement = Arrangement.spacedBy(t.space0)) {
-            IconButtonSlot(icon = Icons.Outlined.Edit, contentDescription = "改名", onClick = onEdit)
-            IconButtonSlot(icon = Icons.Outlined.Delete, contentDescription = "删除", onClick = onDelete)
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            SkIconButton(icon = Icons.Outlined.Edit, contentDescription = "改名", onClick = onEdit)
+            SkIconButton(icon = Icons.Outlined.Delete, contentDescription = "删除", onClick = onDelete)
         }
     }
 }
 
 /**
  * 「我的设备」页专属操作按钮：控件级圆角矩形 + 充足水平内边距。
- * 不用全局胶囊按钮（radiusPill = 999）：胶囊在 fullWidth = false 时宽度只包住文字，
+ * 不用全局胶囊按钮（radiusPill = 999）：胶囊在 fillWidth = false 时宽度只包住文字，
  * 文字会贴到椭圆弧线上，形成「椭圆按钮、字与边框不协调」的观感。
  * 颜色与交互强度沿用 Palette / DesignTokens，明暗主题自适应。
  */
@@ -878,21 +893,18 @@ private fun DeviceActionButton(
     }
 }
 
-/** 状态标签：小圆角矩形 + 发丝描边，替代胶囊 Chip，避免椭圆边框贴字。 */
+/** 状态标签：浅底小圆角，不加描边，避免线框感。 */
 @Composable
 private fun DeviceBadge(text: String, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val t = DesignTokens
-    // 标签高度只比文字略高，12dp 圆角会接近半圆、看起来仍像胶囊；用 shapeXs 明确为圆角矩形
-    val shape = RoundedCornerShape(HyperStyle.shapeXs)
     Text(
         text,
-        style = t.fontXS.copy(fontWeight = FontWeight.SemiBold, color = p.accentInk),
+        style = SkType.label.copy(fontWeight = FontWeight.SemiBold),
+        color = p.accentInk,
         maxLines = 1,
         modifier = modifier
-            .background(p.accentPale, shape)
-            .border(t.strokeWidth, p.accent, shape)
-            .padding(horizontal = t.space2, vertical = t.space0),
+            .background(p.accentPale, RoundedCornerShape(8.dp))
+            .padding(horizontal = 9.dp, vertical = 3.dp),
     )
 }
 
@@ -1071,13 +1083,12 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
             hint = "设备与实体所在的 Home Assistant 实例",
         ) {
             if (ctx.instances.isEmpty()) {
-                EmptyState(title = "未发现实例", hint = "在服务器配置页刷新实例列表", showGlyph = false)
+                SkEmpty(title = "未发现实例", hint = "在服务器配置页刷新实例列表")
             } else {
                 ctx.instances.forEachIndexed { i, ins ->
-                    ListItemRow(
+                    SkRow(
                         title = ins.name,
-                        drawDivider = i < ctx.instances.size - 1,
-                        trailingContent = {
+                        trailing = {
                             if (ins.id == ctx.activeInstanceId) {
                                 DeviceBadge("使用中")
                             } else {
@@ -1097,7 +1108,8 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 val n = devices?.size ?: 0
                 if (n > 0) Text(
                     "共 $n 台",
-                    style = t.fontXS.copy(color = p.textMid),
+                    style = SkType.sub,
+                    color = p.textMid,
                     fontFamily = t.moneyFont,
                 )
             },
@@ -1105,10 +1117,9 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
             val list = devices
             when {
                 list == null -> Text("加载中…", style = t.fontSM.copy(color = p.textLow))
-                list.isEmpty() -> EmptyState(
+                list.isEmpty() -> SkEmpty(
                     title = "暂无注册设备",
                     hint = "到下方「上报设置」点一次立即上报即可登记本客户端",
-                    showGlyph = false,
                 )
                 else -> Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
                     list.forEach { d ->
@@ -1129,7 +1140,7 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                                 horizontalArrangement = Arrangement.spacedBy(t.space1),
                             ) {
                                 Box(modifier = Modifier.weight(1f)) {
-                                    GlassField(value = draft, onValueChange = { draft = it }, placeholder = "设置别名")
+                                    SkField(value = draft, onValueChange = { draft = it }, placeholder = "设置别名")
                                 }
                                 DeviceActionButton("保存", onClick = { saveAlias(d) }, primary = true)
                                 DeviceActionButton("取消", onClick = { editingId = null })
@@ -1149,13 +1160,14 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                 val last = SensorContextStore.lastReportAt(context)
                 Text(
                     intervalLabel(sensorInterval) + " · " + (if (last > 0L) timeFmt.format(Date(last)) else "尚未上报"),
-                    style = t.fontXS.copy(color = p.textMid),
+                    style = SkType.sub,
+                    color = p.textMid,
                     fontFamily = t.moneyFont,
                 )
             },
         ) {
             Text("上报间隔", style = t.fontXS.copy(color = p.textLow))
-            SegmentedControl(
+            SkSegmented(
                 options = INTERVAL_OPTIONS.map { it.second },
                 selectedIndex = INTERVAL_OPTIONS.indexOfFirst { it.first == sensorInterval }
                     .let { if (it < 0) 2 else it },
@@ -1199,7 +1211,8 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
             action = {
                 if (sensorDefs.isNotEmpty()) Text(
                     "已启用 $enabledCount/${sensorDefs.size}",
-                    style = t.fontXS.copy(color = p.textMid),
+                    style = SkType.sub,
+                    color = p.textMid,
                     fontFamily = t.moneyFont,
                 )
             },
@@ -1230,7 +1243,6 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
                                 checked = sensorOn[def.key] ?: false,
                                 onChange = { toggleSensor(def.key, it) },
                                 // 组内最后一行后若还有下一组，仍保留分割线
-                                drawDivider = i < defs.size - 1 || gi < groups.size - 1,
                             )
                         }
                     }
@@ -1397,9 +1409,9 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
             )
             StatusLine(tokenMsg, tokenErr)
             Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                SecondaryButton("保存", onClick = { saveToken() })
+                SkButton(style = SkButtonStyle.Secondary, text = "保存", onClick = { saveToken() })
                 if (lp.haTokenConfigured) {
-                    SecondaryButton("清除", onClick = {
+                    SkButton(style = SkButtonStyle.Secondary, text = "清除", onClick = {
                         tokenDraft = ""
                         scope.launch {
                             runCatching { prefsApi.put(PrefsApi.Keys.HA_TOKEN to "") }
@@ -1417,7 +1429,7 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
                     "全局配置作为所有未单独配置用户的兜底；每个用户仍可在自己的接口与密钥里填写并优先使用。",
                     style = t.fontXS.copy(color = p.textLow),
                 )
-                SegmentedControl(
+                SkSegmented(
                     options = listOf("本人", "全局"),
                     selectedIndex = if (aiScope == "global") 1 else 0,
                     onSelect = { i ->
@@ -1451,8 +1463,8 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
             }
             StatusLine(aiMsg, aiErr)
             Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                SecondaryButton(if (aiBusy) "处理中…" else "保存", onClick = { if (!aiBusy) saveAi() })
-                SecondaryButton("测试连接", onClick = { if (!aiBusy) testAi() })
+                SkButton(style = SkButtonStyle.Secondary, text = if (aiBusy) "处理中…" else "保存", onClick = { if (!aiBusy) saveAi() })
+                SkButton(style = SkButtonStyle.Secondary, text = "测试连接", onClick = { if (!aiBusy) testAi() })
             }
         }
 
@@ -1463,7 +1475,7 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
                 FieldRow("淘宝 AppSecret", barcodeSecret, { barcodeSecret = it }, "AppSecret", secret = true)
                 FieldRow("ApiZero Key", apizeroKey, { apizeroKey = it }, "留空则使用匿名额度（约 5 次/天）")
                 StatusLine(barcodeMsg, barcodeErr)
-                SecondaryButton("保存", onClick = { saveBarcode() })
+                SkButton(style = SkButtonStyle.Secondary, text = "保存", onClick = { saveBarcode() })
             }
         }
     }
@@ -1515,13 +1527,13 @@ private fun ChipGroup(options: List<Pair<String, String>>, selected: String, onS
     if (options.isEmpty()) return
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(DesignTokens.space1),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { (value, label) ->
-            PillButton(
+            SkChip(
                 text = label,
-                onClick = { if (value != selected) onSelect(value) },
                 selected = value == selected,
+                onClick = { if (value != selected) onSelect(value) },
             )
         }
     }
@@ -1632,7 +1644,7 @@ private fun AssistantSection(ctx: SettingsContext, onBack: () -> Unit) {
                 val rateOptions = listOf("0.75", "1", "1.25", "1.5")
                 val r = rate.toFloatOrNull() ?: 1f
                 val nearest = rateOptions.minByOrNull { kotlin.math.abs(it.toFloat() - r) } ?: "1"
-                SegmentedControl(
+                SkSegmented(
                     options = rateOptions,
                     selectedIndex = rateOptions.indexOf(nearest),
                     onSelect = { i -> save(PrefsApi.Keys.TTS_RATE, rateOptions[i]) },
@@ -1645,12 +1657,12 @@ private fun AssistantSection(ctx: SettingsContext, onBack: () -> Unit) {
         }
 
         Section("朗读偏好") {
-            ListItemRow(
+            SkRow(
                 title = "自动朗读助手回复",
                 sub = "关闭时仅在助手气泡上点喇叭播放",
                 onClick = { save(PrefsApi.Keys.CHAT_TTS_AUTO, (!autoRead).toString()) },
-                trailingContent = {
-                    GlassToggle(checked = autoRead, onCheckedChange = { save(PrefsApi.Keys.CHAT_TTS_AUTO, it.toString()) })
+                trailing = {
+                    SkSwitch(checked = autoRead, onCheckedChange = { save(PrefsApi.Keys.CHAT_TTS_AUTO, it.toString()) })
                 },
             )
         }
@@ -1675,24 +1687,24 @@ private fun AssistantSection(ctx: SettingsContext, onBack: () -> Unit) {
                 hint = "留空则用默认「" + AssistantName + "」",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                PrimaryButton(
+                SkButton(
                     text = "保存名称",
                     onClick = { save(PrefsApi.Keys.ASSISTANT_NAME, nameDraft.trim()) },
                     enabled = nameDraft.trim() != assistantName,
                     loading = busy,
-                    fullWidth = false,
+                    fillWidth = false,
                 )
-                SecondaryButton(
+                SkButton(style = SkButtonStyle.Secondary, 
                     text = "上传头像",
                     onClick = { pickAvatar() },
                     enabled = !busy,
-                    fullWidth = false,
+                    fillWidth = false,
                 )
-                SecondaryButton(
+                SkButton(style = SkButtonStyle.Secondary, 
                     text = "清除头像",
                     onClick = { save(PrefsApi.Keys.ASSISTANT_AVATAR, "") },
                     enabled = assistantAvatar.isNotBlank() && !busy,
-                    fullWidth = false,
+                    fillWidth = false,
                 )
             }
         }
@@ -1707,7 +1719,7 @@ private fun ServerSection(ctx: SettingsContext, onBack: () -> Unit) {
     SectionScaffold(sectionTitle(SettingIds.SERVER), onBack) {
         Section("服务器") {
             LabeledValue("地址", ctx.serverUrl)
-            SecondaryButton(text = "修改服务器地址", onClick = ctx.onChangeServer, fullWidth = true)
+            SkButton(style = SkButtonStyle.Secondary, text = "修改服务器地址", onClick = ctx.onChangeServer, fillWidth = true)
         }
     }
 }
@@ -1760,13 +1772,13 @@ private fun SyncSection(ctx: SettingsContext, onBack: () -> Unit) {
         }
         Section("按类型同步") {
             SCOPE_ORDER.forEach { scope ->
-                ListItemRow(
+                SkRow(
                     title = scopeName(scope),
                     sub = if (sc.pending.contains(scope)) "本地改动待上传" else "与云端一致",
-                    trailingContent = {
+                    trailing = {
                         Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                            SecondaryButton("上传", onClick = { ctx.onSync(scope, "upload") }, fullWidth = false)
-                            SecondaryButton("下载", onClick = { ctx.onSync(scope, "download") }, fullWidth = false)
+                            SkButton(style = SkButtonStyle.Secondary, text = "上传", onClick = { ctx.onSync(scope, "upload") }, fillWidth = false)
+                            SkButton(style = SkButtonStyle.Secondary, text = "下载", onClick = { ctx.onSync(scope, "download") }, fillWidth = false)
                         }
                     },
                 )
@@ -1774,13 +1786,13 @@ private fun SyncSection(ctx: SettingsContext, onBack: () -> Unit) {
         }
         Section("同步设置") {
             Text("冲突策略", style = t.fontXS.copy(color = p.textLow))
-            SegmentedControl(
+            SkSegmented(
                 options = listOf("本地优先", "云端优先"),
                 selectedIndex = if (cfg.policy == "server") 1 else 0,
                 onSelect = { i -> ctx.onSyncConfig(cfg.copy(policy = listOf("local", "server")[i])) },
             )
             Text("网络超时", style = t.fontXS.copy(color = p.textLow))
-            SegmentedControl(
+            SkSegmented(
                 options = listOf("5s", "15s", "30s"),
                 selectedIndex = listOf(5_000L, 15_000L, 30_000L).indexOf(cfg.timeoutMs).let { if (it < 0) 1 else it },
                 onSelect = { i -> ctx.onSyncConfig(cfg.copy(timeoutMs = listOf(5_000L, 15_000L, 30_000L)[i])) },
@@ -1799,10 +1811,10 @@ private fun SyncSection(ctx: SettingsContext, onBack: () -> Unit) {
             )
         }
         Section("操作") {
-            SecondaryButton(
+            SkButton(style = SkButtonStyle.Secondary, 
                 text = "重试上次失败的同步",
                 onClick = { SCOPE_ORDER.forEach { ctx.onSync(it, "auto") } },
-                fullWidth = true,
+                fillWidth = true,
             )
             Text(
                 text = "本地是主存储，云端只是辅助备份：只有点击按钮时才发生网络请求；同步失败不会回滚本地布局，可直接重试。",
@@ -1820,10 +1832,11 @@ private fun ToggleRow(
     onChange: (Boolean) -> Unit,
     drawDivider: Boolean = true,
 ) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) { ListItemRow(title = title, sub = sub, drawDivider = drawDivider) }
-        GlassToggle(checked = checked, onCheckedChange = onChange)
-    }
+    SkRow(
+        title = title,
+        sub = sub,
+        trailing = { SkSwitch(checked = checked, onCheckedChange = onChange) },
+    )
 }
 
 // ---------------- 外观主题 ----------------
@@ -1835,7 +1848,7 @@ private fun AppearanceSection(ctx: SettingsContext, onBack: () -> Unit) {
     val theme = ctx.theme
     SectionScaffold(sectionTitle(SettingIds.APPEARANCE), onBack) {
         Section("深浅模式") {
-            SegmentedControl(
+            SkSegmented(
                 options = listOf("浅色", "深色", "跟随系统"),
                 selectedIndex = when (theme.config.mode) {
                     "dark" -> 1; "system" -> 2; else -> 0
@@ -1847,21 +1860,26 @@ private fun AppearanceSection(ctx: SettingsContext, onBack: () -> Unit) {
             )
         }
         Section("强调色") {
-            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 ACCENTS.forEach { option ->
                     val swatch = if (theme.config.mode == "dark") option.dark else option.light
+                    val selected = theme.config.accent == option.key
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(if (selected) 38.dp else 32.dp)
                             .clip(CircleShape)
                             .background(swatch)
                             .border(
-                                t.strokeWidth,
-                                if (theme.config.accent == option.key) p.textHi else p.hairline,
+                                if (selected) 3.dp else 1.dp,
+                                if (selected) p.textHi else p.hairline,
                                 CircleShape,
                             )
                             .clickable {
-                                if (option.key != theme.config.accent) {
+                                if (!selected) {
                                     scope.launch { theme.save(theme.config.copy(accent = option.key)) }
                                 }
                             },
@@ -1870,12 +1888,30 @@ private fun AppearanceSection(ctx: SettingsContext, onBack: () -> Unit) {
             }
         }
         Section("主题包") {
-            HyperActionRow(
+            val applied = theme.store.state.appliedId
+            SkRow(
                 title = "主题商店",
-                value = theme.store.state.appliedId.ifBlank { "未应用主题包" },
+                sub = if (applied.isBlank()) "还没有应用主题包" else "当前使用已应用的主题包",
+                icon = Icons.Filled.Storefront,
+                tone = p.accentInk,
+                trailing = { SkRowValue(text = friendlyThemeName(applied)) },
                 onClick = ctx.onThemeStore,
+                showChevron = true,
             )
         }
+    }
+}
+
+/** 主题包 id → 可读名（行尾展示用，避免一长串 slug） */
+internal fun friendlyThemeName(id: String): String {
+    val key = id.trim()
+    if (key.isBlank()) return "未应用"
+    return when (key) {
+        "aurora-night" -> "极光之夜"
+        "builtin-paper" -> "纸感晨光"
+        "geo-grid" -> "几何网格"
+        "builtin-default", "feiniu-default" -> "飞牛默认"
+        else -> key.substringAfterLast('/').substringAfterLast(':').replace('-', ' ').take(12)
     }
 }
 
@@ -1886,7 +1922,7 @@ private fun LayoutSection(ctx: SettingsContext, onBack: () -> Unit) {
     val theme = ctx.theme
     SectionScaffold(sectionTitle(SettingIds.LAYOUT), onBack) {
         Section("网格排版") {
-            SegmentedControl(
+            SkSegmented(
                 options = GridPreset.LABELS,
                 selectedIndex = GridPreset.PRESETS.indexOfFirst { it.key == theme.config.gridPreset }.coerceAtLeast(0),
                 onSelect = { i ->
@@ -1908,9 +1944,9 @@ private fun AutoFinanceSection(ctx: SettingsContext, onBack: () -> Unit) {
         Section("支付通知入账") {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    ListItemRow(title = "微信 / 支付宝支付通知入账", sub = "待上传 $pending 条")
+                    SkRow(title = "微信 / 支付宝支付通知入账", sub = "待上传 $pending 条")
                 }
-                GlassToggle(
+                SkSwitch(
                     checked = autoEnabled,
                     onCheckedChange = {
                         autoEnabled = it
@@ -1918,12 +1954,12 @@ private fun AutoFinanceSection(ctx: SettingsContext, onBack: () -> Unit) {
                     },
                 )
             }
-            SecondaryButton(
+            SkButton(style = SkButtonStyle.Secondary, 
                 text = "系统通知使用权设置",
                 onClick = {
                     runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                 },
-                fullWidth = true,
+                fillWidth = true,
             )
         }
     }
@@ -1993,7 +2029,7 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
                 if (notifGranted) "已授权" else "未授权（新消息不弹通知）",
             )
             if (!notifGranted) {
-                SecondaryButton(
+                SkButton(style = SkButtonStyle.Secondary, 
                     text = "前往系统设置授权",
                     onClick = {
                         runCatching {
@@ -2002,22 +2038,22 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
                             })
                         }
                     },
-                    fullWidth = true,
+                    fillWidth = true,
                 )
             }
         }
         Section("通话铃声") {
-            ListItemRow(
+            SkRow(
                 title = "来电铃声",
                 sub = ringName,
-                trailingContent = {
+                trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                        SecondaryButton("选择", onClick = { pickRing() }, fullWidth = false)
+                        SkButton(style = SkButtonStyle.Secondary, text = "选择", onClick = { pickRing() }, fillWidth = false)
                         if (ringUri.isNotBlank()) {
-                            SecondaryButton("恢复默认", onClick = {
+                            SkButton(style = SkButtonStyle.Secondary, text = "恢复默认", onClick = {
                                 ringUri = ""
                                 NativePrefs.setCallRingtoneUri(context, "")
-                            }, fullWidth = false)
+                            }, fillWidth = false)
                         }
                     }
                 },
@@ -2040,7 +2076,7 @@ private fun AboutSection(ctx: SettingsContext, onBack: () -> Unit) {
             LabeledValue("包名", context.packageName)
         }
         Spacer(Modifier.height(DesignTokens.space1))
-        PrimaryButton(text = "退出登录", onClick = ctx.onLogout, fullWidth = true)
+        SkButton(text = "退出登录", onClick = ctx.onLogout, fillWidth = true)
     }
 }
 

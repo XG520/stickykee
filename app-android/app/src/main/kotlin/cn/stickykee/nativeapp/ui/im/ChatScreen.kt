@@ -30,21 +30,26 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -82,7 +87,13 @@ import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.UserAvatar
-import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkEmpty
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkTopBar
+import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 
 /**
@@ -105,6 +116,7 @@ fun ChatScreen(
     wsClient: WsClient? = null,
 ) {
     val c = weChatPalette()
+    val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val avatars by AvatarRepository.avatars.collectAsState()
@@ -252,54 +264,34 @@ fun ChatScreen(
                     .only(WindowInsetsSides.Bottom)
             ),
     ) {
-        // ---------- 顶栏 ----------
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(48.dp)
-                .background(DesignTokens.topBarBackground),
-        ) {
-            Row(modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = c.icon)
-                }
-            }
-            Text(
-                // 助手会话：自定义名称优先，未设置时回落到默认「智家助手」
-                text = if (isAssistant) assistantName.ifBlank { AssistantName } else otherUser,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.W600,
-                color = c.title,
-                maxLines = 1,
-                modifier = Modifier.align(Alignment.Center).padding(horizontal = 64.dp),
-            )
-            Row(modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Outlined.MoreVert, "更多", tint = c.icon)
-                }
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("语音通话", color = c.title) },
-                        onClick = { showMenu = false; onStartCall(otherUser) },
+        // ---------- 顶栏（v2：左对齐标题 + 圆形动作，与消息列表同一套顶栏） ----------
+        SkTopBar(
+            title = if (isAssistant) assistantName.ifBlank { AssistantName } else otherUser,
+            onBack = onBack,
+            actions = {
+                Box {
+                    SkIconButton(
+                        icon = Icons.Outlined.MoreVert,
+                        contentDescription = "更多",
+                        onClick = { showMenu = true },
                     )
-                    DropdownMenuItem(
-                        text = { Text("清空输入", color = c.title) },
-                        onClick = { showMenu = false; input = "" },
-                    )
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        containerColor = Sk.surface(),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("语音通话", style = SkType.body, color = p.textHi) },
+                            onClick = { showMenu = false; onStartCall(otherUser) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("清空输入", style = SkType.body, color = p.textHi) },
+                            onClick = { showMenu = false; input = "" },
+                        )
+                    }
                 }
-            }
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(c.divider),
-            )
-        }
+            },
+        )
 
         // ---------- 消息区 ----------
         when {
@@ -313,22 +305,17 @@ fun ChatScreen(
                 )
             }
 
-            error != null && messages.isEmpty() -> Column(
+            error != null && messages.isEmpty() -> Box(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                contentAlignment = Alignment.Center,
             ) {
-                Text(error!!, color = c.summary, fontSize = 14.sp)
-                Spacer(Modifier.height(16.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(c.green)
-                        .clickable { scope.launch { refresh(silent = false) } }
-                        .padding(horizontal = 18.dp, vertical = 9.dp),
-                ) {
-                    Text("重试", color = Color.White, fontSize = 14.sp)
-                }
+                SkEmpty(
+                    title = error!!,
+                    hint = "历史消息读取失败，可重试",
+                    icon = Icons.Rounded.Forum,
+                    actionLabel = "重试",
+                    onAction = { scope.launch { refresh(silent = false) } },
+                )
             }
 
             else -> LazyColumn(
@@ -340,13 +327,12 @@ fun ChatScreen(
                 itemsIndexed(messages, key = { _, m -> m.id }) { index, message ->
                     Column {
                         if (ChatTime.needsDivider(messages.getOrNull(index - 1)?.createdAt, message.createdAt)) {
-                            TimeDivider(ChatTime.divider(message.createdAt), c)
+                            TimeDivider(ChatTime.divider(message.createdAt))
                             Spacer(Modifier.height(8.dp))
                         }
                         if (message.status == "recalled") {
                             RecalledHint(
                                 if (message.from == currentUser) "你撤回了一条消息" else "对方撤回了一条消息",
-                                c,
                             )
                         } else {
                             MessageRow(
@@ -362,7 +348,6 @@ fun ChatScreen(
                                     message.status != "recalled",
                                 playing = playback.playing && playback.messageId == message.id,
                                 onTts = { speak(message.id, message.content) },
-                                c = c,
                             )
                         }
                     }
@@ -370,71 +355,71 @@ fun ChatScreen(
             }
         }
 
-        // ---------- 底部输入栏 ----------
+        // ---------- 底部输入栏（v2：胶囊输入 + 圆形发送） ----------
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.bar),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(c.divider))
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                IconButton(onClick = {
-                    scope.launch { snackbar?.showSnackbar("语音消息暂未开放") }
-                }) {
-                    Icon(Icons.Outlined.Mic, "语音", tint = c.icon)
-                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(c.inputBg)
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                        .heightIn(min = 48.dp)
+                        .background(Sk.surfaceHigh(), CircleShape)
+                        .padding(start = 18.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    BasicTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        textStyle = TextStyle(fontSize = 16.sp, color = c.title),
-                        cursorBrush = SolidColor(c.green),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { scope.launch { send() } }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BasicTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            textStyle = SkType.body.copy(color = p.textHi),
+                            cursorBrush = SolidColor(p.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { scope.launch { send() } }),
+                            modifier = Modifier.weight(1f),
+                        )
+                        SkIconButton(
+                            icon = if (showEmoji) Icons.Rounded.Keyboard else Icons.Outlined.SentimentSatisfied,
+                            contentDescription = "表情",
+                            onClick = { showEmoji = !showEmoji; showMore = false },
+                        )
+                    }
                 }
-                Spacer(Modifier.width(4.dp))
-                IconButton(onClick = { showEmoji = !showEmoji; showMore = false }) {
-                    Icon(Icons.Outlined.SentimentSatisfied, "表情", tint = c.icon)
-                }
+                Spacer(Modifier.width(8.dp))
                 if (input.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (sending) c.green.copy(alpha = 0.6f) else c.green)
-                            .clickable(enabled = !sending) { scope.launch { send() } }
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("发送", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.W500)
-                    }
+                    SkIconButton(
+                        icon = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "发送",
+                        onClick = { if (!sending) scope.launch { send() } },
+                        tint = p.onAccent,
+                        filled = true,
+                    )
                 } else {
-                    IconButton(onClick = { showMore = !showMore; showEmoji = false }) {
-                        Icon(Icons.Outlined.Add, "更多", tint = c.icon)
-                    }
+                    SkIconButton(
+                        icon = if (showMore) Icons.Rounded.Close else Icons.Rounded.Add,
+                        contentDescription = "更多",
+                        onClick = { showMore = !showMore; showEmoji = false },
+                    )
                 }
             }
 
-            if (showEmoji) EmojiPanel(c) { input += it }
-            if (showMore) MorePanel(
-                c = c,
-                onPickImage = { imagePicker.launch("image/*") },
-                onCall = { showMore = false; onStartCall(otherUser) },
-                onTodo = { label -> scope.launch { snackbar?.showSnackbar("$label 暂未开放") } },
-            )
+            if (showEmoji) {
+                Spacer(Modifier.height(6.dp))
+                EmojiPanel { input += it }
+            }
+            if (showMore) {
+                Spacer(Modifier.height(6.dp))
+                MorePanel(
+                    onPickImage = { imagePicker.launch("image/*") },
+                    onCall = { showMore = false; onStartCall(otherUser) },
+                    onTodo = { label -> scope.launch { snackbar?.showSnackbar("$label 暂未开放") } },
+                )
+            }
         }
     }
 }
@@ -450,77 +435,93 @@ private fun MessageRow(
     showTts: Boolean,
     playing: Boolean,
     onTts: () -> Unit,
-    c: WeChatPalette,
 ) {
+    val p = LocalPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.Bottom,
     ) {
         if (!mine) {
-            UserAvatar(otherUser, otherAvatar, 40.dp)
-            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(38.dp).clip(CircleShape)) {
+                UserAvatar(otherUser, otherAvatar, 38.dp)
+            }
+            Spacer(Modifier.width(10.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .widthIn(max = 260.dp)
+                    .widthIn(max = 268.dp)
                     .background(
-                        color = if (mine) c.bubbleOut else c.bubbleIn,
-                        shape = ChatBubbleShape(mine),
+                        color = if (mine) p.accent else Sk.surfaceHigh(),
+                        shape = Sk.shape(22.dp),
                     )
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = messageBody(message.type, message.content),
-                    color = if (mine) c.bubbleOutInk else c.bubbleInInk,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
+                    color = if (mine) p.onAccent else p.textHi,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
                 )
             }
             // 喇叭只出现在助手会话的对方文字气泡尾部：播放中切成停止图标并高亮
             if (showTts) {
-                Spacer(Modifier.width(6.dp))
-                IconButtonSlot(
-                    icon = if (playing) Icons.Filled.Stop else Icons.Outlined.VolumeUp,
+                Spacer(Modifier.width(8.dp))
+                SkIconButton(
+                    icon = if (playing) Icons.Rounded.Stop else Icons.Outlined.VolumeUp,
                     contentDescription = if (playing) "停止朗读" else "朗读这条回复",
                     onClick = onTts,
-                    tint = if (playing) c.green else c.icon,
+                    tint = if (playing) p.onAccent else p.textMid,
                     filled = playing,
                 )
             }
         }
         if (mine) {
-            Spacer(Modifier.width(8.dp))
-            UserAvatar(currentUser, currentAvatar, 40.dp)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.size(38.dp).clip(CircleShape)) {
+                UserAvatar(currentUser, currentAvatar, 38.dp)
+            }
         }
     }
 }
 
+/** 时间分隔：一枚半透明小胶囊，替代裸文字 */
 @Composable
-private fun TimeDivider(text: String, c: WeChatPalette) {
+private fun TimeDivider(text: String) {
+    val p = LocalPalette.current
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(text, color = c.time, fontSize = 11.sp)
+        Text(
+            text,
+            color = p.textLow,
+            style = SkType.label,
+            modifier = Modifier
+                .background(Sk.surfaceHigh(), CircleShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+        )
     }
 }
 
 @Composable
-private fun RecalledHint(text: String, c: WeChatPalette) {
+private fun RecalledHint(text: String) {
+    val p = LocalPalette.current
     Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = c.time, fontSize = 12.sp)
+        Text(text, color = p.textLow, style = SkType.sub)
     }
 }
 
 @Composable
-private fun EmojiPanel(c: WeChatPalette, onPick: (String) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(c.bar).padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        listOf("\uD83D\uDE00", "\uD83D\uDE02", "\uD83E\uDD70", "\uD83D\uDC4D",
-            "\uD83C\uDF89", "❤️", "\uD83D\uDE2D", "\uD83D\uDE4F").forEach { emoji ->
-            IconButton(onClick = { onPick(emoji) }) {
-                Text(emoji, fontSize = 23.sp)
+private fun EmojiPanel(onPick: (String) -> Unit) {
+    SkSurface(radius = 26.dp, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            listOf("\uD83D\uDE00", "\uD83D\uDE02", "\uD83E\uDD70", "\uD83D\uDC4D",
+                "\uD83C\uDF89", "❤️", "\uD83D\uDE2D", "\uD83D\uDE4F").forEach { emoji ->
+                IconButton(onClick = { onPick(emoji) }) {
+                    Text(emoji, fontSize = 22.sp)
+                }
             }
         }
     }
@@ -528,22 +529,20 @@ private fun EmojiPanel(c: WeChatPalette, onPick: (String) -> Unit) {
 
 @Composable
 private fun MorePanel(
-    c: WeChatPalette,
     onPickImage: () -> Unit,
     onCall: () -> Unit,
     onTodo: (String) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(c.chatBg)
-            .padding(vertical = 18.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        MoreItem(Icons.Outlined.PhotoLibrary, "相册", c, onPickImage)
-        MoreItem(Icons.Outlined.PhotoCamera, "拍摄", c) { onTodo("拍摄") }
-        MoreItem(Icons.Outlined.Call, "语音通话", c, onCall)
-        MoreItem(Icons.Outlined.Description, "文件", c) { onTodo("文件") }
+    SkSurface(radius = 26.dp, contentPadding = PaddingValues(vertical = 18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            MoreItem(Icons.Outlined.PhotoLibrary, "相册", onPickImage)
+            MoreItem(Icons.Outlined.PhotoCamera, "拍摄") { onTodo("拍摄") }
+            MoreItem(Icons.Outlined.Call, "语音通话", onCall)
+            MoreItem(Icons.Outlined.Description, "文件") { onTodo("文件") }
+        }
     }
 }
 
@@ -551,21 +550,21 @@ private fun MorePanel(
 private fun MoreItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    c: WeChatPalette,
     onClick: () -> Unit,
 ) {
+    val p = LocalPalette.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(c.inputBg)
+                .size(50.dp)
+                .background(p.accent.copy(alpha = 0.14f), Sk.shape(16.dp))
+                .clip(Sk.shape(16.dp))
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, label, tint = c.icon, modifier = Modifier.size(26.dp))
+            Icon(icon, label, tint = p.accentInk, modifier = Modifier.size(24.dp))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = c.summary, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = p.textMid, style = SkType.sub)
     }
 }

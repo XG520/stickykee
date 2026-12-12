@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,12 +14,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
@@ -72,6 +75,18 @@ import cn.stickykee.nativeapp.ui.components.SearchField
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.ACCENTS
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkButtonStyle
+import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkEmpty
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkSearchField
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkSegmented
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkTopBar
+import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -141,22 +156,27 @@ fun ThemeStoreScreen(
     Box(Modifier.fillMaxSize()) {
         Scaffold(containerColor = Color.Transparent,
             topBar = {
-                GlassTopBar(
+                SkTopBar(
                     title = "主题商店",
-                    navigationContent = {
-                        IconButtonSlot(
-                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "返回设置",
-                            onClick = onBack,
+                    onBack = onBack,
+                    actions = {
+                        SkIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "刷新目录",
+                            onClick = { scope.launch { repo?.refresh() } },
                         )
                     },
                 )
             },
         ) { padding ->
             Column(
-                modifier = Modifier.fillMaxSize().padding(padding)
-                    .padding(horizontal = t.space2, vertical = t.space2)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Sk.pageH, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // ---- 在线状态条（要求③「在线资源获取」的可见反馈）----
                 OnlineStatusCard(
@@ -164,7 +184,7 @@ fun ThemeStoreScreen(
                     onRefresh = { scope.launch { repo?.refresh() } },
                 )
 
-                SearchField(value = query, onValueChange = { query = it }, placeholder = "搜索主题 / 作者 / 标签")
+                SkSearchField(value = query, onValueChange = { query = it }, placeholder = "搜索主题 / 作者 / 标签")
 
                 // ---- 推荐排序（要求③「推荐排序」）----
                 Row(
@@ -184,18 +204,17 @@ fun ThemeStoreScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(t.space1),
                 ) {
-                    Chip(text = "全部", selected = category == null, onClick = { category = null })
+                    SkChip(text = "全部", selected = category == null, onClick = { category = null })
                     categories.forEach { c ->
-                        Chip(
+                        SkChip(
                             text = c, selected = category == c, onClick = { category = c },
-                            tone = if (category == c) ChipTone.Accent else ChipTone.Neutral,
                         )
                     }
                 }
 
-                SectionHeader(if (query.isBlank()) "全部主题（${hits.size}）" else "搜索结果（${hits.size}）")
+                SkSectionLabel(if (query.isBlank()) "全部主题（${hits.size}）" else "搜索结果（${hits.size}）")
                 if (hits.isEmpty()) {
-                    EmptyState("没有匹配的主题", hint = "换个关键词，或清除分类筛选")
+                    SkEmpty("没有匹配的主题", hint = "换个关键词，或清除分类筛选")
                 } else {
                     hits.forEach { spec ->
                         ThemeRow(
@@ -230,9 +249,8 @@ fun ThemeStoreScreen(
 
 @Composable
 private fun SortChip(label: String, key: String, current: String, onSelect: (String) -> Unit) {
-    Chip(
+    SkChip(
         text = label, selected = current == key, onClick = { onSelect(key) },
-        tone = if (current == key) ChipTone.Accent else ChipTone.Neutral,
     )
 }
 
@@ -244,7 +262,7 @@ private fun OnlineStatusCard(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    GlassCard(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
+    SkSurface(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -267,7 +285,7 @@ private fun OnlineStatusCard(
             if (state?.loading == true) {
                 LinearProgressIndicator(modifier = Modifier.size(64.dp, 3.dp))
             } else {
-                IconButtonSlot(icon = Icons.Outlined.Refresh, contentDescription = "刷新目录", onClick = onRefresh)
+                SkIconButton(icon = Icons.Outlined.Refresh, contentDescription = "刷新目录", onClick = onRefresh)
             }
         }
     }
@@ -298,7 +316,7 @@ private fun ThemeRow(
     val hasUpdate = ThemeManifest.hasUpdate(installed[spec.id] ?: 0, spec.version) &&
         installed.containsKey(spec.id)
 
-    GlassCard(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
+    SkSurface(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space2)) {
             // 预览块：用主题自身配色 + 程序化壁纸 + 图标形状，不受当前主题影响
             Box(
@@ -359,15 +377,19 @@ private fun ThemeRow(
             }
 
             when {
-                applied -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = p.accentInk)
-                    Text("使用中", style = t.fontXS, color = p.accentInk)
-                }
-                downloading -> SecondaryButton("下载中", {}, fullWidth = false, enabled = false, loading = true)
-                hasUpdate -> PrimaryButton("更新", { onInstall() }, fullWidth = false)
+                applied -> Text(
+                    "使用中",
+                    style = SkType.label,
+                    color = p.accentInk,
+                    modifier = Modifier
+                        .background(p.accent.copy(alpha = 0.16f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+                downloading -> StorePill("下载中", primary = false, enabled = false, onClick = {})
+                hasUpdate -> StorePill("更新", primary = true, onClick = { onInstall() })
                 // 在线主题（有下载地址）需先下载安装，内置/本地主题可直接应用
-                spec.downloadUrl.isNotBlank() && !cached -> SecondaryButton("下载", onInstall, fullWidth = false)
-                else -> PrimaryButton("应用", { onApply(spec) }, fullWidth = false)
+                spec.downloadUrl.isNotBlank() && !cached -> StorePill("下载", primary = false, onClick = onInstall)
+                else -> StorePill("应用", primary = true, onClick = { onApply(spec) })
             }
         }
     }
@@ -377,6 +399,38 @@ private fun formatDownloads(n: Long): String = when {
     n >= 10_000 -> "${n / 10_000}万"
     n >= 1_000 -> "${n / 1_000}k"
     else -> n.toString()
+}
+
+/** 列表内小胶囊动作（34dp 高）：主题条目里放不下 54dp 的全高按钮 */
+@Composable
+private fun StorePill(
+    text: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    val p = LocalPalette.current
+    val bg = when {
+        !enabled -> Sk.surfaceHigh()
+        primary -> p.accent
+        else -> Sk.surfaceHigh()
+    }
+    val fg = when {
+        !enabled -> p.textLow
+        primary -> p.onAccent
+        else -> p.textHi
+    }
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .background(bg, CircleShape)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = SkType.label, color = fg, maxLines = 1)
+    }
 }
 
 /** 预览壁纸缩略：preset 用同样的程序化渐变近似，image 用纯色兜底（不触发网络） */
@@ -413,8 +467,8 @@ private fun ManageSection(
     val installed = remember(revision, store.custom) { store.custom }
     if (installed.isEmpty()) return
 
-    SectionHeader("我的主题（${installed.size}）")
-    GlassCard(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
+    SkSectionLabel("我的主题（${installed.size}）")
+    SkSurface(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
         installed.forEachIndexed { i, spec ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -424,8 +478,8 @@ private fun ManageSection(
                         style = t.fontXS, color = p.textLow, maxLines = 1,
                     )
                 }
-                SecondaryButton("应用", { onApply(spec) }, fullWidth = false)
-                IconButtonSlot(
+                SkButton(style = SkButtonStyle.Secondary, text = "应用", onClick = { onApply(spec) }, fillWidth = false)
+                SkIconButton(
                     icon = Icons.Outlined.Delete,
                     contentDescription = "删除 ${spec.name}",
                     onClick = {
@@ -467,8 +521,8 @@ private fun CustomThemeSection(
     var motionScale by remember { mutableStateOf((theme.config.motionScale / 1.5).toFloat()) }
     var wallpaper by remember { mutableStateOf(theme.config.wallpaperPreset.ifBlank { "none" }) }
 
-    SectionHeader("自定义主题")
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
+    SkSectionLabel("自定义主题")
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
         Text("强调色", style = t.fontSM, color = p.textMid)
         Row(
             modifier = Modifier.padding(top = t.space1),
@@ -486,7 +540,7 @@ private fun CustomThemeSection(
             }
         }
 
-        SegmentedControl(
+        SkSegmented(
             options = listOf("浅色", "深色"),
             selectedIndex = if (dark) 1 else 0,
             onSelect = { dark = it == 1 },
@@ -497,7 +551,7 @@ private fun CustomThemeSection(
         Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space1)) {
             listOf("圆角方形", "圆形", "方形").forEachIndexed { index, label ->
                 val key = listOf("squircle", "circle", "square")[index]
-                Chip(text = label, selected = iconShape == key, onClick = { iconShape = key })
+                SkChip(text = label, selected = iconShape == key, onClick = { iconShape = key })
             }
         }
 
@@ -505,7 +559,7 @@ private fun CustomThemeSection(
         Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space1)) {
             listOf("无", "极光", "暮色", "网格", "纸感", "海浪").forEachIndexed { index, label ->
                 val key = listOf("none", "aurora", "dusk", "grid", "paper", "waves")[index]
-                Chip(text = label, selected = wallpaper == key, onClick = { wallpaper = key })
+                SkChip(text = label, selected = wallpaper == key, onClick = { wallpaper = key })
             }
         }
 
@@ -520,7 +574,7 @@ private fun CustomThemeSection(
             modifier = Modifier.padding(top = t.space1),
         )
 
-        PrimaryButton(
+        SkButton(
             text = "保存为自定义主题",
             onClick = {
                 scope.launch {
@@ -574,8 +628,8 @@ private fun ImportSection(
         }
     }
 
-    SectionHeader("主题包导入")
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
+    SkSectionLabel("主题包导入")
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
         Text(
             "支持 .theme.json 主题包，以及内含 theme.json 的压缩包；导入后进入版本管理，可单独应用或删除。",
             style = t.fontXS, color = p.textMid,
@@ -584,10 +638,10 @@ private fun ImportSection(
             modifier = Modifier.padding(top = t.space2),
             horizontalArrangement = Arrangement.spacedBy(t.space1),
         ) {
-            SecondaryButton("选择文件", { launcher.launch("*/*") }, fullWidth = false)
+            SkButton(style = SkButtonStyle.Secondary, text = "选择文件", onClick = { launcher.launch("*/*") }, fillWidth = false)
             val custom = store.custom
             if (custom.isNotEmpty()) {
-                SecondaryButton("删除导入", { scope.launch { store.remove(custom.first().id) } }, fullWidth = false)
+                SkButton(style = SkButtonStyle.Secondary, text = "删除导入", onClick = { scope.launch { store.remove(custom.first().id) } }, fillWidth = false)
             }
         }
         if (lastImport != null) {

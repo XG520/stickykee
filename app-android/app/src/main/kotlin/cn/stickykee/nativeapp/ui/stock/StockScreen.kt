@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddShoppingCart
@@ -83,6 +86,8 @@ import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.StatTile
 import cn.stickykee.nativeapp.ui.life.InventoryOverview
 import cn.stickykee.nativeapp.ui.life.parseInventoryStats
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.delay
@@ -802,28 +807,30 @@ fun StockScreen(
             GlassTopBar(
                 title = "库存",
                 navigationContent = {
-                    IconButtonSlot(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                    SkIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "返回",
                         onClick = onBack,
                     )
                 },
                 actionsContent = {
-                    IconButtonSlot(
-                        icon = Icons.Outlined.Search,
+                    SkIconButton(
+                        icon = Icons.Rounded.Search,
                         contentDescription = "搜索",
                         onClick = {
                             searchOpen.value = !searchOpen.value
                             if (!searchOpen.value) query.value = ""
                         },
                     )
-                    IconButtonSlot(
-                        icon = Icons.Outlined.Add,
+                    SkIconButton(
+                        icon = Icons.Rounded.Add,
                         contentDescription = "新增物品",
                         onClick = {
                             resetItemForm()
                             showItemSheet.value = true
                         },
+                        tint = LocalPalette.current.onAccent,
+                        filled = true,
                     )
                 },
             )
@@ -954,7 +961,7 @@ fun StockScreen(
 
             // 每日提醒
             item {
-                GlassCard(modifier = Modifier.fillMaxWidth(), content = {
+                SkSurface(modifier = Modifier.fillMaxWidth(), content = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "每日提醒",
@@ -1018,7 +1025,7 @@ fun StockScreen(
                 items(items.value, key = { it.id }) { item ->
                     val days = StockExpiry.daysUntil(item.nearestExpiry, todayDay)
                     val level = StockExpiry.level(days)
-                    GlassCard(
+                    SkSurface(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { openDetail(item) },
                         content = {
@@ -1143,9 +1150,9 @@ fun StockScreen(
                         Text(text = "暂无批次，可通过「入库」添加", style = t.fontXS, color = p.textMid)
                     } else {
                         item.batches.forEach { batch ->
-                            GlassCard(
+                            SkSurface(
                                 modifier = Modifier.fillMaxWidth(),
-                                contentPadding = t.space2,
+                                contentPadding = PaddingValues(t.space2),
                                 elevation = 0.dp,
                                 content = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

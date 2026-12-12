@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -341,7 +343,7 @@ internal fun IconVisual(
                     imageVector = glyph,
                     contentDescription = iconLabel(item, entity, ""),
                     modifier = Modifier.size(minOf(blockWp, blockHp) * (0.52f * m.iconScale.toFloat() * iconGlyphScale())),
-                    tint = tint,
+                    tint = cn.stickykee.nativeapp.ui.design.Sk.mix(tint, p.textHi, 0.28f),
                 )
             }
         }

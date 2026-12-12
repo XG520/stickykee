@@ -15,10 +15,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -30,10 +37,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.CardApi
@@ -58,6 +67,9 @@ import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkTopBar
+import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import java.io.File
@@ -135,19 +147,36 @@ fun CardEditorScreen(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                GlassTopBar(
+                SkTopBar(
                     title = "编辑卡片",
-                    navigationContent = {
-                        TopAction("‹", enabled = true, onClick = onBack)
-                    },
-                    actionsContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(t.space1),
+                    onBack = onBack,
+                    actions = {
+                        SkIconButton(
+                            icon = Icons.Rounded.Undo,
+                            contentDescription = "撤销",
+                            onClick = { if (state.canUndo()) state.undo() },
+                            tint = if (state.canUndo()) p.textHi else p.textLow,
+                        )
+                        SkIconButton(
+                            icon = Icons.Rounded.MoreVert,
+                            contentDescription = "更多",
+                            onClick = { state.moreMenuOpen = !state.moreMenuOpen },
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .height(38.dp)
+                                .background(p.accent, CircleShape)
+                                .clip(CircleShape)
+                                .clickable { save() }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            TopAction("↶", enabled = state.canUndo(), onClick = { state.undo() })
-                            TopAction("⋮", enabled = true, onClick = { state.moreMenuOpen = !state.moreMenuOpen })
-                            EditorButton("保存", onClick = { save() }, primary = true)
+                            Text(
+                                "保存",
+                                style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                                color = p.onAccent,
+                            )
                         }
                     },
                 )

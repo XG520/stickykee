@@ -1,4 +1,4 @@
-﻿package cn.stickykee.nativeapp.ui.life
+package cn.stickykee.nativeapp.ui.life
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -62,9 +63,15 @@ import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.model.FinStats
 import cn.stickykee.nativeapp.common.model.FinTransaction
-import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.ProgressBar
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkIconBadge
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkStat
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.design.skPressable
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -266,55 +273,27 @@ private fun LifeHeader(
     onRefresh: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
-    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "生活",
-                style = t.fontXL.copy(fontWeight = FontWeight.Bold),
-                color = p.textHi,
-            )
-            Spacer(Modifier.height(t.space0))
-            Text(text = todayText, style = t.fontXS, color = p.textMid)
+            Text(text = todayText, style = SkType.label, color = p.accentInk)
+            Spacer(Modifier.height(6.dp))
+            Text(text = "生活", style = SkType.display, color = p.textHi)
+            Spacer(Modifier.height(4.dp))
+            Text(text = "库存 · 清单 · 账本", style = SkType.sub, color = p.textMid)
         }
         if (financeVisible) {
-            Box(
-                modifier = Modifier
-                    .height(36.dp)
-                    .background(p.bgGlass2, HyperStyle.shape(t.radiusPill))
-                    .clickable(onClick = onLedgerClick)
-                    .padding(horizontal = t.space3),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
-                        contentDescription = null,
-                        tint = p.textMid,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(t.space0))
-                    Text(text = "账本明细", style = t.fontXS, color = p.textMid)
-                }
-            }
-            Spacer(Modifier.width(t.space2))
-        }
-        // 原顶栏刷新按钮下放到页头，去掉顶栏后仍可手动重试
-        Box(
-            modifier = Modifier
-                .height(36.dp)
-                .background(p.bgGlass2, HyperStyle.shape(t.radiusPill))
-                .clickable(onClick = onRefresh)
-                .padding(horizontal = t.space2),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Refresh,
-                contentDescription = "刷新",
-                tint = p.textMid,
-                modifier = Modifier.size(16.dp),
+            SkIconButton(
+                icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                contentDescription = "账本明细",
+                onClick = onLedgerClick,
             )
         }
+        Spacer(Modifier.width(8.dp))
+        SkIconButton(
+            icon = Icons.Outlined.Refresh,
+            contentDescription = "刷新",
+            onClick = onRefresh,
+        )
     }
 }
 
@@ -339,22 +318,19 @@ private fun FinanceHeroCard(
     val budgetLeft = stats?.budgetLeft ?: 0L
     val overBudget = budgetLeft < 0L
 
-    GlassCard(
+    LifeCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = t.space4,
+        pad = t.space4,
+        tint = p.accentInk,
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "${monthText(month)}支出", style = t.fontXS, color = p.textMid)
-                Spacer(Modifier.height(t.space0))
+                Text(text = "${monthText(month)}支出", style = SkType.label, color = p.textMid)
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = formatMoney(expense),
-                    style = t.fontXL.copy(
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = t.moneyFont,
-                    ),
+                    style = SkType.number,
                     color = p.textHi,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -524,7 +500,7 @@ private fun QuickActionsCard(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = t.space3) {
+    LifeCard(modifier = Modifier.fillMaxWidth(), pad = t.space3) {
         Text(
             text = "快捷操作",
             style = t.fontMD.copy(fontWeight = FontWeight.Medium),
@@ -574,27 +550,27 @@ private fun QuickAction(
     val p = LocalPalette.current
     val t = DesignTokens
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .clip(Sk.shape(Sk.radiusInner))
+            .skPressable(scaleTo = 0.96f, onClick = onClick)
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .background(
-                    if (primary) p.accent else p.bgGlass2,
-                    CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (primary) p.onAccent else p.textHi,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(text = label, style = t.fontXS, color = p.textMid, textAlign = TextAlign.Center)
+        SkIconBadge(
+            icon = icon,
+            tone = if (primary) p.accentInk else p.textMid,
+            size = 52.dp,
+            glyphSize = 23.dp,
+            solid = false,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = label,
+            style = SkType.sub.copy(fontWeight = FontWeight.Medium),
+            color = if (primary) p.textHi else p.textMid,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }
 
@@ -612,25 +588,16 @@ private fun StatCard(
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
-    GlassCard(modifier = modifier, contentPadding = t.space3, onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(text = label, style = t.fontXS, color = p.textMid, modifier = Modifier.weight(1f))
-            Icon(imageVector = icon, contentDescription = null, tint = p.textMid, modifier = Modifier.size(16.dp))
-        }
-        Spacer(Modifier.height(t.space2))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = value,
-                style = t.fontLG.copy(fontWeight = FontWeight.Bold, fontFamily = t.moneyFont),
-                color = p.textHi,
-            )
-            Spacer(Modifier.width(t.space0))
-            Text(text = unit, style = t.fontXS, color = p.textMid)
-        }
-        Spacer(Modifier.height(t.space2))
-        Text(text = hint, style = t.fontXS.copy(fontSize = 10.sp), color = if (alert) p.err else p.textMid)
-    }
+    SkStat(
+        modifier = modifier,
+        label = label,
+        value = value,
+        unit = unit,
+        sub = hint,
+        icon = icon,
+        tone = if (alert) p.err else null,
+        onClick = onClick,
+    )
 }
 
 // ---------------- 收支日历 ----------------
@@ -644,27 +611,27 @@ private fun CalendarCard(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = t.space3) {
+    LifeCard(modifier = Modifier.fillMaxWidth(), pad = t.space3) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "收支日历",
-                style = t.fontMD.copy(fontWeight = FontWeight.Medium),
+                style = SkType.title,
                 color = p.textHi,
                 modifier = Modifier.weight(1f),
             )
-            IconButtonSlot(
+            SkIconButton(
                 icon = Icons.Rounded.ChevronLeft,
                 contentDescription = "上个月",
                 onClick = { onShiftMonth(-1) },
             )
             Text(
                 text = monthText(month),
-                style = t.fontXS,
+                style = SkType.sub,
                 color = p.textMid,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(80.dp),
             )
-            IconButtonSlot(
+            SkIconButton(
                 icon = Icons.Rounded.ChevronRight,
                 contentDescription = "下个月",
                 onClick = { onShiftMonth(1) },
@@ -692,7 +659,12 @@ private fun CalendarCard(
                             .weight(1f)
                             .padding(2.dp)
                             .background(
-                                if (cell != null) p.bgGlass2.copy(alpha = 0.5f) else Color.Transparent,
+                                when {
+                                    cell == null -> Color.Transparent
+                                    cell.isToday -> p.accent.copy(alpha = 0.20f)
+                                    cell.expense > 0L || cell.income > 0L -> p.bgGlass2.copy(alpha = 0.40f)
+                                    else -> Color.Transparent
+                                },
                                 HyperStyle.shape(HyperStyle.shapeXs),
                             ),
                         contentAlignment = Alignment.Center,
@@ -702,7 +674,7 @@ private fun CalendarCard(
                                 Text(
                                     text = cell.day.toString(),
                                     style = t.fontXS.copy(fontSize = 11.sp, fontWeight = if (cell.isToday) FontWeight.Bold else FontWeight.Normal),
-                                    color = if (cell.isToday) p.accent else p.textHi,
+                                    color = if (cell.isToday) p.accentInk else p.textHi,
                                 )
                                 when {
                                     cell.expense > 0L -> Text(
@@ -739,7 +711,7 @@ private fun MoreEntriesCard(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = t.space3) {
+    LifeCard(modifier = Modifier.fillMaxWidth(), pad = t.space3) {
         Text(
             text = "更多功能",
             style = t.fontMD.copy(fontWeight = FontWeight.Medium),
@@ -764,18 +736,42 @@ private fun MoreEntry(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .clip(Sk.shape(Sk.radiusInner))
+            .skPressable(scaleTo = 0.96f, onClick = onClick)
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier.size(40.dp).background(p.bgGlass2, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(imageVector = icon, contentDescription = label, tint = p.textMid, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.height(t.space0))
-        Text(text = label, style = t.fontXS.copy(fontSize = 10.sp), color = p.textMid, textAlign = TextAlign.Center)
+        SkIconBadge(icon = icon, tone = p.accentInk, size = 44.dp, glyphSize = 21.dp)
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = label,
+            style = SkType.sub,
+            color = p.textMid,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
+}
+
+// ---------------- v2 卡片口径 ----------------
+
+/** 生活页统一卡片：26dp 柔光表面 + 16dp 内边距（与消息/设备页同一套 Sk 组件） */
+@Composable
+private fun LifeCard(
+    modifier: Modifier = Modifier,
+    pad: androidx.compose.ui.unit.Dp = 16.dp,
+    tint: androidx.compose.ui.graphics.Color? = null,
+    onClick: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    SkSurface(
+        modifier = modifier,
+        tint = tint,
+        tintAlpha = 0.07f,
+        contentPadding = PaddingValues(pad),
+        onClick = onClick,
+        content = content,
+    )
 }

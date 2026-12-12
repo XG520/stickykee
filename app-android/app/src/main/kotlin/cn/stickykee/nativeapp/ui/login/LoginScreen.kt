@@ -1,4 +1,4 @@
-﻿package cn.stickykee.nativeapp.ui.login
+package cn.stickykee.nativeapp.ui.login
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,20 +26,22 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.Business
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -68,6 +72,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.ApiException
 import cn.stickykee.nativeapp.common.api.AuthApi
 import cn.stickykee.nativeapp.common.model.Addr
@@ -82,6 +87,11 @@ import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkIconBadge
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Motion
@@ -177,57 +187,53 @@ fun LoginScreen(
                 .padding(horizontal = t.space4, vertical = t.space4)
         ) {
             Rise(index = 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(t.strokeWidth)
-                        .background(Brush.horizontalGradient(listOf(p.accent, p.accentSoft, Color.Transparent)))
-                )
-            }
-
-            Spacer(modifier = Modifier.height(t.space4))
-
-            Rise(index = 1) {
-                Text(text = "登录", style = t.fontXL.copy(color = p.textHi))
-            }
-
-            Spacer(modifier = Modifier.height(t.space2))
-
-            Rise(index = 2) {
-                Text(
-                    text = "选择要连接的实例，然后输入 Home Assistant 账号。",
-                    style = t.fontMD.copy(color = p.textMid),
-                    softWrap = true
-                )
+                Column {
+                    Text(
+                        text = "STICKYKEE · HOME ASSISTANT",
+                        style = SkType.label,
+                        color = p.accentInk.copy(alpha = 0.9f),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "登录",
+                        style = SkType.display,
+                        color = p.textHi,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "选择要连接的实例，然后输入 Home Assistant 账号。",
+                        style = SkType.body,
+                        color = p.textMid,
+                        softWrap = true,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(t.space4))
 
             Rise(index = 3) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(t.space1)
-                            .background(p.accent, RoundedCornerShape(t.radiusPill))
-                    )
-                    Spacer(modifier = Modifier.width(t.space2))
                     Text(
                         text = "服务器实例",
-                        style = t.fontSM.copy(color = p.textHi),
-                        modifier = Modifier.weight(1f)
+                        style = SkType.label,
+                        color = p.textLow,
+                        modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = "管理",
-                        style = t.fontSM.copy(color = p.textMid),
+                        style = SkType.sub.copy(fontWeight = FontWeight.Medium),
+                        color = p.accentInk,
                         modifier = Modifier
+                            .clip(CircleShape)
                             .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }) {
                                 sheetOpen = true
                             }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(t.space3))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Rise(index = 4) {
                 val cfg = config
@@ -254,81 +260,66 @@ fun LoginScreen(
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         cfg.addresses.forEach { addr ->
                             val selected = addr.id == activeId
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(t.rowHeight)
-                                    // 选中态不加黄色背景，只靠右侧勾选指示
-                                    .border(BorderStroke(t.strokeWidth, p.hairline), RoundedCornerShape(t.radiusChip))
-                                    .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
-                                    .padding(horizontal = t.space2)
-                                    .clickable(role = Role.RadioButton, interactionSource = remember { MutableInteractionSource() }) {
-                                        activeId = addr.id
-                                        urlInput = addr.url
-                                        scope.launch {
-                                            val newCfg = config?.copy(activeId = addr.id) ?: return@launch
-                                            repo.saveConfig(newCfg)
-                                            config = newCfg
-                                            if (rememberMe) {
-                                                val cred = vault.get(addr.id)
-                                                if (cred != null) {
-                                                    username = cred.username
-                                                    password = cred.password
-                                                } else {
-                                                    username = ""
-                                                    password = ""
-                                                }
+                            SkSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                radius = 22.dp,
+                                tint = if (selected) p.accent else null,
+                                tintAlpha = 0.10f,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                onClick = {
+                                    activeId = addr.id
+                                    urlInput = addr.url
+                                    scope.launch {
+                                        val newCfg = config?.copy(activeId = addr.id) ?: return@launch
+                                        repo.saveConfig(newCfg)
+                                        config = newCfg
+                                        if (rememberMe) {
+                                            val cred = vault.get(addr.id)
+                                            if (cred != null) {
+                                                username = cred.username
+                                                password = cred.password
                                             } else {
                                                 username = ""
                                                 password = ""
                                             }
+                                        } else {
+                                            username = ""
+                                            password = ""
                                         }
-                                    },
-                                horizontalArrangement = Arrangement.spacedBy(t.space2),
-                                verticalAlignment = Alignment.CenterVertically
+                                    }
+                                },
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(t.glyphSize)
-                                        .background(p.hairline, RoundedCornerShape(t.radiusChip)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (addr.type == "lan") Icons.Outlined.Home else Icons.Outlined.Business,
-                                        contentDescription = null,
-                                        tint = p.textMid,
-                                        modifier = Modifier.size(t.iconSize)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SkIconBadge(
+                                        icon = if (addr.type == "lan") Icons.Rounded.Home else Icons.Rounded.Language,
+                                        tone = if (selected) p.accentInk else p.textMid,
+                                        solid = selected,
+                                        size = 40.dp,
+                                        glyphSize = 20.dp,
                                     )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = addr.name,
-                                        style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi)
-                                    )
-                                    Text(
-                                        text = "${if (addr.type == "lan") "本地网络" else "远程访问"} · 已保存",
-                                        style = t.fontXS.copy(color = p.textLow, fontFamily = t.moneyFont)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(t.space4)
-                                        .border(
-                                            BorderStroke(t.strokeWidth, if (selected) p.accent else p.hairlineHi),
-                                            RoundedCornerShape(t.radiusPill)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = addr.name,
+                                            style = SkType.rowTitle,
+                                            color = p.textHi,
                                         )
-                                        .then(if (selected) Modifier.background(p.accent, RoundedCornerShape(t.radiusPill)) else Modifier),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = "${if (addr.type == "lan") "本地网络" else "远程访问"} · ${if (selected) "当前实例" else "已保存"}",
+                                            style = SkType.sub,
+                                            color = if (selected) p.accentInk else p.textLow,
+                                        )
+                                    }
                                     if (selected) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Check,
+                                            imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = null,
-                                            tint = p.onAccent,
-                                            modifier = Modifier.size(t.space2)
+                                            tint = p.accentInk,
+                                            modifier = Modifier.size(22.dp),
                                         )
                                     }
                                 }
@@ -338,37 +329,31 @@ fun LoginScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(t.space3))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Rise(index = 5) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(t.minTouch)
+                        .clip(CircleShape)
                         .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }) {
                             editingAddrId = null
                             editName = ""
                             editUrl = ""
                             editType = 0
                             sheetOpen = true
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(t.space2),
+                        }
+                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(t.space4)
-                            .border(BorderStroke(t.strokeWidth, p.hairlineHi), RoundedCornerShape(t.radiusChip)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = null,
-                            tint = p.textMid,
-                            modifier = Modifier.size(t.space2)
-                        )
-                    }
-                    Text(text = "添加服务器实例", style = t.fontSM.copy(color = p.textMid))
+                    Icon(
+                        imageVector = Icons.Rounded.AddCircleOutline,
+                        contentDescription = null,
+                        tint = p.accentInk,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(text = "添加服务器实例", style = SkType.sub.copy(fontWeight = FontWeight.Medium), color = p.accentInk)
                 }
             }
 
@@ -452,24 +437,23 @@ fun LoginScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(t.space4)
-                            .border(
-                                BorderStroke(t.strokeWidth, if (rememberMe) p.accent else p.hairlineHi),
-                                RoundedCornerShape(t.radiusChip)
-                            )
-                            .then(if (rememberMe) Modifier.background(p.accent, RoundedCornerShape(t.radiusChip)) else Modifier),
+                            .size(24.dp)
+                            .background(
+                                if (rememberMe) p.accent else Sk.surfaceHigh(),
+                                Sk.shape(12.dp)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         if (rememberMe) {
                             Icon(
-                                imageVector = Icons.Outlined.Check,
+                                imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
                                 tint = p.onAccent,
-                                modifier = Modifier.size(t.space2)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
-                    Text(text = "记住密码", style = t.fontMD.copy(color = p.textHi))
+                    Text(text = "记住密码", style = SkType.body, color = p.textHi)
                 }
             }
 
@@ -720,37 +704,34 @@ private fun FieldBlock(
     var focused by remember { mutableStateOf(false) }
 
     Column {
-        Text(text = label, style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi))
-        Spacer(modifier = Modifier.height(t.space2))
+        Text(text = label, style = SkType.label, color = p.textLow)
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(t.buttonHeight)
-                .border(
-                    BorderStroke(t.strokeWidth, when {
-                        invalid -> p.err
-                        focused -> p.accentInk
-                        else -> p.hairline
-                    }),
-                    RoundedCornerShape(t.radiusChip)
+                .height(Sk.controlH)
+                .background(
+                    if (invalid) Sk.mix(Sk.surfaceHigh(), p.err, 0.12f)
+                    else if (focused) Sk.mix(Sk.surfaceHigh(), p.accent, 0.10f)
+                    else Sk.surfaceHigh(),
+                    Sk.shape(18.dp)
                 )
-                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
-                .padding(horizontal = t.space3),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = p.textLow,
-                    modifier = Modifier.size(t.iconSize)
+                    tint = if (focused) p.accentInk else p.textLow,
+                    modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.width(t.space2))
+                Spacer(modifier = Modifier.width(10.dp))
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                textStyle = t.fontMD.copy(
+                textStyle = SkType.body.copy(
                     color = p.textHi,
                     fontFamily = if (useMonospace) t.moneyFont else null
                 ),
@@ -764,7 +745,8 @@ private fun FieldBlock(
                         if (value.isEmpty() && placeholder.isNotEmpty()) {
                             Text(
                                 text = placeholder,
-                                style = t.fontMD.copy(color = p.textLow),
+                                style = SkType.body,
+                                color = p.textLow,
                             )
                         }
                     }
@@ -775,8 +757,8 @@ private fun FieldBlock(
             )
         }
         if (invalid && invalidMessage.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(t.space1))
-            Text(text = invalidMessage, style = t.fontXS.copy(color = p.err))
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(text = invalidMessage, style = SkType.sub, color = p.err)
         }
     }
 }
@@ -796,29 +778,26 @@ private fun PasswordFieldBlock(
     var focused by remember { mutableStateOf(false) }
 
     Column {
-        Text(text = "密码", style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.textHi))
-        Spacer(modifier = Modifier.height(t.space2))
+        Text(text = "密码", style = SkType.label, color = p.textLow)
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(t.buttonHeight)
-                .border(
-                    BorderStroke(t.strokeWidth, when {
-                        invalid -> p.err
-                        focused -> p.accentInk
-                        else -> p.hairline
-                    }),
-                    RoundedCornerShape(t.radiusChip)
+                .height(Sk.controlH)
+                .background(
+                    if (invalid) Sk.mix(Sk.surfaceHigh(), p.err, 0.12f)
+                    else if (focused) Sk.mix(Sk.surfaceHigh(), p.accent, 0.10f)
+                    else Sk.surfaceHigh(),
+                    Sk.shape(18.dp)
                 )
-                .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
-                .padding(horizontal = t.space3),
+                .padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                textStyle = t.fontMD.copy(color = p.textHi),
+                textStyle = SkType.body.copy(color = p.textHi),
                 cursorBrush = SolidColor(p.accentInk),
                 singleLine = true,
                 readOnly = readOnly,
@@ -827,7 +806,7 @@ private fun PasswordFieldBlock(
                     Box(contentAlignment = Alignment.CenterStart) {
                         inner()
                         if (value.isEmpty()) {
-                            Text(text = "输入密码", style = t.fontMD.copy(color = p.textLow))
+                            Text(text = "输入密码", style = SkType.body, color = p.textLow)
                         }
                     }
                 },
@@ -835,25 +814,16 @@ private fun PasswordFieldBlock(
                     .weight(1f)
                     .onFocusChanged { focused = it.isFocused }
             )
-            Box(
-                modifier = Modifier
-                    .size(t.minTouch)
-                    .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }) {
-                        onToggleShow()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                    contentDescription = if (showPassword) "隐藏密码" else "显示密码",
-                    tint = p.textMid,
-                    modifier = Modifier.size(t.iconSize)
-                )
-            }
+            SkIconButton(
+                icon = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                contentDescription = if (showPassword) "隐藏密码" else "显示密码",
+                onClick = onToggleShow,
+                tint = p.textMid,
+            )
         }
         if (invalid && invalidMessage.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(t.space1))
-            Text(text = invalidMessage, style = t.fontXS.copy(color = p.err))
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(text = invalidMessage, style = SkType.sub, color = p.err)
         }
     }
 }
@@ -884,10 +854,17 @@ private fun LoginButton(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(t.buttonHeight)
-            .scale(if (pressed) 0.99f else 1f)
-            .shadow(t.accentElevation, RoundedCornerShape(t.radiusPill))
-            .background(if (done) p.ok else p.accent, RoundedCornerShape(t.radiusPill))
+            .height(Sk.controlH)
+            .scale(if (pressed) 0.985f else 1f)
+            .shadow(if (enabled) 16.dp else 0.dp, Sk.shape(Sk.controlH / 2), ambientColor = p.accent, spotColor = p.accent)
+            .background(
+                when {
+                    done -> p.ok
+                    enabled -> p.accent
+                    else -> Sk.mix(p.accent, p.cardBg, 0.55f)
+                },
+                Sk.shape(Sk.controlH / 2)
+            )
             .clickable(
                 role = Role.Button,
                 indication = null,
@@ -899,20 +876,20 @@ private fun LoginButton(
         contentAlignment = Alignment.Center
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(t.space2),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (loading) {
                 Box(
                     modifier = Modifier
-                        .size(t.spinnerSize)
+                        .size(18.dp)
                         .drawBehind {
                             drawArc(
                                 color = p.onAccent,
                                 startAngle = angle,
                                 sweepAngle = 240f,
                                 useCenter = false,
-                                style = Stroke(width = t.strokeWidth.toPx(), cap = StrokeCap.Round)
+                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                             )
                         }
                 )
@@ -923,7 +900,8 @@ private fun LoginButton(
                     loading -> "连接中…"
                     else -> "登录"
                 },
-                style = t.fontLG.copy(fontWeight = FontWeight.Bold, color = p.onAccent)
+                style = SkType.button,
+                color = p.onAccent
             )
         }
     }
@@ -952,12 +930,11 @@ private fun Toast(text: String, modifier: Modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = t.space2, horizontal = t.space3)
-                .border(BorderStroke(t.strokeWidth, p.hairlineHi), RoundedCornerShape(t.radiusChip))
-                .background(p.bgGlass2, RoundedCornerShape(t.radiusChip)),
+                .padding(vertical = 12.dp, horizontal = 18.dp)
+                .background(Sk.mix(Sk.surface(), p.scrim, 0.45f), Sk.shape(20.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = text, style = t.fontSM.copy(color = p.textHi))
+            Text(text = text, style = SkType.sub.copy(fontWeight = FontWeight.Medium), color = p.textHi)
         }
     }
 }

@@ -3049,8 +3049,14 @@ onMounted(async () => {
     // 原生端可视带尺寸变化（首次布局 / 面板展开收起都会触发，收起动画期间约每 24ms 一次）。
     // 页面高度立即跟随（画布逐帧重排），相机也逐帧贴到当前尺寸的取景 ——
     // 这样模型在整段动画里既不会被拉伸，也不会先变大再回缩「抖一下」。
+    let embedStageW = 0
+    let embedStageH = 0
     window.__fpSetStage = (w, h) => {
       if (!w || !h) return
+      // 同尺寸重复推送直接忽略（原生在页面加载后会补推几次做兜底）
+      if (w === embedStageW && h === embedStageH) return
+      embedStageW = w
+      embedStageH = h
       fitEmbedStage(w, h)
       if (canvas3d.value && canvas3d.value.fitNow) canvas3d.value.fitNow()
     }

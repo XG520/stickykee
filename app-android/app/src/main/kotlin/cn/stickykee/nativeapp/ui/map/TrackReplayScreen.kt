@@ -53,11 +53,14 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
-import cn.stickykee.nativeapp.ui.components.GlassCard
-import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
+import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import com.amap.api.maps.AMap
@@ -422,16 +425,17 @@ fun TrackReplayScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(t.space2),
         ) {
-            IconButtonSlot(
+            SkIconButton(
                 icon = Icons.AutoMirrored.Outlined.ArrowBack,
                 contentDescription = "返回地图",
                 onClick = onBack,
                 tint = p.accentInk,
             )
-            GlassCard(
-                shape = RoundedCornerShape(t.radiusSheet),
+            SkSurface(
+                tint = p.accent,
+                tintAlpha = 0.06f,
                 modifier = Modifier.weight(1f),
-                contentPadding = t.space2,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(t.space2),
             ) {
                 Column {
                     Text(text = "足迹回放", style = t.fontMD.copy(color = p.textHi), maxLines = 1)
@@ -444,7 +448,7 @@ fun TrackReplayScreen(
                     )
                 }
             }
-            IconButtonSlot(
+            SkIconButton(
                 icon = if (settingsOpen) Icons.Outlined.Close else Icons.Outlined.Layers,
                 contentDescription = if (settingsOpen) "收起设置" else "行程设置",
                 onClick = { settingsOpen = !settingsOpen },
@@ -454,8 +458,9 @@ fun TrackReplayScreen(
 
         // 行程设置卡（右上窄卡）：设备 / 时间范围 / 图层 / 跟随，生成后自动收起
         if (settingsOpen) {
-            GlassCard(
-                shape = RoundedCornerShape(t.radiusSheet),
+            SkSurface(
+                tint = p.accent,
+                tintAlpha = 0.06f,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .fillMaxWidth(0.78f)
@@ -467,7 +472,7 @@ fun TrackReplayScreen(
                     Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space2),
                 ) {
-                    SectionHeader(title = "行程设置")
+                    SkSectionLabel("行程设置")
 
                     Text(text = "选择定位来源（设备下的位置传感器）", style = t.fontSM.copy(color = p.textLow))
                     selectedEntity?.let {
@@ -481,62 +486,58 @@ fun TrackReplayScreen(
                     }
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         items(sources, key = { it.entityId }) { src ->
-                            Chip(
+                            SkChip(
                                 text = src.name,
                                 selected = selectedEntity == src.entityId,
                                 onClick = { selectedEntity = src.entityId },
-                                tone = if (selectedEntity == src.entityId) ChipTone.Accent else ChipTone.Neutral,
+                                
                             )
                         }
                     }
 
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         items(listOf(1 to "近1小时", 6 to "近6小时", 24 to "近24小时", 168 to "近7天", 720 to "近30天")) { (h, label) ->
-                            Chip(
+                            SkChip(
                                 text = label,
                                 selected = rangeHours == h,
                                 onClick = { rangeHours = if (rangeHours == h) null else h },
-                                tone = if (rangeHours == h) ChipTone.Accent else ChipTone.Neutral,
                             )
                         }
                     }
 
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         items(listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night)) { l ->
-                            Chip(
+                            SkChip(
                                 text = l.label,
                                 selected = layer == l,
                                 onClick = { layer = l },
-                                tone = if (layer == l) ChipTone.Accent else ChipTone.Neutral,
                             )
                         }
                     }
 
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         item {
-                            Chip(
+                            SkChip(
                                 text = "3D 建筑",
                                 selected = buildings3D,
                                 onClick = { buildings3D = !buildings3D },
-                                tone = if (buildings3D) ChipTone.Accent else ChipTone.Neutral,
                             )
                         }
                         item {
-                            Chip(
+                            SkChip(
                                 text = "镜头跟随",
                                 selected = follow,
                                 onClick = { follow = !follow },
-                                tone = if (follow) ChipTone.Accent else ChipTone.Neutral,
                             )
                         }
                     }
 
-                    PrimaryButton(
+                    SkButton(
                         text = if (loading) "加载行程中…" else "生成行程",
                         onClick = { loadTrack() },
                         enabled = !loading && selectedEntity != null,
                         loading = loading,
-                        fullWidth = true,
+                        fillWidth = true,
                     )
                     error?.let { Text(text = it, style = t.fontSM.copy(color = p.err)) }
                 }
@@ -544,8 +545,9 @@ fun TrackReplayScreen(
         }
 
         // 底部播放条：行程摘要 + 进度 + 控制（高德足迹式行程卡）
-        GlassCard(
-            shape = RoundedCornerShape(t.radiusSheet),
+        SkSurface(
+            tint = p.accent,
+                tintAlpha = 0.06f,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -601,18 +603,17 @@ fun TrackReplayScreen(
                     // 倍速单独一行，避免窄播放条里被裁切
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space1)) {
                         items(listOf(0.5, 1.0, 2.0, 4.0, 8.0)) { s ->
-                            Chip(
+                            SkChip(
                                 text = "${s}x",
                                 selected = speed == s,
                                 onClick = { speed = s },
-                                tone = if (speed == s) ChipTone.Accent else ChipTone.Neutral,
                             )
                         }
                     }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                    IconButtonSlot(
+                    SkIconButton(
                         icon = Icons.Outlined.Replay,
                         contentDescription = "回到起点",
                         onClick = {
@@ -621,13 +622,13 @@ fun TrackReplayScreen(
                         },
                         tint = p.textMid,
                     )
-                    IconButtonSlot(
+                    SkIconButton(
                         icon = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                         contentDescription = if (playing) "暂停" else "播放行程",
                         onClick = { startOrPause() },
                         tint = if (points.size < 2) p.textLow else p.accentInk,
                     )
-                    IconButtonSlot(
+                    SkIconButton(
                         icon = Icons.Outlined.FastForward,
                         contentDescription = "快进",
                         onClick = {
@@ -639,7 +640,7 @@ fun TrackReplayScreen(
                         },
                         tint = p.textMid,
                     )
-                    IconButtonSlot(
+                    SkIconButton(
                         icon = Icons.Outlined.ZoomOutMap,
                         contentDescription = "全程概览",
                         onClick = { overview() },
@@ -656,10 +657,10 @@ fun TrackReplayScreen(
                     )
                 }
                 if (points.isNotEmpty()) {
-                    SecondaryButton(
+                    SkButton(
                         text = "清除行程",
                         onClick = { clearTrack(); settingsOpen = true },
-                        fullWidth = true,
+                        fillWidth = true,
                     )
                 }
             }

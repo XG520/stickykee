@@ -518,20 +518,19 @@ fun FpSheetSurface(
             .border(BorderStroke(0.8.dp, p.hairline), shape)
             // 全面屏手势条留白：面板贴屏幕底时内容不被系统条压住（极简态尤其明显）
             .navigationBarsPadding(),
-        verticalArrangement = Arrangement.Bottom,
         content = content,
     )
 }
 
-/** 展开态面板头：只保留中间那根横条，点它（或点这条 34dp 带）收成极简条。 */
+/** 面板头：只有中间那根横条（整条 34dp 可点）。展开态点它收起，极简态点它展开。 */
 @Composable
-fun FpSheetHeader(onCollapse: () -> Unit) {
+fun FpSheetHeader(onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(34.dp)
-            .fpClick(onCollapse),
+            .fpClick(onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -544,55 +543,35 @@ fun FpSheetHeader(onCollapse: () -> Unit) {
     }
 }
 
-/** 极简态：一根横条 + 一行状态，点整条回到完整面板（不额外加按钮）。 */
+/** 极简态的状态行（横条由 FpSheetHeader 提供，这里只补一行运行数）。 */
 @Composable
-fun FpSheetMiniBar(running: Int, total: Int, onExpand: () -> Unit) {
+fun FpSheetMiniStatus(running: Int, total: Int) {
     val p = LocalPalette.current
     val t = DesignTokens
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .fpClick(onExpand),
+            .heightIn(min = 44.dp)
+            .padding(start = 20.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(44.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(p.hairline),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .padding(start = 20.dp, end = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(if (running > 0) p.ok else p.textLow),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "$running 台运行",
-                style = t.fontSM.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                color = p.textHi,
-            )
-            Text(
-                text = " · 共 $total 台",
-                style = t.fontXS,
-                color = p.textLow,
-            )
-        }
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (running > 0) p.ok else p.textLow),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "$running 台运行",
+            style = t.fontSM.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            color = p.textHi,
+        )
+        Text(
+            text = " · 共 $total 台",
+            style = t.fontXS,
+            color = p.textLow,
+        )
     }
 }
 

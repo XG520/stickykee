@@ -20,6 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -27,6 +31,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
@@ -744,11 +749,29 @@ internal fun DockBar(
             )
         }
         reg.dockEntries = entries
+        // v2：dock 底板（纯绘制，不参与命中/布局/拖拽落点）—— 一排图标浮在一块柔光板上，
+        // 与网格区分「常驻区 / 可拖放区」，视觉上不再是一排悬空图标。
+        val palette = LocalPalette.current
+        val boardPad = with(d) { 10.dp.toPx() }
+        val boardLeft = (xs.minOrNull() ?: 0f) - boardPad
+        val boardRight = (xs.maxOrNull() ?: 0f) + tilePx + boardPad
+        val boardH = cellHpx - with(d) { 6.dp.toPx() }
+        val boardTop = with(d) { 3.dp.toPx() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 // dock 行过渡只走 GPU 平移（dock 高度是固定值，整行位置随进度线性插值）
                 .graphicsLayer { translationY = dockDelta }
+                .drawBehind {
+                    if (entries.isNotEmpty() && boardRight > boardLeft) {
+                        drawRoundRect(
+                            color = palette.cardBg.copy(alpha = 0.42f),
+                            topLeft = Offset(boardLeft, boardTop),
+                            size = Size(boardRight - boardLeft, boardH),
+                            cornerRadius = CornerRadius(boardH / 2f),
+                        )
+                    }
+                }
                 .onGloballyPositioned { coords -> reg.dockOrigin = coords.positionInRoot() },
             contentAlignment = Alignment.TopStart,
         ) {

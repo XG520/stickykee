@@ -1,5 +1,6 @@
 ﻿package cn.stickykee.nativeapp.ui.shopping
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,14 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,20 +33,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.model.InventoryLocation
 import cn.stickykee.nativeapp.common.model.ShoppingItem
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
-import cn.stickykee.nativeapp.ui.components.EmptyState
-import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
 import cn.stickykee.nativeapp.ui.components.GlassField
 import cn.stickykee.nativeapp.ui.components.GlassSheet
-import cn.stickykee.nativeapp.ui.components.GlassToggle
-import cn.stickykee.nativeapp.ui.components.GlassTopBar
-import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkEmpty
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkSwitch
+import cn.stickykee.nativeapp.ui.design.SkTopBar
+import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
@@ -143,22 +149,18 @@ fun ShoppingScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            GlassTopBar(
+            SkTopBar(
                 title = "购物清单",
-                navigationContent = {
-                    IconButtonSlot(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回",
-                        onClick = onBack
+                onBack = onBack,
+                actions = {
+                    SkIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "新增",
+                        onClick = { showAddSheet.value = true },
+                        tint = p.onAccent,
+                        filled = true,
                     )
                 },
-                actionsContent = {
-                    IconButtonSlot(
-                        icon = Icons.Outlined.Add,
-                        contentDescription = "新增",
-                        onClick = { showAddSheet.value = true }
-                    )
-                }
             )
         }
     ) { padding ->
@@ -168,92 +170,93 @@ fun ShoppingScreen(
                 .padding(padding)
         ) {
             if (isLoading.value) {
-                EmptyState(
-                    title = "加载中...",
-                    hint = "正在获取购物清单"
+                SkEmpty(
+                    title = "正在同步清单",
+                    hint = "稍等，正在读取购物项",
+                    icon = Icons.Rounded.ShoppingCart,
                 )
             } else if (items.value.isEmpty()) {
-                EmptyState(
-                    title = "暂无购物项",
-                    hint = "点击右上角 + 添加第一个购物项"
+                SkEmpty(
+                    title = "清单还是空的",
+                    hint = "点右上角 + 添加第一件要买的东西",
+                    icon = Icons.Rounded.ShoppingCart,
+                    actionLabel = "添加购物项",
+                    onAction = { showAddSheet.value = true },
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(t.space3),
-                    verticalArrangement = Arrangement.spacedBy(t.space2)
+                    contentPadding = PaddingValues(horizontal = Sk.pageH, vertical = Sk.gap),
+                    verticalArrangement = Arrangement.spacedBy(Sk.gap),
                 ) {
                     items(items.value) { item ->
-                        GlassCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        val qty = buildString {
+                            append(
+                                if (item.quantity == item.quantity.toLong().toDouble()) item.quantity.toLong().toString()
+                                else item.quantity.toString()
+                            )
+                            if (item.unit.isNotBlank()) append(" ").append(item.unit)
+                        }
+                        SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(t.space2)
                             ) {
-                                GlassToggle(
+                                SkSwitch(
                                     checked = item.checked,
                                     onCheckedChange = {
                                         scope.launch {
-                                            api.checkShoppingItem(item.id, !item.checked) // 勾选/取消
-                                            refresh() // 刷新列表
+                                            api.checkShoppingItem(item.id, !item.checked)
+                                            refresh()
                                         }
-                                    }
+                                    },
                                 )
+                                Spacer(Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(t.space1)
-                                    ) {
+                                    Row(verticalAlignment = Alignment.Bottom) {
                                         Text(
                                             text = item.name,
                                             modifier = Modifier.weight(1f),
-                                            style = t.fontMD.copy(color = p.textHi)
+                                            style = SkType.rowTitle,
+                                            color = if (item.checked) p.textLow else p.textHi,
                                         )
-                                        val quantityText = buildString {
-                                            append(
-                                                if (item.quantity == item.quantity.toLong().toDouble()) {
-                                                    item.quantity.toLong().toString() // 整数数量
-                                                } else {
-                                                    item.quantity.toString() // 小数数量
-                                                }
-                                            )
-                                            if (item.unit.isNotBlank()) append(" ").append(item.unit) // 追加单位
-                                        }
                                         Text(
-                                            text = quantityText,
-                                            style = t.fontMD.copy(color = p.textMid, fontFamily = t.moneyFont)
+                                            text = qty,
+                                            style = SkType.body.copy(fontFamily = t.moneyFont),
+                                            color = p.textMid,
                                         )
                                     }
+                                    Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = "${item.category.ifEmpty { "未分类" }} · ${item.note.ifEmpty { "无备注" }}",
-                                        style = t.fontXS.copy(color = p.textLow)
+                                        style = SkType.sub,
+                                        color = p.textLow,
                                     )
                                     if (item.purchased) {
-                                        Spacer(modifier = Modifier.height(t.space1))
-                                        Chip(
-                                            text = "已购买",
-                                            selected = true,
-                                            onClick = {},
-                                            tone = ChipTone.Ok
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "已购买",
+                                            style = SkType.label,
+                                            color = p.ok,
+                                            modifier = Modifier
+                                                .background(p.ok.copy(alpha = 0.14f), CircleShape)
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
                                         )
                                     }
                                 }
                                 if (!item.checked) {
-                                    IconButtonSlot(
-                                        icon = Icons.Outlined.Check,
+                                    SkIconButton(
+                                        icon = Icons.Rounded.Inventory2,
                                         contentDescription = "入库",
-                                        onClick = { openPurchase(item) }, // 选库位后入库（服务端要求 location_id）
-                                        tint = p.ok
+                                        onClick = { openPurchase(item) },
+                                        tint = p.ok,
                                     )
                                 }
-                                IconButtonSlot(
-                                    icon = Icons.Outlined.Delete,
+                                SkIconButton(
+                                    icon = Icons.Rounded.DeleteOutline,
                                     contentDescription = "删除",
-                                    onClick = { deleteTarget.value = item }, // 打开删除确认
-                                    tint = p.err
+                                    onClick = { deleteTarget.value = item },
+                                    tint = p.err,
                                 )
                             }
                         }

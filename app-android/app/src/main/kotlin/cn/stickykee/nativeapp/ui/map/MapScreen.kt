@@ -53,11 +53,14 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
-import cn.stickykee.nativeapp.ui.components.GlassCard
-import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
+import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import com.amap.api.maps.AMap
@@ -402,8 +405,10 @@ fun MapScreen(
         // 顶部摘要：家的范围 + 在家人数（与 Web 端地图卡同口径），避开状态栏
         // 地图页不显示返回箭头，退出走系统返回键（ShellScreen 的 BackHandler 弹栈）
         if (persons.isNotEmpty() || homeZoneMark != null) {
-            GlassCard(
-                shape = RoundedCornerShape(t.radiusSheet),
+            SkSurface(
+                radius = 26.dp,
+                tint = p.accentInk,
+                tintAlpha = 0.10f,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
@@ -444,32 +449,32 @@ fun MapScreen(
             horizontalAlignment = Alignment.End,
         ) {
             if (trackEnabled) {
-                IconButtonSlot(
+                SkIconButton(
                     icon = Icons.Outlined.Timeline,
                     contentDescription = "足迹回放",
                     onClick = { onOpenTracks?.invoke() },
                     tint = p.textMid,
                 )
             }
-            IconButtonSlot(
+            SkIconButton(
                 icon = if (routePanelOpen) Icons.Outlined.Close else Icons.Outlined.Place,
                 contentDescription = if (routePanelOpen) "关闭路线" else "路线规划",
                 onClick = { togglePanel("route") },
                 tint = if (routePanelOpen) p.accentInk else p.textMid,
             )
-            IconButtonSlot(
+            SkIconButton(
                 icon = if (layerPanelOpen) Icons.Outlined.Close else Icons.Outlined.ViewInAr,
                 contentDescription = if (layerPanelOpen) "关闭图层" else "图层与 3D",
                 onClick = { togglePanel("layer") },
                 tint = if (layerPanelOpen) p.accentInk else p.textMid,
             )
-            IconButtonSlot(
+            SkIconButton(
                 icon = Icons.Outlined.Home,
                 contentDescription = "回到家的位置",
                 onClick = { focusHome() },
                 tint = p.textMid,
             )
-            IconButtonSlot(
+            SkIconButton(
                 icon = Icons.Outlined.MyLocation,
                 contentDescription = "回到我的位置",
                 onClick = { focusMine() },
@@ -480,24 +485,26 @@ fun MapScreen(
 
         // 路线规划面板
         if (routePanelOpen) {
-            GlassCard(
-                shape = RoundedCornerShape(t.radiusSheet),
+            SkSurface(
+                radius = 26.dp,
+                tint = p.accent,
+                tintAlpha = 0.06f,
                 modifier = panelCardModifier,
             ) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space3),
                 ) {
-                    SectionHeader(title = "路线规划")
+                    SkSectionLabel("路线规划")
 
                     // 方式选择（横向滚动，窄面板下不挤压）
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         items(listOf(RouteMode.DRIVE, RouteMode.WALK, RouteMode.RIDE)) { m ->
-                            Chip(
+                            SkChip(
                                 text = m.label,
                                 selected = routeMode == m,
                                 onClick = { routeMode = m },
-                                tone = if (routeMode == m) ChipTone.Accent else ChipTone.Neutral,
+                                
                             )
                         }
                     }
@@ -509,18 +516,18 @@ fun MapScreen(
                     if (pickEnd) {
                         Text(text = "请点击地图选择终点…", style = t.fontSM.copy(color = p.accent))
                     }
-                    SecondaryButton(
+                    SkButton(
                         text = if (pickEnd) "取消选点" else "地图选点",
                         onClick = { pickEnd = !pickEnd },
-                        fullWidth = true,
+                        fillWidth = true,
                     )
 
-                    PrimaryButton(
+                    SkButton(
                         text = if (routeLoading) "规划中…" else "开始规划",
                         onClick = { planRoute() },
                         enabled = !routeLoading,
                         loading = routeLoading,
-                        fullWidth = true,
+                        fillWidth = true,
                     )
 
                     if (routeSummary.isNotEmpty()) {
@@ -530,10 +537,10 @@ fun MapScreen(
                         Text(text = err, style = t.fontSM.copy(color = p.err))
                     }
 
-                    SecondaryButton(
+                    SkButton(
                         text = "清除路线",
                         onClick = { clearRoute() },
-                        fullWidth = true,
+                        fillWidth = true,
                     )
                 }
             }
@@ -541,42 +548,44 @@ fun MapScreen(
 
         // 图层 / 3D 面板：标准·卫星·夜间、3D 建筑、俯仰角、路况、镜头操作
         if (layerPanelOpen) {
-            GlassCard(
-                shape = RoundedCornerShape(t.radiusSheet),
+            SkSurface(
+                radius = 26.dp,
+                tint = p.accent,
+                tintAlpha = 0.06f,
                 modifier = panelCardModifier,
             ) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space3),
                 ) {
-                    SectionHeader(title = "图层与 3D")
+                    SkSectionLabel("图层与 3D")
 
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         items(listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night)) { layer ->
-                            Chip(
+                            SkChip(
                                 text = layer.label,
                                 selected = style.layer == layer,
                                 onClick = { style = MapLayers.withLayer(style, layer) },
-                                tone = if (style.layer == layer) ChipTone.Accent else ChipTone.Neutral,
+                                
                             )
                         }
                     }
 
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         item {
-                            Chip(
+                            SkChip(
                                 text = "3D 建筑",
                                 selected = style.is3D,
                                 onClick = { style = MapLayers.with3D(style, !style.is3D) },
-                                tone = if (style.is3D) ChipTone.Accent else ChipTone.Neutral,
+                                
                             )
                         }
                         item {
-                            Chip(
+                            SkChip(
                                 text = "实时路况",
                                 selected = style.traffic,
                                 onClick = { style = style.copy(traffic = !style.traffic) },
-                                tone = if (style.traffic) ChipTone.Accent else ChipTone.Neutral,
+                                
                             )
                         }
                     }
@@ -590,13 +599,13 @@ fun MapScreen(
                     )
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        SecondaryButton(
+                        SkButton(
                             text = "回到家",
                             onClick = { focusHome() },
                             enabled = homeGcj != null,
                             modifier = Modifier.weight(1f),
                         )
-                        SecondaryButton(
+                        SkButton(
                             text = "全览",
                             onClick = { overview() },
                             modifier = Modifier.weight(1f),
@@ -609,18 +618,20 @@ fun MapScreen(
         // 点击人员标记后的信息卡（面板打开时让位给面板）
         val picked = selectedPerson
         if (picked != null && !routePanelOpen && !layerPanelOpen) {
-            GlassCard(
-                shape = RoundedCornerShape(t.radiusSheet),
+            SkSurface(
+                radius = 26.dp,
+                tint = p.accent,
+                tintAlpha = 0.06f,
                 modifier = panelCardModifier,
             ) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(t.space2)) {
-                    SectionHeader(title = picked.name)
+                    SkSectionLabel(picked.name)
                     Text(
                         text = personSnippet(picked),
                         style = t.fontSM.copy(color = p.textMid),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        SecondaryButton(
+                        SkButton(
                             text = "定位到 TA",
                             onClick = {
                                 runCatching {
@@ -631,7 +642,7 @@ fun MapScreen(
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        SecondaryButton(
+                        SkButton(
                             text = "关闭",
                             onClick = { selectedPerson = null },
                             modifier = Modifier.weight(1f),

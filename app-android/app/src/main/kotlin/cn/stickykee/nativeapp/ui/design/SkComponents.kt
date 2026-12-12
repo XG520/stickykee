@@ -1,0 +1,830 @@
+package cn.stickykee.nativeapp.ui.design
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.ui.theme.HyperStyle
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import cn.stickykee.nativeapp.ui.theme.Motion
+import cn.stickykee.nativeapp.ui.theme.motionMs
+import kotlinx.coroutines.delay
+
+/**
+ * 设计语言 v2 的共享组件（「柔光层」）。
+ *
+ * 设计约束（写进代码，页面不允许各自发明）：
+ *  - 分组只用间距，不画框；线只留给输入框、浮层层与进度这类「必须显形」的地方；
+ *  - 每张卡片可以点，但卡片本身不描边；可点性靠 0.985 的按压缩放 + 状态层，不用 ripple；
+ *  - 图标一律走 [SkIcons]，颜色一律从 LocalPalette 派生，主题切换即时生效；
+ *  - 动效只保留三种：入场淡入上移（220ms）、按压缩放（90ms）、滑块/开关位移（160–220ms）。
+ */
+
+// ---------------------------------------------------------------- 背景与手势
+
+/** 页面顶部柔光：径向渐隐的强调色，让首屏不是一块纯色 */
+fun Modifier.skGlow(color: Color, alpha: Float = 0.16f, centerX: Float = 0.86f, radiusRatio: Float = 0.95f): Modifier =
+    this.drawBehind {
+        val r = size.width * radiusRatio
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(color.copy(alpha = alpha), Color.Transparent),
+                center = Offset(size.width * centerX, -size.height * 0.02f),
+                radius = r,
+            ),
+        )
+    }
+
+/** 页面级容器：透明底 + 顶部柔光（主题强调色） */
+@Composable
+fun SkPage(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val p = LocalPalette.current
+    Box(modifier.fillMaxSize().skGlow(p.accent)) { content() }
+}
+
+/** 无 ripple 的按压反馈：缩放 + 状态层（卡片、行、按钮共用同一条手势口径） */
+@Composable
+fun Modifier.skPressable(
+    enabled: Boolean = true,
+    scaleTo: Float = 0.98f,
+    onClick: () -> Unit,
+): Modifier {
+    val p = LocalPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) scaleTo else 1f,
+        animationSpec = tween(motionMs(90), easing = Motion.emphasized),
+        label = "skPressScale",
+    )
+    val intensity by animateFloatAsState(
+        targetValue = if (pressed && enabled) HyperStyle.statePressed else 0f,
+        animationSpec = tween(motionMs(90), easing = Motion.emphasized),
+        label = "skPressLayer",
+    )
+    return this
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .drawBehind { if (intensity > 0f) drawRect(HyperStyle.stateLayerColor(p.pressOverlay, intensity)) }
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+}
+
+// ---------------------------------------------------------------- 顶栏 / 页头
+
+/** 详情页顶栏：40dp 圆形返回键 + 17sp 标题 + 右侧动作 */
+@Composable
+fun SkTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    statusBarPadding: Boolean = true,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (statusBarPadding) Modifier.statusBarsPadding() else Modifier)
+            .height(Sk.topBarH)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            SkIconButton(icon = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", onClick = onBack)
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(
+            text = title,
+            style = SkType.title,
+            color = p.textHi,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions,
+        )
+    }
+}
+
+/**
+ * 页面大页头：微标签 + 大标题 + 说明，右侧放圆形动作。
+ * 这是每页第一眼的主角位置，标题的字号与留白不允许被局部页面改写。
+ */
+@Composable
+fun SkHero(
+    title: String,
+    modifier: Modifier = Modifier,
+    overline: String? = null,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val p = LocalPalette.current
+    Column(
+        modifier.fillMaxWidth().padding(
+            start = if (onBack != null) 12.dp else Sk.pageH,
+            end = Sk.pageH,
+            top = Sk.pageTop + 6.dp,
+        ),
+    ) {
+        if (overline != null) {
+            // 有返回键时，微标签与标题文字左对齐（让出 42dp 按钮 + 10dp 间距）
+            Text(
+                text = overline,
+                style = SkType.label,
+                color = p.accentInk,
+                modifier = Modifier.padding(start = if (onBack != null) 52.dp else 0.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                SkIconButton(icon = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", onClick = onBack)
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(text = title, style = SkType.display, color = p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(text = subtitle, style = SkType.sub, color = p.textMid, maxLines = 2)
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 表面 / 卡片
+
+/** 卡片：表面色差 + 柔阴影 + 26dp 平滑圆角，不描边。onClick 时带按压缩放 */
+@Composable
+fun SkSurface(
+    modifier: Modifier = Modifier,
+    radius: Dp = Sk.radiusCard,
+    tint: Color? = null,
+    tintAlpha: Float = 0.10f,
+    contentPadding: PaddingValues = PaddingValues(Sk.cardPad),
+    elevation: Dp = 10.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = Sk.shape(radius)
+    val base = if (tint != null) Sk.mix(Sk.surface(), tint, tintAlpha) else Sk.surface()
+    Column(
+        modifier = modifier
+            .shadow(elevation, shape)
+            .background(base, shape)
+            .clip(shape)
+            .then(if (onClick != null) Modifier.skPressable(scaleTo = 0.985f, onClick = onClick) else Modifier)
+            .padding(contentPadding),
+        content = content,
+    )
+}
+
+/** 图标徽章：柔光底 + 同色图标（本套视觉的签名元素，所有列表/入口都用它） */
+@Composable
+fun SkIconBadge(
+    icon: ImageVector,
+    tone: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = Sk.badge,
+    glyphSize: Dp = Sk.glyph,
+    solid: Boolean = false,
+) {
+    val p = LocalPalette.current
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(if (solid) tone else tone.copy(alpha = 0.16f), Sk.shape(size * 0.34f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (solid) p.onAccent else tone,
+            modifier = Modifier.size(glyphSize),
+        )
+    }
+}
+
+/** 圆形图标按钮（顶栏 / 页头动作）：42dp 表面底，无描边 */
+@Composable
+fun SkIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalPalette.current.textHi,
+    filled: Boolean = false,
+) {
+    val p = LocalPalette.current
+    val shape = CircleShape
+    Box(
+        modifier = modifier
+            .size(42.dp)
+            .background(if (filled) p.accent else Sk.surfaceHigh(), shape)
+            .clip(shape)
+            .skPressable(scaleTo = 0.92f, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (filled) p.onAccent else tint,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+// ---------------------------------------------------------------- 文字与标签
+
+/** 区块标签：小号加粗 + 字距，右侧可带计数/操作 */
+@Composable
+fun SkSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    count: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = text, style = SkType.label, color = p.textLow)
+        if (count != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(text = count, style = SkType.sub, color = p.textLow.copy(alpha = 0.8f))
+        }
+        Spacer(Modifier.weight(1f))
+        trailing?.invoke()
+    }
+}
+
+/** 行尾摘要文字：单行省略、限制最大宽度，避免长 ID 把标题挤成省略号 */
+@Composable
+fun SkRowValue(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = LocalPalette.current.textMid,
+    maxWidth: Dp = 132.dp,
+) {
+    Text(
+        text = text,
+        style = SkType.sub,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.widthIn(max = maxWidth),
+    )
+}
+
+/** 计数胶囊（未读、设备数等） */
+@Composable
+fun SkCountBadge(text: String, tone: Color = LocalPalette.current.accentInk) {
+    val p = LocalPalette.current
+    Box(
+        modifier = Modifier
+            .height(22.dp)
+            .background(tone.copy(alpha = 0.18f), CircleShape)
+            .padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = text, style = SkType.sub.copy(fontWeight = FontWeight.SemiBold), color = tone)
+    }
+}
+
+// ---------------------------------------------------------------- 列表行
+
+/** 列表行：徽章 + 标题/说明 + 尾部控件，行间靠 4dp 间距呼吸，不画分割线 */
+@Composable
+fun SkRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    sub: String? = null,
+    icon: ImageVector? = null,
+    tone: Color = LocalPalette.current.accentInk,
+    solidBadge: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    showChevron: Boolean = false,
+) {
+    val p = LocalPalette.current
+    val shape = Sk.shape(Sk.radiusInner)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = Sk.rowH)
+            .clip(shape)
+            .then(if (onClick != null) Modifier.skPressable(scaleTo = 0.985f, onClick = onClick) else Modifier)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            SkIconBadge(icon = icon, tone = tone, size = Sk.badgeSm, glyphSize = Sk.glyphSm, solid = solidBadge)
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = SkType.rowTitle,
+                color = p.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (sub != null) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = sub,
+                    style = SkType.sub,
+                    color = p.textMid,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        trailing?.invoke()
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = p.textLow,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 控件
+
+/** 开关：50×30 轨道 + 24 滑块的胶囊，开启时轨道为主题强调色 */
+@Composable
+fun SkSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val p = LocalPalette.current
+    val trackW = 50.dp
+    val trackH = 30.dp
+    val knob = 24.dp
+    val fraction by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = tween(motionMs(220), easing = Motion.emphasized),
+        label = "skSwitch",
+    )
+    Box(
+        modifier = modifier
+            .size(width = trackW + 12.dp, height = 48.dp)
+            .semantics {
+                role = Role.Switch
+                contentDescription = if (checked) "已开启" else "已关闭"
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                onClick = { onCheckedChange(!checked) },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(trackW, trackH)) {
+            val r = size.height / 2f
+            val bg = Sk.mix(p.divider.copy(alpha = 0.9f), p.accent, fraction)
+            drawRoundRect(color = bg, cornerRadius = CornerRadius(r))
+            val inset = (size.height - knob.toPx()) / 2f
+            val travel = size.width - knob.toPx() - inset * 2f
+            val cx = inset + knob.toPx() / 2f + fraction * travel
+            drawCircle(color = p.toggleKnob, radius = knob.toPx() / 2f, center = Offset(cx, r))
+        }
+    }
+}
+
+/** 分段控件：槽内滑动的一枚强调色胶囊（不是两块静态底色） */
+@Composable
+fun SkSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (options.isEmpty()) return
+    val p = LocalPalette.current
+    val fraction by animateFloatAsState(
+        targetValue = if (options.size <= 1) 0f else selectedIndex.toFloat() / (options.size - 1),
+        animationSpec = tween(motionMs(200), easing = Motion.emphasized),
+        label = "skSegmented",
+    )
+    val h = 44.dp
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(h)
+            .background(Sk.surfaceHigh(), CircleShape)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.fillMaxWidth().height(h - 8.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                if (options.size > 1) {
+                    val segW = size.width / options.size
+                    val left = fraction * (size.width - segW)
+                    drawRoundRect(
+                        color = p.accent,
+                        topLeft = Offset(left, 0f),
+                        size = Size(segW, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f),
+                    )
+                }
+            }
+            Row(Modifier.fillMaxSize()) {
+                options.forEachIndexed { index, label ->
+                    val selected = index == selectedIndex
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelect(index) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = SkType.body.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                            color = if (selected) p.onAccent else p.textMid,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 胶囊筛选标签：选中填强调色，未选为表面底 */
+@Composable
+fun SkChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tone: Color = LocalPalette.current.accent,
+) {
+    val p = LocalPalette.current
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .background(if (selected) tone else Sk.surfaceHigh(), CircleShape)
+            .clip(CircleShape)
+            .skPressable(scaleTo = 0.94f, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = SkType.sub.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            color = if (selected) p.onAccent else p.textMid,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 搜索框：胶囊表面 + 前置图标 + 清空键 */
+@Composable
+fun SkSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onFocusChange: (Boolean) -> Unit = {},
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .background(Sk.surfaceHigh(), CircleShape)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = p.textLow, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(10.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = SkType.body.copy(color = p.textHi),
+            cursorBrush = SolidColor(p.accentInk),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, style = SkType.body, color = p.textLow)
+                    inner()
+                }
+            },
+        )
+        if (value.isNotEmpty()) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "清空",
+                tint = p.textLow,
+                modifier = Modifier.size(18.dp).skPressable(scaleTo = 0.9f, onClick = { onValueChange("") }),
+            )
+        }
+    }
+}
+
+enum class SkButtonStyle { Primary, Secondary, Ghost, Danger }
+
+/** 主/次/幽灵/危险按钮：统一 54dp 胶囊，只有 Primary 用强调色填充 */
+@Composable
+fun SkButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    style: SkButtonStyle = SkButtonStyle.Primary,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    fillWidth: Boolean = true,
+) {
+    val p = LocalPalette.current
+    val bg = when (style) {
+        SkButtonStyle.Primary -> p.accent
+        SkButtonStyle.Secondary -> Sk.surfaceHigh()
+        SkButtonStyle.Ghost -> Color.Transparent
+        SkButtonStyle.Danger -> p.err.copy(alpha = 0.16f)
+    }
+    val fg = when (style) {
+        SkButtonStyle.Primary -> p.onAccent
+        SkButtonStyle.Secondary -> p.textHi
+        SkButtonStyle.Ghost -> p.accentInk
+        SkButtonStyle.Danger -> p.err
+    }
+    val active = enabled && !loading
+    Row(
+        modifier = modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .height(Sk.controlH)
+            .background(if (active) bg else bg.copy(alpha = 0.5f), CircleShape)
+            .clip(CircleShape)
+            .then(if (active) Modifier.skPressable(scaleTo = 0.97f, onClick = onClick) else Modifier),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(color = fg, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        } else {
+            if (icon != null) {
+                Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(text, style = SkType.button, color = fg, maxLines = 1)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 数据块
+
+/** 数据卡：微标签 + 大数字 + 单位 + 说明；数字用主题等宽字族保证对齐 */
+@Composable
+fun SkStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    unit: String? = null,
+    sub: String? = null,
+    tone: Color? = null,
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    SkSurface(modifier = modifier, contentPadding = PaddingValues(14.dp), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = SkType.label, color = p.textLow, modifier = Modifier.weight(1f))
+            if (icon != null) {
+                Icon(icon, null, tint = (tone ?: p.textMid).copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(value, style = SkType.number, color = tone ?: p.textHi, maxLines = 1)
+            if (unit != null) {
+                Spacer(Modifier.width(4.dp))
+                Text(unit, style = SkType.sub, color = p.textMid, modifier = Modifier.padding(bottom = 4.dp))
+            }
+        }
+        if (sub != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(sub, style = SkType.sub, color = p.textLow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** 空态：柔光圆盘 + 标题 + 说明 + 可选主按钮 */
+@Composable
+fun SkEmpty(
+    title: String,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    icon: ImageVector? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .background(p.accent.copy(alpha = 0.10f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier.size(58.dp).background(p.accent.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, null, tint = p.accentInk, modifier = Modifier.size(26.dp))
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+        Text(text = title, style = SkType.title, color = p.textHi)
+        if (hint != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(text = hint, style = SkType.sub, color = p.textMid)
+        }
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            SkButton(text = actionLabel, onClick = onAction, fillWidth = false, modifier = Modifier.width(160.dp))
+        }
+    }
+}
+
+/** 入场动效：淡入 + 上移，列表按下标错峰（最多 8 项） */
+@Composable
+fun SkReveal(index: Int = 0, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay((index.coerceIn(0, 8) * 26).toLong())
+        shown = true
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(motionMs(220), easing = Motion.emphasized),
+        label = "skRevealAlpha",
+    )
+    val offset by animateDpAsState(
+        targetValue = if (shown) 0.dp else 12.dp,
+        animationSpec = tween(motionMs(220), easing = Motion.emphasized),
+        label = "skRevealOffset",
+    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                this.alpha = alpha
+                translationY = offset.toPx()
+            },
+    ) { content() }
+}
+
+/**
+ * 输入框：微标签 + 柔光底槽，聚焦时底槽叠一层强调色。
+ * 密码框通过 visualTransformation 传入，不另做一套外观。
+ */
+@Composable
+fun SkField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    keyboardType: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Next,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation =
+        androidx.compose.ui.text.input.VisualTransformation.None,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    var focused by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
+        if (label != null) {
+            Text(label, style = SkType.label, color = p.textMid)
+            Spacer(Modifier.height(8.dp))
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .background(
+                    if (focused) Sk.mix(Sk.surfaceHigh(), p.accent, 0.10f) else Sk.surfaceHigh(),
+                    Sk.shape(Sk.radiusField),
+                )
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = SkType.body.copy(color = p.textHi),
+                cursorBrush = SolidColor(p.accentInk),
+                visualTransformation = visualTransformation,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focused = it.isFocused },
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) Text(placeholder, style = SkType.body, color = p.textLow)
+                        inner()
+                    }
+                },
+            )
+            if (trailing != null) {
+                Spacer(Modifier.width(8.dp))
+                trailing()
+            }
+        }
+    }
+}

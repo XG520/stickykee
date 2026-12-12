@@ -1,4 +1,4 @@
-﻿package cn.stickykee.nativeapp.ui.im
+package cn.stickykee.nativeapp.ui.im
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,22 +19,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,13 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.api.AssistantName
 import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.ImApi
@@ -58,7 +49,16 @@ import cn.stickykee.nativeapp.common.model.Conversation
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.UserAvatar
-import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkEmpty
+import cn.stickykee.nativeapp.ui.design.SkHero
+import cn.stickykee.nativeapp.ui.design.SkIconButton
+import cn.stickykee.nativeapp.ui.design.SkPage
+import cn.stickykee.nativeapp.ui.design.SkSearchField
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.design.skPressable
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 
 private data class ConvState(
@@ -68,11 +68,10 @@ private data class ConvState(
 )
 
 /**
- * 微信「消息」会话列表。
+ * 消息会话列表（v2「柔光层」）。
  *
- * 布局：顶栏（返回 + 标题 + 发起聊天）→ 搜索框 → 会话行（头像 / 名称 / 摘要 / 时间 / 未读红点 / inset 分割线）。
- * 所有网络读取均走 runCatching 兜底：加载失败只显示可重试的错误态，绝不把异常抛到
- * Compose 主线程协程造成闪退（历史问题：AES-GCM 解密失败直接冒泡导致进程崩溃）。
+ * 旧实现用一套独立的微信绿配色（weChatPalette），换主题时不跟随；这一版全部改读 LocalPalette，
+ * 主题换色/明暗/图标包即时生效。业务逻辑（拉会话、标记已读、联系人发起聊天、失败兜底）保持不变。
  */
 @Composable
 fun ConversationsScreen(
@@ -80,14 +79,15 @@ fun ConversationsScreen(
     onOpenChat: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val c = weChatPalette()
+    val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val avatars by AvatarRepository.avatars.collectAsState()
-    // 助手会话形象：设置里自定义的名称 / 头像优先，清空后回落默认与缓存
     val assistantName by AssistantPrefs.name.collectAsState()
     val assistantAvatar by AssistantPrefs.avatar.collectAsState()
+
     fun displayName(user: String) =
         if (user == AssistantUser) assistantName.ifBlank { AssistantName } else user
+
     fun displayAvatar(user: String) =
         if (user == AssistantUser && assistantAvatar.isNotBlank()) assistantAvatar else avatars[user].orEmpty()
 
@@ -127,159 +127,133 @@ fun ConversationsScreen(
                     .contains(query, ignoreCase = true)
         }
     }
+    val unreadTotal = visible.sumOf { it.unread }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            // 根背景透明，让全局主题背景与顶栏自然衔接；搜索框等功能控件保留各自配色
-            .background(Color.Transparent)
-            .navigationBarsPadding(),
-    ) {
-        // ---------- 顶栏 ----------
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(48.dp)
-                .background(DesignTokens.topBarBackground)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = c.icon)
-            }
-            Text(
-                text = "消息",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.W600,
-                color = c.title,
-                modifier = Modifier.weight(1f).padding(start = 4.dp),
-            )
-            IconButton(onClick = {
-                showContacts = true
-                scope.launch { loadContacts() }
-            }) {
-                Icon(Icons.Outlined.Add, "发起聊天", tint = c.icon)
-            }
-        }
-
-        // ---------- 搜索框（微信常驻） ----------
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(c.bar)
-                .padding(horizontal = 12.dp, vertical = 7.dp)
-                .height(36.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(c.inputBg)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.Search, null, tint = c.hint, modifier = Modifier.size(17.dp))
-            Spacer(Modifier.width(6.dp))
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 14.sp, color = c.title),
-                cursorBrush = SolidColor(c.green),
-                modifier = Modifier.weight(1f),
-                decorationBox = { inner ->
-                    if (query.isEmpty()) Text("搜索", color = c.hint, fontSize = 14.sp)
-                    inner()
+    SkPage {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            SkHero(
+                title = "消息",
+                overline = "IM",
+                subtitle = when {
+                    state.loading && state.items.isEmpty() -> "正在拉取会话…"
+                    visible.isEmpty() -> "还没有会话"
+                    unreadTotal > 0 -> "${visible.size} 个会话 · $unreadTotal 条未读"
+                    else -> "${visible.size} 个会话 · 全部已读"
                 },
-            )
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { query = "" }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Outlined.Close, "清空", tint = c.hint, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
-
-        // ---------- 内容 ----------
-        when {
-            state.loading -> CenterHint(c, "正在加载会话…", loading = true)
-
-            state.error != null -> CenterHint(
-                c,
-                state.error!!,
-                actionLabel = "重试",
-                onAction = { scope.launch { reload() } },
-            )
-
-            visible.isEmpty() -> CenterHint(
-                c,
-                if (query.isBlank()) "暂无会话" else "没有找到相关会话",
-                hint = if (query.isBlank()) "点击右上角 + 从联系人发起聊天" else "换个关键词试试",
-            )
-
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 8.dp),
-            ) {
-                items(visible, key = { it.user }) { conv ->
-                    ConversationRow(
-                        conv = conv,
-                        name = displayName(conv.user),
-                        avatar = displayAvatar(conv.user),
-                        c = c,
+                onBack = onBack,
+                actions = {
+                    SkIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "发起聊天",
+                        filled = true,
                         onClick = {
-                            scope.launch {
-                                // 标记已读失败不阻断进入聊天；跳转本身不依赖网络结果
-                                runCatching { api.markRead(conv.user) }
-                                onOpenChat(conv.user)
-                            }
+                            showContacts = true
+                            scope.launch { loadContacts() }
                         },
                     )
+                },
+            )
+
+            SkSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "搜索会话或消息内容",
+                modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 14.dp),
+            )
+
+            when {
+                state.loading && state.items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
+                }
+
+                state.error != null -> SkEmpty(
+                    title = state.error!!,
+                    hint = "消息解密或网络异常都不会影响其他页面，可重试",
+                    icon = Icons.Rounded.Forum,
+                    actionLabel = "重试",
+                    onAction = { scope.launch { reload() } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                visible.isEmpty() -> SkEmpty(
+                    title = if (query.isBlank()) "暂无会话" else "没有匹配的会话",
+                    hint = if (query.isBlank()) "右上角 ＋ 可以从联系人发起聊天" else "换个关键词试试",
+                    icon = Icons.Rounded.Forum,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = Sk.pageH, end = Sk.pageH, bottom = Sk.listBottom),
+                ) {
+                    item {
+                        SkSurface(contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+                            visible.forEach { conv ->
+                                ConversationRow(
+                                    conv = conv,
+                                    name = displayName(conv.user),
+                                    avatar = displayAvatar(conv.user),
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching { api.markRead(conv.user) }
+                                            onOpenChat(conv.user)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    // ---------- 发起聊天 ----------
     if (showContacts) {
         AlertDialog(
             onDismissRequest = { showContacts = false },
-            containerColor = c.listBg,
-            title = { Text("发起聊天", color = c.title, fontSize = 17.sp, fontWeight = FontWeight.W600) },
+            containerColor = Sk.surface(),
+            title = { Text("发起聊天", style = SkType.title, color = p.textHi) },
             text = {
                 when {
                     contactsLoading -> Box(
                         Modifier.fillMaxWidth().height(96.dp),
                         contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator(color = c.green) }
+                    ) { CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp) }
 
                     contactsError != null -> Column {
-                        Text(contactsError!!, color = c.summary, fontSize = 14.sp)
+                        Text(contactsError!!, style = SkType.sub, color = p.textMid)
                         TextButton(onClick = { scope.launch { loadContacts() } }) {
-                            Text("重试", color = c.green)
+                            Text("重试", color = p.accentInk)
                         }
                     }
 
-                    contacts.isEmpty() -> Text("暂无可聊天的联系人", color = c.summary, fontSize = 14.sp)
+                    contacts.isEmpty() -> Text("暂无可聊天的联系人", style = SkType.sub, color = p.textMid)
 
                     else -> LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(contacts, key = { it }) { name ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(Sk.shape(Sk.radiusInner))
                                     .clickable {
                                         showContacts = false
                                         onOpenChat(name)
                                     }
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                UserAvatar(name, displayAvatar(name), 38.dp)
+                                Box(Modifier.size(38.dp).clip(CircleShape)) {
+                                    UserAvatar(name, displayAvatar(name), 38.dp)
+                                }
                                 Spacer(Modifier.width(12.dp))
-                                Text(displayName(name), color = c.title, fontSize = 15.sp)
+                                Text(displayName(name), style = SkType.rowTitle, color = p.textHi)
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showContacts = false }) { Text("取消", color = c.summary) }
+                TextButton(onClick = { showContacts = false }) { Text("关闭", color = p.textMid) }
             },
         )
     }
@@ -290,114 +264,76 @@ private fun ConversationRow(
     conv: Conversation,
     name: String,
     avatar: String,
-    c: WeChatPalette,
     onClick: () -> Unit,
 ) {
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(72.dp)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            UserAvatar(conv.user, avatar, 48.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .clip(Sk.shape(Sk.radiusInner))
+            .skPressable(scaleTo = 0.985f, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(contentAlignment = Alignment.BottomEnd) {
+            Box(Modifier.size(46.dp).clip(CircleShape)) {
+                UserAvatar(conv.user, avatar, 46.dp)
+            }
+            if (conv.unread > 0) {
+                Box(
+                    Modifier
+                        .size(11.dp)
+                        .background(p.err, CircleShape),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = name,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.W500,
-                    color = c.title,
+                    style = SkType.rowTitle,
+                    color = p.textHi,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = conversationPreview(conv.last.type, conv.last.content, conv.last.status),
-                    fontSize = 13.sp,
-                    color = c.summary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = ChatTime.conversation(conv.last.createdAt),
+                    style = SkType.sub,
+                    color = p.textLow,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(ChatTime.conversation(conv.last.createdAt), fontSize = 11.sp, color = c.time)
-                if (conv.unread > 0) {
-                    UnreadBadge(conv.unread, c.unread)
-                } else if (conv.pending > 0) {
-                    Text("待处理 ${conv.pending}", fontSize = 10.sp, color = c.summary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = conversationPreview(conv.last.type, conv.last.content, conv.last.status),
+                style = SkType.sub,
+                color = if (conv.unread > 0) p.textHi else p.textMid,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (conv.unread > 0) {
+                Box(
+                    modifier = Modifier
+                        .height(20.dp)
+                        .background(p.accent, CircleShape)
+                        .padding(horizontal = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (conv.unread > 99) "99+" else conv.unread.toString(),
+                        style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.onAccent,
+                    )
                 }
             }
-        }
-        // 微信分割线：从头像右侧起（16 + 48 + 12 = 76dp）
-        Box(
-            Modifier
-                .padding(start = 76.dp)
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(c.divider),
-        )
-    }
-}
-
-@Composable
-private fun UnreadBadge(count: Int, color: Color) {
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 18.dp)
-            .height(18.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(color)
-            .padding(horizontal = 5.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = if (count > 99) "99+" else count.toString(),
-            color = Color.White,
-            fontSize = 11.sp,
-        )
-    }
-}
-
-@Composable
-private fun CenterHint(
-    c: WeChatPalette,
-    text: String,
-    hint: String? = null,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-    loading: Boolean = false,
-) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        if (loading) {
-            CircularProgressIndicator(color = c.green, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.height(16.dp))
-        }
-        Text(text, color = c.summary, fontSize = 14.sp)
-        if (hint != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(hint, color = c.time, fontSize = 12.sp)
-        }
-        if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(16.dp))
-            TextButton(
-                onClick = onAction,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(c.green)
-                    .padding(horizontal = 12.dp),
-            ) {
-                Text(actionLabel, color = Color.White, fontSize = 14.sp)
+            if (conv.pending > 0) {
+                Text("待处理 ${conv.pending}", style = SkType.sub, color = p.textLow)
             }
         }
     }

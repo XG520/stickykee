@@ -1,56 +1,50 @@
 package cn.stickykee.nativeapp.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.NativePrefs
-import cn.stickykee.nativeapp.ui.components.EmptyState
-import cn.stickykee.nativeapp.ui.components.GlassCard
-import cn.stickykee.nativeapp.ui.components.SettingEntryRow
-import cn.stickykee.nativeapp.ui.theme.DesignTokens
-import cn.stickykee.nativeapp.ui.theme.HyperStyle
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkCountBadge
+import cn.stickykee.nativeapp.ui.design.SkEmpty
+import cn.stickykee.nativeapp.ui.design.SkHero
+import cn.stickykee.nativeapp.ui.design.SkRow
+import cn.stickykee.nativeapp.ui.design.SkRowValue
+import cn.stickykee.nativeapp.ui.design.SkSearchField
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
-import cn.stickykee.nativeapp.ui.theme.PagePadding
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 
 /**
- * 设置主页（小米 / HyperOS 设置风格）：
- * 顶部大标题「设置」+ 搜索框，主体为分组卡片列表，点击任一项进入对应二级详情页（分级钻取）。
- * 所有设置项功能都保留在二级页，主页只做入口与状态摘要。
+ * 设置主页（柔光层 v2）：页头大标题 + 胶囊搜索框 + 分组卡列表。
+ * 分组卡只用间距分隔行、不画分割线；每行的图标底色按主题强调色调和，
+ * 因此换主题（含图标色）时整页色调一起变。功能入口与二级页保持一一对应。
  */
 @Composable
 fun SettingsScreen(
@@ -58,7 +52,6 @@ fun SettingsScreen(
     onOpenSection: (String) -> Unit = {},
 ) {
     val p = LocalPalette.current
-    val t = DesignTokens
     var query by remember { mutableStateOf("") }
     val connectionStatusColor = connectionColor(ctx.wsStatus, p)
 
@@ -67,14 +60,12 @@ fun SettingsScreen(
     LaunchedEffect(ctx.apiClient) {
         runCatching { PrefsApi(ctx.apiClient).all() }
             .onSuccess { prefs ->
-                // 服务端以字符串 "true"/"false" 回传；用 content 比较避免对 booleanOrNull 实现细节的依赖
                 val raw = (prefs["ha_token_configured"] as? JsonPrimitive)?.content
                 keysValue = if (raw == "true") "HA Token 已配置" else "HA Token 未配置"
             }
             .onFailure { keysValue = "不可用" }
     }
 
-    // 主页每行的状态摘要，与二级页详情同源。列表很小，重组时直接重算即可。
     val agentPref by AssistantPrefs.agent.collectAsState()
     val groups = settingGroups(
         accountValue = ctx.session.username,
@@ -87,10 +78,10 @@ fun SettingsScreen(
             "dark" -> "深色"; "system" -> "跟随系统"; else -> "浅色"
         },
         layoutValue = ctx.theme.config.gridPreset.replace("x", "×"),
-        themeStoreValue = ctx.theme.store.state.appliedId.ifBlank { "未应用主题包" },
+        themeStoreValue = friendlyThemeName(ctx.theme.store.state.appliedId),
         autoValue = "支付通知入账",
         notifyValue = if (NativePrefs.isImDnd(LocalContext.current)) "免打扰开" else "免打扰关",
-        assistantValue = (agentPref.ifBlank { "自动智能体" }),
+        assistantValue = friendlyAgentName(agentPref),
         showUsers = ctx.session.isAdmin,
     ).let { filterGroups(it, query) }
 
@@ -99,100 +90,91 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 28.dp),
         ) {
-            // 小米式大标题 + 搜索框（平面背景，跟随页面滚动）
+            SkHero(
+                title = "设置",
+                overline = "APP SETTINGS",
+                subtitle = "账号 · 连接 · 外观 · 生活",
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(t.topBarBackground)
-                    // 状态栏 inset 已由 Scaffold 计入内容 padding，这里不再叠加，避免重复留白
-                    .padding(horizontal = PagePadding.horizontal),
+                    .padding(horizontal = Sk.pageH)
+                    .padding(top = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Spacer(Modifier.height(t.space3))
-                Text(
-                    text = "设置",
-                    style = t.fontXL.copy(fontWeight = FontWeight.Bold),
-                    color = p.textHi,
-                )
-                Spacer(Modifier.height(t.space3))
-                SettingsSearchBar(
+                SkSearchField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = "搜索设置项",
                 )
-                Spacer(Modifier.height(t.space2))
-            }
 
-            if (groups.isEmpty()) {
-                EmptyState(title = "没有匹配的设置项", hint = "试试其它关键词")
-            } else {
-                Column(
-                    modifier = Modifier.padding(horizontal = PagePadding.horizontal),
-                    verticalArrangement = Arrangement.spacedBy(t.space3),
-                ) {
+                if (groups.isEmpty()) {
+                    SkEmpty(
+                        title = "没有匹配的设置项",
+                        hint = "换个关键词再试试",
+                    )
+                } else {
                     groups.forEach { group ->
-                        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 0.dp) {
-                            group.entries.forEachIndexed { i, entry ->
-                                SettingEntryRow(
-                                    title = entry.title,
-                                    sub = entry.sub,
-                                    value = entry.value,
-                                    valueColor = if (entry.id == SettingIds.CONNECTION) connectionStatusColor else null,
-                                    glyphColor = if (entry.id == SettingIds.CONNECTION) connectionStatusColor else entry.glyph.color,
-                                    glyph = entry.glyph.icon,
-                                    drawDivider = i < group.entries.lastIndex,
-                                    onClick = { onOpenSection(entry.id) },
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SkSectionLabel(text = group.title, count = "${group.entries.size}")
+                            SkSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            ) {
+                                group.entries.forEach { entry ->
+                                    val tone = if (entry.id == SettingIds.CONNECTION) {
+                                        connectionStatusColor
+                                    } else {
+                                        // 图标色向主题强调色靠拢：保留各入口的色相区分，又跟着主题走
+                                        Sk.mix(p.accent, entry.glyph.color, 0.45f)
+                                    }
+                                    SkRow(
+                                        title = entry.title,
+                                        sub = entry.sub,
+                                        icon = entry.glyph.icon,
+                                        tone = tone,
+                                        onClick = { onOpenSection(entry.id) },
+                                        showChevron = true,
+                                        trailing = {
+                                            if (!entry.value.isNullOrBlank()) {
+                                                SkRowValue(
+                                                    text = entry.value,
+                                                    color = if (entry.id == SettingIds.CONNECTION) {
+                                                        connectionStatusColor
+                                                    } else {
+                                                        p.textMid
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                }
                             }
                         }
                     }
-                    Spacer(Modifier.height(t.space1))
                 }
             }
         }
     }
 }
 
-/** 小米式搜索条：浅灰圆角底 + 放大镜 + 输入区（复用主题色与连续圆角） */
-@Composable
-private fun SettingsSearchBar(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-) {
-    val p = LocalPalette.current
-    val t = DesignTokens
-    val shape = HyperStyle.shape(DesignTokens.radiusChip)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(t.minTouch)
-            .background(p.segmentTrack, shape)
-            .padding(horizontal = t.space2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Search,
-            contentDescription = "搜索",
-            tint = p.textLow,
-            modifier = Modifier.size(t.iconSizeSm),
-        )
-        Spacer(Modifier.size(t.space2))
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) {
-                Text(text = placeholder, style = t.fontMD.copy(color = p.textLow))
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = t.fontMD.copy(color = p.textHi),
-                cursorBrush = SolidColor(p.accentInk),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+/** 智能体 id（如 conversation.chao_ji_xiao_ai）转成可读名，避免长 id 挤爆行尾 */
+private fun friendlyAgentName(raw: String): String {
+    val id = raw.trim()
+    if (id.isBlank()) return "自动选择"
+    val known = mapOf(
+        "conversation.chao_ji_xiao_ai" to "超级小爱",
+    )
+    known[id]?.let { return it }
+    return id.substringAfterLast('.').substringAfterLast('/')
+        .replace('_', ' ')
+        .take(12)
 }
 
 private fun syncStatusText(status: String): String = when (status) {

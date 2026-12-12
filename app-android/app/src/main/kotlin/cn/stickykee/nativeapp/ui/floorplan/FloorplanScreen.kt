@@ -8,14 +8,13 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,9 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -147,8 +143,8 @@ fun FloorplanScreen(
     var stageH by remember { mutableStateOf(0f) }
     var stageTopPx by remember { mutableStateOf(0f) }
     var sheetTopPx by remember { mutableStateOf(0f) }
-    // 展开态面板的自然高度（首次布局量一次），用于极简 ⇄ 展开的高度补间
-    var fullSheetH by remember { mutableStateOf(0.dp) }
+    // 首帧尺寸可能还没稳定（面板还没量到位置），稍后 bump 一次让取景高度重算
+    var measureTick by remember { mutableStateOf(0) }
     val webView = remember { mutableStateOf<WebView?>(null) }
 
     // ---- 数据（设备/房间来自 prefs，设备控制走原生 API）----
@@ -198,9 +194,20 @@ fun FloorplanScreen(
     // 面板展开/收起是 320ms 的连续动画，尺寸每帧都在变 → conflate + 60ms 节流，
     // 只推最新值（web 那边收到后做相机缓动，两边才不会互相抖）。
     val density = androidx.compose.ui.platform.LocalDensity.current
+    // 首帧面板可能还没量到顶部位置（sheetTopPx 仍是 0），会导致取景高度先按整块舞台算。
+    // 页面加载完成后的一小段时间里补推几次，确保 web 挂好 __fpSetStage 之后能拿到正确尺寸
+    //（web 端对相同尺寸是空操作，不会打扰用户操作）。
+    LaunchedEffect(webReady) {
+        if (!webReady) return@LaunchedEffect
+        repeat(8) {
+            delay(250)
+            measureTick++
+        }
+    }
     LaunchedEffect(webReady) {
         if (!webReady) return@LaunchedEffect
         snapshotFlow {
+            measureTick
             val visiblePx = if (sheetTopPx > stageTopPx && stageTopPx > 0f) {
                 (sheetTopPx - stageTopPx).coerceAtLeast(180f * density.density)
             } else {
@@ -283,6 +290,12 @@ fun FloorplanScreen(
                                     err: android.webkit.WebResourceError,
                                 ) {
                                     Log.d("FPWEB", "load-error ${err.errorCode} ${req.url}")
+                                }
+
+                                // 页面每次加载完重新推一遍舞台尺寸：首帧的推送可能早于
+                                // web 把 __fpSetStage 挂上，丢了就再也不会推（快照流只在变化时发）。
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    view.postDelayed({ measureTick++ }, 260)
                                 }
                             }
                             // debug 包把页面 console 的错误打进 logcat（tag=FPWEB），便于联调
@@ -376,86 +389,80 @@ fun FloorplanScreen(
         // 叠在舞台之上，而不是与舞台并排：折叠时 WebView 尺寸完全不变，
         // 不会出现「WebView 重排瞬间把旧画面纵向拉伸」的错误中间帧。
         if (!loading) {
-            // 面板高度自己补间（不依赖 animateContentSize：那个在本页会被重组的 modifier
-            // 链打断，实测是硬切的）。展开态自然高度测量一次并记住，极简态用常量。
-            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val miniH = FpSheetMiniHeight + navBottom
-            val sheetH by animateDpAsState(
-                targetValue = if (sheetMinimal) miniH else fullSheetH,
-                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                label = "fp-sheet-h",
-            )
             FpSheetSurface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .then(if (fullSheetH > 0.dp) Modifier.height(sheetH) else Modifier)
-                    .onSizeChanged { sz ->
-                        // 只在展开态记自然高度（收起动画期间不要覆盖，否则会自我反馈）
-                        if (!sheetMinimal && fullSheetH == 0.dp) {
-                            fullSheetH = with(density) { sz.height.toDp() }
-                        }
-                    }
                     .onGloballyPositioned { c -> sheetTopPx = c.positionInRoot().y },
             ) {
-                    // 展开 ⇄ 极简：容器高度由 FpSheetSurface 的 animateContentSize 连续补间，
-                    // 这里只做内容淡入淡出（不要再叠 SizeTransform，否则两层高度动画打架）。
-                    AnimatedContent(
-                        targetState = sheetMinimal,
-                        transitionSpec = {
-                            fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(140))
-                        },
-                        label = "fp-sheet-state",
-                    ) { minimal ->
-                        if (minimal) {
-                            FpSheetMiniBar(
-                                running = devices.count { it.on },
-                                total = devices.size,
-                                onExpand = { sheetMinimal = false },
-                            )
+                    // 收起/展开就是「展开内容向上收折」：横条永远在最上面，
+                    // 下面的内容用垂直展开/收起 + 淡入淡出，面板高度自然连续变化，
+                    // 不需要再去猜面板高度（那样很容易和测量打架，变成硬切）。
+                    FpSheetHeader(onClick = {
+                        if (sheetMinimal) {
+                            sheetMinimal = false
                         } else {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                FpSheetHeader(onCollapse = {
-                                    selectedId = null
-                                    sheetMinimal = true
-                                })
-                                if (selected != null) {
-                                    Column(
-                                        modifier = Modifier
-                                            .heightIn(max = 480.dp)
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(bottom = 18.dp),
-                                    ) {
-                                        FloorplanDeviceSheet(d = selected, actions = actions, onBack = { selectedId = null })
-                                        Spacer(Modifier.height(12.dp))
-                                        DeviceScenes(scenes) { s -> run { sceneApi.triggerScene(s.entityId) } }
-                                    }
-                                } else {
-                                    FloorplanOverviewSheet(
-                                        devices = devices,
-                                        rooms = rooms,
-                                        focusRoomId = null,
-                                        scenes = scenes,
-                                        onEdit = onEdit,
-                                        onFocusRoom = { roomId -> webView.value?.evaluateJavascript("window.__fpEmbed && window.__fpEmbed.room('$roomId')", null) },
-                                        onAllOn = {
-                                            devices.filter { it.domain == "light" && !it.on }.forEach { d ->
-                                                run { control.setBrightness(store, d, d.brightness.coerceAtLeast(60)) }
-                                            }
-                                        },
-                                        onAllOff = {
-                                            devices.filter { it.domain == "light" && it.on }.forEach { d ->
-                                                run { control.toggle(store, d) }
-                                            }
-                                        },
-                                        onScene = { s -> run { sceneApi.triggerScene(s.entityId) } },
-                                    )
-                                }
+                            selectedId = null
+                            sheetMinimal = true
+                        }
+                    })
+                    AnimatedVisibility(
+                        visible = sheetMinimal,
+                        enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) +
+                            fadeOut(tween(120)),
+                    ) {
+                        FpSheetMiniStatus(
+                            running = devices.count { it.on },
+                            total = devices.size,
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = !sheetMinimal,
+                        enter = expandVertically(
+                            animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            expandFrom = Alignment.Top,
+                        ) + fadeIn(tween(200)),
+                        exit = shrinkVertically(
+                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            shrinkTowards = Alignment.Top,
+                        ) + fadeOut(tween(140)),
+                    ) {
+                        if (selected != null) {
+                            Column(
+                                modifier = Modifier
+                                    .heightIn(max = 480.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = 18.dp),
+                            ) {
+                                FloorplanDeviceSheet(d = selected, actions = actions, onBack = { selectedId = null })
+                                Spacer(Modifier.height(12.dp))
+                                DeviceScenes(scenes) { s -> run { sceneApi.triggerScene(s.entityId) } }
                             }
+                        } else {
+                            FloorplanOverviewSheet(
+                                devices = devices,
+                                rooms = rooms,
+                                focusRoomId = null,
+                                scenes = scenes,
+                                onEdit = onEdit,
+                                onFocusRoom = { roomId -> webView.value?.evaluateJavascript("window.__fpEmbed && window.__fpEmbed.room('$roomId')", null) },
+                                onAllOn = {
+                                    devices.filter { it.domain == "light" && !it.on }.forEach { d ->
+                                        run { control.setBrightness(store, d, d.brightness.coerceAtLeast(60)) }
+                                    }
+                                },
+                                onAllOff = {
+                                    devices.filter { it.domain == "light" && it.on }.forEach { d ->
+                                        run { control.toggle(store, d) }
+                                    }
+                                },
+                                onScene = { s -> run { sceneApi.triggerScene(s.entityId) } },
+                            )
                         }
                     }
-                }
             }
+        }
 
         SnackbarHost(
             hostState = snackbar,
