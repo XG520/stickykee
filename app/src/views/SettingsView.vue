@@ -2850,6 +2850,8 @@ const SENSOR_ICONS = {
   altitude: 'terrain',
   gps_accuracy: 'gps_fixed',
   gps_satellites: 'satellite_alt',
+  holiday: 'event_available',
+  holiday_next: 'event',
 }
 function sensorIcon(key) { return SENSOR_ICONS[key] || 'sensors' }
 
@@ -2861,6 +2863,14 @@ async function loadSensors() {
   try {
     sensorAvail.value = availableSensors()
   } catch (e) { console.error('[sensors] availableSensors threw:', e) }
+  // 服务端计算型传感器（节假日等）不依赖本机硬件能力：标记 virtual 的一律视为可用，
+  // 否则会被能力检测置灰，用户永远打不开。
+  const virt = sensorDefs.value.filter((d) => d && d.virtual).map((d) => d.key)
+  if (virt.length) {
+    const merged = new Set(sensorAvail.value)
+    virt.forEach((k) => merged.add(k))
+    sensorAvail.value = merged
+  }
   // 默认全部关闭，再套用已保存配置
   sensorDefs.value.forEach((d) => { if (!(d.key in sensorConfig)) sensorConfig[d.key] = false })
   try {

@@ -1,4 +1,4 @@
-﻿package handler
+package handler
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"stickykee/server/internal/calendar"
 	"stickykee/server/internal/ha"
 	"stickykee/server/internal/ha/client"
 	"stickykee/server/internal/store"
@@ -26,6 +27,8 @@ type SensorDef struct {
 	Category    string `json:"entity_category,omitempty"`
 	Label       string `json:"label"` // 设置页中文名
 	Desc        string `json:"desc"`  // 设置页说明
+	// Virtual 服务端计算型：设备不采集，值由后端算好推送（前端应视为「无需硬件能力」可直接启用）。
+	Virtual bool `json:"virtual,omitempty"`
 }
 
 // SENSOR_DEFS 官方 App 同款传感器注册表（HA 侧实体显示名统一用中文）。
@@ -55,6 +58,10 @@ var SENSOR_DEFS = []SensorDef{
 	{Key: "altitude", Name: "海拔高度", Icon: "mdi:image-filter-hdr", Unit: "m", StateClass: "measurement", Label: "海拔高度", Desc: "GPS 推算的当前海拔（米）"},
 	{Key: "gps_accuracy", Name: "GPS 精度", Icon: "mdi:crosshairs-gps", Unit: "m", StateClass: "measurement", Category: "diagnostic", Label: "GPS 精度", Desc: "当前定位的水平精度半径（米，越小越准）"},
 	{Key: "gps_satellites", Name: "GPS 卫星数", Icon: "mdi:satellite-variant", StateClass: "measurement", Category: "diagnostic", Label: "GPS 卫星数", Desc: "当前参与定位的在搜卫星数量"},
+	// 服务端计算型（虚拟）传感器：值由后端按北京时间算好随上报一起推给 HA，
+	// 设备端不需要采集、也不在 sensors 里出现——启用开关打开后即自动注册并持续更新。
+	{Key: "holiday", Name: "今日是否休假", Icon: "mdi:calendar-star", Label: "节假日", Desc: "按国务院办公厅公布的放假与调休安排判断今天是否休假（法定节假日 / 周末 / 调休上班）", Virtual: true},
+	{Key: "holiday_next", Name: "下个节假日", Icon: "mdi:calendar-clock", Unit: "天", Label: "节假日倒计时", Desc: "距离下一个法定节假日还有几天（属性含节日名称与日期）", Virtual: true},
 }
 
 // sensorDefVersion 传感器定义版本：每次修改 SENSOR_DEFS 的元数据（device_class/state_class/unit）
@@ -88,15 +95,21 @@ func NewSensors(manager *ha.Manager, repo *store.InstanceRepo, userPrefs *store.
 }
 
 // Definitions GET /sensors/definitions  返回传感器注册表（前端渲染开关面板用）。
+// virtual=true 表示服务端计算型传感器（节假日等）：前端不该按本机硬件能力置灰。
 func (h *Sensors) Definitions(w http.ResponseWriter, r *http.Request) {
-	out := make([]map[string]string, 0, len(SENSOR_DEFS))
+	out := make([]map[string]any, 0, len(SENSOR_DEFS))
 	for _, d := range SENSOR_DEFS {
-		out = append(out, map[string]string{
+		item := map[string]any{
 			"key":   d.Key,
 			"label": d.Label,
 			"desc":  d.Desc,
 			"icon":  d.Icon,
-		})
+			"unit":  d.Unit,
+		}
+		if d.Virtual {
+			item["virtual"] = true
+		}
+		out = append(out, item)
 	}
 	WriteJSON(w, 200, out)
 }
@@ -188,6 +201,8 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 
 	// 4. 按 sensor_config 过滤：仅登记/上报已启用的传感器。
 	enabled := h.enabledSensors(ctx, username, body.DeviceID)
+	// 服务端计算型传感器（节假日等）：设备不采集，这里补值再走同一套注册/上报流程。
+	injectVirtualSensors(&body, enabled, time.Now())
 	if len(enabled) == 0 {
 		slog.Info("mobile_app report: no enabled sensors", "instance", id, "device", dev.DevID)
 		WriteJSON(w, 200, map[string]any{"registered": true, "reported": 0})
@@ -213,6 +228,62 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, map[string]any{"registered": true, "reported": reported})
+}
+
+// virtualSensorValues 服务端计算型传感器的当前值。
+// 全部按北京时间计算：节假日来自 calendar 包的官方年历（含调休补班）。
+func virtualSensorValues(now time.Time) map[string]sensorValue {
+	info := calendar.Lookup(now)
+	state := "工作"
+	if info.Holiday {
+		state = "休假"
+	}
+	holiday := sensorValue{
+		State: state,
+		Attributes: map[string]any{
+			"类型":      info.Kind,
+			"节日":      info.Name,
+			"说明":      info.Note,
+			"日期":      info.Date,
+			"星期":      info.Weekday,
+			"假期第几天":   info.DayNo,
+			"假期总天数":   info.DayCount,
+			"下个节假日":   info.NextName,
+			"下个节假日日期": info.NextDate,
+			"距下个节假日":  info.NextInDays,
+			"年历已录入":   info.Covered,
+		},
+	}
+	next := sensorValue{
+		State: info.NextInDays,
+		Attributes: map[string]any{
+			"节日": info.NextName,
+			"日期": info.NextDate,
+			"今天": info.Date,
+		},
+	}
+	return map[string]sensorValue{"holiday": holiday, "holiday_next": next}
+}
+
+// injectVirtualSensors 把服务端计算型传感器合并进本次上报。
+// 设备自己报了同名 key 时以设备值为准（保留调试/覆盖余地），
+// 这样 registerSensors / pushStates 无需区分虚拟与真机采集的传感器。
+func injectVirtualSensors(body *sensorReport, enabled map[string]bool, now time.Time) {
+	if len(enabled) == 0 {
+		return
+	}
+	for key, sv := range virtualSensorValues(now) {
+		if !enabled[key] {
+			continue
+		}
+		if _, exists := body.Sensors[key]; exists {
+			continue
+		}
+		if body.Sensors == nil {
+			body.Sensors = map[string]sensorValue{}
+		}
+		body.Sensors[key] = sv
+	}
 }
 
 // pushStates 登记未注册的传感器实体并上报状态，返回实际上报的传感器数量。
