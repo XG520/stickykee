@@ -278,8 +278,6 @@ private fun LifeHeader(
             Text(text = todayText, style = SkType.label, color = p.accentInk)
             Spacer(Modifier.height(6.dp))
             Text(text = "生活", style = SkType.display, color = p.textHi)
-            Spacer(Modifier.height(4.dp))
-            Text(text = "库存 · 清单 · 账本", style = SkType.sub, color = p.textMid)
         }
         if (financeVisible) {
             SkIconButton(

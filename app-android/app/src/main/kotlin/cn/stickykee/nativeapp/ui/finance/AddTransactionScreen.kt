@@ -513,8 +513,8 @@ fun AddTransactionScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
+                        // 上方分段按钮已表明支出/收入，这里只补汇率与算式结果
                         text = buildList {
-                            add(if (type == "income") "收入" else "支出")
                             if (currency != "CNY" && cnyPreview > 0) add("≈ ¥${formatAmount(cnyPreview)}")
                             if (keypad.showResult && keypad.amount.isNotEmpty()) add(keypad.amount)
                             else if (AmountKeypad.isExpression(keypad.amount)) add("= ¥${formatAmount((AmountKeypad.cents(keypad.amount) ?: 0L))}")
@@ -561,18 +561,7 @@ fun AddTransactionScreen(
 
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(p.cardBg)
-                            .border(1.dp, p.hairline, RoundedCornerShape(14.dp))
-                            .clickable(enabled = !saving) { onSaved() }
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("返回", style = t.fontMD.copy(color = p.textLow))
-                    }
+                    // 顶部已有返回箭头，这里不再放重复的「返回」按钮
                     Row(
                         modifier = Modifier
                             .weight(1f)

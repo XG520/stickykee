@@ -94,10 +94,7 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 28.dp),
         ) {
-            SkHero(
-                title = "设置",
-                subtitle = "账号 · 连接 · 外观 · 生活",
-            )
+            SkHero(title = "设置")
 
             Column(
                 modifier = Modifier

@@ -1276,7 +1276,7 @@ fun StockScreen(
             var categoryExpanded by remember { mutableStateOf(false) }
             SkSheet(
                 title = if (editingItemId.value > 0L) "编辑物品" else "新增物品",
-                subtitle = "条码、保质期与包装规格，和网页端字段一致",
+                subtitle = "条码、保质期与包装规格",
                 onDismiss = { showItemSheet.value = false },
                 footer = {
                     SkButton(
