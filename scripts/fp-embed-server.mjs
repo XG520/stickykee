@@ -78,7 +78,14 @@ http
       }
       file = path.join(root, 'index.html')
     }
-    const body = fs.readFileSync(file)
+    let body
+    try {
+      body = fs.readFileSync(file)
+    } catch {
+      // 构建期间 dist 会被清空，这里不能抛错（抛错会整个进程退出）
+      res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end('building')
+      return
+    }
     res.writeHead(200, {
       'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'cache-control': 'no-store',

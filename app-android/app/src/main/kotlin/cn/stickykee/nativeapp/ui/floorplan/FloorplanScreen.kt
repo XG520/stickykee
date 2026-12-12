@@ -11,6 +11,7 @@ import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,6 +24,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -143,6 +147,8 @@ fun FloorplanScreen(
     var stageH by remember { mutableStateOf(0f) }
     var stageTopPx by remember { mutableStateOf(0f) }
     var sheetTopPx by remember { mutableStateOf(0f) }
+    // 展开态面板的自然高度（首次布局量一次），用于极简 ⇄ 展开的高度补间
+    var fullSheetH by remember { mutableStateOf(0.dp) }
     val webView = remember { mutableStateOf<WebView?>(null) }
 
     // ---- 数据（设备/房间来自 prefs，设备控制走原生 API）----
@@ -370,25 +376,34 @@ fun FloorplanScreen(
         // 叠在舞台之上，而不是与舞台并排：折叠时 WebView 尺寸完全不变，
         // 不会出现「WebView 重排瞬间把旧画面纵向拉伸」的错误中间帧。
         if (!loading) {
+            // 面板高度自己补间（不依赖 animateContentSize：那个在本页会被重组的 modifier
+            // 链打断，实测是硬切的）。展开态自然高度测量一次并记住，极简态用常量。
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val miniH = FpSheetMiniHeight + navBottom
+            val sheetH by animateDpAsState(
+                targetValue = if (sheetMinimal) miniH else fullSheetH,
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                label = "fp-sheet-h",
+            )
             FpSheetSurface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .then(if (fullSheetH > 0.dp) Modifier.height(sheetH) else Modifier)
+                    .onSizeChanged { sz ->
+                        // 只在展开态记自然高度（收起动画期间不要覆盖，否则会自我反馈）
+                        if (!sheetMinimal && fullSheetH == 0.dp) {
+                            fullSheetH = with(density) { sz.height.toDp() }
+                        }
+                    }
                     .onGloballyPositioned { c -> sheetTopPx = c.positionInRoot().y },
             ) {
-                    // 展开 ⇄ 极简 用高度补间过渡：面板高度连续变化，舞台跟着连续长/缩，
-                    // 3D 那边同一时间做相机缓动，观感才顺（硬切会一顿一顿地跳）。
+                    // 展开 ⇄ 极简：容器高度由 FpSheetSurface 的 animateContentSize 连续补间，
+                    // 这里只做内容淡入淡出（不要再叠 SizeTransform，否则两层高度动画打架）。
                     AnimatedContent(
                         targetState = sheetMinimal,
                         transitionSpec = {
-                            (
-                                fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
-                                    fadeOut(tween(120))
-                                ).using(
-                                SizeTransform(
-                                    clip = true,
-                                    sizeAnimationSpec = { _, _ -> tween(1600, easing = FastOutSlowInEasing) },
-                                ),
-                            )
+                            fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(140))
                         },
                         label = "fp-sheet-state",
                     ) { minimal ->

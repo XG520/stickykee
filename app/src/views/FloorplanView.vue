@@ -3046,16 +3046,13 @@ onMounted(async () => {
         el = el.parentElement
       }
     }
-    // 原生端舞台尺寸变化（首次布局 / 面板展开收起都会触发）。
-    // 页面高度立即跟随（画布逐帧同步），相机取景等尺寸稳定后再缓动一次，
-    // 避免动画途中反复重算取景导致「忽近忽远」的抖动。
+    // 原生端可视带尺寸变化（首次布局 / 面板展开收起都会触发，收起动画期间约每 24ms 一次）。
+    // 页面高度立即跟随（画布逐帧重排），相机也逐帧贴到当前尺寸的取景 ——
+    // 这样模型在整段动画里既不会被拉伸，也不会先变大再回缩「抖一下」。
     window.__fpSetStage = (w, h) => {
       if (!w || !h) return
       fitEmbedStage(w, h)
-      if (embedRefitTimer) window.clearTimeout(embedRefitTimer)
-      embedRefitTimer = window.setTimeout(() => {
-        if (canvas3d.value && canvas3d.value.setPlanMode) canvas3d.value.setPlanMode(embedPlanState)
-      }, 120)
+      if (canvas3d.value && canvas3d.value.fitNow) canvas3d.value.fitNow()
     }
     // 窄竖屏舞台：相机稍微拉近，模型更饱满
     if (canvas3d.value && canvas3d.value.setFitScale) canvas3d.value.setFitScale(0.95)

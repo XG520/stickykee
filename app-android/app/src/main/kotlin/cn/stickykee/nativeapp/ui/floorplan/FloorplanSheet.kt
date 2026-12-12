@@ -1,5 +1,7 @@
 package cn.stickykee.nativeapp.ui.floorplan
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -495,6 +497,9 @@ fun FpSheetHandle(modifier: Modifier = Modifier) {
     }
 }
 
+/** 极简条自身的自然高度：8+4+6 的横条区 + 44dp 状态行（不含系统手势条留白）。 */
+val FpSheetMiniHeight = 62.dp
+
 /** 面板容器：顶部 28dp 圆弧 + 玻璃底（跟随深浅主题）。 */
 @Composable
 fun FpSheetSurface(
@@ -503,6 +508,8 @@ fun FpSheetSurface(
 ) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    // 高度由调用方用 animateDpAsState 连续补间（见 FpSheetSurface 调用点），
+    // 内容底部对齐（贴屏幕底），收起时看起来就是面板整体往下收。
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -511,6 +518,7 @@ fun FpSheetSurface(
             .border(BorderStroke(0.8.dp, p.hairline), shape)
             // 全面屏手势条留白：面板贴屏幕底时内容不被系统条压住（极简态尤其明显）
             .navigationBarsPadding(),
+        verticalArrangement = Arrangement.Bottom,
         content = content,
     )
 }
