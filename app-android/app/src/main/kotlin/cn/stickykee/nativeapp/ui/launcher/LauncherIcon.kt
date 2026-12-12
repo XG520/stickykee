@@ -60,6 +60,7 @@ import cn.stickykee.nativeapp.ui.card.cardValues
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Palette
+import cn.stickykee.nativeapp.ui.theme.ThemeGlyphs
 import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 
 /**
@@ -362,6 +363,11 @@ internal fun iconStateLine(item: LauncherItem, entity: DisplayEntity?): String =
     entity?.let(::stateText).orEmpty()
 
 internal fun iconGlyph(item: LauncherItem, entity: DisplayEntity?): ImageVector? {
+    // 单图标字形替换优先（主题定制：用户为某个应用/设备域指定的内置字形）
+    val pack = ThemeRuntime.view.resources.iconPack
+    val key = if (item.kind == "icon") entity?.domain.orEmpty() else item.appId.ifBlank { item.presetId }
+    ThemeGlyphs.of(pack.glyphOf(key))?.let { return it }
+
     val app = APP_ENTRIES.firstOrNull { it.appId == item.appId }
     return when (item.kind) {
         "app" -> app?.glyph

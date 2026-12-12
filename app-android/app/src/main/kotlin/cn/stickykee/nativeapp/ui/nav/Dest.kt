@@ -32,6 +32,8 @@ sealed interface Detail {
     data class SettingsSection(val id: String) : Detail
     /** 主题商店：分类 / 热门 / 检索 / 预览 / 一键应用 / 自定义主题 / 主题包导入 */
     data object ThemeStore : Detail
+    /** 主题定制：纯原生细粒度美化（字体/字重/图标/单图标字形/动效/背景/形状密度），实时预览 */
+    data object ThemeStudio : Detail
     data object Transactions : Detail
     data object AddTransaction : Detail
     /** 明细里「编辑这笔」：带着这笔账目进入记一笔表单（预填 + PUT 保存） */

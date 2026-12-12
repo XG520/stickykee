@@ -200,15 +200,31 @@ data class WidgetView(
     companion object { val DEFAULT = WidgetView() }
 }
 
-/** 应用图标包：统一染色 / 字形风格 / 资源覆盖映射 */
+/** 应用图标包：统一染色 / 字形风格 / 资源覆盖映射 / 单图标字形替换 */
 data class IconPackView(
     val id: String = "",
     val glyphStyle: String = IconPackSpec.GLYPH_OUTLINED,
     val tint: Color? = null,
     val overrides: Map<String, String> = emptyMap(),
+    /** key = appId / domain，value = 内置字形名（ThemeGlyphs） */
+    val glyphs: Map<String, String> = emptyMap(),
 ) {
+    /** 单图标字形名（空 = 跟随默认字形） */
+    fun glyphOf(key: String): String? = glyphs[key]
+
     companion object { val DEFAULT = IconPackView() }
 }
+
+/** 字重档 → FontWeight 偏移量（在基准字重上平移，非替换，保证层级关系不丢） */
+private fun weightDelta(key: String): Int = when (key) {
+    "light" -> -200
+    "medium" -> 100
+    "semibold" -> 200
+    else -> 0
+}
+
+private fun shiftWeight(w: FontWeight, delta: Int): FontWeight =
+    if (delta == 0) w else FontWeight((w.weight + delta).coerceIn(200, 900))
 
 private fun hexColor(raw: String): Color? = ColorHex.parse(raw)?.let { Color(it) }
 
@@ -243,6 +259,14 @@ data class TypeView(
         fontSM = fontSM.copy(fontFamily = family),
         fontXS = fontXS.copy(fontFamily = family),
     )
+
+    /** 全局字重档（light / regular / medium / semibold）：在基准字重上平移，保留标题/正文层级差 */
+    fun withWeight(key: String): TypeView {
+        val d = weightDelta(key)
+        if (d == 0) return this
+        fun w(t: TextStyle) = t.copy(fontWeight = shiftWeight(t.fontWeight ?: FontWeight.Normal, d))
+        return copy(fontXL = w(fontXL), fontLG = w(fontLG), fontMD = w(fontMD), fontSM = w(fontSM), fontXS = w(fontXS))
+    }
 
     companion object {
         val DEFAULT = TypeView(
@@ -356,6 +380,7 @@ data class BgfxView(
 fun resolveTheme(config: ThemeConfig): ThemeView {
     val type = TypeView.DEFAULT
         .withFamily(TypeView.familyOf(config.fontFamily))
+        .withWeight(config.fontWeight)
         .scaled(config.fontScale)
         .let { if (config.fontFamily == "system") it else it.copy(moneyFamily = it.family) }
 
@@ -396,6 +421,7 @@ fun resolveTheme(config: ThemeConfig): ThemeView {
             glyphStyle = config.iconGlyphStyle,
             tint = hexColor(config.iconTint),
             overrides = config.iconOverrides,
+            glyphs = config.iconGlyphOverrides,
         ),
     )
     val metrics = MetricView(

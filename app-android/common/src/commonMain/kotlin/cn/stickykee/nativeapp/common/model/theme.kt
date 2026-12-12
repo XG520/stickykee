@@ -33,6 +33,8 @@ data class ThemeConfig(
     // ---- 字体风格 ----
     val fontFamily: String = "system",
     val fontScale: Double = 1.0,
+    /** 全局字重档：light | regular | medium | semibold（原生字重映射，非字体文件） */
+    val fontWeight: String = "regular",
     // ---- 动效 ----
     val motionScale: Double = 1.0,
     val motionEasing: String = "standard",
@@ -60,6 +62,8 @@ data class ThemeConfig(
     val iconGlyphStyle: String = "outlined",
     val iconTint: String = "",
     val iconOverrides: Map<String, String> = emptyMap(),
+    /** 单图标字形替换：key = appId / 域，value = [ThemeGlyphs] 内置字形名（纯原生矢量，零资源开销） */
+    val iconGlyphOverrides: Map<String, String> = emptyMap(),
     // ---- 度量/形状规范变量（MetricStyleSpec 扁平映射，空表 = 取默认规范）----
     val metrics: Map<String, Float> = emptyMap(),
     /** 组件级覆盖规则（ThemeSpec.components 扁平映射） */

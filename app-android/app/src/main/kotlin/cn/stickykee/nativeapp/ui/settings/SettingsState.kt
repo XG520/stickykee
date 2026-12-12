@@ -40,6 +40,8 @@ data class SettingsContext(
     /** 把本机信息立即上报并注册到 HA（trigger: manual / periodic），由外壳采集并提示结果。 */
     val onReportSensors: (String) -> Unit,
     val onThemeStore: () -> Unit,
+    /** 打开原生主题定制（字体/图标/动效/背景/形状密度细粒度配置） */
+    val onThemeStudio: () -> Unit,
     val onChangeServer: () -> Unit,
     val onLogout: () -> Unit,
 )

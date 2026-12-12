@@ -100,6 +100,7 @@ import cn.stickykee.nativeapp.ui.settings.SettingsContext
 import cn.stickykee.nativeapp.ui.settings.SettingsSectionScreen
 import cn.stickykee.nativeapp.ui.settings.SettingIds
 import cn.stickykee.nativeapp.ui.settings.ThemeStoreScreen
+import cn.stickykee.nativeapp.ui.settings.ThemeStudioScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -419,7 +420,10 @@ fun ShellScreen(
     }
 
     // 主页与各设置二级页共享的状态 + 回调，避免参数爆炸；局部函数捕获 ShellScreen 依赖。
-    fun buildSettingsCtx(onThemeStore: () -> Unit) = SettingsContext(
+    fun buildSettingsCtx(
+        onThemeStore: () -> Unit,
+        onThemeStudio: () -> Unit,
+    ) = SettingsContext(
         session = session,
         serverUrl = baseUrl,
         instances = instances,
@@ -459,6 +463,7 @@ fun ShellScreen(
         },
         onSessionRefresh = onSessionRefresh,
         onThemeStore = onThemeStore,
+        onThemeStudio = onThemeStudio,
         onChangeServer = onChangeServer,
         onLogout = {
             // 登出后不再持有可用会话：停掉心跳服务，避免后台继续用旧 token 上报
@@ -573,7 +578,10 @@ fun ShellScreen(
                 onSettingsClick = { push(Detail.Settings) },
             )
             Detail.Settings -> SettingsScreen(
-                ctx = buildSettingsCtx(onThemeStore = { push(Detail.ThemeStore) }),
+                ctx = buildSettingsCtx(
+                    onThemeStore = { push(Detail.ThemeStore) },
+                    onThemeStudio = { push(Detail.ThemeStudio) },
+                ),
                 // 主题商店是独立详情页，不进 SettingsSectionScreen 的 when 分发，
                 // 否则会命中 else -> onBack() 立刻弹回设置主页，表现为点击无反应。
                 onOpenSection = { id ->
@@ -583,13 +591,20 @@ fun ShellScreen(
             )
             is Detail.SettingsSection -> SettingsSectionScreen(
                 id = detail.id,
-                ctx = buildSettingsCtx(onThemeStore = { push(Detail.ThemeStore) }),
+                ctx = buildSettingsCtx(
+                    onThemeStore = { push(Detail.ThemeStore) },
+                    onThemeStudio = { push(Detail.ThemeStudio) },
+                ),
                 onBack = ::pop,
             )
             Detail.ThemeStore -> ThemeStoreScreen(
                 theme = theme,
                 onBack = ::pop,
                 bus = bus,
+            )
+            Detail.ThemeStudio -> ThemeStudioScreen(
+                theme = theme,
+                onBack = ::pop,
             )
             Detail.FinanceShell -> FinanceShellScreen(
                 api = financeApi,

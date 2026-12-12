@@ -16,6 +16,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -273,14 +276,24 @@ private fun GroupHeader(name: String, onCount: Int, total: Int, open: Boolean, o
     }
 }
 
+/** 键值信息行：左侧弱化标签、右侧等宽数值，靠间距分组、不画线 */
 @Composable
 private fun LabeledValue(label: String, value: String) {
     val p = LocalPalette.current
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), style = SkType.body, color = p.textHi)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = SkType.body, color = p.textMid)
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
-            style = SkType.body.copy(color = p.textMid, fontFamily = DesignTokens.moneyFont),
+            style = SkType.body.copy(color = p.textHi, fontFamily = DesignTokens.moneyFont),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 220.dp),
         )
     }
 }
@@ -810,17 +823,18 @@ private fun DeviceRegistryItem(
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
+            Text(
+                name,
+                style = SkType.rowTitle,
+                color = p.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    name,
-                    style = SkType.rowTitle,
-                    color = p.textHi,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
                 if (isThisClient) {
                     Text(
                         "本机",
@@ -832,14 +846,14 @@ private fun DeviceRegistryItem(
                             .padding(horizontal = 7.dp, vertical = 1.dp),
                     )
                 }
+                Text(
+                    source + (if (entityCount >= 0) " · $entityCount 实体" else ""),
+                    style = SkType.sub,
+                    color = p.textMid,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Spacer(Modifier.height(3.dp))
-            Text(
-                source + (if (entityCount >= 0) " · $entityCount 实体" else ""),
-                style = SkType.sub,
-                color = p.textMid,
-                maxLines = 1,
-            )
             Spacer(Modifier.height(1.dp))
             Text(
                 deviceId,
@@ -1521,13 +1535,15 @@ private fun ImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
     }
 }
 
-/** 单选胶囊组：value 是提交值（空串 = 自动 / 默认），label 是展示文案。 */
+/** 单选胶囊组：value 是提交值（空串 = 自动 / 默认），label 是展示文案；自动换行，不横向截断。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChipGroup(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     if (options.isEmpty()) return
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { (value, label) ->
             SkChip(
@@ -1686,23 +1702,30 @@ private fun AssistantSection(ctx: SettingsContext, onBack: () -> Unit) {
                 placeholder = AssistantName,
                 hint = "留空则用默认「" + AssistantName + "」",
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+            SkButton(
+                text = "保存名称",
+                onClick = { save(PrefsApi.Keys.ASSISTANT_NAME, nameDraft.trim()) },
+                enabled = nameDraft.trim() != assistantName,
+                loading = busy,
+                fillWidth = true,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 SkButton(
-                    text = "保存名称",
-                    onClick = { save(PrefsApi.Keys.ASSISTANT_NAME, nameDraft.trim()) },
-                    enabled = nameDraft.trim() != assistantName,
-                    loading = busy,
-                    fillWidth = false,
-                )
-                SkButton(style = SkButtonStyle.Secondary, 
+                    style = SkButtonStyle.Secondary,
                     text = "上传头像",
                     onClick = { pickAvatar() },
+                    modifier = Modifier.weight(1f),
                     enabled = !busy,
                     fillWidth = false,
                 )
-                SkButton(style = SkButtonStyle.Secondary, 
+                SkButton(
+                    style = SkButtonStyle.Secondary,
                     text = "清除头像",
                     onClick = { save(PrefsApi.Keys.ASSISTANT_AVATAR, "") },
+                    modifier = Modifier.weight(1f),
                     enabled = assistantAvatar.isNotBlank() && !busy,
                     fillWidth = false,
                 )
@@ -1862,7 +1885,7 @@ private fun AppearanceSection(ctx: SettingsContext, onBack: () -> Unit) {
         Section("强调色") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ACCENTS.forEach { option ->
@@ -1870,7 +1893,7 @@ private fun AppearanceSection(ctx: SettingsContext, onBack: () -> Unit) {
                     val selected = theme.config.accent == option.key
                     Box(
                         modifier = Modifier
-                            .size(if (selected) 38.dp else 32.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .background(swatch)
                             .border(
@@ -1896,6 +1919,15 @@ private fun AppearanceSection(ctx: SettingsContext, onBack: () -> Unit) {
                 tone = p.accentInk,
                 trailing = { SkRowValue(text = friendlyThemeName(applied)) },
                 onClick = ctx.onThemeStore,
+                showChevron = true,
+            )
+            // 主题定制：字体 / 图标 / 单图标 / 动效 / 背景 / 桌面网格，纯原生渲染、实时预览
+            SkRow(
+                title = "主题定制",
+                sub = "字体 · 图标 · 动效 · 背景",
+                icon = Icons.Outlined.Tune,
+                tone = p.info,
+                onClick = ctx.onThemeStudio,
                 showChevron = true,
             )
         }
@@ -2020,16 +2052,25 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
         Section("消息通知") {
             ToggleRow(
                 title = "消息免打扰",
-                sub = "开启后新消息通知走静默渠道：不响不震，仍显示",
+                sub = "开启后新消息不响不震，仍会显示",
                 checked = dnd,
                 onChange = { dnd = it; NativePrefs.setImDnd(context, it) },
             )
-            LabeledValue(
-                "通知权限",
-                if (notifGranted) "已授权" else "未授权（新消息不弹通知）",
+            SkRow(
+                title = "通知权限",
+                sub = if (notifGranted) "新消息可弹出系统通知" else "未授权，新消息不会弹通知",
+                icon = if (notifGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                tone = if (notifGranted) p.ok else p.warn,
+                trailing = {
+                    SkRowValue(
+                        text = if (notifGranted) "已授权" else "未授权",
+                        color = if (notifGranted) p.ok else p.warn,
+                    )
+                },
             )
             if (!notifGranted) {
-                SkButton(style = SkButtonStyle.Secondary, 
+                SkButton(
+                    style = SkButtonStyle.Secondary,
                     text = "前往系统设置授权",
                     onClick = {
                         runCatching {
@@ -2046,23 +2087,52 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
             SkRow(
                 title = "来电铃声",
                 sub = ringName,
+                icon = Icons.Outlined.Schedule,
                 trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                        SkButton(style = SkButtonStyle.Secondary, text = "选择", onClick = { pickRing() }, fillWidth = false)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillAction(text = "选择", onClick = { pickRing() })
                         if (ringUri.isNotBlank()) {
-                            SkButton(style = SkButtonStyle.Secondary, text = "恢复默认", onClick = {
-                                ringUri = ""
-                                NativePrefs.setCallRingtoneUri(context, "")
-                            }, fillWidth = false)
+                            PillAction(
+                                text = "恢复默认",
+                                onClick = {
+                                    ringUri = ""
+                                    NativePrefs.setCallRingtoneUri(context, "")
+                                },
+                            )
                         }
                     }
                 },
             )
             Text(
                 "铃声保存在本机；语音通话来电时立即生效。",
-                style = t.fontXS.copy(color = p.textLow),
+                style = SkType.sub,
+                color = p.textLow,
             )
         }
+    }
+}
+
+/** 行尾小胶囊操作（34dp），避免在列表行里塞满高主按钮 */
+@Composable
+private fun PillAction(text: String, onClick: () -> Unit, primary: Boolean = false) {
+    val p = LocalPalette.current
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .background(
+                if (primary) p.accentSoft else p.bgGlass1,
+                Sk.shape(17.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = SkType.label.copy(fontWeight = FontWeight.SemiBold),
+            color = if (primary) p.accentInk else p.textHi,
+            maxLines = 1,
+        )
     }
 }
 
@@ -2070,13 +2140,46 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
 @Composable
 private fun AboutSection(ctx: SettingsContext, onBack: () -> Unit) {
     val context = LocalContext.current
+    val p = LocalPalette.current
     SectionScaffold(sectionTitle(SettingIds.ABOUT), onBack) {
-        Section("应用信息") {
-            LabeledValue("客户端版本", "0.0.1（原生）")
-            LabeledValue("包名", context.packageName)
+        // 应用身份卡：图标徽章 + 名称 + 版本，取代干巴巴的两行键值
+        SkSurface(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SkIconBadge(
+                    icon = Icons.Filled.Storefront,
+                    tone = p.accentInk,
+                    size = 52.dp,
+                    glyphSize = 24.dp,
+                    solid = true,
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("StickyKee", style = SkType.title, color = p.textHi)
+                    Spacer(Modifier.height(3.dp))
+                    Text("原生客户端 · 智能家居工作台", style = SkType.sub, color = p.textMid)
+                }
+                SkRowValue(text = "0.0.1")
+            }
         }
-        Spacer(Modifier.height(DesignTokens.space1))
-        SkButton(text = "退出登录", onClick = ctx.onLogout, fillWidth = true)
+        Section("应用信息") {
+            SkRow(title = "版本号", sub = "Build 0.0.1", icon = Icons.Outlined.Info)
+            SkRow(
+                title = "包名",
+                icon = Icons.Outlined.Devices,
+                trailing = { SkRowValue(text = context.packageName, maxWidth = 150.dp) },
+            )
+            SkRow(
+                title = "当前账号",
+                icon = Icons.Outlined.Info,
+                trailing = { SkRowValue(text = ctx.session.username.ifBlank { "未登录" }) },
+            )
+        }
+        SkButton(
+            text = "退出登录",
+            onClick = ctx.onLogout,
+            style = SkButtonStyle.Danger,
+            fillWidth = true,
+        )
     }
 }
 

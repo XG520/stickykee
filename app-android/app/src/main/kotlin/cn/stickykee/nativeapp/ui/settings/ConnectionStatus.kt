@@ -6,8 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
@@ -30,12 +33,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.realtime.WsStatus
-import cn.stickykee.nativeapp.ui.components.GlassCard
-import cn.stickykee.nativeapp.ui.theme.DesignTokens
-import cn.stickykee.nativeapp.ui.theme.HyperStyle
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkIconBadge
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Motion
 import cn.stickykee.nativeapp.ui.theme.Palette
@@ -78,58 +81,53 @@ fun connectionActionText(status: WsStatus, networkOnline: Boolean): String = whe
     else -> "立即重新连接"
 }
 
-/** HyperOS 风格连接状态主卡：连续圆角、柔和状态色、Rounded 图标和克制的状态过渡。 */
+/**
+ * 连接状态主卡（柔光层 v2）：状态色柔光底 + 实心状态徽章 + 状态胶囊，
+ * 底部一枚状态色胶囊按钮。整体跟随主题强调色体系，不写死颜色。
+ */
 @Composable
 fun ConnectionStatusCard(
     status: WsStatus,
     networkOnline: Boolean,
     onReconnect: () -> Unit,
 ) {
-    val t = DesignTokens
     val p = LocalPalette.current
     val color by animateColorAsState(
         targetValue = connectionColor(status, p),
         animationSpec = tween(motionMs(Motion.pageEnter), easing = Motion.emphasized),
         label = "connectionStatusColor",
     )
-    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = t.space4) {
+    SkSurface(
+        modifier = Modifier.fillMaxWidth(),
+        tint = color,
+        tintAlpha = 0.14f,
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(60.dp)
-                    .background(color.copy(alpha = 0.14f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Crossfade(
-                    targetState = status,
-                    animationSpec = tween(motionMs(Motion.pageEnter), easing = Motion.emphasized),
-                    label = "connectionStatusIcon",
-                ) { current ->
-                    Icon(
-                        imageVector = connectionIcon(current),
-                        contentDescription = wsStatusText(current),
-                        tint = color,
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
+            Crossfade(
+                targetState = status,
+                animationSpec = tween(motionMs(Motion.pageEnter), easing = Motion.emphasized),
+                label = "connectionStatusIcon",
+            ) { current ->
+                SkIconBadge(
+                    icon = connectionIcon(current),
+                    tone = color,
+                    size = 52.dp,
+                    glyphSize = 26.dp,
+                    solid = true,
+                )
             }
-            Spacer(Modifier.width(t.space3))
+            Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = wsStatusText(status),
-                    style = t.fontLG.copy(fontWeight = FontWeight.Bold),
-                    color = p.textHi,
-                )
-                Spacer(Modifier.height(t.space0))
-                Text(
-                    text = wsStatusDescription(status),
-                    style = t.fontSM,
-                    color = p.textMid,
-                )
-                Spacer(Modifier.height(t.space2))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).background(color, CircleShape))
-                    Spacer(Modifier.width(t.space1))
+                Text(text = wsStatusText(status), style = SkType.title, color = p.textHi)
+                Spacer(Modifier.height(4.dp))
+                Text(text = wsStatusDescription(status), style = SkType.sub, color = p.textMid)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(7.dp).background(color, CircleShape))
                     Text(
                         text = when (status) {
                             WsStatus.CONNECTED -> "通道稳定"
@@ -137,20 +135,20 @@ fun ConnectionStatusCard(
                             WsStatus.RECONNECTING -> "自动重连已启用"
                             WsStatus.DISCONNECTED -> if (networkOnline) "等待重新连接" else "网络不可用"
                         },
-                        style = t.fontXS,
+                        style = SkType.label,
                         color = color,
                     )
                 }
             }
         }
-        Spacer(Modifier.height(t.space4))
+        Spacer(Modifier.height(16.dp))
         val canReconnect = canReconnectNow(status, networkOnline)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(t.buttonHeight)
+                .height(Sk.controlH)
                 .alpha(if (canReconnect) 1f else 0.45f)
-                .background(color.copy(alpha = 0.12f), HyperStyle.shape(t.radiusPill))
+                .background(color.copy(alpha = 0.18f), Sk.shape(Sk.radiusCard))
                 .clickable(
                     enabled = canReconnect,
                     indication = null,
@@ -162,7 +160,7 @@ fun ConnectionStatusCard(
         ) {
             Text(
                 text = connectionActionText(status, networkOnline),
-                style = t.fontLG.copy(fontWeight = FontWeight.SemiBold),
+                style = SkType.button,
                 color = color,
             )
         }

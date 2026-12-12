@@ -33,6 +33,7 @@ import kotlin.math.sin
 fun Modifier.appBackground(palette: Palette): Modifier {
     val wallpaper = ThemeRuntime.view.resources.wallpaper
     val bitmap = ThemeRuntime.wallpaperBitmap
+    val bgfx = ThemeRuntime.view.bgfx
     return this
         .fillMaxSize()
         .background(
@@ -46,6 +47,38 @@ fun Modifier.appBackground(palette: Palette): Modifier {
             if (!wallpaper.active) Modifier
             else Modifier.wallpaperLayer(wallpaper, bitmap, palette)
         )
+        .then(if (bgfx.active) Modifier.bgfxLayer(bgfx, palette) else Modifier)
+}
+
+/**
+ * 背景特效层（主题维度 bgfx）：叠在壁纸之上、内容之下，全部是纯绘制，无模糊半径渲染、
+ * 无离屏缓冲 —— 滑动列表时不会每帧重算，因此「主题改动实时生效且无性能损耗」成立。
+ *  - tint：整屏强调色薄纱（低饱和主题靠它统一色调）
+ *  - gradient：自上而下的强调色光晕（突出顶部标题区）
+ *  - blur：磨砂玻璃近似（大色块玻璃色 + 顶部柔光），不做真实高斯模糊
+ */
+private fun Modifier.bgfxLayer(bgfx: BgfxView, palette: Palette): Modifier = Modifier.drawBehind {
+    val a = bgfx.alpha.coerceIn(0f, 1f)
+    when (bgfx.effect) {
+        "tint" -> drawRect(palette.accent.copy(alpha = 0.28f * a))
+        "gradient" -> drawRect(
+            Brush.verticalGradient(
+                listOf(palette.accent.copy(alpha = 0.42f * a), Color.Transparent),
+                startY = 0f,
+                endY = size.height * 0.75f,
+            )
+        )
+        "blur" -> {
+            drawRect(palette.bgGlass1.copy(alpha = 0.55f * a))
+            drawRect(
+                Brush.radialGradient(
+                    listOf(palette.accent.copy(alpha = 0.22f * a), Color.Transparent),
+                    center = Offset(size.width * 0.5f, 0f),
+                    radius = size.width * 1.1f,
+                )
+            )
+        }
+    }
 }
 
 /** 壁纸绘制层：DrawScope 内不读 state（值已在上层组合期捕获），保证只在主题变化时重组一次 */

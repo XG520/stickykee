@@ -189,8 +189,10 @@ data class IconPackSpec(
     val id: String = "",
     val glyphStyle: String = GLYPH_OUTLINED,
     val tint: String = "",
-    /** key = appId / entity domain，value = 包内 icons/ 下的资源名 */
+    /** key = appId / entity domain，value = 包内 icons/ 下的资源名（或内置字形名） */
     val overrides: Map<String, String> = emptyMap(),
+    /** 单图标字形替换：key = appId / domain，value = 内置字形名（见 app 侧 ThemeGlyphs） */
+    val glyphs: Map<String, String> = emptyMap(),
 ) {
     fun normalized(): IconPackSpec = IconPackSpec(
         id = id.trim(),
@@ -199,6 +201,7 @@ data class IconPackSpec(
         overrides = overrides.filter { (k, v) ->
             k.isNotBlank() && ThemeManifest.isValidResourceName(v)
         },
+        glyphs = glyphs.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() },
     )
 
     companion object {
@@ -253,10 +256,13 @@ data class IconStyleSpec(
 data class FontStyleSpec(
     val family: String = FAMILY_SYSTEM,
     val scale: Double = 1.0,
+    /** light | regular | medium | semibold：全局字重档，映射到 Compose FontWeight */
+    val weight: String = WEIGHT_REGULAR,
 ) {
     fun normalized(): FontStyleSpec = FontStyleSpec(
         family = if (family in FAMILIES) family else FAMILY_SYSTEM,
         scale = scale.coerceIn(0.8, 1.6),
+        weight = if (weight in WEIGHTS) weight else WEIGHT_REGULAR,
     )
 
     companion object {
@@ -266,7 +272,13 @@ data class FontStyleSpec(
         const val FAMILY_MONO = "mono"
         const val FAMILY_ROUNDED = "rounded"
 
+        const val WEIGHT_LIGHT = "light"
+        const val WEIGHT_REGULAR = "regular"
+        const val WEIGHT_MEDIUM = "medium"
+        const val WEIGHT_SEMIBOLD = "semibold"
+
         val FAMILIES = listOf(FAMILY_SYSTEM, FAMILY_SANS, FAMILY_SERIF, FAMILY_MONO, FAMILY_ROUNDED)
+        val WEIGHTS = listOf(WEIGHT_LIGHT, WEIGHT_REGULAR, WEIGHT_MEDIUM, WEIGHT_SEMIBOLD)
     }
 }
 

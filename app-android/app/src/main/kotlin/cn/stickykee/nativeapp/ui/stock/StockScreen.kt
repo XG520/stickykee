@@ -5,6 +5,16 @@ import android.net.Uri
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +23,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,9 +58,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -86,6 +100,19 @@ import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.StatTile
 import cn.stickykee.nativeapp.ui.life.InventoryOverview
 import cn.stickykee.nativeapp.ui.life.parseInventoryStats
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkButtonStyle
+import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkEmpty
+import cn.stickykee.nativeapp.ui.design.SkField
+import cn.stickykee.nativeapp.ui.design.SkIconBadge
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkSearchField
+import cn.stickykee.nativeapp.ui.design.SkSheet
+import cn.stickykee.nativeapp.ui.design.SkSwitch
+import cn.stickykee.nativeapp.ui.design.SkTopBar
+import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
@@ -106,6 +133,7 @@ import java.util.Locale
  * 搜索 / 库位筛选与位置管理 / 概览统计 / 临期与补货互斥过滤 / 每日提醒 /
  * 物品卡片 → 详情（批次逐条 消耗·开封·丢弃·移库）/ 图片 / CSV 导出 / 拍照识别 / 盘点。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StockScreen(
     api: InventoryApi,
@@ -804,16 +832,10 @@ fun StockScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            GlassTopBar(
+            SkTopBar(
                 title = "库存",
-                navigationContent = {
-                    SkIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        onClick = onBack,
-                    )
-                },
-                actionsContent = {
+                onBack = onBack,
+                actions = {
                     SkIconButton(
                         icon = Icons.Rounded.Search,
                         contentDescription = "搜索",
@@ -829,7 +851,7 @@ fun StockScreen(
                             resetItemForm()
                             showItemSheet.value = true
                         },
-                        tint = LocalPalette.current.onAccent,
+                        tint = p.onAccent,
                         filled = true,
                     )
                 },
@@ -840,12 +862,12 @@ fun StockScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(t.space2),
-            verticalArrangement = Arrangement.spacedBy(t.space1),
+            contentPadding = PaddingValues(start = Sk.pageH, end = Sk.pageH, top = 6.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (searchOpen.value) {
                 item {
-                    SearchField(
+                    SkSearchField(
                         value = query.value,
                         onValueChange = { query.value = it },
                         placeholder = "搜索名称 / 条码",
@@ -853,24 +875,34 @@ fun StockScreen(
                 }
             }
 
-            // 位置 chips（点击切换筛选，末位是位置管理入口）
+            // 库位胶囊（点击切换筛选），右侧固定一枚位置管理入口
             item {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(t.space1),
                 ) {
-                    Chip(text = "全部", selected = selectedLocation.value == 0L, onClick = { selectedLocation.value = 0L })
-                    locations.value.forEach { location ->
-                        Chip(
-                            text = location.name,
-                            selected = selectedLocation.value == location.id,
-                            onClick = { selectedLocation.value = location.id },
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SkChip(
+                            text = "全部",
+                            selected = selectedLocation.value == 0L,
+                            onClick = { selectedLocation.value = 0L },
                         )
+                        locations.value.forEach { location ->
+                            SkChip(
+                                text = location.name,
+                                selected = selectedLocation.value == location.id,
+                                onClick = { selectedLocation.value = location.id },
+                            )
+                        }
                     }
-                    IconButtonSlot(
+                    Spacer(Modifier.width(6.dp))
+                    SkIconButton(
                         icon = Icons.Outlined.Tune,
                         contentDescription = "位置管理",
                         onClick = { showLocationSheet.value = true },
@@ -878,58 +910,42 @@ fun StockScreen(
                 }
             }
 
-            // 概览：在库 / 价值 / 临期（临期含过期，与 Web 卡片一致）
+            // 概览：一张柔光卡里排三栏大数字（在库 / 价值 / 临期）
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(t.space1),
-                ) {
-                    StatTile(
-                        label = "在库",
-                        value = numText(stats.value.total),
-                        modifier = Modifier.weight(1f),
-                        onClick = { selectedLocation.value = 0L },
-                    )
-                    StatTile(
-                        label = "价值",
-                        value = numText(stats.value.totalValue),
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatTile(
-                        label = "临期",
-                        value = numText(stats.value.expiring.toDouble() + stats.value.expired.toDouble()),
-                        modifier = Modifier.weight(1f),
-                        valueColor = p.err,
-                        sub = if (stats.value.expired > 0) "含过期 ${stats.value.expired}" else null,
-                        onClick = { toggleExpiring(true) },
-                    )
-                }
+                StockHeroStats(
+                    total = numText(stats.value.total),
+                    value = numText(stats.value.totalValue),
+                    expiring = numText(stats.value.expiring.toDouble() + stats.value.expired.toDouble()),
+                    expired = stats.value.expired,
+                    onTotalClick = { selectedLocation.value = 0L },
+                    onExpiringClick = { toggleExpiring(true) },
+                )
             }
 
-            // 过滤 chips：需补货 / 仅看临期（互斥）+ 件数
+            // 过滤胶囊：需补货 / 仅看临期（互斥）+ 条数
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(t.space1),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Chip(
+                    SkChip(
                         text = "需补货 ${stats.value.lowStock}",
                         selected = lowStockOnly.value,
                         onClick = { toggleLowStock(!lowStockOnly.value) },
-                        tone = ChipTone.Warn,
+                        tone = p.warn,
                     )
-                    Chip(
+                    SkChip(
                         text = "仅看临期",
                         selected = expiringOnly.value,
                         onClick = { toggleExpiring(!expiringOnly.value) },
-                        tone = ChipTone.Err,
+                        tone = p.err,
                     )
                     Text(
                         text = "${items.value.size} 件",
-                        style = t.fontXS,
+                        style = SkType.label,
                         color = p.textLow,
                     )
                 }
@@ -941,84 +957,77 @@ fun StockScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(t.space1),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PillButton(text = "盘点", onClick = { openStocktake() }, icon = Icons.Outlined.FactCheck)
-                    PillButton(
-                        text = "扫码",
-                        onClick = { launchScan() },
-                        icon = Icons.Outlined.QrCodeScanner,
-                    )
-                    PillButton(text = "拍照", onClick = { launchCamera() }, icon = Icons.Outlined.PhotoCamera)
-                    PillButton(
+                    PillAction(text = "盘点", icon = Icons.Outlined.FactCheck, onClick = { openStocktake() })
+                    PillAction(text = "扫码", icon = Icons.Outlined.QrCodeScanner, onClick = { launchScan() })
+                    PillAction(text = "拍照", icon = Icons.Outlined.PhotoCamera, onClick = { launchCamera() })
+                    PillAction(
                         text = if (exportBusy.value) "导出中…" else "导出",
-                        onClick = { if (!exportBusy.value) exportCsv() },
                         icon = Icons.Outlined.Download,
                         enabled = !exportBusy.value,
+                        onClick = { if (!exportBusy.value) exportCsv() },
                     )
                 }
             }
 
             // 每日提醒
             item {
-                SkSurface(modifier = Modifier.fillMaxWidth(), content = {
+                SkSurface(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "每日提醒",
-                            style = t.fontSM,
-                            color = p.textHi,
-                            modifier = Modifier.weight(1f),
+                        SkIconBadge(
+                            icon = Icons.Rounded.Notifications,
+                            tone = p.accentInk,
+                            size = 38.dp,
+                            glyphSize = 19.dp,
                         )
-                        GlassField(
-                            value = reminderTime.value,
-                            onValueChange = { setReminderTime(it) },
-                            placeholder = "HH:mm",
-                            modifier = Modifier.width(84.dp),
-                        )
-                        Spacer(Modifier.width(t.space1))
-                        GlassToggle(checked = reminderOn.value, onCheckedChange = { setReminder(it) })
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("每日提醒", style = SkType.rowTitle, color = p.textHi)
+                            Text(reminderSummary(), style = SkType.sub, color = p.textLow, maxLines = 2)
+                        }
+                        SkSwitch(checked = reminderOn.value, onCheckedChange = { setReminder(it) })
                     }
-                    Spacer(modifier = Modifier.height(t.space0))
-                    Text(
-                        text = reminderSummary(),
-                        style = t.fontXS,
-                        color = p.textLow,
-                    )
-                    if (reminderOn.value && !exactAlarm.value) {
-                        Text(
-                            text = "精确闹钟未授权，提醒可能延迟",
-                            style = t.fontXS,
-                            color = p.warn,
-                        )
+                    if (reminderOn.value) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("提醒时间", style = SkType.sub, color = p.textMid, modifier = Modifier.weight(1f))
+                            SkField(
+                                value = reminderTime.value,
+                                onValueChange = { setReminderTime(it) },
+                                placeholder = "HH:mm",
+                                modifier = Modifier.width(96.dp),
+                            )
+                        }
+                        if (!exactAlarm.value) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("精确闹钟未授权，提醒可能延迟", style = SkType.label, color = p.warn)
+                        }
+                        if (!canNotify) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("通知权限未开启，收不到提醒", style = SkType.label, color = p.err)
+                        }
                     }
-                    if (reminderOn.value && !canNotify) {
-                        Text(
-                            text = "通知权限未开启，收不到提醒",
-                            style = t.fontXS,
-                            color = p.err,
-                        )
-                    }
-                })
+                }
             }
 
             if (notice.value.isNotEmpty()) {
                 item {
                     Text(
                         text = notice.value,
-                        style = t.fontXS,
+                        style = SkType.sub,
                         color = p.textMid,
-                        modifier = Modifier.padding(t.space1),
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }
 
             if (items.value.isEmpty()) {
                 item {
-                    EmptyState(
+                    SkEmpty(
                         title = if (listBusy.value) "加载中…" else "暂无库存",
-                        hint = if (listBusy.value) null else "点击右上角 + 添加第一个物品",
-                        actionLabel = null,
-                        onAction = null,
+                        hint = if (listBusy.value) null else "点右上角 + 添加第一个物品",
+                        icon = Icons.Outlined.Inventory2,
                     )
                 }
             } else {
@@ -1028,49 +1037,62 @@ fun StockScreen(
                     SkSurface(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { openDetail(item) },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         content = {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(t.space2),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                StockThumbnail(api, item.imagePath, 44.dp)
+                                StockThumbnail(api, item.imagePath, 48.dp)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(t.space1),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Text(
                                             text = item.name,
                                             modifier = Modifier.weight(1f),
-                                            style = t.fontMD.copy(color = p.textHi),
+                                            style = SkType.rowTitle,
+                                            color = p.textHi,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                         if (item.lowStock) {
-                                            Chip(
+                                            Text(
                                                 text = "需补货",
-                                                selected = false,
-                                                onClick = {},
-                                                tone = ChipTone.Warn,
+                                                style = SkType.label.copy(fontWeight = FontWeight.SemiBold),
+                                                color = p.warn,
+                                                maxLines = 1,
+                                                modifier = Modifier
+                                                    .background(p.warn.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                                                    .padding(horizontal = 7.dp, vertical = 1.dp),
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(t.space0))
+                                    Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = "${item.category} · ${locationText(item)}",
-                                        style = t.fontXS,
+                                        style = SkType.sub,
                                         color = p.textLow,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = "${qtyText(item.totalQuantity)} ${item.unit}",
-                                        style = t.fontMD.copy(color = p.textMid, fontFamily = t.moneyFont),
+                                        style = SkType.number.copy(fontSize = SkType.rowTitle.fontSize),
+                                        color = p.textHi,
+                                        maxLines = 1,
                                     )
+                                    Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = StockExpiry.shortText(days),
-                                        style = t.fontXS,
+                                        style = SkType.label,
                                         color = levelColor(level),
+                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -1080,161 +1102,195 @@ fun StockScreen(
             }
         }
 
-        // ── 物品详情：批次逐条操作 + 编辑 / 加入购物清单 / 删除 ──
+        // ── 物品详情：柔光主卡 + 批次逐条操作，底部固定「入库」──
         detailItem.value?.let { item ->
-            GlassSheet(
+            val itemDays = StockExpiry.daysUntil(item.nearestExpiry, todayDay)
+            val itemLevel = StockExpiry.level(itemDays)
+            SkSheet(
                 title = item.name,
-                onDismissRequest = { detailItem.value = null },
-                scrollableContent = true,
-            ) {
-                Column(
-                    modifier = Modifier.padding(t.space3),
-                    verticalArrangement = Arrangement.spacedBy(t.space2),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(t.space2),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${qtyText(item.totalQuantity)} ${item.unit}",
-                                style = t.fontMD.copy(color = p.textHi, fontFamily = t.moneyFont),
-                            )
-                            Text(
-                                text = "${item.category} · ${locationText(item)}",
-                                style = t.fontXS,
-                                color = p.textLow,
-                            )
-                        }
-                        IconButtonSlot(
-                            icon = Icons.Outlined.Edit,
-                            contentDescription = "编辑",
-                            onClick = { openEditor(item) },
-                        )
-                        IconButtonSlot(
-                            icon = Icons.Outlined.AddShoppingCart,
-                            contentDescription = "加入购物清单",
-                            onClick = { doToShopping(item) },
-                        )
-                        IconButtonSlot(
-                            icon = Icons.Outlined.Delete,
-                            contentDescription = "删除",
-                            onClick = { deleteItem.value = item },
-                            tint = p.err,
-                        )
-                    }
-
-                    StockThumbnail(api, item.imagePath, 120.dp, 256, Modifier.fillMaxWidth())
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(t.space1),
-                    ) {
-                        Text(
-                            text = if (item.barcode.isBlank()) "无条码" else "条码 ${item.barcode}",
-                            style = t.fontXS,
-                            color = p.textLow,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = StockExpiry.fullText(item.nearestExpiry, StockExpiry.daysUntil(item.nearestExpiry, todayDay)),
-                            style = t.fontXS,
-                            color = levelColor(StockExpiry.level(StockExpiry.daysUntil(item.nearestExpiry, todayDay))),
-                        )
-                    }
-
-                    SectionHeader(title = "批次")
-
-                    if (item.batches.isEmpty()) {
-                        Text(text = "暂无批次，可通过「入库」添加", style = t.fontXS, color = p.textMid)
-                    } else {
-                        item.batches.forEach { batch ->
-                            SkSurface(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(t.space2),
-                                elevation = 0.dp,
-                                content = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "${batch.quantity} · ${batch.locationName.ifBlank { "未入库" }}",
-                                            style = t.fontSM,
-                                            color = p.textHi,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Text(
-                                            text = if (batch.opened) "已开封" else "未开封",
-                                            style = t.fontXS,
-                                            color = p.textLow,
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(t.space0))
-                                    Text(
-                                        text = StockExpiry.fullText(batch.expiryDate, StockExpiry.daysUntil(batch.expiryDate, todayDay)),
-                                        style = t.fontXS,
-                                        color = levelColor(StockExpiry.level(StockExpiry.daysUntil(batch.expiryDate, todayDay))),
-                                    )
-                                    Spacer(modifier = Modifier.height(t.space1))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                                        PillButton(
-                                            text = "消耗 1",
-                                            onClick = { doConsume(batch, 1.0) },
-                                            enabled = batch.quantity > 0.0,
-                                        )
-                                        PillButton(
-                                            text = "全消耗",
-                                            onClick = { doConsume(batch, batch.quantity) },
-                                            enabled = batch.quantity > 0.0,
-                                        )
-                                        PillButton(text = "开封", onClick = { doOpenBatch(batch) }, enabled = !batch.opened)
-                                        PillButton(text = "丢弃", onClick = { doDiscard(batch) }, enabled = batch.quantity > 0.0)
-                                    }
-                                    if (locations.value.size > 1) {
-                                        Spacer(modifier = Modifier.height(t.space1))
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(t.space1),
-                                        ) {
-                                            locations.value.filter { it.id != batch.locationId }.forEach { location ->
-                                                Chip(
-                                                    text = location.name,
-                                                    selected = false,
-                                                    onClick = { doMove(batch, location.id) },
-                                                )
-                                            }
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                    }
-
-                    PrimaryButton(
+                subtitle = "${item.category} · ${locationText(item)}",
+                onDismiss = { detailItem.value = null },
+                footer = {
+                    SkButton(
                         text = "入库",
-                        onClick = {
-                            openBatchSheet(item)
-                        },
-                        fullWidth = true,
+                        onClick = { openBatchSheet(item) },
+                        icon = Icons.Outlined.Add,
+                        fillWidth = true,
+                    )
+                },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StockThumbnail(api, item.imagePath, 72.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = qtyText(item.totalQuantity),
+                                style = SkType.display,
+                                color = p.textHi,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = item.unit,
+                                style = SkType.sub,
+                                color = p.textLow,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = StockExpiry.fullText(item.nearestExpiry, itemDays),
+                            style = SkType.label.copy(fontWeight = FontWeight.SemiBold),
+                            color = levelColor(itemLevel),
+                            maxLines = 1,
+                            modifier = Modifier
+                                .background(levelColor(itemLevel).copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = if (item.barcode.isBlank()) "无条码" else "条码 " + item.barcode,
+                    style = SkType.sub.copy(fontFamily = t.moneyFont),
+                    color = p.textLow,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillAction(
+                        text = "编辑",
+                        icon = Icons.Outlined.Edit,
+                        onClick = { openEditor(item) },
+                    )
+                    PillAction(
+                        text = "加入清单",
+                        icon = Icons.Outlined.AddShoppingCart,
+                        onClick = { doToShopping(item) },
+                    )
+                    PillAction(
+                        text = "删除",
+                        icon = Icons.Outlined.Delete,
+                        tint = p.err,
+                        onClick = { deleteItem.value = item },
                     )
                 }
+
+                Spacer(Modifier.height(18.dp))
+                SkSectionLabel(text = "批次", count = if (item.batches.isEmpty()) null else "${item.batches.size}")
+
+                if (item.batches.isEmpty()) {
+                    SkEmpty(
+                        title = "还没有批次",
+                        hint = "点底部「入库」记录第一份",
+                        icon = Icons.Outlined.Inventory2,
+                    )
+                } else {
+                    item.batches.forEach { batch ->
+                        val bDays = StockExpiry.daysUntil(batch.expiryDate, todayDay)
+                        val bLevel = StockExpiry.level(bDays)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .background(Sk.surfaceHigh(), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "${qtyText(batch.quantity)} · ${batch.locationName.ifBlank { "未入库" }}",
+                                    style = SkType.rowTitle,
+                                    color = p.textHi,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (batch.opened) "已开封" else "未开封",
+                                    style = SkType.label,
+                                    color = if (batch.opened) p.warn else p.textLow,
+                                    maxLines = 1,
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = StockExpiry.fullText(batch.expiryDate, bDays),
+                                style = SkType.sub,
+                                color = levelColor(bLevel),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillAction(
+                                    text = "消耗 1",
+                                    enabled = batch.quantity > 0.0,
+                                    onClick = { doConsume(batch, 1.0) },
+                                )
+                                PillAction(
+                                    text = "全消耗",
+                                    enabled = batch.quantity > 0.0,
+                                    onClick = { doConsume(batch, batch.quantity) },
+                                )
+                                PillAction(
+                                    text = "开封",
+                                    enabled = !batch.opened,
+                                    onClick = { doOpenBatch(batch) },
+                                )
+                                PillAction(
+                                    text = "丢弃",
+                                    tint = p.err,
+                                    enabled = batch.quantity > 0.0,
+                                    onClick = { doDiscard(batch) },
+                                )
+                            }
+                            if (locations.value.size > 1) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("移库", style = SkType.label, color = p.textLow)
+                                    locations.value.filter { it.id != batch.locationId }.forEach { location ->
+                                        SkChip(
+                                            text = location.name,
+                                            selected = false,
+                                            onClick = { doMove(batch, location.id) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
             }
         }
 
         // ── 物品表单（新增 / 编辑，含图片）──────────────────────
         if (showItemSheet.value) {
-            GlassSheet(
+            var categoryExpanded by remember { mutableStateOf(false) }
+            SkSheet(
                 title = if (editingItemId.value > 0L) "编辑物品" else "新增物品",
-                onDismissRequest = { showItemSheet.value = false },
-                scrollableContent = true,
+                subtitle = "条码、保质期与包装规格，和网页端字段一致",
+                onDismiss = { showItemSheet.value = false },
+                footer = {
+                    SkButton(
+                        text = if (scanBusy.value) "保存中…" else "保存",
+                        onClick = { if (!scanBusy.value) saveItem() },
+                        enabled = !scanBusy.value,
+                        fillWidth = true,
+                    )
+                },
             ) {
                 Column(
-                    modifier = Modifier.padding(t.space3),
-                    verticalArrangement = Arrangement.spacedBy(t.space2),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        GlassField(
+                        SkField(
                             value = itemBarcode.value,
                             onValueChange = { itemBarcode.value = it },
                             placeholder = "条码 8-14 位数字",
@@ -1242,16 +1298,17 @@ fun StockScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(t.space1))
-                        IconButtonSlot(
+                        SkIconButton(
                             icon = Icons.Outlined.QrCodeScanner,
                             contentDescription = "唤起相机扫码",
                             onClick = { launchScan() },
                         )
                     }
-                    PrimaryButton(
+                    SkButton(
                         text = if (scanBusy.value) "识别中…" else "识别并预填",
                         onClick = { if (!scanBusy.value) lookupBarcode() },
                         enabled = !scanBusy.value,
+                        style = SkButtonStyle.Secondary,
                     )
                     if (scanMessage.value.isNotEmpty()) {
                         Text(text = scanMessage.value, style = t.fontXS, color = p.warn)
@@ -1279,9 +1336,9 @@ fun StockScreen(
                                 color = p.textMid,
                             )
                         }
-                        PillButton(text = "选择", onClick = { pickImage.launch("image/*") })
+                        PillAction(text = "选择", onClick = { pickImage.launch("image/*") })
                         if (itemImagePath.value.isNotBlank()) {
-                            PillButton(
+                            PillAction(
                                 text = "移除",
                                 onClick = {
                                     pendingImage.value = null
@@ -1292,6 +1349,7 @@ fun StockScreen(
                         }
                     }
 
+                    SkSectionLabel(text = "基础信息")
                     FormField(
                         label = "物品名",
                         value = itemName.value,
@@ -1300,21 +1358,33 @@ fun StockScreen(
                     )
 
                     if (inventoryCategories.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(t.space1),
+                        // 分类多时只铺两行，其余收进「更多」，避免表单被标签淹没
+                        val shown = if (categoryExpanded) {
+                            inventoryCategories
+                        } else {
+                            inventoryCategories.take(6)
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            inventoryCategories.forEach { category ->
-                                Chip(
+                            shown.forEach { category ->
+                                SkChip(
                                     text = category.name,
                                     selected = itemCategoryId.value == category.id,
                                     onClick = {
                                         itemCategoryId.value = category.id
                                         itemCategory.value = category.name
                                     },
-                                    tone = if (itemCategoryId.value == category.id) ChipTone.Accent else ChipTone.Neutral,
+                                    tone = p.accentInk,
+                                )
+                            }
+                            if (inventoryCategories.size > 6) {
+                                SkChip(
+                                    text = if (categoryExpanded) "收起" else "更多 ${inventoryCategories.size - 6}",
+                                    selected = false,
+                                    onClick = { categoryExpanded = !categoryExpanded },
                                 )
                             }
                         }
@@ -1336,6 +1406,7 @@ fun StockScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    SkSectionLabel(text = "保质与补货")
                     Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         FormField(
                             label = "补货点",
@@ -1372,6 +1443,7 @@ fun StockScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    SkSectionLabel(text = "规格与标签")
                     Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         FormField(
                             label = "包装单位",
@@ -1396,17 +1468,17 @@ fun StockScreen(
                     )
 
                     if (editingItemId.value == 0L) {
-                        Text(text = "首次入库（可选）", style = t.fontXS, color = p.textMid)
+                        SkSectionLabel(text = "首次入库（可选）")
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            GlassField(
+                            SkField(
                                 value = locations.value.find { it.id == firstBatchLocationId.value }?.name ?: "选择库位",
                                 onValueChange = {},
                                 placeholder = "库位",
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(t.space1))
-                            IconButtonSlot(
+                            SkIconButton(
                                 icon = Icons.Outlined.ArrowDropDown,
                                 contentDescription = "选择库位",
                                 onClick = { showLocationMenu.value = !showLocationMenu.value },
@@ -1415,14 +1487,14 @@ fun StockScreen(
                         if (showLocationMenu.value) {
                             Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
                                 locations.value.forEach { location ->
-                                    Chip(
+                                    SkChip(
                                         text = location.name,
                                         selected = firstBatchLocationId.value == location.id,
                                         onClick = {
                                             firstBatchLocationId.value = location.id
                                             showLocationMenu.value = false
                                         },
-                                        tone = if (firstBatchLocationId.value == location.id) ChipTone.Accent else ChipTone.Neutral,
+                                        tone = if (firstBatchLocationId.value == location.id) p.accentInk else p.textLow,
                                     )
                                 }
                             }
@@ -1451,25 +1523,27 @@ fun StockScreen(
                             placeholder = "yyyy-MM-dd",
                         )
                     }
-
-                    PrimaryButton(
-                        text = if (scanBusy.value) "保存中…" else "保存",
-                        onClick = { if (!scanBusy.value) saveItem() },
-                        enabled = !scanBusy.value,
-                    )
                 }
             }
         }
 
         // ── 入库弹层（追加快照批次）──────────────────────────────
         batchItem.value?.let { item ->
-            GlassSheet(
-                title = "入库 · ${item.name}",
-                onDismissRequest = { batchItem.value = null },
+            SkSheet(
+                title = "入库",
+                subtitle = "给「${item.name}」记一份批次",
+                onDismiss = { batchItem.value = null },
+                footer = {
+                    SkButton(
+                        text = "保存入库",
+                        onClick = { saveBatch(item) },
+                        enabled = batchLocationId.value != null && batchLocationId.value!! > 0L,
+                        fillWidth = true,
+                    )
+                },
             ) {
                 Column(
-                    modifier = Modifier.padding(t.space3),
-                    verticalArrangement = Arrangement.spacedBy(t.space2),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     FormField(
                         label = "数量",
@@ -1502,57 +1576,46 @@ fun StockScreen(
                         keyboardType = KeyboardType.Decimal,
                     )
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GlassField(
-                            value = locations.value.find { it.id == batchLocationId.value }?.name ?: "选择库位",
-                            onValueChange = {},
-                            placeholder = "库位",
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(t.space1))
-                        IconButtonSlot(
-                            icon = Icons.Outlined.ArrowDropDown,
-                            contentDescription = "选择库位",
-                            onClick = { showLocationMenu.value = !showLocationMenu.value },
-                        )
-                    }
-                    if (showLocationMenu.value) {
-                        Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
-                            locations.value.forEach { location ->
-                                Chip(
-                                    text = location.name,
-                                    selected = batchLocationId.value == location.id,
-                                    onClick = {
-                                        batchLocationId.value = location.id
-                                        showLocationMenu.value = false
-                                    },
-                                    tone = if (batchLocationId.value == location.id) ChipTone.Accent else ChipTone.Neutral,
-                                )
-                            }
+                    SkSectionLabel(text = "放到哪个库位")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        locations.value.forEach { location ->
+                            SkChip(
+                                text = location.name,
+                                selected = batchLocationId.value == location.id,
+                                onClick = { batchLocationId.value = location.id },
+                                tone = p.accentInk,
+                            )
                         }
                     }
 
-                    PrimaryButton(
-                        text = "保存入库",
-                        onClick = { saveBatch(item) },
-                        enabled = batchLocationId.value != null && batchLocationId.value!! > 0L,
-                    )
                 }
             }
         }
 
         // ── 位置管理（新增 + 删除）───────────────────────────────
         if (showLocationSheet.value) {
-            GlassSheet(
+            SkSheet(
                 title = "位置管理",
-                onDismissRequest = { showLocationSheet.value = false },
-                scrollableContent = true,
+                subtitle = "按冰箱 / 冷冻 / 药箱等分区，库存按库位筛选",
+                onDismiss = { showLocationSheet.value = false },
+                footer = {
+                    SkButton(
+                        text = "添加位置",
+                        onClick = { addLocation() },
+                        enabled = newLocName.value.trim().isNotEmpty(),
+                        fillWidth = true,
+                    )
+                },
             ) {
                 Column(
-                    modifier = Modifier.padding(t.space3),
-                    verticalArrangement = Arrangement.spacedBy(t.space2),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    GlassField(
+                    SkField(
                         value = newLocName.value,
                         onValueChange = { newLocName.value = it },
                         placeholder = "位置名（如 冰箱 / 药箱）",
@@ -1561,39 +1624,40 @@ fun StockScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(t.space1),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         listOf("fridge", "freezer", "pantry", "medicine", "other").forEach { kind ->
-                            Chip(
+                            SkChip(
                                 text = kindLabel(kind),
                                 selected = newLocKind.value == kind,
                                 onClick = { newLocKind.value = kind },
-                                tone = if (newLocKind.value == kind) ChipTone.Accent else ChipTone.Neutral,
+                                tone = p.accentInk,
                             )
                         }
                     }
-                    PrimaryButton(
-                        text = "添加位置",
-                        onClick = { addLocation() },
-                        enabled = newLocName.value.trim().isNotEmpty(),
-                    )
 
-                    SectionHeader(title = "已有位置")
+                    SkSectionLabel(text = "已有位置")
 
                     if (locations.value.isEmpty()) {
-                        Text(text = "还没有位置", style = t.fontXS, color = p.textMid)
+                        SkEmpty(title = "还没有位置", hint = "上面填写名称并选择类型即可添加", icon = Icons.Outlined.Tune)
                     } else {
                         locations.value.forEach { location ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Sk.surfaceHigh(), RoundedCornerShape(18.dp))
+                                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = location.name, style = t.fontSM, color = p.textHi)
+                                    Text(text = location.name, style = SkType.rowTitle, color = p.textHi)
                                     Text(
                                         text = kindLabel(location.kind),
-                                        style = t.fontXS,
+                                        style = SkType.sub,
                                         color = p.textLow,
                                     )
                                 }
-                                IconButtonSlot(
+                                SkIconButton(
                                     icon = Icons.Outlined.Delete,
                                     contentDescription = "删除位置",
                                     onClick = { deleteLocation.value = location },
@@ -1608,78 +1672,84 @@ fun StockScreen(
 
         // ── 生活概览「盘点」：逐项调整目标数量，一次批量提交 ─────
         if (showStocktakeSheet.value) {
-            GlassSheet(
+            SkSheet(
                 title = "盘点",
-                onDismissRequest = { showStocktakeSheet.value = false },
-                scrollableContent = true,
+                subtitle = "逐项改成实际数量，一次提交",
+                onDismiss = { showStocktakeSheet.value = false },
+                footer = {
+                    SkButton(
+                        text = if (stocktakeBusy.value) "提交中…" else "提交盘点",
+                        onClick = { if (!stocktakeBusy.value) submitStocktake() },
+                        enabled = !stocktakeBusy.value,
+                        fillWidth = true,
+                    )
+                },
             ) {
                 Column(
-                    modifier = Modifier.padding(t.space3),
-                    verticalArrangement = Arrangement.spacedBy(t.space2),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GlassField(
-                            value = locations.value.find { it.id == stocktakeLocationId.value }?.name ?: "选择库位",
-                            onValueChange = {},
-                            placeholder = "库位",
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(t.space1))
-                        IconButtonSlot(
-                            icon = Icons.Outlined.ArrowDropDown,
-                            contentDescription = "选择库位",
-                            onClick = { stocktakeLocationMenu.value = !stocktakeLocationMenu.value },
-                        )
-                    }
-                    if (stocktakeLocationMenu.value) {
-                        Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
-                            locations.value.forEach { location ->
-                                Chip(
-                                    text = location.name,
-                                    selected = stocktakeLocationId.value == location.id,
-                                    onClick = {
-                                        stocktakeLocationId.value = location.id
-                                        stocktakeLocationMenu.value = false
-                                    },
-                                    tone = if (stocktakeLocationId.value == location.id) ChipTone.Accent else ChipTone.Neutral,
-                                )
-                            }
+                    SkSectionLabel(text = "库位")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        locations.value.forEach { location ->
+                            SkChip(
+                                text = location.name,
+                                selected = stocktakeLocationId.value == location.id,
+                                onClick = { stocktakeLocationId.value = location.id },
+                                tone = p.accentInk,
+                            )
                         }
                     }
 
                     if (items.value.isEmpty()) {
-                        Text(text = "没有可盘点的物品", style = t.fontXS, color = p.textMid)
+                        SkEmpty(
+                            title = "没有可盘点的物品",
+                            hint = "先添加物品或切换库位",
+                            icon = Icons.Outlined.Inventory2,
+                        )
                     } else {
+                        SkSectionLabel(text = "实际数量", count = "${items.value.size}")
                         items.value.forEach { item ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Sk.surfaceHigh(), RoundedCornerShape(18.dp))
+                                    .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = item.name, style = t.fontSM, color = p.textHi)
+                                    Text(
+                                        text = item.name,
+                                        style = SkType.rowTitle,
+                                        color = p.textHi,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Text(
                                         text = "当前 ${qtyText(item.totalQuantity)} ${item.unit}",
-                                        style = t.fontXS,
+                                        style = SkType.sub,
                                         color = p.textLow,
                                     )
                                 }
-                                Spacer(Modifier.width(t.space2))
-                                GlassField(
+                                Spacer(Modifier.width(10.dp))
+                                SkField(
                                     value = stocktakeQty[item.id] ?: qtyText(item.totalQuantity),
                                     onValueChange = { stocktakeQty[item.id] = it },
                                     placeholder = "数量",
                                     keyboardType = KeyboardType.Decimal,
-                                    modifier = Modifier.width(92.dp),
+                                    modifier = Modifier.width(96.dp),
                                 )
                             }
                         }
                     }
 
                     if (stocktakeError.value.isNotEmpty()) {
-                        Text(text = stocktakeError.value, style = t.fontXS, color = p.err)
+                        Text(text = stocktakeError.value, style = SkType.label, color = p.err)
                     }
-                    PrimaryButton(
-                        text = if (stocktakeBusy.value) "提交中…" else "提交盘点",
-                        onClick = { if (!stocktakeBusy.value) submitStocktake() },
-                        enabled = !stocktakeBusy.value,
-                    )
                 }
             }
         }
@@ -1720,7 +1790,7 @@ fun StockScreen(
     }
 }
 
-/** 带标签的表单域：字段较多时仅靠 placeholder 无法区分字段含义。 */
+/** 带标签的表单域：标签随输入上移，控件本身走 SkField 的统一外观。 */
 @Composable
 private fun FormField(
     label: String,
@@ -1730,17 +1800,124 @@ private fun FormField(
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
 ) {
-    val p = LocalPalette.current
-    val t = DesignTokens
+    SkField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = placeholder,
+        label = label,
+        keyboardType = keyboardType,
+        modifier = modifier,
+    )
+}
 
-    Column(modifier = modifier) {
-        Text(text = label, style = t.fontXS, color = p.textLow)
-        Spacer(modifier = Modifier.height(t.space0))
-        GlassField(
-            value = value,
-            onValueChange = onValueChange,
-            placeholder = placeholder,
-            keyboardType = keyboardType,
+/** 行内小胶囊操作：34dp 高，可带图标；用于批次操作与详情页动作。 */
+@Composable
+private fun PillAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    tint: Color? = null,
+) {
+    val p = LocalPalette.current
+    val ink = tint ?: p.textHi
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(if (tint != null) tint.copy(alpha = 0.14f) else Sk.mix(p.cardBg, p.textHi, 0.10f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = if (icon != null) 12.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) ink else ink.copy(alpha = 0.4f),
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = SkType.label.copy(fontWeight = FontWeight.SemiBold),
+            color = if (enabled) ink else ink.copy(alpha = 0.4f),
+            maxLines = 1,
+        )
+    }
+}
+
+/** 库存概览：一张强调色柔光卡内并排三栏大数字（在库 / 价值 / 临期）。 */
+@Composable
+private fun StockHeroStats(
+    total: String,
+    value: String,
+    expiring: String,
+    expired: Int,
+    onTotalClick: () -> Unit,
+    onExpiringClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val hasExpiring = (expiring.toDoubleOrNull() ?: 0.0) > 0.0
+    SkSurface(
+        modifier = Modifier.fillMaxWidth(),
+        tint = p.accent,
+        tintAlpha = 0.12f,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeroStat(
+                label = "在库",
+                value = total,
+                modifier = Modifier.weight(1f),
+                onClick = onTotalClick,
+            )
+            HeroStat(label = "价值", value = value, modifier = Modifier.weight(1f))
+            HeroStat(
+                label = if (expired > 0) "临期 · 过期 $expired" else "临期",
+                value = expiring,
+                modifier = Modifier.weight(1f),
+                valueColor = if (hasExpiring) p.err else p.textHi,
+                onClick = if (hasExpiring) onExpiringClick else null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = LocalPalette.current.textHi,
+    onClick: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = value,
+            style = SkType.number,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = SkType.label,
+            color = p.textLow,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

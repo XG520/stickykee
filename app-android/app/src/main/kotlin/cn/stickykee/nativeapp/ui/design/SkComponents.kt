@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,13 +23,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -460,7 +465,7 @@ fun SkSwitch(
     ) {
         Canvas(Modifier.size(trackW, trackH)) {
             val r = size.height / 2f
-            val bg = Sk.mix(p.divider.copy(alpha = 0.9f), p.accent, fraction)
+            val bg = Sk.mix(Sk.mix(p.cardBg, p.textHi, 0.13f), p.accent, fraction)
             drawRoundRect(color = bg, cornerRadius = CornerRadius(r))
             val inset = (size.height - knob.toPx()) / 2f
             val travel = size.width - knob.toPx() - inset * 2f
@@ -548,8 +553,8 @@ fun SkChip(
     Box(
         modifier = modifier
             .height(34.dp)
-            .background(if (selected) tone else Sk.surfaceHigh(), CircleShape)
             .clip(CircleShape)
+            .background(if (selected) tone else Sk.mix(p.cardBg, p.textHi, 0.10f))
             .skPressable(scaleTo = 0.94f, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -797,7 +802,11 @@ fun SkField(
                 .fillMaxWidth()
                 .height(52.dp)
                 .background(
-                    if (focused) Sk.mix(Sk.surfaceHigh(), p.accent, 0.10f) else Sk.surfaceHigh(),
+                    if (focused) {
+                        Sk.mix(Sk.fieldSurface(), p.accent, 0.12f)
+                    } else {
+                        Sk.fieldSurface()
+                    },
                     Sk.shape(Sk.radiusField),
                 )
                 .padding(horizontal = 16.dp),
@@ -824,6 +833,132 @@ fun SkField(
             if (trailing != null) {
                 Spacer(Modifier.width(8.dp))
                 trailing()
+            }
+        }
+    }
+}
+// ---------------------------------------------------------------- 弹层
+
+/**
+ * 底部弹层（柔光层 v2）：顶部 28dp 圆角、拖拽条、标题 + 副标题 + 关闭键，
+ * 内容可滚动、底部可挂一枚固定的主操作。用于库存详情 / 表单 / 盘点等页面级子页。
+ */
+@Composable
+fun SkSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    scrollable: Boolean = true,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val p = LocalPalette.current
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(p.scrim)
+            .safeDrawingPadding(),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        val maxSheetHeight = maxHeight * 0.93f
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .heightIn(max = maxSheetHeight)
+                .shadow(
+                    elevation = 26.dp,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.35f),
+                    spotColor = Color.Black.copy(alpha = 0.45f),
+                )
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(p.cardBg)
+                // 吃掉卡片内空白处的点击，避免穿透到遮罩误关
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {},
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 4.dp)
+                        .background(p.textLow.copy(alpha = 0.32f), CircleShape),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = SkType.title,
+                        color = p.textHi,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = subtitle,
+                            style = SkType.sub,
+                            color = p.textLow,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                SkIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "关闭",
+                    onClick = onDismiss,
+                )
+            }
+            if (scrollable) {
+                Box(modifier = Modifier.weight(1f, fill = false)) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 4.dp, bottom = 12.dp),
+                        content = content,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 12.dp),
+                    content = content,
+                )
+            }
+            if (footer != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(p.cardBg)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 6.dp, bottom = 16.dp),
+                ) {
+                    footer()
+                }
             }
         }
     }

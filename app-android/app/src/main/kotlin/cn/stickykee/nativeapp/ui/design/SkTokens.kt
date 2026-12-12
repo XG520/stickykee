@@ -74,11 +74,18 @@ object Sk {
     @Composable
     fun surfaceHigh(): Color {
         val p = LocalPalette.current
-        return mix(p.bgGlass2, p.accent, 0.03f)
+        // 再叠一点文字色：保证在弹层/卡片内部也能看出控件轮廓，而不是糊成一片
+        return mix(mix(p.bgGlass2, p.accent, 0.03f), p.textHi, 0.07f)
     }
 
-    /** 强调柔光底：用于徽章与选中态 */
+    /** 输入框底：比次级表面再抬一档，保证嵌在卡片/弹层行里也能看出边界 */
     @Composable
+    fun fieldSurface(): Color {
+        val p = LocalPalette.current
+        return mix(surfaceHigh(), p.textHi, 0.05f)
+    }
+
+    /** 强调柔光底：用于徽章与选中态 */    @Composable
     fun tintOf(color: Color, alpha: Float = 0.16f): Color = color.copy(alpha = alpha)
 
     /** 页面顶部的柔光（径向渐隐），让每页第一眼不是一块纯色 */

@@ -14,6 +14,8 @@ import cn.stickykee.nativeapp.common.model.stickyJson
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.common.theme.ThemeSpec
 import cn.stickykee.nativeapp.common.theme.ThemeStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 const val THEME_KEY = "theme"
 
@@ -52,8 +54,13 @@ class ThemeState(private val kv: KeyValueStore, val store: ThemeStore = ThemeSto
             runCatching { stickyJson.decodeFromString(ThemeConfig.serializer(), raw) }
                 .onSuccess { config = it }
         }
+        persisted = config
         store.load()
         ThemeRuntime.apply(config)
+        // 本地自定义壁纸：解码后写入运行时（IO 线程，失败就退回配色渐变）
+        runCatching {
+            withContext(Dispatchers.IO) { LocalWallpaper.restore(config) }
+        }
         // 离线缓存目录 + 当前主题壁纸恢复；不联网、不阻塞首屏
         runCatching { repository?.bootstrap() }
     }
@@ -78,9 +85,34 @@ class ThemeState(private val kv: KeyValueStore, val store: ThemeStore = ThemeSto
 
     suspend fun save(next: ThemeConfig) {
         config = next
+        persisted = next
         ThemeRuntime.apply(next)
         kv.putString(THEME_KEY, stickyJson.encodeToString(ThemeConfig.serializer(), next))
     }
+
+    /** 上一次落盘的配置：预览态（主题定制页）放弃修改时回滚到它 */
+    private var persisted: ThemeConfig = ThemeConfig()
+
+    /**
+     * 实时预览：只刷新内存配置与运行时视图，**不落盘**。
+     * 读取 config 的整棵 UI 树（含调色板、字体、动效、图标）当帧重组 —— 这就是主题定制页
+     * 「拖一下滑块立刻看到效果」的实现方式；用户点保存才走 [save]。
+     */
+    fun preview(next: ThemeConfig) {
+        config = next
+        ThemeRuntime.apply(next)
+    }
+
+    /** 放弃预览：回到已保存配置（退出主题定制页/点取消） */
+    fun discardPreview() {
+        if (config != persisted) {
+            config = persisted
+            ThemeRuntime.apply(persisted)
+        }
+    }
+
+    /** 恢复出厂：清空全部主题维度并落盘 */
+    suspend fun resetToDefault() = save(ThemeConfig())
 }
 
 @Composable

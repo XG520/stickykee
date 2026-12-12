@@ -17,9 +17,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.InventoryApi
@@ -138,13 +140,17 @@ fun StockThumbnail(
     modifier: Modifier = Modifier,
 ) {
     val bitmap = stockImageBitmap(api, path, maxEdgePx)
+    val shape = RoundedCornerShape(if (size >= 64.dp) 18.dp else 14.dp)
     if (bitmap == null) {
         StockImagePlaceholder(size, modifier)
     } else {
         Image(
             bitmap = bitmap,
             contentDescription = null,
-            modifier = modifier.size(size),
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(shape),
         )
     }
 }

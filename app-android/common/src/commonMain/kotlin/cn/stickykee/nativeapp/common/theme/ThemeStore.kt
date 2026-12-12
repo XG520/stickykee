@@ -167,6 +167,7 @@ class ThemeStore(
                 iconLabel = s.icon.label,
                 fontFamily = s.font.family,
                 fontScale = s.font.scale,
+                fontWeight = s.font.weight,
                 motionScale = s.motion.scale,
                 motionEasing = s.motion.easing,
                 bgfxEffect = s.bgfx.effect,
@@ -190,7 +191,8 @@ class ThemeStore(
                 iconPackId = s.iconPack.id,
                 iconGlyphStyle = s.iconPack.glyphStyle,
                 iconTint = s.iconPack.tint,
-                iconOverrides = s.iconPack.overrides,
+                iconOverrides = s.iconPack.overrides.filter { (k, _) -> k.isNotBlank() },
+                iconGlyphOverrides = s.iconPack.glyphs.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() },
                 // 度量/形状规范：写全量归一化变量表，保证切主题时尺寸/圆角/阴影完整复位
                 metrics = s.metrics.all(),
                 componentOverrides = s.components,
