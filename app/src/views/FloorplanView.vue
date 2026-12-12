@@ -3061,7 +3061,7 @@ onMounted(async () => {
     }
     window.__fpFitStage = fitEmbedStage
     // 窄竖屏舞台：相机稍微拉近，模型更饱满
-    if (canvas3d.value && canvas3d.value.setFitScale) canvas3d.value.setFitScale(0.8)
+    if (canvas3d.value && canvas3d.value.setFitScale) canvas3d.value.setFitScale(0.95)
     fitEmbedStage()
     embedFitTimer = window.setTimeout(fitEmbedStage, 400)
     // 首帧容器还是 0 高时相机按错误尺寸取景，撑开花布后重新适配一次

@@ -105,6 +105,8 @@ fun FloorplanScreen(
     webUrl: String,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    /** 原生已登录的会话 token：注入给 WebView 里的 web 端，免二次登录 */
+    appToken: String = "",
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -228,28 +230,20 @@ fun FloorplanScreen(
                             settings.loadWithOverviewMode = false
                             settings.useWideViewPort = false
                             webViewClient = object : WebViewClient() {
-                                override fun onPageFinished(view: WebView, url: String) {
-                                    // debug 探针：确认 canvas 尺寸、容器高度与当前文本
-                                    val js = "(function(){function R(e){if(!e)return null;var r=e.getBoundingClientRect();" +
-                                        "var s=getComputedStyle(e);return [Math.round(r.width),Math.round(r.height),Math.round(r.top),s.display,s.height,s.position];}" +
-                                        "var c=document.querySelector('canvas');var m=document.querySelector('main');" +
-                                        "var a=document.getElementById('app');var root=a&&a.firstElementChild;" +
-                                        "return JSON.stringify({vw:innerWidth,vh:innerHeight,htmlCls:document.documentElement.className," +
-                                        "body:R(document.body),app:R(a),root:R(root),rootCls:root?root.className.slice(0,80):null," +
-                                        "main:R(m),mainCls:m?m.className.slice(0,90):null,canvas:R(c)," +
-                                        "text:document.body.innerText.slice(0,90)});})()"
-                                    Handler(Looper.getMainLooper()).postDelayed({
-                                        view.evaluateJavascript(js) { Log.d("FPWEB", "probe3s=$it") }
-                                    }, 3000)
-                                    Handler(Looper.getMainLooper()).postDelayed({
-                                        view.evaluateJavascript(js) { Log.d("FPWEB", "probe7s=$it") }
-                                    }, 7000)
+                                override fun onReceivedError(
+                                    view: WebView,
+                                    req: android.webkit.WebResourceRequest,
+                                    err: android.webkit.WebResourceError,
+                                ) {
+                                    Log.d("FPWEB", "load-error ${err.errorCode} ${req.url}")
                                 }
                             }
-                            // debug 包把页面的 console 输出打进 logcat（tag=FPWEB），便于联调
+                            // debug 包把页面 console 的错误打进 logcat（tag=FPWEB），便于联调
                             webChromeClient = object : android.webkit.WebChromeClient() {
                                 override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
-                                    android.util.Log.d("FPWEB", "${msg.message()} @${msg.lineNumber()}")
+                                    if (msg.messageLevel() != android.webkit.ConsoleMessage.MessageLevel.LOG) {
+                                        Log.d("FPWEB", "${msg.message()} @${msg.lineNumber()}")
+                                    }
                                     return true
                                 }
                             }
@@ -260,7 +254,7 @@ fun FloorplanScreen(
                                     onTap = { id -> selectedId = id },
                                     onBlank = { selectedId = null },
                                     onReady = { webReady = true },
-                                ),
+                                    tokenProvider = { appToken },                                ),
                                 "FpNative",
                             )
                             loadUrl(
@@ -395,8 +389,13 @@ private class FpWebBridge(
     private val onTap: (String) -> Unit,
     private val onBlank: () -> Unit,
     private val onReady: () -> Unit,
+    /** 原生已登录的会话 token：web 端在自己启动前把它写进 localStorage，避免二次登录 */
+    private val tokenProvider: () -> String = { "" },
 ) {
     private val main = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface
+    fun token(): String = runCatching { tokenProvider() }.getOrDefault("")
 
     @JavascriptInterface
     fun anchors(json: String) {

@@ -689,6 +689,7 @@ fun ShellScreen(
                 webUrl = "$baseUrl/apk/floorplan",
                 onBack = ::pop,
                 onEdit = { push(Detail.FloorplanEditor) },
+                appToken = session.token,
             )
 
             Detail.FloorplanEditor -> WebEditorHost(

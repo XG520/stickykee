@@ -10,6 +10,19 @@
       body { background-color: #0E0F12; }
     </style>
     <title>Sticky Kee</title>
+    <script>
+      // 原生 APK 内嵌（WebView + FpNative 桥）时，把原生已登录的会话 token 写入 web 自己的存储，
+      // 否则 web 端在已登录的 App 里会再要一次登录。
+      (function () {
+        try {
+          var t = window.FpNative && typeof window.FpNative.token === 'function' ? window.FpNative.token() : ''
+          if (t) {
+            localStorage.setItem('hc_token', t)
+            sessionStorage.setItem('hc_token', t)
+          }
+        } catch (e) {}
+      })()
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
