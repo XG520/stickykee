@@ -68,6 +68,7 @@ import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SearchField
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
+import cn.stickykee.nativeapp.ui.design.SkDateField
 import cn.stickykee.nativeapp.ui.life.amountText
 import cn.stickykee.nativeapp.ui.life.creatorOf
 import cn.stickykee.nativeapp.ui.life.currentMonth
@@ -458,16 +459,16 @@ fun TransactionsScreen(
                 if (rangeMode == "custom") {
                     Spacer(Modifier.height(t.space1))
                     Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                        GlassField(
+                        SkDateField(
                             value = rangeStart,
                             onValueChange = { rangeStart = it },
-                            placeholder = "开始 yyyy-MM-dd",
+                            placeholder = "开始日期",
                             modifier = Modifier.weight(1f),
                         )
-                        GlassField(
+                        SkDateField(
                             value = rangeEnd,
                             onValueChange = { rangeEnd = it },
-                            placeholder = "结束 yyyy-MM-dd",
+                            placeholder = "结束日期",
                             modifier = Modifier.weight(1f),
                         )
                     }

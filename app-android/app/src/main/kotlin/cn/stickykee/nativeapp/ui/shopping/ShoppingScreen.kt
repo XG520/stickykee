@@ -44,6 +44,7 @@ import cn.stickykee.nativeapp.ui.components.GlassField
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkDateField
 import cn.stickykee.nativeapp.ui.design.SkEmpty
 import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkSurface
@@ -385,10 +386,11 @@ fun ShoppingScreen(
                     keyboardType = KeyboardType.Decimal
                 )
                 Spacer(modifier = Modifier.height(t.space1))
-                GlassField(
+                SkDateField(
                     value = purchaseExpiry.value,
                     onValueChange = { purchaseExpiry.value = it },
-                    placeholder = "过期日 yyyy-MM-dd（可选）"
+                    placeholder = "过期日（可选）",
+                    optional = true,
                 )
                 if (purchaseError.value.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(t.space1))

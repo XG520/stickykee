@@ -104,6 +104,7 @@ import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkButton
 import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkDateField
 import cn.stickykee.nativeapp.ui.design.SkEmpty
 import cn.stickykee.nativeapp.ui.design.SkField
 import cn.stickykee.nativeapp.ui.design.SkIconBadge
@@ -1508,19 +1509,21 @@ fun StockScreen(
                                 keyboardType = KeyboardType.Decimal,
                                 modifier = Modifier.weight(1f),
                             )
-                            FormField(
-                                label = "生产日期",
+                            SkDateField(
                                 value = firstBatchProduction.value,
                                 onValueChange = { firstBatchProduction.value = it },
-                                placeholder = "yyyy-MM-dd",
+                                label = "生产日期",
+                                placeholder = "选择",
+                                optional = true,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        FormField(
-                            label = "过期日",
+                        SkDateField(
                             value = firstBatchExpiry.value,
                             onValueChange = { firstBatchExpiry.value = it },
-                            placeholder = "yyyy-MM-dd",
+                            label = "过期日",
+                            placeholder = "选择",
+                            optional = true,
                         )
                     }
                 }
@@ -1553,18 +1556,20 @@ fun StockScreen(
                         keyboardType = KeyboardType.Decimal,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        FormField(
-                            label = "生产日期",
+                        SkDateField(
                             value = batchProductionText.value,
                             onValueChange = { batchProductionText.value = it },
-                            placeholder = "yyyy-MM-dd",
+                            label = "生产日期",
+                            placeholder = "选择",
+                            optional = true,
                             modifier = Modifier.weight(1f),
                         )
-                        FormField(
-                            label = "过期日",
+                        SkDateField(
                             value = batchExpiryText.value,
                             onValueChange = { batchExpiryText.value = it },
-                            placeholder = "yyyy-MM-dd",
+                            label = "过期日",
+                            placeholder = "选择",
+                            optional = true,
                             modifier = Modifier.weight(1f),
                         )
                     }

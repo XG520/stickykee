@@ -66,6 +66,7 @@ import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.ProgressBar
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
+import cn.stickykee.nativeapp.ui.design.SkDateField
 import cn.stickykee.nativeapp.ui.life.currentMonth
 import cn.stickykee.nativeapp.ui.life.formatMoney
 import cn.stickykee.nativeapp.ui.life.monthText
@@ -269,18 +270,16 @@ fun ChartsScreen(
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                            GlassField(
+                            SkDateField(
                                 value = customStart,
-                                onValueChange = { customStart = it.take(10) },
+                                onValueChange = { customStart = it },
                                 placeholder = "开始日期",
-                                keyboardType = KeyboardType.Number,
                                 modifier = Modifier.weight(1f),
                             )
-                            GlassField(
+                            SkDateField(
                                 value = customEnd,
-                                onValueChange = { customEnd = it.take(10) },
+                                onValueChange = { customEnd = it },
                                 placeholder = "结束日期",
-                                keyboardType = KeyboardType.Number,
                                 modifier = Modifier.weight(1f),
                             )
                         }

@@ -93,6 +93,7 @@ import cn.stickykee.nativeapp.common.model.FinTransaction
 import cn.stickykee.nativeapp.common.model.FinTransactionInput
 import cn.stickykee.nativeapp.common.model.stickyJson
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
+import cn.stickykee.nativeapp.ui.design.SkDateField
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.delay
@@ -767,7 +768,7 @@ private fun MoreInfoSheet(
                 Column(Modifier.weight(1f)) {
                     Text("日期", style = t.fontXS.copy(color = p.textLow))
                     Spacer(Modifier.height(4.dp))
-                    LineField(date, onDate, p, t)
+                    SkDateField(value = date, onValueChange = onDate)
                 }
             }
 

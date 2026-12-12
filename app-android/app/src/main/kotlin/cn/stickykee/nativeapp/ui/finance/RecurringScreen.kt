@@ -1,5 +1,6 @@
 ﻿package cn.stickykee.nativeapp.ui.finance
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
@@ -340,16 +342,24 @@ fun RecurringScreen(
                 Spacer(Modifier.height(t.space2))
             }
 
-            // 每月几号
-            GlassField(
-                value = dayOfMonth.value,
-                onValueChange = { input ->
-                    dayOfMonth.value = input.filter { it.isDigit() }.take(2)
-                },
-                placeholder = "每月几号（1-31）",
-                keyboardType = KeyboardType.Number,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // 每月几号：滑动选，不打字
+            Text("每月几号", style = t.fontXS.copy(color = p.textMid))
+            Spacer(Modifier.height(t.space1))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(t.space1),
+            ) {
+                (1..31).forEach { day ->
+                    val selected = dayOfMonth.value.toIntOrNull() == day
+                    Chip(
+                        text = day.toString(),
+                        selected = selected,
+                        onClick = { dayOfMonth.value = day.toString() },
+                        tone = if (selected) ChipTone.Accent else ChipTone.Neutral,
+                        modifier = Modifier.width(44.dp),
+                    )
+                }
+            }
             Spacer(Modifier.height(t.space2))
 
             // 启用开关

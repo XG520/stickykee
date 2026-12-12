@@ -3,10 +3,13 @@ package cn.stickykee.nativeapp.ui.map
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,11 +19,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -31,6 +36,7 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,9 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +72,9 @@ import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
 import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.skPressable
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -395,21 +405,19 @@ fun MapScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // 浮动面板：贴在工具组左侧，背景透明（只有内容浮在地图上，不糊一块卡片遮住地图）
+        // 浮层几何：面板贴在工具组左侧、与按钮列底对齐，宽度封顶 —— 地图始终保留中央视野
         val panelCardModifier = Modifier
             .align(Alignment.BottomEnd)
-            .fillMaxWidth(0.70f)
-            .widthIn(max = 300.dp)
+            .fillMaxWidth(0.66f)
+            .widthIn(max = 292.dp)
             .navigationBarsPadding()
-            .padding(end = t.space3 + MAP_TOOL_BUTTON + t.space2, bottom = t.space3)
+            .padding(end = t.space3 + t.iconButtonSize + t.space2, bottom = t.space3)
 
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
-        // 顶部摘要：家的范围 + 在家人数（与 Web 端地图卡同口径），避开状态栏
-        // 地图页不显示返回箭头，退出走系统返回键（ShellScreen 的 BackHandler 弹栈）
+        // 顶部摘要：家的范围 + 在家人数，做成一枚薄玻璃胶囊，既不挡地图又能读清
         if (persons.isNotEmpty() || homeZoneMark != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            MapGlassPill(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
@@ -419,7 +427,7 @@ fun MapScreen(
                     imageVector = Icons.Outlined.Home,
                     contentDescription = null,
                     tint = p.accentInk,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                 )
                 Text(
                     text = buildString {
@@ -429,8 +437,8 @@ fun MapScreen(
                             append("在家 ").append(MapEntities.homeCount(persons)).append("/").append(persons.size)
                         }
                     },
-                    style = t.fontSM.copy(color = p.textHi, shadow = p.mapTextShadow()),
-                    modifier = Modifier.padding(start = t.space1).widthIn(max = 260.dp),
+                    style = t.fontSM.copy(color = p.textHi),
+                    modifier = Modifier.padding(start = 6.dp).widthIn(max = 240.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -438,62 +446,56 @@ fun MapScreen(
         }
 
         // 右下工具组：足迹回放 / 路线规划 / 图层与 3D / 回到家 / 回到我的位置
-        // 只有图标本身，不再套一层按钮底色 —— 地图保持通透，图标直接浮在地图上
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(t.space3),
-            verticalArrangement = Arrangement.spacedBy(t.space1),
+            verticalArrangement = Arrangement.spacedBy(t.space2),
             horizontalAlignment = Alignment.End,
         ) {
             if (trackEnabled) {
-                MapToolButton(
+                SkIconButton(
                     icon = Icons.Outlined.Timeline,
                     contentDescription = "足迹回放",
                     onClick = { onOpenTracks?.invoke() },
-                    tint = p.textHi,
+                    tint = p.textMid,
                 )
             }
-            MapToolButton(
+            SkIconButton(
                 icon = if (routePanelOpen) Icons.Outlined.Close else Icons.Outlined.Place,
                 contentDescription = if (routePanelOpen) "关闭路线" else "路线规划",
                 onClick = { togglePanel("route") },
-                tint = if (routePanelOpen) p.accentInk else p.textHi,
+                tint = if (routePanelOpen) p.accentInk else p.textMid,
             )
-            MapToolButton(
+            SkIconButton(
                 icon = if (layerPanelOpen) Icons.Outlined.Close else Icons.Outlined.ViewInAr,
                 contentDescription = if (layerPanelOpen) "关闭图层" else "图层与 3D",
                 onClick = { togglePanel("layer") },
-                tint = if (layerPanelOpen) p.accentInk else p.textHi,
+                tint = if (layerPanelOpen) p.accentInk else p.textMid,
             )
-            MapToolButton(
+            SkIconButton(
                 icon = Icons.Outlined.Home,
                 contentDescription = "回到家的位置",
                 onClick = { focusHome() },
-                tint = p.textHi,
+                tint = p.textMid,
             )
-            MapToolButton(
+            SkIconButton(
                 icon = Icons.Outlined.MyLocation,
                 contentDescription = "回到我的位置",
                 onClick = { focusMine() },
-                tint = p.textHi,
+                tint = p.textMid,
             )
         }
 
-
-        // 路线规划面板（无卡片底：内容直接浮在地图上，靠文字光晕保证可读）
+        // 路线规划：磨砂玻璃面板（半透卡片 + 高度封顶 + 内部滚动），保证文字永远有底可依
         if (routePanelOpen) {
-            Column(
-                modifier = panelCardModifier,
-                verticalArrangement = Arrangement.spacedBy(t.space3),
-            ) {
+            MapGlassCard(modifier = panelCardModifier) {
+                MapPanelTitle("路线规划")
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space2),
                 ) {
-                    MapPanelHeader("路线规划")
-
                     // 方式选择（横向滚动，窄面板下不挤压）
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         items(listOf(RouteMode.DRIVE, RouteMode.WALK, RouteMode.RIDE)) { m ->
@@ -501,27 +503,23 @@ fun MapScreen(
                                 text = m.label,
                                 selected = routeMode == m,
                                 onClick = { routeMode = m },
-                                
                             )
                         }
                     }
 
                     Text(
                         text = "终点：" + (if (endPt != null) "地图选点" else if (homeGcj != null) "家（${homeZoneMark?.name ?: "zone.home"}）" else "未设置"),
-                        style = t.fontSM.copy(color = p.textHi, shadow = p.mapTextShadow()),
+                        style = t.fontSM.copy(color = p.textMid),
                     )
                     if (pickEnd) {
-                        Text(
-                            text = "请点击地图选择终点…",
-                            style = t.fontSM.copy(color = p.accentInk, shadow = p.mapTextShadow()),
-                        )
+                        Text(text = "请点击地图选择终点…", style = t.fontSM.copy(color = p.accentInk))
                     }
                     SkButton(
                         text = if (pickEnd) "取消选点" else "地图选点",
+                        style = SkButtonStyle.Secondary,
                         onClick = { pickEnd = !pickEnd },
                         fillWidth = true,
                     )
-
                     SkButton(
                         text = if (routeLoading) "规划中…" else "开始规划",
                         onClick = { planRoute() },
@@ -531,43 +529,37 @@ fun MapScreen(
                     )
 
                     if (routeSummary.isNotEmpty()) {
-                        Text(
-                            text = routeSummary,
-                            style = t.fontMD.copy(color = p.accentInk, shadow = p.mapTextShadow()),
-                        )
+                        Text(text = routeSummary, style = t.fontSM.copy(color = p.accentInk))
                     }
                     routeError?.let { err ->
-                        Text(text = err, style = t.fontSM.copy(color = p.err, shadow = p.mapTextShadow()))
+                        Text(text = err, style = t.fontSM.copy(color = p.err))
                     }
-
-                    SkButton(
-                        text = "清除路线",
-                        onClick = { clearRoute() },
-                        fillWidth = true,
-                    )
+                    if (routeSummary.isNotEmpty() || routePolyline != null) {
+                        SkButton(
+                            text = "清除路线",
+                            style = SkButtonStyle.Ghost,
+                            onClick = { clearRoute() },
+                            fillWidth = true,
+                        )
+                    }
                 }
             }
         }
 
-        // 图层 / 3D 面板：标准·卫星·夜间、3D 建筑、俯仰角、路况、镜头操作（同样无卡片底）
+        // 图层 / 3D：标准·卫星·夜间、3D 建筑、实时路况、俯仰角、镜头操作
         if (layerPanelOpen) {
-            Column(
-                modifier = panelCardModifier,
-                verticalArrangement = Arrangement.spacedBy(t.space3),
-            ) {
+            MapGlassCard(modifier = panelCardModifier) {
+                MapPanelTitle("图层与 3D")
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space2),
                 ) {
-                    MapPanelHeader("图层与 3D")
-
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         items(listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night)) { layer ->
                             SkChip(
                                 text = layer.label,
                                 selected = style.layer == layer,
                                 onClick = { style = MapLayers.withLayer(style, layer) },
-                                
                             )
                         }
                     }
@@ -578,7 +570,6 @@ fun MapScreen(
                                 text = "3D 建筑",
                                 selected = style.is3D,
                                 onClick = { style = MapLayers.with3D(style, !style.is3D) },
-                                
                             )
                         }
                         item {
@@ -586,31 +577,37 @@ fun MapScreen(
                                 text = "实时路况",
                                 selected = style.traffic,
                                 onClick = { style = style.copy(traffic = !style.traffic) },
-                                
                             )
                         }
                     }
 
                     Text(
-                        text = "俯仰角 ${style.tilt.toInt()}°（可双指下滑调整）",
-                        style = t.fontSM.copy(color = p.textHi, shadow = p.mapTextShadow()),
+                        text = "俯仰角 ${style.tilt.toInt()}°（双指下滑可调）",
+                        style = t.fontSM.copy(color = p.textMid),
                     )
                     Slider(
                         value = style.tilt,
                         onValueChange = { style = MapLayers.withTilt(style, it) },
                         valueRange = MAP_TILT_MIN..MAP_TILT_MAX,
+                        colors = SliderDefaults.colors(
+                            thumbColor = p.accent,
+                            activeTrackColor = p.accent,
+                            inactiveTrackColor = p.accentInk.copy(alpha = 0.22f),
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         SkButton(
                             text = "回到家",
+                            style = SkButtonStyle.Secondary,
                             onClick = { focusHome() },
                             enabled = homeGcj != null,
                             modifier = Modifier.weight(1f),
                         )
                         SkButton(
                             text = "全览",
+                            style = SkButtonStyle.Secondary,
                             onClick = { overview() },
                             modifier = Modifier.weight(1f),
                         )
@@ -619,18 +616,12 @@ fun MapScreen(
             }
         }
 
-        // 点击人员标记后的信息卡（面板打开时让位给面板；同样是透明浮层）
+        // 点击人员标记后的信息卡（面板打开时让位给面板）
         val picked = selectedPerson
         if (picked != null && !routePanelOpen && !layerPanelOpen) {
-            Column(
-                modifier = panelCardModifier,
-                verticalArrangement = Arrangement.spacedBy(t.space2),
-            ) {
-                MapPanelHeader(picked.name)
-                Text(
-                    text = personSnippet(picked),
-                    style = t.fontSM.copy(color = p.textHi, shadow = p.mapTextShadow()),
-                )
+            MapGlassCard(modifier = panelCardModifier) {
+                MapPanelTitle(picked.name)
+                Text(text = personSnippet(picked), style = t.fontSM.copy(color = p.textMid))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                     SkButton(
                         text = "定位到 TA",
@@ -645,6 +636,7 @@ fun MapScreen(
                     )
                     SkButton(
                         text = "关闭",
+                        style = SkButtonStyle.Secondary,
                         onClick = { selectedPerson = null },
                         modifier = Modifier.weight(1f),
                     )
@@ -654,57 +646,26 @@ fun MapScreen(
     }
 }
 
-/** 工具按钮命中区（图标本身只有 26dp，点击区必须够 44dp，否则悬浮按钮很难按） */
-private val MAP_TOOL_BUTTON = 44.dp
-
 /**
- * 地图工具按钮：只有一枚图标，没有圆底、没有描边、没有阴影卡片。
- * 按压时整枚图标缩到 0.90 作为唯一反馈 —— 地图要通透，按钮不该长成一块砖。
+ * 透明浮层的文字光晕：浮层没有底色，靠「墨色的反色」勾一圈柔光把字托出来，
+ * 白字配黑晕、深字配白晕 —— 日间浅底图与卫星/夜间深底图都能读，且比铺一块卡片少遮挡 90% 的地图。
  */
-@Composable
-private fun MapToolButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    tint: Color,
-) {
-    Box(
-        modifier = Modifier
-            .size(MAP_TOOL_BUTTON)
-            .clip(CircleShape)
-            .skPressable(scaleTo = 0.90f, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(26.dp),
-        )
-    }
-}
-
-/**
- * 透明浮层的文字光晕：扁平面板贴在实景地图上时，纯文字会被底图吃掉，
- * 用与背景同色的柔光（shadow）把字托出来，比给整块面板铺底色少遮挡 90% 的地图。
- */
-private fun Palette.mapTextShadow(): Shadow = Shadow(
-    color = flatBackground.copy(alpha = 0.75f),
-    offset = Offset(0f, 1f),
-    blurRadius = 8f,
+private fun mapHaloFor(ink: Color): Shadow = Shadow(
+    color = if (ink.luminance() > 0.5f) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.9f),
+    offset = Offset(0f, 0f),
+    blurRadius = 14f,
 )
 
 /** 浮层小标题：字重 + 光晕，替代卡片里那条灰色 micro label */
 @Composable
-private fun MapPanelHeader(text: String) {
-    val p = LocalPalette.current
+private fun MapPanelHeader(ink: Color, text: String) {
     Text(
         text = text,
         style = DesignTokens.fontSM.copy(
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.6.sp,
-            shadow = p.mapTextShadow(),
+            shadow = mapHaloFor(ink),
         ),
-        color = p.textHi,
+        color = ink,
     )
 }
