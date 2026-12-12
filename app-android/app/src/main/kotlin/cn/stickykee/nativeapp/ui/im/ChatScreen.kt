@@ -422,6 +422,9 @@ private fun MessageRow(
     otherUser: String,
     currentAvatar: String,
     otherAvatar: String,
+    showTts: Boolean,
+    playing: Boolean,
+    onTts: () -> Unit,
     c: WeChatPalette,
 ) {
     Row(
@@ -433,21 +436,34 @@ private fun MessageRow(
             UserAvatar(otherUser, otherAvatar, 40.dp)
             Spacer(Modifier.width(8.dp))
         }
-        Box(
-            modifier = Modifier
-                .widthIn(max = 260.dp)
-                .background(
-                    color = if (mine) c.bubbleOut else c.bubbleIn,
-                    shape = ChatBubbleShape(mine),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 260.dp)
+                    .background(
+                        color = if (mine) c.bubbleOut else c.bubbleIn,
+                        shape = ChatBubbleShape(mine),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = messageBody(message.type, message.content),
+                    color = if (mine) c.bubbleOutInk else c.bubbleInInk,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
                 )
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-        ) {
-            Text(
-                text = messageBody(message.type, message.content),
-                color = if (mine) c.bubbleOutInk else c.bubbleInInk,
-                fontSize = 16.sp,
-                lineHeight = 22.sp,
-            )
+            }
+            // 喇叭只出现在助手会话的对方文字气泡尾部：播放中切成停止图标并高亮
+            if (showTts) {
+                Spacer(Modifier.width(6.dp))
+                IconButtonSlot(
+                    icon = if (playing) Icons.Filled.Stop else Icons.Outlined.VolumeUp,
+                    contentDescription = if (playing) "停止朗读" else "朗读这条回复",
+                    onClick = onTts,
+                    tint = if (playing) c.green else c.icon,
+                    filled = playing,
+                )
+            }
         }
         if (mine) {
             Spacer(Modifier.width(8.dp))
