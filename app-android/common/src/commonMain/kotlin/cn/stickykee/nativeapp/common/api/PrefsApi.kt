@@ -46,7 +46,9 @@ class PrefsApi(private val api: ApiClient) {
         const val SENSOR_CONFIG = "sensor_config"
         // 智能体 / 聊天 TTS（服务端 user_prefs 通用键值，无需改表）
         const val HA_ASSIST_AGENT = "ha_assist_agent"
-        const val TTS_ENGINE = "tts_engine"
+        // 原生端 TTS 引擎用 *_apk 键：Web 端的 tts_engine 取值（browser/edge…）与
+        // 原生可用引擎不同，共用会互相污染。tts_engine_apk 已在服务端 userScoped 白名单内。
+        const val TTS_ENGINE_APK = "tts_engine_apk"
         const val EDGE_VOICE = "edge_voice"
         const val CHAT_TTS_AUTO = "chat_tts_auto"
         const val TTS_RATE = "tts_rate"

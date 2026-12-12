@@ -33,7 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import cn.stickykee.nativeapp.common.api.PrefsApi
+import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassCard
@@ -73,6 +75,7 @@ fun SettingsScreen(
     }
 
     // 主页每行的状态摘要，与二级页详情同源。列表很小，重组时直接重算即可。
+    val agentPref by AssistantPrefs.agent.collectAsState()
     val groups = settingGroups(
         accountValue = ctx.session.username,
         devicesValue = "${ctx.instances.size} 个实例",
@@ -87,6 +90,7 @@ fun SettingsScreen(
         themeStoreValue = ctx.theme.store.state.appliedId.ifBlank { "未应用主题包" },
         autoValue = "支付通知入账",
         notifyValue = if (NativePrefs.isImDnd(LocalContext.current)) "免打扰开" else "免打扰关",
+        assistantValue = (agentPref.ifBlank { "自动智能体" }),
         showUsers = ctx.session.isAdmin,
     ).let { filterGroups(it, query) }
 

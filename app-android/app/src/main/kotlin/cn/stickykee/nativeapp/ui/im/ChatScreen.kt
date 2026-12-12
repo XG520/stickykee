@@ -77,6 +77,7 @@ import cn.stickykee.nativeapp.common.api.AssistantName
 import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Message
+import cn.stickykee.nativeapp.common.realtime.WsClient
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
@@ -101,6 +102,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     onStartCall: (String) -> Unit = {},
     snackbar: SnackbarHostState? = null,
+    wsClient: WsClient? = null,
 ) {
     val c = weChatPalette()
     val scope = rememberCoroutineScope()
@@ -115,17 +117,31 @@ fun ChatScreen(
     val otherAvatar = if (isAssistant) assistantAvatar.ifBlank { avatars[otherUser].orEmpty() }
     else avatars[otherUser].orEmpty()
 
-    // TTS：引擎 + 音色；edge 需拼成 edge:<voice> 传服务端，system 只走本机引擎
+    // TTS：引擎 + 音色 + 语速；edge 需拼成 edge:<voice> 传服务端，system 只走本机引擎
     val ttsEngine by AssistantPrefs.ttsEngine.collectAsState()
     val edgeVoice by AssistantPrefs.edgeVoice.collectAsState()
+    val ttsRate by AssistantPrefs.ttsRate.collectAsState()
     val autoTts by AssistantPrefs.chatTtsAuto.collectAsState()
-    val engineArg = {
-        if (ttsEngine == "edge" && edgeVoice.isNotBlank()) "edge:$edgeVoice" else ttsEngine
-    }
 
     val tts = remember(context) { ChatTtsController(scope, context) }
     val playback by tts.state.collectAsState()
     DisposableEffect(tts) { onDispose { tts.release() } }
+
+    // 进入会话时回读助手偏好（自定义形象 / 引擎 / 音色 / 语速 / 自动朗读）
+    LaunchedEffect(Unit) { runCatching { AssistantPrefs.load() } }
+
+    // 朗读失败不静默：给一条 snackbar 提示
+    LaunchedEffect(playback.error) {
+        val err = playback.error
+        if (err != null) snackbar?.showSnackbar(err)
+    }
+
+    val engineArg = {
+        if (ttsEngine == "edge" && edgeVoice.isNotBlank()) "edge:$edgeVoice" else ttsEngine
+    }
+    val speak: (Long, String) -> Unit = { id, text ->
+        tts.toggle(api, id, text, engineArg(), ttsRate.toFloatOrNull() ?: 1f)
+    }
 
     var messages by remember(otherUser) { mutableStateOf<List<Message>>(emptyList()) }
     var loading by remember(otherUser) { mutableStateOf(true) }
@@ -158,7 +174,7 @@ fun ChatScreen(
                 if (autoTts && isAssistant && !tts.state.value.playing) {
                     arrived.lastOrNull()
                         ?.takeIf { it.type == "text" && it.from == AssistantUser && it.status != "recalled" }
-                        ?.let { tts.toggle(api, it.id, it.content, engineArg()) }
+                        ?.let { speak(it.id, it.content) }
                 }
             },
             onFailure = { error = it.imErrorMessage(); loading = false },
@@ -166,6 +182,15 @@ fun ChatScreen(
     }
 
     LaunchedEffect(otherUser) { refresh(silent = false) }
+
+    // WS 推送：其它设备写入的消息也要在页面停留期间刷新，「自动朗读」对新到达的助手回复才生效。
+    // events 只分发帧的 type（拿不到 reason/peer），所以按 type=="im" 在当前会话做一次静默刷新。
+    LaunchedEffect(wsClient) {
+        val ws = wsClient ?: return@LaunchedEffect
+        ws.events.collect { type ->
+            if (type == "im" && !loading) refresh(silent = true)
+        }
+    }
 
     // 键盘底部 insets：键盘弹出会让消息区视口变小，需重新滚到底，避免最后一条气泡被裁成半截
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
@@ -336,7 +361,7 @@ fun ChatScreen(
                                     message.from == AssistantUser &&
                                     message.status != "recalled",
                                 playing = playback.playing && playback.messageId == message.id,
-                                onTts = { tts.toggle(api, message.id, message.content, engineArg()) },
+                                onTts = { speak(message.id, message.content) },
                                 c = c,
                             )
                         }

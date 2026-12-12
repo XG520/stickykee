@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 头像资料缓存：登录后拉一次 [UserApi.profiles]，建立 username → avatar(data URL) 映射，
@@ -42,21 +41,44 @@ object AvatarRepository {
         _avatars.value = _avatars.value + (username to avatar)
     }
 
-    // ---- data URL → Bitmap 解码（带进程内缓存，头像小且用户数有限，不做淘汰） ----
+    // ---- data URL → Bitmap 解码（进程内 LRU，上限 CACHE_MAX，避免无界增长） ----
 
-    private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
+    private const val CACHE_MAX = 64
+
+    // 插入序 LinkedHashMap 当 LRU 用：写入后超上限就淘汰最老的条目；
+    // 不用 accessOrder（Kotlin 无法 override removeEldestEntry），命中时重新插入续龄，读写同样加锁保证线程安全。
+    private val bitmapCache = LinkedHashMap<String, Bitmap>(16, 0.75f)
+
+    private fun putCached(key: String, bm: Bitmap) {
+        synchronized(bitmapCache) {
+            bitmapCache[key] = bm
+            if (bitmapCache.size > CACHE_MAX) {
+                val eldest = bitmapCache.entries.firstOrNull()
+                if (eldest != null) bitmapCache.remove(eldest.key)
+            }
+        }
+    }
+
+    /** 已缓存的直接取（纯内存、无 IO hop）；未缓存返回 null，由 [decode] 在 IO 线程补齐。 */
+    fun decodeIfCached(dataUrl: String): Bitmap? {
+        if (dataUrl.isEmpty()) return null
+        val bm = synchronized(bitmapCache) { bitmapCache[dataUrl] } ?: return null
+        putCached(dataUrl, bm)
+        return bm
+    }
 
     /** 把 `data:image/...;base64,...` 解码成 Bitmap；空串/失败返回 null。需在 IO 线程调用。 */
     fun decode(dataUrl: String): Bitmap? {
         if (dataUrl.isEmpty()) return null
-        bitmapCache[dataUrl]?.let { return it }
+        synchronized(bitmapCache) { bitmapCache[dataUrl] }?.let { return it }
         val comma = dataUrl.indexOf(',')
         val raw = if (comma >= 0) dataUrl.substring(comma + 1) else dataUrl
         val bm = runCatching {
             val bytes = Base64.decode(raw, Base64.DEFAULT)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }.getOrNull()
-        if (bm != null) bitmapCache[dataUrl] = bm
+        if (bm == null) return null
+        putCached(dataUrl, bm)
         return bm
     }
 

@@ -696,6 +696,7 @@ fun ShellScreen(
                 onBack = ::pop,
                 onStartCall = { user -> withMicPermission { CallManager.startCall(user, user) } },
                 snackbar = snackbar,
+                wsClient = wsClient,
             )
         } // 关闭内层 when (detail)
         } // 关闭外层 when (stack.lastOrNull())

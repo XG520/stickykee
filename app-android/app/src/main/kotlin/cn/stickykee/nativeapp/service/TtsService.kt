@@ -115,6 +115,7 @@ object TtsService {
         context: Context,
         text: String?,
         req: String?,
+        rate: Float = 1f,
         onResult: (req: String, ok: Boolean, audio: String, mime: String) -> Unit
     ) {
         val safeReq = req ?: ("sys" + System.currentTimeMillis())
@@ -132,7 +133,7 @@ object TtsService {
                                 onResult(safeReq, false, "", "")
                             } else {
                                 ttsReady = true
-                                doSpeak(safeReq, text, onResult)
+                                doSpeak(safeReq, text, rate, onResult)
                             }
                         }
                         tts = created
@@ -141,7 +142,7 @@ object TtsService {
                             onResult(safeReq, false, "", "")
                             return@post
                         }
-                        doSpeak(safeReq, text, onResult)
+                        doSpeak(safeReq, text, rate, onResult)
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "speakSystem error", e)
@@ -159,6 +160,7 @@ object TtsService {
     private fun doSpeak(
         req: String,
         text: String?,
+        rate: Float,
         onResult: (req: String, ok: Boolean, audio: String, mime: String) -> Unit
     ) {
         try {
@@ -173,6 +175,8 @@ object TtsService {
                 onResult(req, false, "", "")
                 return
             }
+            // 语速走偏好（设置页滑杆），限定在引擎可接受的安全区间
+            runCatching { t.setSpeechRate(rate.coerceIn(0.5f, 2f)) }
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
 
@@ -599,6 +603,9 @@ object TtsService {
             .replace("\"", "&quot;")
             .replace("'", "&apos;")
     }
+
+    /** 设置页用的音色列表（保持 voices() 的定义顺序，避免 JSON 往返丢序）。 */
+    fun edgeVoices(): List<Pair<String, String>> = voices().toList()
 
     private fun voices(): Map<String, String> {
         val m = LinkedHashMap<String, String>()

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,17 +68,22 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.AuthApi
+import cn.stickykee.nativeapp.common.api.AssistantName
+import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.DeviceApi
+import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.common.api.SensorApi
 import cn.stickykee.nativeapp.common.api.UserApi
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.sync.SyncConfig
+import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.SensorContextStore
+import cn.stickykee.nativeapp.service.TtsService
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.components.GlassCard
@@ -87,6 +94,7 @@ import cn.stickykee.nativeapp.ui.components.GlassTopBar
 import cn.stickykee.nativeapp.ui.components.HyperActionRow
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.ListItemRow
+import cn.stickykee.nativeapp.ui.components.PillButton
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.SectionHeader
 import cn.stickykee.nativeapp.ui.components.SecondaryButton
@@ -130,6 +138,7 @@ fun SettingsSectionScreen(
         SettingIds.ABOUT -> AboutSection(ctx, onBack)
         SettingIds.AUTO_FINANCE -> AutoFinanceSection(ctx, onBack)
         SettingIds.NOTIFY -> NotifySection(ctx, onBack)
+        SettingIds.ASSISTANT -> AssistantSection(ctx, onBack)
         // 主题商店是既有的独立详情页，由 ShellScreen 的 onOpenSection 直接路由到
         // Detail.ThemeStore；SettingsSectionScreen 拿不到 bus，故此处不重复实现。
         // 若误走到这里（例如外部直接 push SettingsSection("theme_store")），安全回退。
@@ -304,8 +313,7 @@ private fun AccountSection(ctx: SettingsContext, onBack: () -> Unit) {
     var avatarBusy by remember { mutableStateOf(false) }
     var avatarMsg by remember { mutableStateOf("") }
 
-    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
+    val avatarPicker = ImagePicker { uri ->
         scope.launch {
             avatarBusy = true; avatarMsg = ""
             val data = AvatarRepository.loadAvatarDataUrl(context, uri)
@@ -370,7 +378,7 @@ private fun AccountSection(ctx: SettingsContext, onBack: () -> Unit) {
                 Column {
                     PrimaryButton(
                         text = if (avatarBusy) "处理中…" else "上传头像",
-                        onClick = { if (!avatarBusy) avatarPicker.launch("image/*") },
+                        onClick = { if (!avatarBusy) avatarPicker() },
                         enabled = !avatarBusy,
                     )
                     if (avatar.isNotEmpty()) {
@@ -1480,6 +1488,218 @@ private fun JsonObject.str(k: String): String? =
 
 private fun JsonObject.bool(k: String): Boolean =
     (this[k] as? JsonPrimitive)?.booleanOrNull ?: (str(k) == "true")
+
+// ---------------- 助手与 TTS ----------------
+
+/** 选图：API 33+ 用系统图片选取器，低版本回退 GetContent（两处头像上传共用）。 */
+@Composable
+private fun ImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPicked(uri)
+    }
+    val getContent = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) onPicked(uri)
+    }
+    return {
+        if (Build.VERSION.SDK_INT >= 33) {
+            pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+            getContent.launch("image/*")
+        }
+    }
+}
+
+/** 单选胶囊组：value 是提交值（空串 = 自动 / 默认），label 是展示文案。 */
+@Composable
+private fun ChipGroup(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    if (options.isEmpty()) return
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.space1),
+    ) {
+        options.forEach { (value, label) ->
+            PillButton(
+                text = label,
+                onClick = { if (value != selected) onSelect(value) },
+                selected = value == selected,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantSection(ctx: SettingsContext, onBack: () -> Unit) {
+    val t = DesignTokens
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val prefsApi = remember(ctx.apiClient) { PrefsApi(ctx.apiClient) }
+    val imApi = remember(ctx.apiClient) { ImApi(ctx.apiClient) }
+
+    val agent by AssistantPrefs.agent.collectAsState()
+    val engine by AssistantPrefs.ttsEngine.collectAsState()
+    val voice by AssistantPrefs.edgeVoice.collectAsState()
+    val autoRead by AssistantPrefs.chatTtsAuto.collectAsState()
+    val rate by AssistantPrefs.ttsRate.collectAsState()
+    val assistantName by AssistantPrefs.name.collectAsState()
+    val assistantAvatar by AssistantPrefs.avatar.collectAsState()
+
+    var agents by remember { mutableStateOf<List<ImApi.AgentInfo>>(emptyList()) }
+    var engines by remember { mutableStateOf<List<ImApi.TtsServiceInfo>>(emptyList()) }
+    var agentsErr by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var msgErr by remember { mutableStateOf(false) }
+    var nameDraft by remember(assistantName) { mutableStateOf(assistantName) }
+
+    // 进入时回显：偏好读本地 /prefs，引擎与智能体列表读 HA（HA 不可用只保留内置项）
+    LaunchedEffect(Unit) {
+        runCatching { AssistantPrefs.load() }
+        runCatching { imApi.agents() }
+            .onSuccess { agents = it.agents }
+            .onFailure { agentsErr = "智能体列表加载失败：" + errText(it) }
+        runCatching { imApi.ttsServices() }.onSuccess { engines = it.services }
+    }
+
+    fun save(key: String, value: String) {
+        if (busy) {
+            msg = "上一条保存还没结束，稍后再试"
+            msgErr = true
+            return
+        }
+        scope.launch {
+            busy = true
+            msg = ""
+            msgErr = false
+            runCatching { prefsApi.put(key to value) }
+                .onSuccess {
+                    when (key) {
+                        PrefsApi.Keys.HA_ASSIST_AGENT -> AssistantPrefs.putAgent(value)
+                        PrefsApi.Keys.TTS_ENGINE_APK -> AssistantPrefs.putTtsEngine(value)
+                        PrefsApi.Keys.EDGE_VOICE -> AssistantPrefs.putEdgeVoice(value)
+                        PrefsApi.Keys.CHAT_TTS_AUTO -> AssistantPrefs.putChatTtsAuto(value == "true")
+                        PrefsApi.Keys.TTS_RATE -> AssistantPrefs.putTtsRate(value)
+                        PrefsApi.Keys.ASSISTANT_NAME -> AssistantPrefs.putName(value)
+                        PrefsApi.Keys.ASSISTANT_AVATAR -> AssistantPrefs.putAvatar(value)
+                    }
+                    msg = "已保存"
+                }
+                .onFailure { msg = "保存失败：" + errText(it); msgErr = true }
+            busy = false
+        }
+    }
+
+    val pickAvatar = ImagePicker { uri ->
+        scope.launch {
+            val data = AvatarRepository.loadAvatarDataUrl(context, uri)
+            if (data == null) {
+                msg = "读取图片失败"
+                msgErr = true
+                return@launch
+            }
+            save(PrefsApi.Keys.ASSISTANT_AVATAR, data)
+        }
+    }
+
+    val displayName = assistantName.ifBlank { AssistantName }
+
+    SectionScaffold(sectionTitle(SettingIds.ASSISTANT), onBack) {
+        Section("对话智能体") {
+            ChipGroup(
+                options = listOf("" to "自动选择") + agents.map { it.id to it.name.ifBlank { it.id } },
+                selected = agent,
+                onSelect = { save(PrefsApi.Keys.HA_ASSIST_AGENT, it) },
+            )
+            StatusLine(agentsErr, true)
+        }
+
+        Section("TTS 引擎与语音") {
+            ChipGroup(
+                options = listOf("" to "自动", "edge" to "Edge TTS", "system" to "本机 TTS") +
+                    engines.map { it.id to it.name.ifBlank { it.id } },
+                selected = engine,
+                onSelect = { save(PrefsApi.Keys.TTS_ENGINE_APK, it) },
+            )
+            if (engine == "edge") {
+                ChipGroup(
+                    options = listOf("" to "默认音色") + TtsService.edgeVoices(),
+                    selected = voice,
+                    onSelect = { save(PrefsApi.Keys.EDGE_VOICE, it) },
+                )
+            }
+            if (engine == "system") {
+                // 语速档位：远端可能存 "1.0" 之类的写法，取最接近的档位回显
+                val rateOptions = listOf("0.75", "1", "1.25", "1.5")
+                val r = rate.toFloatOrNull() ?: 1f
+                val nearest = rateOptions.minByOrNull { kotlin.math.abs(it.toFloat() - r) } ?: "1"
+                SegmentedControl(
+                    options = rateOptions,
+                    selectedIndex = rateOptions.indexOf(nearest),
+                    onSelect = { i -> save(PrefsApi.Keys.TTS_RATE, rateOptions[i]) },
+                )
+            }
+            Text(
+                text = "引擎请求失败时回退本机系统 TTS；原生端「自动」由服务端智能选择引擎（优先 HA，失败用 Edge）。",
+                style = t.fontXS.copy(color = p.textMid),
+            )
+        }
+
+        Section("朗读偏好") {
+            ListItemRow(
+                title = "自动朗读助手回复",
+                sub = "关闭时仅在助手气泡上点喇叭播放",
+                onClick = { save(PrefsApi.Keys.CHAT_TTS_AUTO, (!autoRead).toString()) },
+                trailingContent = {
+                    GlassToggle(checked = autoRead, onCheckedChange = { save(PrefsApi.Keys.CHAT_TTS_AUTO, it.toString()) })
+                },
+            )
+        }
+
+        Section("助手形象") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(t.space2),
+            ) {
+                UserAvatar(AssistantUser, assistantAvatar.ifBlank { null }, 60.dp)
+                Text(
+                    text = "自定义名称与头像，聊天标题和会话列表优先显示；清除后恢复默认。",
+                    style = t.fontXS.copy(color = p.textMid),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            FieldRow(
+                label = "助手名称",
+                value = nameDraft,
+                onValueChange = { nameDraft = it },
+                placeholder = AssistantName,
+                hint = "留空则用默认「" + AssistantName + "」",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                PrimaryButton(
+                    text = "保存名称",
+                    onClick = { save(PrefsApi.Keys.ASSISTANT_NAME, nameDraft.trim()) },
+                    enabled = nameDraft.trim() != assistantName,
+                    loading = busy,
+                    fullWidth = false,
+                )
+                SecondaryButton(
+                    text = "上传头像",
+                    onClick = { pickAvatar() },
+                    enabled = !busy,
+                    fullWidth = false,
+                )
+                SecondaryButton(
+                    text = "清除头像",
+                    onClick = { save(PrefsApi.Keys.ASSISTANT_AVATAR, "") },
+                    enabled = assistantAvatar.isNotBlank() && !busy,
+                    fullWidth = false,
+                )
+            }
+        }
+
+        StatusLine(msg, msgErr)
+    }
+}
 
 // ---------------- 服务器 ----------------
 @Composable

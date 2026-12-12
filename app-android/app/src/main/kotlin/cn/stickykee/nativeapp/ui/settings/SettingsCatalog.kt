@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -34,6 +35,7 @@ object SettingIds {
     const val THEME_STORE = "theme_store"
     const val AUTO_FINANCE = "auto_finance"
     const val NOTIFY = "notify"
+    const val ASSISTANT = "assistant"
     const val ABOUT = "about"
 }
 
@@ -68,6 +70,7 @@ private val GlyphLayout = SettingGlyph(Color(0xFF5B7FE8), Icons.Filled.GridView)
 private val GlyphThemeStore = SettingGlyph(Color(0xFFB56BC2), Icons.Filled.Storefront)
 private val GlyphAuto = SettingGlyph(Color(0xFFE07A50), Icons.Filled.ReceiptLong)
 private val GlyphNotify = SettingGlyph(Color(0xFFE05C5C), Icons.Filled.Notifications)
+private val GlyphAssistant = SettingGlyph(Color(0xFF7C83F6), Icons.Filled.SmartToy)
 private val GlyphAbout = SettingGlyph(Color(0xFF78899E), Icons.Filled.Info)
 
 /**
@@ -86,6 +89,7 @@ fun settingGroups(
     themeStoreValue: String,
     autoValue: String,
     notifyValue: String,
+    assistantValue: String = "",
     /** 用户管理仅管理员可见（对齐 Web 端 auth.isAdmin 标签门控） */
     showUsers: Boolean = false,
 ): List<SettingGroup> = listOf(
@@ -146,6 +150,11 @@ fun settingGroups(
             value = notifyValue, glyph = GlyphNotify, keywords = "通知 免打扰 铃声 提醒 权限",
         ),
         SettingEntry(
+            SettingIds.ASSISTANT, "助手与 TTS", sub = "智能体 · 朗读 · 助手形象",
+            value = assistantValue, glyph = GlyphAssistant,
+            keywords = "assistant agent 智能体 tts 语音 朗读 音色 头像",
+        ),
+        SettingEntry(
             SettingIds.ABOUT, "关于", value = "0.0.1",
             glyph = GlyphAbout, keywords = "版本 包名 关于",
         ),
@@ -182,6 +191,7 @@ fun sectionTitle(id: String): String = when (id) {
     SettingIds.THEME_STORE -> "主题商店"
     SettingIds.AUTO_FINANCE -> "自动记账"
     SettingIds.NOTIFY -> "通知与提醒"
+    SettingIds.ASSISTANT -> "助手与 TTS"
     SettingIds.ABOUT -> "关于"
     else -> "设置"
 }

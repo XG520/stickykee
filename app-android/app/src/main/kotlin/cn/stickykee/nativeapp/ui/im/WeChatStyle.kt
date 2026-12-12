@@ -109,19 +109,24 @@ fun weChatPalette(): WeChatPalette {
     }
 }
 
+/** 头像统一形状：圆角方块。`WeChatAvatar` 与 `UserAvatar` 共用同一个形状源，避免同一组件两种形状。 */
+val avatarShape: Shape = RoundedCornerShape(6.dp)
+
+/** 按用户名稳定取色：首字符 + 长度做种子（仅靠 hashCode 时短用户名常落在同一个色位）。 */
+fun avatarColor(name: String, c: WeChatPalette): Color {
+    val seed = (name.firstOrNull()?.code ?: 0) + name.length * 7
+    return c.avatarPalette[java.lang.Math.floorMod(seed, c.avatarPalette.size)]
+}
+
 /** 微信默认头像：按用户名稳定取色 + 首字符，圆角方形。 */
 @Composable
 fun WeChatAvatar(name: String, size: Dp, modifier: Modifier = Modifier) {
-    val c = weChatPalette().avatarPalette
-    // 用「首字符 + 长度」做种子：仅靠 hashCode 取模时短用户名常落在同一个色位
-    val seed = (name.firstOrNull()?.code ?: 0) + name.length * 7
-    val color = c[java.lang.Math.floorMod(seed, c.size)]
     val label = name.trim().take(1).ifEmpty { "?" }
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(6.dp))
-            .background(color),
+            .clip(avatarShape)
+            .background(avatarColor(name, weChatPalette())),
         contentAlignment = Alignment.Center,
     ) {
         Text(

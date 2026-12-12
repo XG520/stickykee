@@ -19,6 +19,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.http.content.TextContent
 import io.ktor.serialization.kotlinx.json.json
@@ -109,9 +110,11 @@ class ApiClient(
     /** 把业务路径拼成完整 REST URL（自动补 `/api/v1`，保留服务器子路径部署）。 */
     fun httpUrl(path: String, params: Map<String, String?> = emptyMap()): String {
         val p = if (path.startsWith("/api/")) path else "/api/v1/" + path.trimStart('/')
+        // 值与键都要转义：聊天文本里出现 & / # / + / = / 空格时，不转义会被服务端
+        // r.URL.Query() 截断或误解（例如 + 变空格），TTS 文本就会丢内容。
         val query = params.entries
             .filter { it.value != null }
-            .joinToString("&") { "${it.key}=${it.value}" }
+            .joinToString("&") { "${it.key.encodeURLParameter()}=${it.value!!.encodeURLParameter()}" }
         val base = baseUrl.trimEnd('/') + p
         return if (query.isEmpty()) base else "$base?$query"
     }

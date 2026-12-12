@@ -51,8 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.common.api.AssistantName
+import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Conversation
+import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
@@ -80,6 +83,13 @@ fun ConversationsScreen(
     val c = weChatPalette()
     val scope = rememberCoroutineScope()
     val avatars by AvatarRepository.avatars.collectAsState()
+    // 助手会话形象：设置里自定义的名称 / 头像优先，清空后回落默认与缓存
+    val assistantName by AssistantPrefs.name.collectAsState()
+    val assistantAvatar by AssistantPrefs.avatar.collectAsState()
+    fun displayName(user: String) =
+        if (user == AssistantUser) assistantName.ifBlank { AssistantName } else user
+    fun displayAvatar(user: String) =
+        if (user == AssistantUser && assistantAvatar.isNotBlank()) assistantAvatar else avatars[user].orEmpty()
 
     var state by remember { mutableStateOf(ConvState(loading = true)) }
     var query by remember { mutableStateOf("") }
@@ -210,7 +220,8 @@ fun ConversationsScreen(
                 items(visible, key = { it.user }) { conv ->
                     ConversationRow(
                         conv = conv,
-                        avatar = avatars[conv.user].orEmpty(),
+                        name = displayName(conv.user),
+                        avatar = displayAvatar(conv.user),
                         c = c,
                         onClick = {
                             scope.launch {
@@ -259,9 +270,9 @@ fun ConversationsScreen(
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                UserAvatar(name, avatars[name].orEmpty(), 38.dp)
+                                UserAvatar(name, displayAvatar(name), 38.dp)
                                 Spacer(Modifier.width(12.dp))
-                                Text(name, color = c.title, fontSize = 15.sp)
+                                Text(displayName(name), color = c.title, fontSize = 15.sp)
                             }
                         }
                     }
@@ -275,7 +286,13 @@ fun ConversationsScreen(
 }
 
 @Composable
-private fun ConversationRow(conv: Conversation, avatar: String, c: WeChatPalette, onClick: () -> Unit) {
+private fun ConversationRow(
+    conv: Conversation,
+    name: String,
+    avatar: String,
+    c: WeChatPalette,
+    onClick: () -> Unit,
+) {
     Column {
         Row(
             modifier = Modifier
@@ -289,7 +306,7 @@ private fun ConversationRow(conv: Conversation, avatar: String, c: WeChatPalette
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = conv.user,
+                    text = name,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.W500,
                     color = c.title,
