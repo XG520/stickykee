@@ -209,8 +209,9 @@ fun LauncherScreen(
     val connErr = launcher.error ?: cardLayout.error
 
     LaunchedEffect(Unit) {
+        // 秒级 tick：翻页时钟秒位每秒变化并重播翻入动画；普通时分钟卡随之刷新无副作用
         while (true) {
-            delay(30_000)
+            delay(1_000)
             clockNow = System.currentTimeMillis()
         }
     }
@@ -305,6 +306,13 @@ fun LauncherScreen(
             "icon" -> {
                 drawerKey = e.key
                 drawerClosing = false
+            }
+            "preset" -> {
+                // 绑定实体的预设卡：点击同样打开设备抽屉做集中控制，不在卡片上直接发控制指令。
+                if (e.item.entityId.isNotBlank()) {
+                    drawerKey = "icon:${e.item.entityId}"
+                    drawerClosing = false
+                }
             }
         }
     }
@@ -650,6 +658,15 @@ fun LauncherScreen(
                                 val multi = cell.item.kind == "widget" || cell.item.kind == "preset"
                                 val boxW = if (multi) cellWpx * cell.item.w + gapHpx * (cell.item.w - 1) else cellWpx
                                 val boxH = if (multi) cellHpx * cell.item.h else cellHpx
+                                // 编辑态上下预留操作条/预览条，网格格高被压矮；宽卡若只压高度、宽度不变，
+                                // 卡内垂直内容就会被挤扁裁切。内部按原始尺寸布局，再整体 GPU 等比缩放 editK
+                                // 缩进压缩框：宽高比不变，文字/图标同比例缩小，不被挤扁、不溢出。
+                                val cellHNormal = if (editing) cellHpx + reserveStep else cellHpx
+                                val editK = if (editing && multi) (cellHpx / cellHNormal).coerceIn(0.6f, 1f) else 1f
+                                val rawBlockW = if (multi) boxW else tilePx
+                                val rawBlockH = if (multi) cellHNormal * cell.item.h else tilePx
+                                // 宽卡占位框用原始高以放开内部测量约束；单图标仍占整格高（容纳名称/状态两行）
+                                val entryH = if (multi) rawBlockH else boxH
                                 val pos = gridCellPos(cell.row, cell.col, cellWpx, cellHpx, gapHpx, gapVpx)
                                 SlotEntry(
                                     key = key,
@@ -657,9 +674,10 @@ fun LauncherScreen(
                                     x = pos.x,
                                     y = pos.y,
                                     w = boxW,
-                                    h = boxH,
-                                    blockW = if (multi) boxW else tilePx,
-                                    blockH = if (multi) boxH else tilePx,
+                                    h = entryH,
+                                    blockW = rawBlockW,
+                                    blockH = rawBlockH,
+                                    editK = editK,
                                     index = i,
                                     slot = cell.row * 64 + cell.col,
                                     // 单图标拖拽：原槽位留落点轮廓；整组：原槽位什么都不画
@@ -1013,6 +1031,9 @@ private fun AddSheet(
     var domain by remember { mutableStateOf("") }
     val existingKeys = remember(existingItems) { existingItems.map(::itemKey).toSet() }
 
+    // 实体类小组件：先选卡片类型，再进入二级列表选要绑定的实体
+    var pendingPreset by remember { mutableStateOf<PresetEntry?>(null) }
+
     GlassSheet(title = "添加到仪表盘", onDismissRequest = onDismiss, scrollableContent = true) {
         Text(
             text = target,
@@ -1023,7 +1044,7 @@ private fun AddSheet(
         SegmentedControl(
             options = listOf("设备", "小组件", "功能"),
             selectedIndex = which,
-            onSelect = { which = it },
+            onSelect = { which = it; pendingPreset = null },
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -1059,24 +1080,42 @@ private fun AddSheet(
             }
         }
 
-        val list = if (which == 0) {
+        val list: List<Pair<LauncherItem, String>> = if (which == 0) {
             entities.values
                 .filter { LAUNCHER_DOMAINS.contains(it.domain) }
                 .filter { domain.isEmpty() || it.domain == domain }
                 .filter { q.isBlank() || displayName(it).lowercase().contains(q.lowercase()) || it.entityId.lowercase().contains(q.lowercase()) }
                 .sortedBy { displayName(it) }
-                .map { LauncherItem(kind = "icon", entityId = it.entityId) }
-                .filterNot { itemKey(it) in existingKeys }
+                .map { LauncherItem(kind = "icon", entityId = it.entityId) to displayName(it) }
+                .filterNot { itemKey(it.first) in existingKeys }
                 .take(12)
         } else if (which == 1) {
-            cards.map { normalizeCard(it) }
-                .filter { q.isBlank() || it.title.lowercase().contains(q.lowercase()) }
-                .map { LauncherItem(kind = "widget", cardId = it.id, w = it.w, h = it.h) }
-                .filterNot { itemKey(it) in existingKeys }
-                .take(12)
+            val pe = pendingPreset
+            if (pe != null) {
+                // 二级：为该卡片类型挑选要绑定的实体（域为空表示不限制）
+                entities.values
+                    .filter { pe.domains.isEmpty() || pe.domains.contains(it.domain) }
+                    .filter { q.isBlank() || displayName(it).lowercase().contains(q.lowercase()) || it.entityId.lowercase().contains(q.lowercase()) }
+                    .sortedBy { displayName(it) }
+                    .map {
+                        LauncherItem(kind = "preset", presetId = pe.presetId, entityId = it.entityId, w = pe.w, h = pe.h) to displayName(it)
+                    }
+                    .filterNot { itemKey(it.first) in existingKeys }
+                    .take(24)
+            } else {
+                val presetItems = PRESET_ENTRIES
+                    .filter { q.isBlank() || it.label.lowercase().contains(q.lowercase()) }
+                    .map { LauncherItem(kind = "preset", presetId = it.presetId, w = it.w, h = it.h) to it.label }
+                val cardItems = cards.map { normalizeCard(it) }
+                    .filter { q.isBlank() || it.title.lowercase().contains(q.lowercase()) }
+                    .map { LauncherItem(kind = "widget", cardId = it.id, w = it.w, h = it.h) to it.title.ifBlank { it.id } }
+                (presetItems + cardItems)
+                    .filterNot { itemKey(it.first) in existingKeys }
+                    .take(12)
+            }
         } else {
-            APP_ENTRIES.map { LauncherItem(kind = "app", appId = it.appId) }
-            .filterNot { itemKey(it) in existingKeys }
+            APP_ENTRIES.map { LauncherItem(kind = "app", appId = it.appId) to it.label }
+                .filterNot { itemKey(it.first) in existingKeys }
         }
 
         Column(
@@ -1087,9 +1126,24 @@ private fun AddSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(t.space1),
         ) {
+            if (pendingPreset != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { pendingPreset = null }
+                        .padding(vertical = t.space1),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(t.space1),
+                ) {
+                    Text("‹", style = t.fontLG.copy(color = p.accent))
+                    Text("返回 · 选择${pendingPreset!!.label}要绑定的设备",
+                        style = t.fontSM.copy(color = p.textHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             if (list.isEmpty()) {
                 Text(
                     text = when {
+                        pendingPreset != null -> "没有匹配的设备实体"
                         which == 0 && entities.values.none { LAUNCHER_DOMAINS.contains(it.domain) } -> "没有可添加的设备实体"
                         which == 0 -> "没有可添加的设备"
                         which == 1 && cards.isEmpty() -> "还没有卡片，先去卡片编辑器新建"
@@ -1099,19 +1153,21 @@ private fun AddSheet(
                     style = t.fontMD.copy(color = p.textMid),
                 )
             } else {
-                list.forEach { item ->
-                    val label = when (item.kind) {
-                        "icon" -> entities[item.entityId]?.let { displayName(it) } ?: item.entityId
-                        "app" -> APP_ENTRIES.firstOrNull { it.appId == item.appId }?.label ?: item.appId
-                        else -> cards.firstOrNull { it.id == item.cardId }?.title.orEmpty().ifBlank { item.cardId }
-                    }
+                list.forEach { (item, label) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = t.minTouch)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                onClick = { onAdd(item) },
+                                onClick = {
+                                    val entry = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }
+                                    if (item.kind == "preset" && entry?.needEntity == true && item.entityId.isBlank()) {
+                                        pendingPreset = entry
+                                    } else {
+                                        onAdd(item)
+                                    }
+                                },
                             )
                             .padding(vertical = t.space1),
                         verticalAlignment = Alignment.CenterVertically,

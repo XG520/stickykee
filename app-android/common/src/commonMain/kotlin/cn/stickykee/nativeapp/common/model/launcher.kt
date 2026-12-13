@@ -31,11 +31,11 @@ data class LauncherLayout(
 
 /**
  * 元素唯一键带类型前缀，避免实体 ID 与卡片 ID 偶然相同造成拖拽/删除串项。
- * preset 键形如 `preset:clock`，与普通 icon/widget 互不冲突。
+ * preset 键形如 `preset:clock`；绑定实体的预设卡再带实体 id：`preset:ent_toggle:light.bedroom`。
  */
 fun itemKey(item: LauncherItem): String = when (item.kind) {
     "widget" -> "widget:${item.cardId.ifBlank { item.entityId }}"
-    "preset" -> "preset:${item.presetId.ifBlank { item.appId }}"
+    "preset" -> "preset:${item.presetId}:${item.entityId.ifBlank { "-" }}"
     "app" -> "app:${item.appId}"
     else -> "icon:${item.entityId.ifBlank { item.cardId }}"
 }

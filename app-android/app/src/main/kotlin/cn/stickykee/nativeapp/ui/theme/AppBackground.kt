@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import android.app.Activity
@@ -71,6 +72,15 @@ fun Modifier.appBackground(palette: Palette): Modifier {
         wallpaper.mode == WallpaperSpec.MODE_PRESET &&
         wallpaper.preset in WallpaperSpec.ANIMATED_PRESETS &&
         ThemeRuntime.view.motion.scale > 0.0
+    // 主题的「动效强度」同时充当速度系数：0.5 = 慢一半，1 = 标准，1.5 = 更快
+    val motionScale = ThemeRuntime.view.motion.scale.toFloat().coerceIn(0.2f, 2f)
+    // 动态 preset 的素材底图（assets 内置）；缺图/解码失败时绘制层回退纯程序绘制
+    val context = LocalContext.current
+    val assetBitmap = remember(wallpaper.preset, context) {
+        if (wallpaper.mode == WallpaperSpec.MODE_PRESET &&
+            wallpaper.preset in WallpaperSpec.ANIMATED_PRESETS
+        ) WallpaperAssets.get(context, wallpaper.preset) else null
+    }
     val clock = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(animateWallpaper) {
         if (!animateWallpaper) return@LaunchedEffect
@@ -97,8 +107,8 @@ fun Modifier.appBackground(palette: Palette): Modifier {
         )
         .then(
             if (!wallpaper.active) Modifier
-            else Modifier.wallpaperLayer(wallpaper, bitmap, palette) {
-                if (animateWallpaper) clock.floatValue else -1f
+            else Modifier.wallpaperLayer(wallpaper, bitmap, palette, assetBitmap) {
+                if (animateWallpaper) clock.floatValue * motionScale else -1f
             }
         )
         .then(if (bgfx.active) Modifier.bgfxLayer(bgfx, palette) else Modifier)
@@ -140,6 +150,7 @@ private fun Modifier.wallpaperLayer(
     wp: WallpaperView,
     bitmap: androidx.compose.ui.graphics.ImageBitmap?,
     palette: Palette,
+    assetBitmap: androidx.compose.ui.graphics.ImageBitmap? = null,
     animSeconds: () -> Float,
 ): Modifier = Modifier.drawBehind {
     when {
@@ -150,7 +161,7 @@ private fun Modifier.wallpaperLayer(
         wp.mode == WallpaperSpec.MODE_PRESET && wp.preset in WallpaperSpec.ANIMATED_PRESETS -> {
             // 动态图案：t < 0 表示动效关闭/未启用，取首帧静态画面
             val t = animSeconds()
-            drawAnimatedPreset(wp.preset, palette, if (t < 0f) 0f else t)
+            drawAnimatedPreset(wp.preset, palette, if (t < 0f) 0f else t, assetBitmap)
         }
         wp.mode == WallpaperSpec.MODE_PRESET -> drawPreset(wp.preset, palette)
         wp.color != null -> drawRect(wp.color)

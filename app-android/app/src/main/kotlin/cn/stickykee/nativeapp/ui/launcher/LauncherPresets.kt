@@ -7,7 +7,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AvTimer
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
@@ -36,42 +51,126 @@ data class PresetEntry(
     val label: String,
     val w: Int,
     val h: Int,
+    /** 归并渲染器：多个同类实体条目共用一张卡片实现。 */
+    val renderer: String = presetId,
+    /** 是否需要绑定一个 HA 实体。 */
+    val needEntity: Boolean = false,
+    /** 可选域；空表表示不限制（通用兜底）。 */
+    val domains: List<String> = emptyList(),
+    val group: String = "基础仪表盘",
 )
 
-/** 当前注册的预设小组件（后续可扩展天气/电量等）。 */
+/**
+ * 内置预设小组件注册表（对齐 Web 端卡片类型）。
+ * 基础卡无需实体；实体类按控件类型归并渲染器，添加时再绑定具体实体。
+ */
 val PRESET_ENTRIES = listOf(
-    PresetEntry("clock", "时钟", 4, 1),
+    // ---- 基础仪表盘 ----
+    // 宽卡两行内容由收紧后的卡内间距容纳；天气与实体窄卡占两行高，避免副行/名称被裁。
+    PresetEntry("clock", "时钟", 4, 1, group = "基础仪表盘"),
+    PresetEntry("greeting", "问候", 2, 1, group = "基础仪表盘"),
+    PresetEntry("date", "日期", 1, 1, group = "基础仪表盘"),
+    PresetEntry("overview", "设备概览", 4, 1, group = "基础仪表盘"),
+    PresetEntry("flipclock", "翻页时钟", 4, 1, group = "基础仪表盘"),
+    PresetEntry("weather", "天气", 2, 2, group = "基础仪表盘"),
+    // ---- 开关设备 ----
+    PresetEntry("ent_light", "灯光", 1, 2, renderer = "toggle", needEntity = true,
+        domains = listOf("light"), group = "开关设备"),
+    PresetEntry("ent_switch", "开关", 1, 2, renderer = "toggle", needEntity = true,
+        domains = listOf("switch", "plug", "valve", "remote", "siren", "group"), group = "开关设备"),
+    PresetEntry("ent_fan", "风扇", 1, 2, renderer = "toggle", needEntity = true,
+        domains = listOf("fan", "humidifier"), group = "开关设备"),
+    // ---- 传感器 ----
+    PresetEntry("ent_sensor", "传感器", 1, 2, renderer = "sensor", needEntity = true,
+        domains = listOf("sensor", "number", "input_number", "counter"), group = "传感器"),
+    PresetEntry("ent_binary", "二值传感器", 1, 2, renderer = "binary", needEntity = true,
+        domains = listOf("binary_sensor"), group = "传感器"),
+    // ---- 环境气候 ----
+    PresetEntry("ent_climate", "空调/恒温", 1, 2, renderer = "climate", needEntity = true,
+        domains = listOf("climate", "water_heater"), group = "环境气候"),
+    PresetEntry("ent_cover", "窗帘", 1, 2, renderer = "cover", needEntity = true,
+        domains = listOf("cover"), group = "门窗窗帘"),
+    // ---- 影音媒体 ----
+    PresetEntry("ent_media", "媒体播放", 1, 2, renderer = "media", needEntity = true,
+        domains = listOf("media_player"), group = "影音媒体"),
+    // ---- 安防 ----
+    PresetEntry("ent_lock", "门锁", 1, 2, renderer = "lock", needEntity = true,
+        domains = listOf("lock"), group = "安防"),
+    // ---- 场景动作 ----
+    PresetEntry("ent_action", "场景/脚本", 1, 2, renderer = "action", needEntity = true,
+        domains = listOf("scene", "script", "automation", "button", "input_button"), group = "场景"),
+    // ---- 通用兜底 ----
+    PresetEntry("ent_generic", "通用卡片", 1, 2, renderer = "generic", needEntity = true,
+        domains = emptyList(), group = "通用"),
 )
 
 val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "clock" to Icons.Outlined.Schedule,
+    "greeting" to Icons.Outlined.Home,
+    "date" to Icons.Outlined.CalendarMonth,
+    "overview" to Icons.Outlined.Devices,
+    "flipclock" to Icons.Outlined.AvTimer,
+    "weather" to Icons.Outlined.WbSunny,
+    "ent_light" to Icons.Outlined.Lightbulb,
+    "ent_switch" to Icons.Outlined.PowerSettingsNew,
+    "ent_fan" to Icons.Outlined.Sensors,
+    "ent_sensor" to Icons.Outlined.Sensors,
+    "ent_binary" to Icons.Outlined.CheckCircle,
+    "ent_climate" to Icons.Outlined.Thermostat,
+    "ent_cover" to Icons.Outlined.Sensors,
+    "ent_media" to Icons.Outlined.Tv,
+    "ent_lock" to Icons.Outlined.Lock,
+    "ent_action" to Icons.Outlined.PlayCircle,
+    "ent_generic" to Icons.Outlined.Widgets,
 )
 
 fun presetItem(presetId: String): LauncherItem? =
     PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
         ?.let { LauncherItem(kind = "preset", presetId = it.presetId, w = it.w, h = it.h) }
 
+/** 条目按渲染器归并。 */
+internal fun presetRenderer(entry: PresetEntry): String = entry.renderer
+
 /**
- * 预设小组件渲染入口：按 presetId 分发。时钟卡样式对齐原顶部信息卡（渐变底 + 大时间 + 日期），
- * 但作为网格内元素渲染，尺寸随占格（默认 4×1）。
+ * 预设小组件渲染入口：按 presetId / 渲染器分发到对应卡片实现。
+ * 基础卡无需实体；实体卡读取 [entity]，点击回调 [onAction]（服务名 + 数据）。
+ * 所有卡片走当前主题的小组件配色/圆角/密度，纯 Compose 渲染，无 Web 依赖。
  */
 @Composable
 fun PresetWidgetView(
     presetId: String,
     now: Long,
+    entities: Map<String, DisplayEntity>,
+    entity: DisplayEntity?,
     modifier: Modifier = Modifier,
+    onAction: (String) -> Unit = {},
 ) {
-    when (presetId) {
+    val entry = PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
+    when (entry?.renderer ?: presetId) {
         "clock" -> PresetClockView(now, modifier)
+        "greeting" -> PresetGreetingView(now, entities, modifier)
+        "date" -> PresetDateView(now, modifier)
+        "overview" -> PresetOverviewView(entities, modifier)
+        "flipclock" -> PresetFlipClockView(now, modifier)
+        "weather" -> PresetWeatherView(entities, modifier)
+        "toggle" -> PresetEntityToggleCard(entity, modifier, onAction)
+        "sensor" -> PresetEntitySensorCard(entity, modifier)
+        "binary" -> PresetEntityBinaryCard(entity, modifier)
+        "climate" -> PresetEntityClimateCard(entity, modifier)
+        "cover" -> PresetEntityCoverCard(entity, modifier)
+        "media" -> PresetEntityMediaCard(entity, modifier)
+        "lock" -> PresetEntityLockCard(entity, modifier)
+        "action" -> PresetEntityActionCard(entity, modifier, onAction)
+        "generic" -> PresetEntityGenericCard(entity, modifier)
         else -> {}
     }
 }
 
+/** 时钟卡：大时间 + 日期（沿用原顶部信息卡样式）。 */
 @Composable
 private fun PresetClockView(now: Long, modifier: Modifier) {
     val p = LocalPalette.current
     val t = DesignTokens
-    // 主题小组件规格（快照订阅）：换主题后组件背景/文字/圆角/密度即时刷新
     val wv = ThemeRuntime.view.resources.widget
     val radius = t.radiusCard * wv.radiusScale.toFloat()
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(radius)
@@ -80,16 +179,8 @@ private fun PresetClockView(now: Long, modifier: Modifier) {
     val text = wv.text ?: p.textHi
     val sub = wv.text?.copy(alpha = 0.72f) ?: p.textMid
     val accent = wv.accent ?: p.accentInk
-    val padH = when (wv.density) {
-        WidgetStyleSpec.DENSITY_COMPACT -> 12.dp
-        WidgetStyleSpec.DENSITY_RELAXED -> 24.dp
-        else -> 18.dp
-    }
-    val padV = when (wv.density) {
-        WidgetStyleSpec.DENSITY_COMPACT -> 6.dp
-        WidgetStyleSpec.DENSITY_RELAXED -> 16.dp
-        else -> 10.dp
-    }
+    val padH = presetPadH(wv)
+    val padV = presetPadV(wv)
     val isStack = wv.layout == WidgetStyleSpec.LAYOUT_STACK
     val time = remember(now) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
     val date = remember(now) { SimpleDateFormat("M月d日 E", Locale.CHINA).format(Date(now)) }
@@ -104,12 +195,12 @@ private fun PresetClockView(now: Long, modifier: Modifier) {
         if (isStack) {
             Text(
                 text = time,
-                style = androidx.compose.ui.text.TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Light, fontFamily = DesignTokens.fontFamily),
+                style = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Light, fontFamily = DesignTokens.fontFamily),
                 color = accent, maxLines = 1,
             )
             Text(
                 text = date,
-                style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFamily = DesignTokens.fontFamily),
+                style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Normal, fontFamily = DesignTokens.fontFamily),
                 color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -117,13 +208,12 @@ private fun PresetClockView(now: Long, modifier: Modifier) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
                 Text(
                     text = time,
-                    // 字号属卡片画布口径（不参与主题替换），字族跟随主题
-                    style = androidx.compose.ui.text.TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Light, fontFamily = DesignTokens.fontFamily),
+                    style = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Light, fontFamily = DesignTokens.fontFamily),
                     color = text, maxLines = 1,
                 )
                 Text(
                     text = date,
-                    style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFamily = DesignTokens.fontFamily),
+                    style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Normal, fontFamily = DesignTokens.fontFamily),
                     color = sub,
                     modifier = Modifier.weight(1f).padding(start = 10.dp, bottom = 4.dp),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,

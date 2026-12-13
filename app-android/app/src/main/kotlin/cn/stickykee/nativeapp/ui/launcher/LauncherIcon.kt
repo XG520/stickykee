@@ -75,8 +75,9 @@ data class SlotEntry(
     val y: Float,
     val w: Float,        // 格尺寸（px，命中区）
     val h: Float,
-    val blockW: Float,   // 视觉块（px）：图标 = tile，widget = 整格
+    val blockW: Float,   // 视觉块（px）：图标 = tile，widget = 整格（原始尺寸，未缩放）
     val blockH: Float,
+    val editK: Float = 1f, // 编辑态整体等比缩放系数：内部按原始尺寸布局，再 GPU 缩放到压缩框内
     val index: Int,
     val slot: Int = -1,  // 网格槽位（dock 单元为 -1）
     val zone: SlotZone = SlotZone.GRID,
@@ -144,29 +145,31 @@ fun LauncherIcon(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf, selected = selected)
+            IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf, selected = selected, renderScale = entry.editK)
 
-            val name = iconLabel(entry.item, entity, key)
-            if (name.isNotBlank()) {
-                Column(modifier = Modifier.padding(top = m.labelGap)) {
-                    Text(
-                        // 主题隐藏名称时仍占同一行高度：网格居分后块顶边落在同一水平基线
-                        text = if (m.iconShowLabel) name else "",
-                        style = TextStyle(fontSize = m.labelSize.sp, fontWeight = FontWeight.Medium, fontFamily = DesignTokens.fontFamily),
-                        color = p.textHi,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                    // 功能类没有实体状态，仍然保留同一行高度（空文本占位），这样两类图标的
-                    // 内容高度相同 —— 网格居分时块顶边才落在同一条水平基线上。
-                    Text(
-                        text = iconStateLine(entry.item, entity),
-                        style = TextStyle(fontSize = m.stateSize.sp, fontFamily = DesignTokens.fontFamily),
-                        color = if (entity != null && isOn(entity)) p.ok else p.textLow,
-                        maxLines = 1,
-                        textAlign = TextAlign.Center,
-                    )
+            if (entry.item.kind != "preset") {
+                val name = iconLabel(entry.item, entity, key)
+                if (name.isNotBlank()) {
+                    Column(modifier = Modifier.padding(top = m.labelGap)) {
+                        Text(
+                            // 主题隐藏名称时仍占同一行高度：网格居分后块顶边落在同一水平基线
+                            text = if (m.iconShowLabel) name else "",
+                            style = TextStyle(fontSize = m.labelSize.sp, fontWeight = FontWeight.Medium, fontFamily = DesignTokens.fontFamily),
+                            color = p.textHi,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                        // 功能类没有实体状态，仍然保留同一行高度（空文本占位），这样两类图标的
+                        // 内容高度相同 —— 网格居分时块顶边才落在同一条水平基线上。
+                        Text(
+                            text = iconStateLine(entry.item, entity),
+                            style = TextStyle(fontSize = m.stateSize.sp, fontFamily = DesignTokens.fontFamily),
+                            color = if (entity != null && isOn(entity)) p.ok else p.textLow,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }
@@ -273,6 +276,7 @@ internal fun IconVisual(
     canvas: CardCanvas,
     cardOf: (String) -> NativeCard?,
     selected: Boolean = false,
+    renderScale: Float = 1f,
 ) {
     val p = LocalPalette.current
     val m = LauncherMetrics
@@ -285,11 +289,16 @@ internal fun IconVisual(
 
     if (item.kind == "widget") {
         val card = item.cardId.takeIf { it.isNotBlank() }?.let(cardOf)
+        // 内部按原始尺寸布局，再整体等比缩放进压缩框（renderScale<1 仅编辑态），避免卡内文字被挤扁
+        val scaleMod = Modifier.graphicsLayer {
+            scaleX = renderScale
+            scaleY = renderScale
+            transformOrigin = TransformOrigin(0.5f, 0.5f)
+        }
         if (card == null) {
             // 统一错误占位：红色描边 + 居中提示，占格不塌陷、不留空白
             Box(
-                modifier = Modifier
-                    .size(blockWp, blockHp)
+                modifier = scaleMod.size(blockWp, blockHp)
                     .clip(shape)
                     .background(p.err.copy(alpha = 0.10f), shape)
                     .border(1.dp, p.err.copy(alpha = 0.45f), shape),
@@ -307,7 +316,7 @@ internal fun IconVisual(
             }
             return
         }
-        Box(modifier = Modifier.size(blockWp, blockHp).clip(shape), contentAlignment = Alignment.Center) {
+        Box(modifier = scaleMod.size(blockWp, blockHp).clip(shape), contentAlignment = Alignment.Center) {
             CardView(
                 card = normalizeCard(card),
                 canvas = canvas,
@@ -316,6 +325,22 @@ internal fun IconVisual(
                 emptyMessage = "—",
                 compactEmpty = true,
             )
+        }
+        return
+    }
+
+    if (item.kind == "preset") {
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = renderScale
+                    scaleY = renderScale
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                }
+                .size(blockWp, blockHp),
+            contentAlignment = Alignment.Center,
+        ) {
+            PresetWidgetView(item.presetId, now, entities, entity, Modifier.fillMaxSize())
         }
         return
     }
@@ -330,30 +355,21 @@ internal fun IconVisual(
             .border(1.dp, if (selected) p.accent else tint.copy(alpha = if (highlight) 0.55f else 0.24f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (item.presetId == "clock") {
-            Text(
-                text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(now)),
-                style = TextStyle(fontSize = (blockWp.value * 0.34f).sp, fontWeight = FontWeight.SemiBold),
-                color = p.textHi,
-                textAlign = TextAlign.Center,
+        val glyph = iconGlyph(item, entity)
+        if (glyph != null) {
+            Icon(
+                imageVector = glyph,
+                contentDescription = iconLabel(item, entity, ""),
+                modifier = Modifier.size(minOf(blockWp, blockHp) * (0.52f * m.iconScale.toFloat() * iconGlyphScale())),
+                tint = cn.stickykee.nativeapp.ui.design.Sk.mix(tint, p.textHi, 0.28f),
             )
-        } else {
-            val glyph = iconGlyph(item, entity)
-            if (glyph != null) {
-                Icon(
-                    imageVector = glyph,
-                    contentDescription = iconLabel(item, entity, ""),
-                    modifier = Modifier.size(minOf(blockWp, blockHp) * (0.52f * m.iconScale.toFloat() * iconGlyphScale())),
-                    tint = cn.stickykee.nativeapp.ui.design.Sk.mix(tint, p.textHi, 0.28f),
-                )
-            }
         }
     }
 }
 
 /** 元素的实体 id（图标类才有实体）。 */
 internal fun itemEntityId(item: LauncherItem): String =
-    if (item.kind == "icon") item.entityId else ""
+    if (item.kind == "icon" || item.kind == "preset") item.entityId else ""
 
 /**
  * 状态行（label 第二行）：实体类显示实体状态，功能类返回空串但同样占一行高度。

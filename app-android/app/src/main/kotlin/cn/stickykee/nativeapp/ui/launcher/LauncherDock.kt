@@ -255,7 +255,7 @@ class DragState {
 
     /** 根层悬浮层：被拖物体在根容器中的左上角（px） */
     fun overlayEntry(reg: SlotRegistry): SlotEntry {
-        val i = item ?: return SlotEntry("", LauncherItem(), 0f, 0f, 0f, 0f, 0f, 0f, 0)
+        val i = item ?: return SlotEntry("", LauncherItem(), 0f, 0f, 0f, 0f, 0f, 0f, index = 0)
         val origin = center - Offset(blockW / 2f, blockH / 2f) - reg.rootOrigin
         return SlotEntry(
             key = key.orEmpty(),

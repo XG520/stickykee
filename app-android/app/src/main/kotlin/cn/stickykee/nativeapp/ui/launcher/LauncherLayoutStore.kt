@@ -120,7 +120,7 @@ class LauncherLayoutStore(
             runCatching { stickyJson.decodeFromString(LauncherLayout.serializer(), it) }.getOrNull()
         } ?: LauncherLayout()
         val base = parsed.copy(
-            pages = parsed.pages.map { page -> page.copy(items = page.items.distinctBy(::itemKey)) },
+            pages = parsed.pages.map { page -> page.copy(items = page.items.distinctBy(::itemKey).map(::refitItem)) },
         )
         layout = base
         loading = false
@@ -172,7 +172,7 @@ class LauncherLayoutStore(
             return
         }
         val base = parsed.copy(
-            pages = parsed.pages.map { page -> page.copy(items = page.items.distinctBy(::itemKey)) },
+            pages = parsed.pages.map { page -> page.copy(items = page.items.distinctBy(::itemKey).map(::refitItem)) },
         )
         layout = base
         loading = false
@@ -193,6 +193,17 @@ class LauncherLayoutStore(
         (layout?.dock ?: emptyList()).filter {
             it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank()
         }
+
+    /**
+     * preset 项跟随注册表最新占格尺寸：历史布局里缓存的旧 w/h 不再生效，
+     * 避免卡片内容（标题/数值/名称多行）被旧的矮格高裁切。
+     */
+    private fun refitItem(item: LauncherItem): LauncherItem {
+        if (item.kind != "preset") return item
+        val entry = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId } ?: return item
+        // 占格尺寸变化后旧落点槽位可能与新尺寸冲突，清掉让网格重新自动落位，避免堆叠重叠。
+        return item.copy(w = entry.w, h = entry.h, slot = -1)
+    }
 
     /**
      * 添加元素到指定页（不存在则建首页）。[index] 为 -1 时追加到队尾，

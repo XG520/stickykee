@@ -35,16 +35,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.event.EventBus
@@ -92,6 +96,8 @@ import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 import cn.stickykee.nativeapp.ui.theme.ThemeState
+import cn.stickykee.nativeapp.ui.theme.WallpaperAssets
+import cn.stickykee.nativeapp.ui.theme.drawAnimatedPreset
 import cn.stickykee.nativeapp.ui.theme.resolveTheme
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -144,6 +150,34 @@ fun ThemeStoreScreen(
         )
     }
     val categories = remember(all) { all.map { it.category }.distinct().sorted() }
+
+    // ---- 动态壁纸时钟（整页共用一个）----
+    // 商店里的动态主题缩略图用真实绘制层播放动画，用户选主题前就能看到实际效果。
+    // 帧值只写进 MutableState，由各缩略图的绘制阶段读取 → 每帧不触发任何重组。
+    val hasAnimated = remember(hits) {
+        hits.any {
+            it.wallpaper.mode == WallpaperSpec.MODE_PRESET &&
+                it.wallpaper.preset in WallpaperSpec.ANIMATED_PRESETS
+        }
+    }
+    val thumbClock = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(hasAnimated) {
+        if (!hasAnimated) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (now - last >= 33_000_000L) {   // 缩略图 30fps 足够，省电
+                    last = now
+                    thumbClock.floatValue = (now - start) / 1_000_000_000f
+                }
+            }
+        }
+    }
+    val thumbSeconds: () -> Float = {
+        val scale = ThemeRuntime.view.motion.scale.toFloat()
+        if (scale <= 0.01f) -1f else thumbClock.floatValue * scale
+    }
 
     val apply: (ThemeSpec) -> Unit = { spec: ThemeSpec ->
         scope.launch {
@@ -224,6 +258,7 @@ fun ThemeStoreScreen(
                             installed = store.state.installed,
                             cached = onlineState?.cachedIds?.contains(spec.id) == true,
                             downloading = onlineState?.downloading?.contains(spec.id) == true,
+                            animSeconds = thumbSeconds,
                             onApply = apply,
                             onInstall = {
                                 scope.launch {
@@ -303,6 +338,8 @@ private fun ThemeRow(
     installed: Map<String, Int>,
     cached: Boolean,
     downloading: Boolean,
+    /** 动态壁纸的共享帧时钟：读不到（-1）时退化为静态首帧 */
+    animSeconds: () -> Float = { -1f },
     onApply: (ThemeSpec) -> Unit,
     onInstall: () -> Unit,
 ) {
@@ -318,16 +355,34 @@ private fun ThemeRow(
 
     SkSurface(modifier = Modifier.fillMaxWidth().padding(bottom = t.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-            // 预览块：用主题自身配色 + 程序化壁纸 + 图标形状，不受当前主题影响
+            // 预览块：动态主题直接跑真实绘制层（用户在商店里就能看到实际效果），
+            // 静态主题仍用同样的程序化色块近似。
+            val animated = spec.wallpaper.mode == WallpaperSpec.MODE_PRESET &&
+                spec.wallpaper.preset in WallpaperSpec.ANIMATED_PRESETS
+            // 缩略图同样复用内置素材底图（与桌面背景同一份 assets，LRU 缓存命中后零解码），
+            // 缺图时绘制层自动回退程序渐变，绝不出现空白。
+            val thumbContext = LocalContext.current
+            val assetBitmap: ImageBitmap? = remember(spec.wallpaper.preset, thumbContext) {
+                if (animated) WallpaperAssets.get(thumbContext, spec.wallpaper.preset) else null
+            }
             Box(
                 modifier = Modifier.size(56.dp)
                     .clip(HyperStyle.shape(t.radiusChip))
                     .background(preview.bgBase)
-                    .then(wallpaperThumb(spec.wallpaper, preview)),
-                contentAlignment = Alignment.Center,
+                    .then(
+                        if (animated) Modifier.drawBehind {
+                            val sec = animSeconds()
+                            drawAnimatedPreset(
+                                spec.wallpaper.preset, preview,
+                                if (sec < 0f) 0f else sec, assetBitmap,
+                            )
+                        } else wallpaperThumb(spec.wallpaper, preview)
+                    ),
+                contentAlignment = if (animated) Alignment.BottomStart else Alignment.Center,
             ) {
                 Box(
-                    Modifier.size(26.dp)
+                    Modifier
+                        .then(if (animated) Modifier.padding(4.dp).size(16.dp) else Modifier.size(26.dp))
                         .background(preview.accent, view.icon.shape),
                 )
                 // 小组件色块（右下角），体现「小组件同步换色」
