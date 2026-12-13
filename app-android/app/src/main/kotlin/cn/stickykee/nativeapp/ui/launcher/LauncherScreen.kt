@@ -289,6 +289,12 @@ fun LauncherScreen(
     }
 
     fun sized(item: LauncherItem): LauncherItem {
+        if (item.kind == "preset") {
+            val pe = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }
+            if (pe != null && (item.w != pe.w || item.h != pe.h)) {
+                return item.copy(w = pe.w, h = pe.h, slot = -1)
+            }
+        }
         val size = if (item.kind == "widget") widgetSizes[item.cardId] else null
         return if (size == null) item else item.copy(w = size.first, h = size.second)
     }
