@@ -1,6 +1,7 @@
 package cn.stickykee.nativeapp.ui.launcher
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,8 +12,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -30,19 +33,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
@@ -299,7 +310,7 @@ internal fun PresetFlipClockView(now: Long, modifier: Modifier) {
     val hh = remember(now) { SimpleDateFormat("HH", Locale.getDefault()).format(cal.time) }
     val mm = remember(now) { SimpleDateFormat("mm", Locale.getDefault()).format(cal.time) }
     val ss = remember(now) { SimpleDateFormat("ss", Locale.getDefault()).format(cal.time) }
-    val dateLine = remember(now) { SimpleDateFormat("M月d日", Locale.getDefault()).format(cal.time) + " · 星期" + listOf("日", "一", "二", "三", "四", "五", "六")[cal.get(Calendar.DAY_OF_WEEK) - 1] }
+    val dateLine = remember(now) { SimpleDateFormat("M.d", Locale.getDefault()).format(cal.time) + " · " + listOf("日", "一", "二", "三", "四", "五", "六")[cal.get(Calendar.DAY_OF_WEEK) - 1] }
     val period = if (cal.get(Calendar.HOUR_OF_DAY) < 12) "上午" else "下午"
 
     PresetCardShell(modifier) {
@@ -329,24 +340,50 @@ internal fun PresetFlipClockView(now: Long, modifier: Modifier) {
 
 @Composable
 private fun FlipDigit(ch: Char, c: ShellColors) {
-    val animMs = Motion.ms(300)
-    val ease = Motion.emphasized
-    // 字符变化时新数字从下方上推入并轻微翻落、淡入，形成翻页落牌感；单文字节点，不做双槽叠加避免牌宽测量异常。
-    val offsetY = remember { Animatable(0f) }
-    val alpha = remember { Animatable(1f) }
-    val rotX = remember { Animatable(0f) }
+    val cardW = 26.dp
+    val cardH = 36.dp
+    // 四瓣机械翻页（对齐 web tplFlipClock）：静止上瓣立即新值、静止下瓣保持旧值，
+    // 翻板绕中缝 0→-180°，前脸旧值翻走、后脸新值翻入，ease-in-out 匀加减速。
+    val shown = remember { mutableStateOf(ch) }
+    val oldFace = remember { mutableStateOf(ch) }
+    val nextFace = remember { mutableStateOf(ch) }
+    val settled = remember { mutableStateOf(true) }
+    val progress = remember { Animatable(1f) }
     LaunchedEffect(ch) {
-        offsetY.snapTo(16f)
-        alpha.snapTo(0f)
-        rotX.snapTo(-28f)
-        offsetY.animateTo(0f, tween(animMs, easing = ease))
-        alpha.animateTo(1f, tween(animMs))
-        rotX.animateTo(0f, tween(animMs, easing = ease))
+        if (shown.value != ch) {
+            oldFace.value = shown.value
+            nextFace.value = ch
+            shown.value = ch
+            settled.value = false
+            progress.snapTo(0f)
+            progress.animateTo(
+                1f,
+                tween(500, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
+            )
+            oldFace.value = ch
+            nextFace.value = ch
+            settled.value = true
+        }
     }
+    val p = progress.value
+    val rotX = -180f * p
+    val frontA = if (p < 0.5f) 1f else 0f
+    val backA = if (p < 0.5f) 0f else 1f
+    val flipAlpha = if (settled.value) 0f else 1f
+    val numStyle = DesignTokens.fontSM.copy(
+        fontSize = 20.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.Bold,
+        color = c.text,
+        textAlign = TextAlign.Center,
+    )
+
     Box(
         modifier = Modifier
             .padding(horizontal = 1.dp)
-            .clip(RoundedCornerShape(5.dp))
+            .width(cardW)
+            .height(cardH)
+            .clip(RoundedCornerShape(6.dp))
             .background(c.glass2.copy(alpha = 0.7f))
             .drawBehind {
                 val y = size.height / 2f
@@ -356,28 +393,74 @@ private fun FlipDigit(ch: Char, c: ShellColors) {
                     end = Offset(size.width, y),
                     strokeWidth = 1.dp.toPx(),
                 )
-            }
-            .padding(horizontal = 5.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            ch.toString(),
-            style = DesignTokens.fontMD.copy(fontWeight = FontWeight.Bold, color = c.text, textAlign = TextAlign.Center),
-            maxLines = 1,
-            modifier = Modifier.graphicsLayer {
-                translationY = offsetY.value
-                rotationX = rotX.value
-                this.alpha = alpha.value
             },
+    ) {
+        // 静止上瓣：翻页瞬间即新值；静止下瓣：落定前保持旧值
+        HalfDigit(shown.value, numStyle, true, 1f)
+        HalfDigit(oldFace.value, numStyle, false, 1f)
+        // 翻板：绕中缝 0 → -180°，90° 处前后脸硬切换（等价 backface-visibility:hidden）
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    rotationX = rotX
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    cameraDistance = 60f
+                    this.alpha = flipAlpha
+                },
+        ) {
+            HalfDigit(oldFace.value, numStyle, true, frontA)
+            HalfDigit(nextFace.value, numStyle, false, backA, backFace = true)
+        }
+    }
+}
+
+/** 半页字形：Canvas 直接绘制全字并裁剪到上/下半页矩形，避开 Compose 布局裁字。 */
+@Composable
+private fun HalfDigit(
+    text: Char,
+    style: TextStyle,
+    isTop: Boolean,
+    alpha: Float,
+    backFace: Boolean = false,
+) {
+    val measurer = rememberTextMeasurer()
+    val textLayout = remember(text, style) {
+        measurer.measure(
+            text = text.toString(),
+            style = style,
+            maxLines = 1,
+            softWrap = false,
         )
     }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                this.alpha = alpha
+                if (backFace) rotationX = 180f
+            }
+            .drawWithContent {
+                val half = size.height / 2f
+                val y0 = if (isTop) 0f else half
+                clipRect(0f, y0, size.width, y0 + half) {
+                    drawText(
+                        textLayoutResult = textLayout,
+                        topLeft = Offset(
+                            (size.width - textLayout.size.width) / 2f,
+                            (size.height - textLayout.size.height) / 2f,
+                        ),
+                    )
+                }
+            },
+    )
 }
 
 @Composable
 private fun FlipColon(c: ShellColors) {
     Column(
-        modifier = Modifier.padding(horizontal = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.height(36.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Dot(c.accent)
@@ -389,9 +472,9 @@ private fun FlipColon(c: ShellColors) {
 private fun Dot(color: Color) {
     androidx.compose.foundation.layout.Box(
         modifier = Modifier
+            .size(4.dp)
             .clip(RoundedCornerShape(50))
-            .background(color)
-            .padding(2.dp),
+            .background(color),
     )
 }
 
