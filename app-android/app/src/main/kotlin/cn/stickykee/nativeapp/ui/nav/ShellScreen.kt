@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -96,6 +97,7 @@ import cn.stickykee.nativeapp.ui.im.ConversationsScreen
 import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
 import cn.stickykee.nativeapp.ui.map.MapScreen
 import cn.stickykee.nativeapp.ui.map.TrackReplayScreen
+import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
 import cn.stickykee.nativeapp.ui.settings.SettingsContext
 import cn.stickykee.nativeapp.ui.settings.SettingsSectionScreen
@@ -554,7 +556,22 @@ fun ShellScreen(
             }
         }
 
-        else -> when (detail) {
+        else -> {
+            // 平板 / 横屏：列表与表单类页面限宽居中 —— 1280dp 一行通栏读起来太长，
+            // 也让卡片、开关离得太散。地图、户型图、Web 编辑页要看全景，保持全宽。
+            val win = LocalWindowLayout.current
+            val fullBleed = detail == Detail.Map || detail == Detail.Floorplan ||
+                detail == Detail.FloorplanEditor || detail == Detail.TrackReplay
+            val clamp = win.isWide && !fullBleed
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .then(
+                        if (clamp) Modifier.widthIn(max = win.contentMaxWidth) else Modifier,
+                    )
+                    .fillMaxSize(),
+            ) {
+        when (detail) {
             Detail.Map -> MapScreen(
                 entityStore = store,
                 apiClient = apiClient,
@@ -752,6 +769,8 @@ fun ShellScreen(
                 wsClient = wsClient,
             )
         } // 关闭内层 when (detail)
+            } // 关闭限宽容器 Box
+        } // 关闭 else 分支
         } // 关闭外层 when (stack.lastOrNull())
 
         // 全局操作提示：状态栏下方抽屉，滑出后自动收回。

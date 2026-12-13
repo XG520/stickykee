@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
@@ -48,10 +49,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
@@ -148,7 +151,36 @@ fun LauncherIcon(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf, selected = selected, renderScale = entry.editK)
+            // 图标块与选择圆同一个坐标系：圆的 TopEnd 必须落在「块」的右上角，
+            // 而不是槽位（格宽）的右上角 —— 格宽通常比块宽几十 px（平板横屏能到 100px+），
+            // 之前挂在外层会让圆飘到图标右上方半个格子的位置，与 badgeCenter 的命中圆心错开。
+            Box {
+                IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf, selected = selected, renderScale = entry.editK)
+
+                if (editing && !lift) {
+                    // 选择触发按钮：空心圆（未选中只有描边），圆心与 badgeCenter 同源。
+                    // 选中后填实 + 勾，与未选中一眼可分。
+                    // 卡片在编辑态按 editK 做 GPU 等比缩放（布局尺寸不变），圆必须跟着视觉块收回去，
+                    // 否则会飘在「未缩放槽位」的右上角，屏幕上就是一个悬空孤立的空心圆。
+                    val k = if (entry.editK > 0f) entry.editK else 1f
+                    val dxBadge = -(entry.blockW * (1f - k) / 2f)
+                    val dyBadge = entry.blockH * (1f - k) / 2f
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset { IntOffset(dxBadge.roundToInt(), dyBadge.roundToInt()) }
+                            .size(m.badgeSize)
+                            .clip(CircleShape)
+                            .background(if (selected) p.accent else Color.Transparent, CircleShape)
+                            .border(1.5.dp, p.accent, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            Text("✓", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = DesignTokens.fontFamily), color = p.onAccent)
+                        }
+                    }
+                }
+            }
 
             if (entry.item.kind != "preset") {
                 val name = iconLabel(entry.item, entity, key)
@@ -173,24 +205,6 @@ fun LauncherIcon(
                             textAlign = TextAlign.Center,
                         )
                     }
-                }
-            }
-        }
-
-        if (editing && !lift) {
-            // 选择触发按钮：空心圆（未选中只有描边），圆心仍在 badgeCenter —— 命中区由同一个
-            // 函数算出，改样式不改命中几何。选中后填实 + 勾，与未选中一眼可分。
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(m.badgeSize)
-                    .clip(CircleShape)
-                    .background(if (selected) p.accent else Color.Transparent, CircleShape)
-                    .border(1.5.dp, p.accent, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) {
-                    Text("✓", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = DesignTokens.fontFamily), color = p.onAccent)
                 }
             }
         }

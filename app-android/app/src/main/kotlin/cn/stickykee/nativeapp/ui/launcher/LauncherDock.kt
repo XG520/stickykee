@@ -301,7 +301,11 @@ private fun inside(e: SlotEntry, p: Offset) =
  */
 internal fun badgeCenter(e: SlotEntry, half: Float): Offset {
     val bw = if (e.blockW > 0f) e.blockW else e.w
-    return Offset(e.x + (e.w + bw) / 2f - half, e.y + half)
+    val bh = if (e.blockH > 0f) e.blockH else e.h
+    // 编辑态卡片按 editK 围绕中心等比缩放（GPU，不改布局）：圆心必须跟着视觉块收回去，
+    // 否则命中点留在未缩放的槽位右上角，与画出来的圆错位。
+    val k = if (e.editK > 0f) e.editK else 1f
+    return Offset(e.x + (e.w + bw * k) / 2f - half, e.y + half + bh * (1f - k) / 2f)
 }
 
 /**
@@ -320,9 +324,14 @@ internal fun badgeHit(e: SlotEntry, local: Offset, r: Float, half: Float = r): B
     val dy = local.y - c.y
     if (dx * dx + dy * dy <= reach * reach) return true
     val bw = if (e.blockW > 0f) e.blockW else e.w
-    val right = e.x + (e.w + bw) / 2f
+    val bh = if (e.blockH > 0f) e.blockH else e.h
+    val k = if (e.editK > 0f) e.editK else 1f
+    // 矩形兜底同样按缩放后的视觉块：卡片编辑态收进去后，卡片外的那块空白不应该再算命中，
+    // 否则点卡片右侧空白也会误选（命中点与画出来的圆不同源）。
+    val right = e.x + (e.w + bw * k) / 2f
+    val top = e.y + bh * (1f - k) / 2f
     return local.x >= right - h * 1.6f && local.x <= right + h * 0.7f &&
-        local.y >= e.y - h * 0.5f && local.y <= e.y + h * 2.1f
+        local.y >= top - h * 0.5f && local.y <= top + h * 2.1f
 }
 
 /**

@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
+import cn.stickykee.nativeapp.ui.design.WindowForm
 import androidx.compose.ui.zIndex
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.model.DisplayEntity
@@ -658,29 +659,28 @@ fun LauncherScreen(
                             } else {
                                 baseItems
                             }
-                            // 横屏 / 平板：按可用宽高换一套行列（只影响当前窗口的排布，不动存储）。
-                            // 列数取「每列约 96dp」，行数取预设与可用高的较小值；再用「列×行 ≥ 页容量」
-                            // 兜底 —— 放不下的图标会被 placeCells 挤到 (0,0) 重叠，必须保证一屏装得下一页。
+                            // 横屏 / 平板：按窗口档位换一套行列（只影响当前窗口的排布，不动存储）。
+                            // 列数的目标是让「每格物理宽度」和竖屏接近，卡片与图标因此不会被横向拉伸：
+                            //   · 手机横屏（600–839dp）→ 8 列，每格约 100dp（竖屏 4 列约 97dp）
+                            //   · 平板横屏（≥840dp）→ 6 列，每格约 210dp（平板竖屏 4 列约 200dp）
+                            // 行数按「可用高度 / 每行 128dp」估，再用「列×行 ≥ 页容量」兜底 ——
+                            // 放不下的图标会被 placeCells 挤到 (0,0) 重叠，必须保证一屏装得下一页。
                             val win = LocalWindowLayout.current
                             val effColumns = remember(win.width, win.height, m.columns) {
                                 if (!win.isLandscape) {
                                     m.columns
                                 } else {
-                                    var cols = (win.width.value / 96f).toInt().coerceIn(m.columns, 8)
-                                    var rows = (win.height.value / 92f).toInt().coerceIn(2, m.ROWS_PER_PAGE)
-                                    while (cols * rows < m.PAGE_CAPACITY && cols < 8) cols++
-                                    while (cols * rows < m.PAGE_CAPACITY && rows < m.ROWS_PER_PAGE) rows++
-                                    cols
+                                    val target = if (win.form == WindowForm.Expanded) 6 else 8
+                                    target.coerceIn(m.columns, 8)
                                 }
                             }
                             val effRows = remember(win.width, win.height, m.columns, m.ROWS_PER_PAGE) {
                                 if (!win.isLandscape) {
                                     m.ROWS_PER_PAGE
                                 } else {
-                                    val rows = (win.height.value / 92f).toInt().coerceIn(2, m.ROWS_PER_PAGE)
-                                    if (effColumns * rows < m.PAGE_CAPACITY) {
-                                        ((m.PAGE_CAPACITY + effColumns - 1) / effColumns).coerceAtMost(m.ROWS_PER_PAGE + 2)
-                                    } else rows
+                                    val needForCapacity = (m.PAGE_CAPACITY + effColumns - 1) / effColumns
+                                    val byHeight = (win.height.value / 128f).toInt().coerceIn(2, m.ROWS_PER_PAGE)
+                                    maxOf(needForCapacity, byHeight)
                                 }
                             }
                             // 过渡期间逐帧重组时不再逐帧重算排布：输入不变直接复用（根因之一）
@@ -702,7 +702,9 @@ fun LauncherScreen(
                             val edgePx = with(d) { m.edge.toPx() }
                             val cellHpx = with(d) { cellHdp.toPx() }
                             val cellWpx = gridCellWidth(with(d) { maxWidth.toPx() }, effColumns, gapHpx, edgePx)
-                            val tilePx = min(with(d) { m.tile.toPx() }, cellWpx)
+                            // 图标块尺寸同时受格高约束：横屏格高被压到 70dp 上下时，
+                            // 只按格宽取 tile 会让图标 + 两行文字整体溢出格子（标签被裁、卡内容被压扁）
+                            val tilePx = min(min(with(d) { m.tile.toPx() }, cellWpx), cellHpx * 0.62f)
                             // label 两行行高按字号 ×1.2 计（与 LauncherIcon 实际排版同一口径）
                             val labelGapPx = with(d) { m.labelGap.toPx() }
                             val labelLinePx = with(d) { m.labelSize.sp.toPx() } * 1.2f
@@ -715,7 +717,9 @@ fun LauncherScreen(
                                 reg.cellH = cellHpx
                                 reg.gapH = gapHpx
                                 reg.gapV = gapVpx
-                                reg.tile = tilePx
+                                // reg.tile 存「未受格高压缩的图标块尺寸」：dock 与拖拽浮层都读它，
+                                // 横屏下网格里的图标会按格高略缩，但 dock 应保持主题设定的大小
+                                reg.tile = with(d) { m.tile.toPx() }
                                 reg.badgeR = with(d) { m.badgeHitR.toPx() }
                                 reg.badgeHalf = with(d) { (m.badgeSize / 2).toPx() }
                                 reg.dockBandUp = with(d) { m.dockBandUp.toPx() }
@@ -743,8 +747,14 @@ fun LauncherScreen(
                                 // 编辑态上下预留操作条/预览条，网格格高被压矮；宽卡若只压高度、宽度不变，
                                 // 卡内垂直内容就会被挤扁裁切。内部按原始尺寸布局，再整体 GPU 等比缩放 editK
                                 // 缩进压缩框：宽高比不变，文字/图标同比例缩小，不被挤扁、不溢出。
-                                val cellHNormal = if (editing) cellHpx + reserveStep else cellHpx
-                                val editK = if (editing && multi) (cellHpx / cellHNormal).coerceIn(0.6f, 1f) else 1f
+                                // 卡片高度基准：取「预设基准格高」和「当前格高」的较大者。
+                                // 编辑态上下预留操作条、横屏整屏更矮，两种情况都会让 cellHpx 变小；
+                                // 若还按缩小后的格高布局，卡内内容会被挤扁裁切（时钟只剩半截数字、
+                                // 设备概览只剩标题）。内部按基准尺寸排版，再整体 GPU 等比缩放进当前框。
+                                // 竖屏常规情况基准 = 当前格高，k = 1，与改动前完全一致。
+                                val baseCellHpx = with(d) { m.cellHeight.toPx() }
+                                val cellHNormal = maxOf(cellHpx + if (editing) reserveStep else 0f, baseCellHpx)
+                                val editK = if (multi) (cellHpx / cellHNormal).coerceIn(0.6f, 1f) else 1f
                                 val rawBlockW = if (multi) boxW else tilePx
                                 val rawBlockH = if (multi) cellHNormal * cell.item.h else tilePx
                                 // 宽卡占位框用原始高以放开内部测量约束；单图标仍占整格高（容纳名称/状态两行）
@@ -984,7 +994,8 @@ fun LauncherScreen(
                     .fillMaxWidth()
                     .padding(horizontal = t.space3, vertical = t.space1)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(t.space1),
+                // 内容不满一屏时居中（页数少时不会缩在左侧），超出后可横向滚动
+                horizontalArrangement = Arrangement.spacedBy(t.space1, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 pages.forEach { page ->

@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
+import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -37,13 +38,15 @@ fun GlassSheet(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
+    // 横屏/平板：底部抽屉贴底会让内容被压成一条窄带，改为居中的浮动面板（更接近平板应用的弹窗）
+    val wide = LocalWindowLayout.current.isLandscape
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(p.scrim)
             .safeDrawingPadding(),
-        contentAlignment = Alignment.BottomCenter
+        contentAlignment = if (wide) Alignment.Center else Alignment.BottomCenter
     ) {
         val maxSheetHeight = maxHeight * 0.92f
 
