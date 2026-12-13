@@ -293,18 +293,36 @@ private fun inside(e: SlotEntry, p: Offset) =
     p.x >= e.x && p.x <= e.x + e.w && p.y >= e.y && p.y <= e.y + e.h
 
 /**
- * × 的圆心（容器局部 px）：内容区（格）右上角，圆心距右/上边各半个徽标尺寸。
- * 绘制（LauncherIcon 的 TopEnd + size badgeSize）与命中都走这一条规则 —— 圆心一致，
- * 命中区只是比可见徽标略大（badgeHitR > badgeSize/2），方便指尖点准。
+ * 选择圆（原 ×）的圆心（容器局部 px）：内容块（blockW×blockH）的右上角，距块右/上边各半个徽标。
+ * 关键：块在槽位里是「水平居中」的（见 iconBlockOrigin 的 (e.w - e.blockW)/2），
+ * 槽位（命中区）通常比块宽几十 px，所以圆心必须按块宽算，不能按槽右边缘算 ——
+ * 之前按 e.w 算会让理论圆心整体右偏 (e.w-blockW)/2，与绘制出来的圆错开半个命中半径，
+ * 表现就是「点圆偶尔能选中、多数点不中」。
  */
-internal fun badgeCenter(e: SlotEntry, half: Float): Offset = Offset(e.x + e.w - half, e.y + half)
+internal fun badgeCenter(e: SlotEntry, half: Float): Offset {
+    val bw = if (e.blockW > 0f) e.blockW else e.w
+    return Offset(e.x + (e.w + bw) / 2f - half, e.y + half)
+}
 
-/** × 命中（容器局部 px）：以绘制圆心为圆心、r 为半径（r 略大于可见徽标半径 half，便于点准） */
+/**
+ * 选择圆命中（容器局部 px）：圆心用块坐标，半径略大于可见圆（指尖容忍），
+ * 另外兜一小块「块右上角矩形」—— 网格的块垂直居中会让圆心在 y 上略偏，
+ * 矩形区保证点在圆附近都能选中。矩形刻意只占块右上角一角，
+ * 保证点图标中部 / 长按图标仍然是拖拽与菜单，不会被选择区抢走。
+ */
 internal fun badgeHit(e: SlotEntry, local: Offset, r: Float, half: Float = r): Boolean {
-    val c = badgeCenter(e, half)
+    // 兜底：注册表还没写入半径（编辑态首帧）时按块宽比例给一个，避免命中区退化成 0
+    val h = if (half > 0f) half else if (e.blockW > 0f) e.blockW * 0.09f else 30f
+    val rr = if (r > 0f) r else h * 1.3f
+    val c = badgeCenter(e, h)
+    val reach = kotlin.math.max(rr, h) * 1.15f
     val dx = local.x - c.x
     val dy = local.y - c.y
-    return dx * dx + dy * dy <= r * r
+    if (dx * dx + dy * dy <= reach * reach) return true
+    val bw = if (e.blockW > 0f) e.blockW else e.w
+    val right = e.x + (e.w + bw) / 2f
+    return local.x >= right - h * 1.6f && local.x <= right + h * 0.7f &&
+        local.y >= e.y - h * 0.5f && local.y <= e.y + h * 2.1f
 }
 
 /**

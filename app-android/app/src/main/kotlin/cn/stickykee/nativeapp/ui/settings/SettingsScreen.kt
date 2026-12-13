@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.settings
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +51,8 @@ import kotlinx.serialization.json.JsonPrimitive
 fun SettingsScreen(
     ctx: SettingsContext,
     onOpenSection: (String) -> Unit = {},
+    // 滚动位置由外层（ShellScreen）持有：进二级页再返回时停在原处，不再跳回页首
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val p = LocalPalette.current
     var query by remember { mutableStateOf("") }
@@ -91,7 +94,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(bottom = 28.dp),
         ) {
             SkHero(title = "设置")

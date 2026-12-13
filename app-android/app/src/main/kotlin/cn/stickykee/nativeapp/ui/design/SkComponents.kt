@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -644,11 +645,17 @@ fun SkButton(
     val active = enabled && !loading
     Row(
         modifier = modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            // 非满宽按钮（列表行尾的「编辑」「收起」这类）必须有最小宽度 + 横向内衬，
+            // 否则宽度只等于文字自然宽度、再被 CircleShape 裁一刀，文字两侧会被切掉。
+            .then(
+                if (fillWidth) Modifier.fillMaxWidth()
+                else Modifier.defaultMinSize(minWidth = Sk.controlH + 26.dp),
+            )
             .height(Sk.controlH)
             .background(if (active) bg else bg.copy(alpha = 0.5f), CircleShape)
             .clip(CircleShape)
-            .then(if (active) Modifier.skPressable(scaleTo = 0.97f, onClick = onClick) else Modifier),
+            .then(if (active) Modifier.skPressable(scaleTo = 0.97f, onClick = onClick) else Modifier)
+            .padding(horizontal = Sk.gap),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

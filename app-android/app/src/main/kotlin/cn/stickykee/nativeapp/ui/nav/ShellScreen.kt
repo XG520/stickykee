@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -387,6 +388,8 @@ fun ShellScreen(
 
     val stack = remember { mutableStateListOf<Detail>() }
     val snackbar = remember { SnackbarHostState() }
+    // 设置主页的滚动位置：放在导航层持有，进二级页再返回时停在原处（小米设置同款手感）
+    val settingsScroll = rememberScrollState()
 
     // 网络状态检测：不可达时界面给出引导（常驻提示条，不弹窗刷屏）。
     // 恢复后不自动发请求——本地为主，同步仍由用户在设置里手动触发（§2）
@@ -594,6 +597,7 @@ fun ShellScreen(
                     if (id == SettingIds.THEME_STORE) push(Detail.ThemeStore)
                     else push(Detail.SettingsSection(id))
                 },
+                scrollState = settingsScroll,
             )
             is Detail.SettingsSection -> SettingsSectionScreen(
                 id = detail.id,
