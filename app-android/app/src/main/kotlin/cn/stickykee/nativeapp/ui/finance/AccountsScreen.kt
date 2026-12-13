@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.model.FinAccount
 import cn.stickykee.nativeapp.common.model.FinAccountInput
+import cn.stickykee.nativeapp.ui.life.formatMoney
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
@@ -360,13 +361,7 @@ private fun kindLabel(kind: String): String = when (kind) {
     else -> kind
 }
 
-private fun formatFenLocal(fen: Long): String {
-    val sign = if (fen < 0) "-" else ""
-    val abs = kotlin.math.abs(fen)
-    val yuan = abs / 100
-    val cent = abs % 100
-    return if (cent == 0L) "$sign$yuan" else "$sign$yuan.${cent.toString().padStart(2, '0')}"
-}
+private fun formatFenLocal(fen: Long): String = formatMoney(fen)
 
 private fun formatFenToYuan(fen: Long): String {
     if (fen == 0L) return ""

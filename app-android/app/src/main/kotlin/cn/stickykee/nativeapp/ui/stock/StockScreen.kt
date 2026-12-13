@@ -101,6 +101,7 @@ import cn.stickykee.nativeapp.ui.components.StatTile
 import cn.stickykee.nativeapp.ui.life.InventoryOverview
 import cn.stickykee.nativeapp.ui.life.parseInventoryStats
 import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkTimeDialog
 import cn.stickykee.nativeapp.ui.design.SkButton
 import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkChip
@@ -172,6 +173,7 @@ fun StockScreen(
     // 每日提醒（正文来自最近一次刷新保存的摘要，Receiver 不依赖网络）
     val reminderOn = remember { mutableStateOf(NativePrefs.isStockReminderEnabled(context)) }
     val reminderTime = remember { mutableStateOf(NativePrefs.stockReminderTime(context)) }
+    val showReminderTime = remember { mutableStateOf(false) }
     val exactAlarm = remember { mutableStateOf(StockReminderScheduler.exactAllowed(context)) }
 
     // 物品表单（新增 / 编辑共用，字段对齐 Web ItemEditorDialog）
@@ -876,17 +878,24 @@ fun StockScreen(
                 }
             }
 
-            // 库位胶囊（点击切换筛选），右侧固定一枚位置管理入口
+            // 库位胶囊（点击切换筛选），右侧固定一枚位置管理入口。
+            // 库位可能有二三十个：横向滚动会把末尾胶囊裁成半截字（像像素坏了），
+            // 全量换行又会吃掉整屏，所以只展示前几个 + 当前选中项 + 一枚「更多」，
+            // 其余库位在「位置管理」面板里选。
             item {
+                val quickLocations = remember(locations.value, selectedLocation.value) {
+                    val head = locations.value.take(3)
+                    val selected = locations.value.firstOrNull { it.id == selectedLocation.value }
+                    val list = if (selected != null && head.none { it.id == selected.id }) head + selected else head
+                    list to (locations.value.size - list.size)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SkChip(
@@ -894,15 +903,23 @@ fun StockScreen(
                             selected = selectedLocation.value == 0L,
                             onClick = { selectedLocation.value = 0L },
                         )
-                        locations.value.forEach { location ->
+                        quickLocations.first.forEach { location ->
                             SkChip(
                                 text = location.name,
                                 selected = selectedLocation.value == location.id,
                                 onClick = { selectedLocation.value = location.id },
                             )
                         }
+                        if (quickLocations.second > 0) {
+                            SkChip(
+                                text = "更多 ${quickLocations.second}",
+                                selected = false,
+                                onClick = { showLocationSheet.value = true },
+                                tone = p.textMid,
+                            )
+                        }
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(10.dp))
                     SkIconButton(
                         icon = Icons.Outlined.Tune,
                         contentDescription = "位置管理",
@@ -993,11 +1010,30 @@ fun StockScreen(
                         Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("提醒时间", style = SkType.sub, color = p.textMid, modifier = Modifier.weight(1f))
-                            SkField(
-                                value = reminderTime.value,
-                                onValueChange = { setReminderTime(it) },
-                                placeholder = "HH:mm",
-                                modifier = Modifier.width(96.dp),
+                            // 时间点选，不手输
+                            Box(
+                                modifier = Modifier
+                                    .clip(Sk.shape(14.dp))
+                                    .background(Sk.surfaceHigh())
+                                    .clickable { showReminderTime.value = true }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = reminderTime.value,
+                                    style = SkType.rowTitle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                                    color = p.accentInk,
+                                )
+                            }
+                        }
+                        if (showReminderTime.value) {
+                            SkTimeDialog(
+                                initial = reminderTime.value,
+                                onDismiss = { showReminderTime.value = false },
+                                onConfirm = { picked ->
+                                    setReminderTime(picked)
+                                    showReminderTime.value = false
+                                },
+                                title = "库存提醒时间",
                             )
                         }
                         if (!exactAlarm.value) {

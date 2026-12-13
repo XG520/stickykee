@@ -131,6 +131,17 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- 账单到期 / 预算提醒：同一套 AlarmManager 机制，两个独立 requestCode -->
+        <receiver
+            android:name=".receiver.BillReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="cn.stickykee.nativeapp.BILL_REMINDER" />
+                <action android:name="cn.stickykee.nativeapp.BUDGET_REMINDER" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

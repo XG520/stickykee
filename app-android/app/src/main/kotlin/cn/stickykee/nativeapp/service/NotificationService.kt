@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.MainActivity
 import org.json.JSONObject
+import java.util.Calendar
 
 /**
  * IM 消息 / 来电通知 + 小米超级岛（移植旧壳 NativeBridge.showNotification2 与 MiIsland）。
@@ -29,13 +30,20 @@ object NotificationService {
     private const val CHANNEL_IM_DND = "stickykee_native_im_dnd"
     private const val CHANNEL_CALL = "stickykee_native_call"
     private const val CHANNEL_STOCK = "stickykee_native_stock"
+    private const val CHANNEL_BILL = "stickykee_native_bill"
+    private const val CHANNEL_BUDGET = "stickykee_native_budget"
+    private const val CHANNEL_SYSTEM = "stickykee_native_system"
 
     private const val MSG_NOTIFICATION_ID = 20301
     private const val CALL_NOTIFICATION_ID = 20302
     private const val STOCK_NOTIFICATION_ID = 20303
+    private const val BILL_NOTIFICATION_ID = 20304
+    private const val BUDGET_NOTIFICATION_ID = 20305
+    private const val SYSTEM_NOTIFICATION_ID = 20306
 
     fun showMessage(context: Context, title: String, body: String, silent: Boolean = false) {
         if (!hasPostNotificationPermission(context)) return
+        if (!NativePrefs.isNotifyEnabled(context, NativePrefs.NotifyType.MESSAGE)) return
 
         ensureChannels(context)
 
@@ -91,7 +99,7 @@ object NotificationService {
      * 保存的摘要（临期 / 已过期 / 需补货）。数据由 StockReminderReceiver 从 NativePrefs 读取。
      */
     fun showStockReminder(context: Context, body: String) {
-        if (!hasPostNotificationPermission(context)) return
+        if (!canRemind(context, NativePrefs.NotifyType.STOCK)) return
 
         ensureChannels(context)
 
@@ -109,6 +117,119 @@ object NotificationService {
                 .setContentIntent(launchIntent(context, STOCK_NOTIFICATION_ID))
                 .build(),
         )
+    }
+
+    /** 账单到期提醒：正文是 RecurringScreen 最近一次刷新时算好的「今天/明天到期」摘要。 */
+    fun showBillReminder(context: Context, body: String) {
+        if (!canRemind(context, NativePrefs.NotifyType.BILL)) return
+
+        ensureChannels(context)
+
+        val text = body.ifBlank { "有周期账单临近到期，点开看看" }
+        manager(context).notify(
+            BILL_NOTIFICATION_ID,
+            NotificationCompat.Builder(context, CHANNEL_BILL)
+                .setSmallIcon(android.R.drawable.stat_notify_more)
+                .setContentTitle("账单到期")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(launchIntent(context, BILL_NOTIFICATION_ID))
+                .build(),
+        )
+    }
+
+    /** 预算提醒：正文是预算页最近一次刷新时算好的「哪类超了多少」。 */
+    fun showBudgetReminder(context: Context, body: String) {
+        if (!canRemind(context, NativePrefs.NotifyType.BUDGET)) return
+
+        ensureChannels(context)
+
+        val text = body.ifBlank { "这个月的预算快用完了" }
+        manager(context).notify(
+            BUDGET_NOTIFICATION_ID,
+            NotificationCompat.Builder(context, CHANNEL_BUDGET)
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("预算提醒")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(launchIntent(context, BUDGET_NOTIFICATION_ID))
+                .build(),
+        )
+    }
+
+    /** 系统通知：版本更新、后台任务结果、登录失效等。 */
+    fun showSystem(context: Context, title: String, body: String) {
+        if (!NativePrefs.isNotifyEnabled(context, NativePrefs.NotifyType.UPDATE)) return
+        if (!hasPostNotificationPermission(context)) return
+
+        ensureChannels(context)
+
+        manager(context).notify(
+            SYSTEM_NOTIFICATION_ID,
+            NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title.ifBlank { "系统通知" })
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(launchIntent(context, SYSTEM_NOTIFICATION_ID))
+                .build(),
+        )
+    }
+
+    /** 设置页「发一条测试通知」：不受开关/免打扰限制，只要求通知权限。 */
+    fun showTest(context: Context) {
+        if (!hasPostNotificationPermission(context)) return
+        ensureChannels(context)
+        manager(context).notify(
+            SYSTEM_NOTIFICATION_ID,
+            NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle("通知已开通")
+                .setContentText("能看到这条，说明系统通知配置正常。")
+                .setAutoCancel(true)
+                .setContentIntent(launchIntent(context, SYSTEM_NOTIFICATION_ID))
+                .build(),
+        )
+    }
+
+    /**
+     * 定时提醒的统一闸门：类型开关 + 通知权限 + 免打扰时段。
+     * 免打扰只挡「可以晚点再来」的提醒（库存/账单/预算），消息与通话不受影响。
+     */
+    private fun canRemind(context: Context, type: String): Boolean {
+        if (!NativePrefs.isNotifyEnabled(context, type)) return false
+        if (!hasPostNotificationPermission(context)) return false
+        if (type != NativePrefs.NotifyType.MESSAGE && type != NativePrefs.NotifyType.UPDATE) {
+            if (NativePrefs.isDndWindowEnabled(context) && inDndWindow(context)) return false
+        }
+        return true
+    }
+
+    /** 当前是否落在免打扰时段内（支持跨零点，如 22:30 → 08:00）。 */
+    fun inDndWindow(context: Context): Boolean {
+        val start = parseMinutes(NativePrefs.dndStart(context)) ?: return false
+        val end = parseMinutes(NativePrefs.dndEnd(context)) ?: return false
+        if (start == end) return false
+        val now = Calendar.getInstance()
+        val nowMinutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        return if (start < end) nowMinutes in start until end
+        else nowMinutes >= start || nowMinutes < end
+    }
+
+    private fun parseMinutes(value: String): Int? {
+        val parts = value.split(":")
+        if (parts.size != 2) return null
+        val h = parts[0].trim().toIntOrNull() ?: return null
+        val m = parts[1].trim().toIntOrNull() ?: return null
+        if (h !in 0..23 || m !in 0..59) return null
+        return h * 60 + m
     }
 
     // ---------- 内部 ----------
@@ -136,6 +257,9 @@ object NotificationService {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
+
+    /** 冷启动注册全部渠道：系统通知设置里能直接看到消息 / 库存 / 账单 / 预算 / 系统分类。 */
+    fun init(context: Context) = ensureChannels(context)
 
     private fun ensureChannels(context: Context) {
         val nm = manager(context)
@@ -193,6 +317,43 @@ object NotificationService {
                     description = "每日库存临期与补货提醒"
                     setSound(Settings.System.DEFAULT_NOTIFICATION_URI, attrs)
                     enableVibration(true)
+                },
+            )
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_BILL) == null) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_BILL, "账单到期", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "周期账单临近到期时提醒"
+                    setSound(Settings.System.DEFAULT_NOTIFICATION_URI, attrs)
+                    enableVibration(true)
+                },
+            )
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_BUDGET) == null) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_BUDGET, "预算提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "月度预算接近或超出时提醒"
+                    setSound(Settings.System.DEFAULT_NOTIFICATION_URI, attrs)
+                    enableVibration(true)
+                },
+            )
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_SYSTEM) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_SYSTEM, "系统通知", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "应用更新、同步结果等"
+                    enableVibration(false)
                 },
             )
         }

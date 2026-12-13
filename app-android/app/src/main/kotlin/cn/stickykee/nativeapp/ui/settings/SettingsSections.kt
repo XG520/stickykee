@@ -86,11 +86,15 @@ import cn.stickykee.nativeapp.common.api.SensorApi
 import cn.stickykee.nativeapp.common.api.UserApi
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.sync.SyncConfig
+import cn.stickykee.nativeapp.common.theme.ThemeCatalog
 import cn.stickykee.nativeapp.service.AssistantPrefs
+import cn.stickykee.nativeapp.service.DailyNotifyScheduler
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.service.FinanceAutoPrefs
 import cn.stickykee.nativeapp.service.FinanceAutoUploader
 import cn.stickykee.nativeapp.service.NativePrefs
+import cn.stickykee.nativeapp.service.NotificationService
+import cn.stickykee.nativeapp.service.StockReminderScheduler
 import cn.stickykee.nativeapp.service.SensorContextStore
 import cn.stickykee.nativeapp.service.TtsService
 import cn.stickykee.nativeapp.ui.components.EmptyState
@@ -124,6 +128,7 @@ import cn.stickykee.nativeapp.ui.design.SkSectionLabel
 import cn.stickykee.nativeapp.ui.design.SkSegmented
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkSwitch
+import cn.stickykee.nativeapp.ui.design.SkTimeDialog
 import cn.stickykee.nativeapp.ui.design.SkTopBar
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skGlow
@@ -236,6 +241,8 @@ private val SENSOR_GROUPS = listOf(
     "网络与连接" to setOf("connection_type", "network_quality", "wifi_ssid", "bssid", "public_ip"),
     "位置与出行" to setOf("geocoded_location", "car_speed", "car_heading", "driving", "trip_today", "altitude", "gps_accuracy", "gps_satellites"),
     "系统与设备" to setOf("screen_state", "light_sensor", "proximity", "current_time_zone", "last_update_trigger", "app_version"),
+    // 服务端计算型：设备不采集，由后端按北京时间算好推送（设置里打开即生效）
+    "日历与节假日" to setOf("holiday", "holiday_next"),
 )
 
 private fun sensorGroupOf(key: String): String =
@@ -739,11 +746,19 @@ private fun HeroStat(
             .padding(vertical = 12.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // 「21/23」这类比值数字比单个数字宽得多，三等分栏位放不下会被裁掉尾数，
+        // 长文案时降一档字号保证完整显示（单数字仍用大号数字体）。
+        val valueStyle = if (value.length >= 4) {
+            SkType.title.copy(fontSize = 22.sp)
+        } else {
+            SkType.number
+        }
         Text(
             value,
-            style = SkType.number,
+            style = valueStyle,
             color = p.textHi,
             maxLines = 1,
+            softWrap = false,
         )
         Spacer(Modifier.height(4.dp))
         Text(label, style = SkType.label, color = p.textLow, maxLines = 1)
@@ -1938,12 +1953,17 @@ private fun AppearanceSection(ctx: SettingsContext, onBack: () -> Unit) {
 internal fun friendlyThemeName(id: String): String {
     val key = id.trim()
     if (key.isBlank()) return "未应用"
+    // 优先在内置目录里按 id 取名：新增内置主题不必再手工维护映射表
+    ThemeCatalog.BUILT_IN.firstOrNull { it.id == key }?.name?.let { return it }
+    if (key == ThemeCatalog.FNOS_DEFAULT_ID || key == "builtin-default") return "飞牛默认"
+    // 自定义主题（ThemeStudioScreen 里保存的那套）id 固定为 custom
+    if (key == "custom") return "我的主题"
     return when (key) {
         "aurora-night" -> "极光之夜"
-        "builtin-paper" -> "纸感晨光"
         "geo-grid" -> "几何网格"
-        "builtin-default", "feiniu-default" -> "飞牛默认"
-        else -> key.substringAfterLast('/').substringAfterLast(':').replace('-', ' ').take(12)
+        // 其余未知 id（如未在目录登记的在线主题）统一显示「自定义主题」，
+        // 不再把 slug 生硬截成 "builtin au…" 这类半成品。
+        else -> "自定义主题"
     }
 }
 
@@ -2007,6 +2027,24 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
     var dnd by remember { mutableStateOf(NativePrefs.isImDnd(context)) }
     var ringUri by remember { mutableStateOf(NativePrefs.callRingtoneUri(context)) }
     var notifGranted by remember { mutableStateOf(false) }
+    var stockOn by remember { mutableStateOf(NativePrefs.isNotifyEnabled(context, NativePrefs.NotifyType.STOCK)) }
+    var billOn by remember { mutableStateOf(NativePrefs.isNotifyEnabled(context, NativePrefs.NotifyType.BILL)) }
+    var budgetOn by remember { mutableStateOf(NativePrefs.isNotifyEnabled(context, NativePrefs.NotifyType.BUDGET)) }
+    var updateOn by remember { mutableStateOf(NativePrefs.isNotifyEnabled(context, NativePrefs.NotifyType.UPDATE)) }
+    var dndWindow by remember { mutableStateOf(NativePrefs.isDndWindowEnabled(context)) }
+    var dndStart by remember { mutableStateOf(NativePrefs.dndStart(context)) }
+    var dndEnd by remember { mutableStateOf(NativePrefs.dndEnd(context)) }
+    // 正在编辑哪一项的时间（类型名 / dnd_start / dnd_end）
+    var editingTime by remember { mutableStateOf<String?>(null) }
+    // 提醒正文预览：进页面先重算一次，稍后回读（后台线程写 prefs）
+    var billPreview by remember { mutableStateOf(NativePrefs.billReminderSummary(context)) }
+    var budgetPreview by remember { mutableStateOf(NativePrefs.budgetReminderSummary(context)) }
+    LaunchedEffect(Unit) {
+        cn.stickykee.nativeapp.service.NotifySummaryRefresher.refreshAsync(context)
+        kotlinx.coroutines.delay(2500)
+        billPreview = NativePrefs.billReminderSummary(context)
+        budgetPreview = NativePrefs.budgetReminderSummary(context)
+    }
 
     fun refreshNotif() {
         notifGranted = if (Build.VERSION.SDK_INT >= 33) {
@@ -2049,16 +2087,10 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
     }
 
     SectionScaffold(sectionTitle(SettingIds.NOTIFY), onBack) {
-        Section("消息通知") {
-            ToggleRow(
-                title = "消息免打扰",
-                sub = "开启后新消息不响不震，仍会显示",
-                checked = dnd,
-                onChange = { dnd = it; NativePrefs.setImDnd(context, it) },
-            )
+        Section("通知权限") {
             SkRow(
-                title = "通知权限",
-                sub = if (notifGranted) "新消息可弹出系统通知" else "未授权，新消息不会弹通知",
+                title = "系统通知",
+                sub = if (notifGranted) "已授权，提醒可正常弹出" else "未授权，所有提醒都不会弹",
                 icon = if (notifGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                 tone = if (notifGranted) p.ok else p.warn,
                 trailing = {
@@ -2080,6 +2112,113 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
                         }
                     },
                     fillWidth = true,
+                )
+            } else {
+                SkButton(
+                    style = SkButtonStyle.Secondary,
+                    text = "发一条测试通知",
+                    onClick = { NotificationService.showTest(context) },
+                    fillWidth = true,
+                )
+            }
+        }
+
+        Section("提醒类型") {
+            ToggleRow(
+                title = "消息通知",
+                sub = "新消息弹系统通知；关掉即免打扰",
+                checked = !dnd,
+                onChange = { dnd = !it; NativePrefs.setImDnd(context, dnd) },
+            )
+            ToggleRow(
+                title = "库存提醒",
+                sub = "每日按点提醒临期与需要补货的物品",
+                checked = stockOn,
+                onChange = {
+                    stockOn = it
+                    NativePrefs.setNotifyEnabled(context, NativePrefs.NotifyType.STOCK, it)
+                    StockReminderScheduler.apply(context)
+                },
+            )
+            if (stockOn) {
+                ReminderTimeRow(
+                    label = "库存提醒时间",
+                    time = NativePrefs.notifyTime(context, NativePrefs.NotifyType.STOCK),
+                    onClick = { editingTime = NativePrefs.NotifyType.STOCK },
+                )
+            }
+            ToggleRow(
+                title = "账单到期",
+                sub = "周期账单临近到期时提醒（3 天内）",
+                checked = billOn,
+                onChange = {
+                    billOn = it
+                    NativePrefs.setNotifyEnabled(context, NativePrefs.NotifyType.BILL, it)
+                    DailyNotifyScheduler.apply(context)
+                },
+            )
+            if (billOn) {
+                ReminderTimeRow(
+                    label = "账单提醒时间",
+                    time = NativePrefs.notifyTime(context, NativePrefs.NotifyType.BILL),
+                    onClick = { editingTime = NativePrefs.NotifyType.BILL },
+                )
+                NotifyPreview(billPreview, "暂无临期账单，不会打扰")
+            }
+            ToggleRow(
+                title = "预算提醒",
+                sub = "某个分类已用超过 80% 时提醒",
+                checked = budgetOn,
+                onChange = {
+                    budgetOn = it
+                    NativePrefs.setNotifyEnabled(context, NativePrefs.NotifyType.BUDGET, it)
+                    DailyNotifyScheduler.apply(context)
+                },
+            )
+            if (budgetOn) {
+                ReminderTimeRow(
+                    label = "预算提醒时间",
+                    time = NativePrefs.notifyTime(context, NativePrefs.NotifyType.BUDGET),
+                    onClick = { editingTime = NativePrefs.NotifyType.BUDGET },
+                )
+                NotifyPreview(budgetPreview, "暂无接近上限的分类")
+            }
+            ToggleRow(
+                title = "应用更新提醒",
+                sub = "服务端有新版本时弹一条",
+                checked = updateOn,
+                onChange = {
+                    updateOn = it
+                    NativePrefs.setNotifyEnabled(context, NativePrefs.NotifyType.UPDATE, it)
+                },
+            )
+        }
+
+        Section("免打扰时段") {
+            ToggleRow(
+                title = "按时段静音提醒",
+                sub = "时段内库存 / 账单 / 预算不弹",
+                checked = dndWindow,
+                onChange = {
+                    dndWindow = it
+                    NativePrefs.setDndWindowEnabled(context, it)
+                },
+            )
+            if (dndWindow) {
+                ReminderTimeRow(
+                    label = "开始",
+                    time = dndStart,
+                    onClick = { editingTime = "dnd_start" },
+                )
+                ReminderTimeRow(
+                    label = "结束",
+                    time = dndEnd,
+                    onClick = { editingTime = "dnd_end" },
+                )
+                Text(
+                    if (dndStart > dndEnd) "跨零点：${dndStart} 至次日 ${dndEnd}" else "每天 ${dndStart} 至 ${dndEnd}",
+                    style = SkType.label,
+                    color = p.textLow,
                 )
             }
         }
@@ -2109,6 +2248,82 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
                 color = p.textLow,
             )
         }
+    }
+
+    // 时间全部走点选，不手输
+    editingTime?.let { target ->
+        val current = when (target) {
+            "dnd_start" -> dndStart
+            "dnd_end" -> dndEnd
+            else -> NativePrefs.notifyTime(context, target)
+        }
+        SkTimeDialog(
+            initial = current,
+            onDismiss = { editingTime = null },
+            onConfirm = { picked ->
+                when (target) {
+                    "dnd_start" -> {
+                        dndStart = picked
+                        NativePrefs.setDndStart(context, picked)
+                    }
+                    "dnd_end" -> {
+                        dndEnd = picked
+                        NativePrefs.setDndEnd(context, picked)
+                    }
+                    else -> {
+                        NativePrefs.setNotifyTime(context, target, picked)
+                        if (target == NativePrefs.NotifyType.STOCK) {
+                            StockReminderScheduler.apply(context)
+                        } else {
+                            DailyNotifyScheduler.apply(context)
+                        }
+                    }
+                }
+                editingTime = null
+            },
+            title = when (target) {
+                "dnd_start" -> "免打扰开始"
+                "dnd_end" -> "免打扰结束"
+                NativePrefs.NotifyType.STOCK -> "库存提醒时间"
+                NativePrefs.NotifyType.BILL -> "账单提醒时间"
+                else -> "预算提醒时间"
+            },
+        )
+    }
+}
+
+/** 提醒正文预览：让用户看到「到点会弹什么」，空串时给出不打扰说明。 */
+@Composable
+private fun NotifyPreview(text: String, emptyHint: String) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp)) {
+        Text(
+            if (text.isBlank()) emptyHint else "预览：$text",
+            style = SkType.label,
+            color = if (text.isBlank()) p.textLow else p.textMid,
+        )
+    }
+}
+
+/** 提醒时间行：右侧显示当前时间 + 「选择」，点开 SkTimeDialog */
+@Composable
+private fun ReminderTimeRow(label: String, time: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = SkType.sub, color = p.textMid, modifier = Modifier.weight(1f))
+        Text(
+            time,
+            style = SkType.rowTitle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+            color = p.accentInk,
+        )
+        Spacer(Modifier.width(8.dp))
+        PillAction(text = "选择", onClick = onClick)
     }
 }
 

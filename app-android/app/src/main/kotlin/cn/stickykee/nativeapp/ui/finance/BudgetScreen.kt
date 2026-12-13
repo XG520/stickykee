@@ -34,6 +34,9 @@ import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.model.FinBudgetInput
 import cn.stickykee.nativeapp.common.model.FinBudgetProgress
 import cn.stickykee.nativeapp.common.model.FinStats
+import cn.stickykee.nativeapp.service.DailyNotifyScheduler
+import cn.stickykee.nativeapp.service.NativePrefs
+import cn.stickykee.nativeapp.service.NotifySummaries
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassField
@@ -43,6 +46,7 @@ import cn.stickykee.nativeapp.ui.components.PrimaryButton
 import cn.stickykee.nativeapp.ui.components.ProgressBar
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -61,6 +65,7 @@ fun BudgetScreen(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
+    val context = LocalContext.current
     val scope = rememberCoroutineScope() // 事件里调 suspend 用
     val loading = remember { mutableStateOf(true) }
     val error = remember { mutableStateOf<String?>(null) }
@@ -80,6 +85,9 @@ fun BudgetScreen(
             budgets.value = s.budgets
             editing.clear()
             budgets.value.forEach { editing[it.categoryId] = formatFenToYuan(it.budget) }
+            // 预算摘要写进本地：后台预算提醒 Receiver 直接读这份正文（超 80% 才有内容）
+            NativePrefs.setBudgetReminderSummary(context, NotifySummaries.budgetSummary(budgets.value))
+            DailyNotifyScheduler.apply(context)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

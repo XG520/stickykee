@@ -35,13 +35,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import cn.stickykee.nativeapp.ui.life.formatMoney
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.RecurringApi
 import cn.stickykee.nativeapp.common.model.FinAccount
 import cn.stickykee.nativeapp.common.model.FinCategory
 import cn.stickykee.nativeapp.common.model.FinRecurring
 import cn.stickykee.nativeapp.common.model.FinRecurringInput
+import cn.stickykee.nativeapp.service.DailyNotifyScheduler
+import cn.stickykee.nativeapp.service.NativePrefs
+import cn.stickykee.nativeapp.service.NotifySummaries
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
@@ -68,6 +74,7 @@ fun RecurringScreen(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
+    val context = LocalContext.current
     val scope = rememberCoroutineScope() // 事件里调 suspend 用
     val items = remember { mutableStateOf<List<FinRecurring>>(emptyList()) } // 周期账单列表
     val accounts = remember { mutableStateOf<List<FinAccount>>(emptyList()) } // 账户（下拉用）
@@ -95,6 +102,12 @@ fun RecurringScreen(
         error.value = null
         try {
             items.value = recurringApi.listRecurring()
+            // 顺手把「3 天内到期」摘要写进本地：后台账单提醒 Receiver 直接读这份正文
+            NativePrefs.setBillReminderSummary(
+                context,
+                NotifySummaries.billSummary(items.value),
+            )
+            DailyNotifyScheduler.apply(context)
         } catch (e: Exception) {
             error.value = e.message ?: "加载周期账单失败"
         } finally {
@@ -466,16 +479,23 @@ private fun RecurringCard(
     val p = LocalPalette.current
     val t = DesignTokens
     GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                // 名称 + 启用状态
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        // 两行布局：名称与金额同一行（名称可省略号），操作按钮独占第二行右侧，
+        // 避免「文本列 + 金额 + 3 个按钮」挤在一行把副标题压到折行。
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = item.name,
                         style = t.fontLG.copy(color = p.textHi),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (!item.enabled) {
                         Spacer(Modifier.width(t.space1))
@@ -485,48 +505,57 @@ private fun RecurringCard(
                         )
                     }
                 }
-                // 每月 X 号 · 账户 · 分类
+                Spacer(Modifier.width(t.space2))
                 Text(
-                    text = "每月 ${item.dayOfMonth} 号 · ${item.accountName} · ${item.categoryName}",
-                    style = t.fontSM.copy(color = p.textMid),
+                    text = formatMoney(item.amount),
+                    style = t.fontLG.copy(
+                        color = when (item.type) {
+                            "expense" -> p.err
+                            "income" -> p.ok
+                            else -> p.textMid
+                        },
+                        fontFamily = t.moneyFont,
+                    ),
+                    maxLines = 1,
                 )
-                // 上次执行月份
-                if (item.lastRunMonth.isNotBlank()) {
-                    Text(
-                        text = "上次执行：${item.lastRunMonth}",
-                        style = t.fontXS.copy(color = p.textLow),
-                    )
-                }
             }
-            // 金额（右对齐）
-            Text(
-                text = formatFen(item.amount),
-                style = t.fontLG.copy(
-                    color = when (item.type) {
-                        "expense" -> p.err
-                        "income" -> p.ok
-                        else -> p.textMid
-                    },
-                    fontFamily = t.moneyFont,
-                ),
-            )
-            Spacer(Modifier.width(t.space1))
-            // 操作按钮
-            IconButtonSlot(
-                icon = Icons.Outlined.Edit,
-                contentDescription = "编辑",
-                onClick = onEdit,
-            )
-            IconButtonSlot(
-                icon = if (item.enabled) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                contentDescription = if (item.enabled) "停用" else "启用",
-                onClick = onToggle,
-            )
-            IconButtonSlot(
-                icon = Icons.Outlined.Delete,
-                contentDescription = "删除",
-                onClick = onDelete,
-            )
+            Spacer(Modifier.height(t.space1))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "每月 ${item.dayOfMonth} 号 · ${item.accountName} · ${item.categoryName}",
+                        style = t.fontSM.copy(color = p.textMid),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (item.lastRunMonth.isNotBlank()) {
+                        Text(
+                            text = "上次执行：${item.lastRunMonth}",
+                            style = t.fontXS.copy(color = p.textLow),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButtonSlot(
+                    icon = Icons.Outlined.Edit,
+                    contentDescription = "编辑",
+                    onClick = onEdit,
+                )
+                IconButtonSlot(
+                    icon = if (item.enabled) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                    contentDescription = if (item.enabled) "停用" else "启用",
+                    onClick = onToggle,
+                )
+                IconButtonSlot(
+                    icon = Icons.Outlined.Delete,
+                    contentDescription = "删除",
+                    onClick = onDelete,
+                )
+            }
         }
     }
 }

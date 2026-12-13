@@ -3,6 +3,11 @@ package cn.stickykee.nativeapp.ui.theme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -10,6 +15,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import android.app.Activity
 import cn.stickykee.nativeapp.common.theme.WallpaperSpec
 import kotlin.math.PI
 import kotlin.math.sin
@@ -29,11 +38,54 @@ import kotlin.math.sin
  * 本函数是 @Composable 且读取 [ThemeRuntime.view]（snapshot state）：
  * 主题切换后读取即订阅 → 整 app 背景立即重组刷新，无需重启、调用点不用改。
  */
+/**
+ * 状态栏 / 导航栏图标明暗跟随主题背景亮度。
+ *
+ * 背景现在可能是深色动态壁纸（星河、霓虹、极光），也可能是浅色背景（樱花、水墨），
+ * 只按「亮/暗模式」判断会出现「深色壁纸 + 深色图标」这种读不清的组合，
+ * 因此这里直接用当前调色板底色 [Palette.bgBase] 的亮度决定图标明暗。
+ * 主题切换后 SideEffect 立刻生效，不需要重建 Activity。
+ */
+@Composable
+fun SystemBarsForCurrentTheme(palette: Palette) {
+    val view = LocalView.current
+    val lightBackground = palette.bgBase.luminance() > 0.5f
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = lightBackground
+            isAppearanceLightNavigationBars = lightBackground
+        }
+    }
+}
+
 @Composable
 fun Modifier.appBackground(palette: Palette): Modifier {
     val wallpaper = ThemeRuntime.view.resources.wallpaper
     val bitmap = ThemeRuntime.wallpaperBitmap
     val bgfx = ThemeRuntime.view.bgfx
+    // 动态壁纸时钟：只在「主题选了动态图案 + 主题动效未被关掉」时运转。
+    // 时钟写进 MutableState 后仅由绘制阶段读取（drawBehind 内），因此每秒 60 帧
+    // 只重绘背景这一层，不触发任何 Composable 重组 —— 滚动列表时不会重复测量布局。
+    val animateWallpaper = wallpaper.active &&
+        wallpaper.mode == WallpaperSpec.MODE_PRESET &&
+        wallpaper.preset in WallpaperSpec.ANIMATED_PRESETS &&
+        ThemeRuntime.view.motion.scale > 0.0
+    val clock = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(animateWallpaper) {
+        if (!animateWallpaper) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        var lastTick = 0L
+        while (true) {
+            withFrameNanos { now ->
+                // 节流到约 60fps：高刷屏 120Hz 下也不做双倍绘制
+                if (now - lastTick >= 16_000_000L) {
+                    lastTick = now
+                    clock.floatValue = (now - start) / 1_000_000_000f
+                }
+            }
+        }
+    }
     return this
         .fillMaxSize()
         .background(
@@ -45,7 +97,9 @@ fun Modifier.appBackground(palette: Palette): Modifier {
         )
         .then(
             if (!wallpaper.active) Modifier
-            else Modifier.wallpaperLayer(wallpaper, bitmap, palette)
+            else Modifier.wallpaperLayer(wallpaper, bitmap, palette) {
+                if (animateWallpaper) clock.floatValue else -1f
+            }
         )
         .then(if (bgfx.active) Modifier.bgfxLayer(bgfx, palette) else Modifier)
 }
@@ -86,12 +140,18 @@ private fun Modifier.wallpaperLayer(
     wp: WallpaperView,
     bitmap: androidx.compose.ui.graphics.ImageBitmap?,
     palette: Palette,
+    animSeconds: () -> Float,
 ): Modifier = Modifier.drawBehind {
     when {
         wp.isImage && bitmap != null -> drawImage(
             bitmap,
             dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
         )
+        wp.mode == WallpaperSpec.MODE_PRESET && wp.preset in WallpaperSpec.ANIMATED_PRESETS -> {
+            // 动态图案：t < 0 表示动效关闭/未启用，取首帧静态画面
+            val t = animSeconds()
+            drawAnimatedPreset(wp.preset, palette, if (t < 0f) 0f else t)
+        }
         wp.mode == WallpaperSpec.MODE_PRESET -> drawPreset(wp.preset, palette)
         wp.color != null -> drawRect(wp.color)
         else -> { /* none / 数据未就绪：保留配色渐变兜底 */ }

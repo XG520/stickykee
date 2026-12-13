@@ -445,6 +445,15 @@ private fun wallpaperThumb(
         wp.preset == "grid" -> listOf(preview.bgBase, preview.accent.copy(alpha = 0.3f))
         wp.preset == "paper" -> listOf(preview.accentPale, preview.bgGlass2)
         wp.preset == "waves" -> listOf(preview.bgBase, preview.accent.copy(alpha = 0.35f))
+        // 动态壁纸：用首帧主色做两色渐近似，缩略图不跑动画（列表性能优先）
+        wp.preset == "starlight" -> listOf(Color(0xFF070B18), Color(0xFF1B2C55))
+        wp.preset == "sakura" -> listOf(Color(0xFFFFF4F6), Color(0xFFFFB6CB))
+        wp.preset == "neon" -> listOf(Color(0xFF07060F), Color(0xFF7A5CFF))
+        wp.preset == "ink" -> listOf(Color(0xFFF7F3EA), Color(0xFF6B6459))
+        wp.preset == "sunrise" -> listOf(Color(0xFF8A4A62), Color(0xFFF7C98B))
+        wp.preset == "bamboo" -> listOf(Color(0xFFEFF5EA), Color(0xFF8FBC84))
+        wp.preset == "bokeh" -> listOf(Color(0xFF07130F), Color(0xFF2E8C77))
+        wp.preset == "aurora-flow" -> listOf(Color(0xFF080B1A), Color(0xFF6B4EF5))
         else -> return Modifier
     }
     return Modifier.background(Brush.linearGradient(colors))
@@ -559,6 +568,18 @@ private fun CustomThemeSection(
         Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space1)) {
             listOf("无", "极光", "暮色", "网格", "纸感", "海浪").forEachIndexed { index, label ->
                 val key = listOf("none", "aurora", "dusk", "grid", "paper", "waves")[index]
+                SkChip(text = label, selected = wallpaper == key, onClick = { wallpaper = key })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space1)) {
+            listOf("星河", "樱花", "霓虹", "水墨").forEachIndexed { index, label ->
+                val key = listOf("starlight", "sakura", "neon", "ink")[index]
+                SkChip(text = label, selected = wallpaper == key, onClick = { wallpaper = key })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space1)) {
+            listOf("朝霞", "青竹", "微光", "极光流韵").forEachIndexed { index, label ->
+                val key = listOf("sunrise", "bamboo", "bokeh", "aurora-flow")[index]
                 SkChip(text = label, selected = wallpaper == key, onClick = { wallpaper = key })
             }
         }

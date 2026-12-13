@@ -73,6 +73,8 @@ fun NavGraph(
         }
 
         Box(modifier = modifier.fillMaxSize().appBackground(LocalPalette.current)) {
+            // 状态栏图标明暗跟随当前背景亮度（深色动态壁纸上用白色图标）
+            cn.stickykee.nativeapp.ui.theme.SystemBarsForCurrentTheme(LocalPalette.current)
             if (loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()

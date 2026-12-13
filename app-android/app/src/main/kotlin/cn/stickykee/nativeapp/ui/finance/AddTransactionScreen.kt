@@ -1,4 +1,4 @@
-﻿package cn.stickykee.nativeapp.ui.finance
+package cn.stickykee.nativeapp.ui.finance
 
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -106,8 +108,11 @@ import java.util.Locale
 
 /**
  * 「记一笔」全屏页，UI 与 Web 套壳 `FinanceAddView.vue` 对齐：
- * 顶部双行标题 + 识图；中部支出/收入切换 + 分类九宫格（子分类就地展开）；
- * 底部大金额 + 4 列计算器键盘 + 补充信息入口 + 返回/保存。
+ * 顶部标题 + 识图；中部支出/收入切换 + 分类九宫格（有子分类时弹层选择）；
+ * 底部大金额 + 4 列计算器键盘 + 补充信息入口 + 保存。
+ *
+ * 分类只取启用了「记账」的那些（库存 / 购物清单共用同一套分类，由分类管理与各自页面
+ * 的 module 开关决定可见性）；一条都没启用时退回全部，避免记不上账。
  *
  * 传入 [editing] 时进入编辑态：表单从这笔账目预填，保存走 PUT /finance/transactions/:id
  * （对齐 Web 端 `editTx` 的 `financeEditing` 预填 + 路由跳转）。
@@ -117,6 +122,7 @@ fun AddTransactionScreen(
     api: FinanceApi,
     onSaved: () -> Unit,
     editing: FinTransaction? = null,
+    onManageCategories: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -135,7 +141,8 @@ fun AddTransactionScreen(
     var categories by remember { mutableStateOf<List<FinCategory>>(emptyList()) }
     var accounts by remember { mutableStateOf<List<FinAccount>>(emptyList()) }
     var categoryId by remember { mutableStateOf(editing?.categoryId ?: 0L) }
-    var expandedParent by remember { mutableStateOf<FinCategory?>(null) }
+    // 有子分类的父级点开的是底部弹层，不再在网格里插入面板（避免卡片被顶走、误点）
+    var childSheet by remember { mutableStateOf<FinCategory?>(null) }
     var accountId by remember { mutableStateOf(editing?.accountId ?: 0L) }
     var date by remember { mutableStateOf(editing?.occurredAt?.take(10) ?: todayString()) }
     var time by remember { mutableStateOf(editing?.occurredAt?.let { occurredTime(it) } ?: clockTime()) }
@@ -152,7 +159,8 @@ fun AddTransactionScreen(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val topCategories = remember(categories, type) { categories.filter { it.type == type } }
+    val categoryPick = remember(categories, type) { financePick(categories, type) }
+    val topCategories = categoryPick.tops
     val flatCategories = remember(categories, type) {
         buildList {
             topCategories.forEach { c ->
@@ -174,7 +182,7 @@ fun AddTransactionScreen(
     }
 
     fun defaultCategory(t: String): Long {
-        val tops = categories.filter { it.type == t }
+        val tops = financePick(categories, t).tops
         val preferred = tops.firstOrNull { it.name == "餐饮" } ?: tops.firstOrNull()
         val child = preferred?.children?.firstOrNull()
         return child?.id ?: preferred?.id ?: 0L
@@ -183,18 +191,18 @@ fun AddTransactionScreen(
     fun setType(next: String) {
         if (type == next) return
         type = next
-        expandedParent = null
+        childSheet = null
         categoryId = defaultCategory(next)
         error = null
     }
 
     fun chooseCategory(c: FinCategory) {
-        categoryId = c.id
         error = null
         if (c.children.isNullOrEmpty()) {
-            expandedParent = null
+            categoryId = c.id
+            childSheet = null
         } else {
-            expandedParent = if (expandedParent?.id == c.id) null else c
+            childSheet = c
         }
     }
 
@@ -209,7 +217,7 @@ fun AddTransactionScreen(
         if (c.note.isNotEmpty()) note = c.note
         if (c.tags.isNotEmpty()) tags = c.tags
         if (c.occurredAt.length >= 10) date = c.occurredAt.take(10)
-        expandedParent = null
+        childSheet = null
         error = null
     }
 
@@ -418,76 +426,117 @@ fun AddTransactionScreen(
                     Text(recognizeError!!, style = t.fontSM.copy(color = p.err))
                 }
 
-                if (topCategories.isEmpty()) {
-                    Spacer(Modifier.height(24.dp))
-                    Text("暂无分类", style = t.fontSM.copy(color = p.textLow), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                // 分类区标题：左边「分类」，右边当前选择 + 管理入口（分类是记账/库存/购物共用的一套）
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("分类", style = t.fontXS.copy(letterSpacing = 0.6.sp, color = p.textLow))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (categoryId != 0L && selectedPath.isNotEmpty()) selectedPath else "未选择",
+                        style = t.fontXS.copy(color = if (categoryId != 0L) p.accentInk else p.textLow),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(p.cardBg)
+                            .border(1.dp, p.hairline, RoundedCornerShape(50))
+                            .clickable { onManageCategories() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Tune, null, Modifier.size(13.dp), tint = p.textLow)
+                        Spacer(Modifier.width(4.dp))
+                        Text("管理", style = t.fontXS.copy(color = p.textLow))
+                    }
                 }
 
-                topCategories.chunked(4).forEach { row ->
+                if (categoryPick.fellBack) {
+                    Text(
+                        text = "还没有分类启用「记账」，暂显示全部",
+                        style = t.fontXS.copy(color = p.warn),
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+
+                if (topCategories.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = if (type == "income") "还没有收入分类" else "还没有支出分类",
+                            style = t.fontMD.copy(color = p.textHi),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "分类在记账 · 库存 · 购物清单之间共用，去分类管理里建一个",
+                            style = t.fontXS.copy(color = p.textLow),
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "去分类管理",
+                            style = t.fontXS.copy(fontWeight = FontWeight.SemiBold, color = p.onAccent),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(p.accent)
+                                .clickable { onManageCategories() }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+
+                // 分类多的时候（几十条）一屏放不下，改成左右分页，每页 8 个
+                if (topCategories.isNotEmpty()) {
+                    val pages = topCategories.chunked(8)
+                    val pagerState = rememberPagerState(pageCount = { pages.size })
                     Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { c ->
-                            val active = categoryId == c.id || c.children.orEmpty().any { it.id == categoryId }
-                            val hasChildren = !c.children.isNullOrEmpty()
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (active) p.accentPale else p.cardBg)
-                                    .border(1.dp, if (active) p.accent else p.hairline, RoundedCornerShape(16.dp))
-                                    .clickable { chooseCategory(c) }
-                                    .padding(top = 12.dp, bottom = 10.dp),
-                            ) {
-                                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(
-                                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).background(if (active) p.accent else p.segmentTrack),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = financeCategoryIcon(c.icon),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp),
-                                            tint = if (active) p.onAccent else p.textMid,
+                    HorizontalPager(
+                        state = pagerState,
+                        // 固定两行高度：翻到只有 1 条分类的那页时键盘不会跟着跳
+                        modifier = Modifier.fillMaxWidth().height(184.dp),
+                        pageSpacing = 0.dp,
+                    ) { page ->
+                        Column(Modifier.fillMaxWidth()) {
+                            pages[page].chunked(4).forEachIndexed { rowIndex, row ->
+                                if (rowIndex > 0) Spacer(Modifier.height(8.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { c ->
+                                        CategoryTile(
+                                            category = c,
+                                            active = categoryId == c.id || c.children.orEmpty().any { it.id == categoryId },
+                                            onClick = { chooseCategory(c) },
+                                            modifier = Modifier.weight(1f),
                                         )
                                     }
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = c.name,
-                                        style = t.fontXS.copy(color = p.textHi),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                val indicator = when {
-                                    active -> Icons.Outlined.CheckCircle to p.accent
-                                    hasChildren -> (if (expandedParent?.id == c.id) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore) to p.textLow
-                                    else -> null
-                                }
-                                if (indicator != null) {
-                                    Icon(
-                                        imageVector = indicator.first,
-                                        contentDescription = null,
-                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(15.dp),
-                                        tint = indicator.second,
-                                    )
+                                    // 末尾补齐占位，保证每行 4 个等宽
+                                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
                     }
-                    val parent = expandedParent
-                    if (parent != null && row.any { it.id == parent.id }) {
-                        Spacer(Modifier.height(4.dp))
-                        SubcategoryPanel(parent, categoryId, { categoryId = it }, p, t)
+                    if (pages.size > 1) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            repeat(pages.size) { i ->
+                                val on = pagerState.currentPage == i
+                                Box(
+                                    Modifier
+                                        .padding(horizontal = 2.dp)
+                                        .size(width = if (on) 16.dp else 6.dp, height = 6.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (on) p.accent else p.hairline),
+                                )
+                            }
+                        }
                     }
                 }
-
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = if (categoryId != 0L) "已选：$selectedPath" else "请选择一个分类",
-                    style = t.fontXS.copy(color = p.textLow),
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                )
             }
 
             // ---------- 金额 + 键盘 + 操作 ----------
@@ -609,41 +658,83 @@ fun AddTransactionScreen(
                 onDismiss = { moreOpen = false },
             )
         }
+
+        // 有子分类的父级：底部弹层选择（父级本身 / 子分类 / 去编辑分类）
+        childSheet?.let { parent ->
+            CategoryChildrenSheet(
+                parent = parent,
+                selectedId = categoryId,
+                onSelect = { picked ->
+                    categoryId = picked.id
+                    childSheet = null
+                    error = null
+                },
+                onDismiss = { childSheet = null },
+                onManage = {
+                    childSheet = null
+                    onManageCategories()
+                },
+            )
+        }
     }
 }
 
-// ---------- 子分类就地展开面板 ----------
+// ---------- 分类磁贴 ----------
 
 @Composable
-private fun SubcategoryPanel(
-    parent: FinCategory,
-    selectedId: Long,
-    onSelect: (Long) -> Unit,
-    p: cn.stickykee.nativeapp.ui.theme.Palette,
-    t: DesignTokens,
+private fun CategoryTile(
+    category: FinCategory,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val hasChildren = !category.children.isNullOrEmpty()
+    Box(
+        modifier = modifier
+            .height(88.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(p.segmentTrack)
-            .border(1.dp, p.hairline, RoundedCornerShape(16.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .background(if (active) p.accentPale else p.cardBg)
+            .border(1.dp, if (active) p.accent else p.hairline, RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+            .padding(top = 10.dp, bottom = 8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${parent.name} · 子分类", style = t.fontXS.copy(color = p.textLow), modifier = Modifier.weight(1f))
-            Icon(Icons.Outlined.SubdirectoryArrowRight, null, Modifier.size(14.dp), tint = p.textLow)
-        }
-        Spacer(Modifier.height(6.dp))
-        val chips = buildList {
-            add("「${parent.name}」本身" to parent.id)
-            parent.children.orEmpty().forEach { add(it.name to it.id) }
-        }
-        chips.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { (label, id) -> AddChip(label, selectedId == id, p, t, Modifier.weight(1f)) { onSelect(id) } }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (active) p.accent else p.segmentTrack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = financeCategoryIcon(category.icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(21.dp),
+                    tint = if (active) p.onAccent else p.textMid,
+                )
             }
             Spacer(Modifier.height(6.dp))
+            Text(
+                text = category.name,
+                style = t.fontXS.copy(color = p.textHi),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val indicator = when {
+            active -> Icons.Outlined.CheckCircle to p.accent
+            hasChildren -> Icons.Outlined.ExpandMore to p.textLow
+            else -> null
+        }
+        if (indicator != null) {
+            Icon(
+                imageVector = indicator.first,
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(14.dp),
+                tint = indicator.second,
+            )
         }
     }
 }
@@ -1006,30 +1097,5 @@ private fun formatAmount(cents: Long): String {
     return s.ifEmpty { "0" }
 }
 
-private fun financeCategoryIcon(name: String): ImageVector = when (name) {
-    "restaurant", "food", "lunch", "dinner", "table_restaurant", "nutrition" -> Icons.Outlined.Restaurant
-    "local_grocery_store", "grocery", "食品", "食品饮料" -> Icons.Outlined.LocalGroceryStore
-    "directions_bus", "bus", "交通" -> Icons.Outlined.DirectionsBus
-    "directions_car", "car", "taxi", "two_wheeler" -> Icons.Outlined.DirectionsCar
-    "shopping_bag", "shopping_cart", "shopping", "store", "购物", "服饰" -> Icons.Outlined.ShoppingBag
-    "home", "house", "cottage", "日用" -> Icons.Outlined.Home
-    "apartment", "居住" -> Icons.Outlined.Apartment
-    "phone_iphone", "phone", "通讯" -> Icons.Outlined.PhoneIphone
-    "sports_esports", "娱乐" -> Icons.Outlined.SportsEsports
-    "flight", "travel", "flight_takeoff", "旅游" -> Icons.Outlined.Flight
-    "medical_services", "health_and_safety", "hospital", "local_hospital", "医疗", "药品保健" -> Icons.Outlined.LocalHospital
-    "school", "education", "book", "教育" -> Icons.Outlined.School
-    "fitness_center", "运动" -> Icons.Outlined.FitnessCenter
-    "pets", "宠物" -> Icons.Outlined.Pets
-    "redeem", "人情" -> Icons.Outlined.Redeem
-    "payments", "cash", "wallet", "account_balance_wallet" -> Icons.Outlined.Payments
-    "emoji_events", "奖金" -> Icons.Outlined.EmojiEvents
-    "trending_up", "理财" -> Icons.AutoMirrored.Outlined.TrendingUp
-    "work", "salary", "business", "briefcase", "兼职" -> Icons.Outlined.Work
-    "card_giftcard", "红包" -> Icons.Outlined.CardGiftcard
-    "more_horiz", "其他支出", "其他收入" -> Icons.Outlined.MoreHoriz
-    "movie", "entertainment" -> Icons.Outlined.Movie
-    "coffee", "local_cafe", "cake" -> Icons.Outlined.LocalCafe
-    "check_circle" -> Icons.Outlined.CheckCircle
-    else -> Icons.AutoMirrored.Outlined.Label
-}
+/** 分类图标：与分类管理、库存共用同一张字形表（见 CategoryKit.skCategoryIcon） */
+private fun financeCategoryIcon(name: String): ImageVector = skCategoryIcon(name)

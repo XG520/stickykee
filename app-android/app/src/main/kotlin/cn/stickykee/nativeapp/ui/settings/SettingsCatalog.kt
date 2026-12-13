@@ -146,7 +146,7 @@ fun settingGroups(
             glyph = GlyphAuto, keywords = "支付通知 微信 支付宝 记账",
         ),
         SettingEntry(
-            SettingIds.NOTIFY, "通知与提醒", sub = "消息免打扰 · 通话铃声",
+            SettingIds.NOTIFY, "通知与提醒", sub = "提醒类型 · 免打扰 · 铃声",
             value = notifyValue, glyph = GlyphNotify, keywords = "通知 免打扰 铃声 提醒 权限",
         ),
         SettingEntry(

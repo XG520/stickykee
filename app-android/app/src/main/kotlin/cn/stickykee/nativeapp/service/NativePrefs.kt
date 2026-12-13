@@ -100,4 +100,90 @@ object NativePrefs {
     fun setStockReminderSummary(context: Context, summary: String) {
         prefs(context).edit().putString(KEY_STOCK_REMINDER_SUMMARY, summary).apply()
     }
+
+    // ---------- 通知总控（按类型开关 + 免打扰时段） ----------
+
+    /** 通知类型：消息 / 库存 / 账单到期 / 预算 / 应用更新 */
+    object NotifyType {
+        const val MESSAGE = "message"
+        const val STOCK = "stock"
+        const val BILL = "bill"
+        const val BUDGET = "budget"
+        const val UPDATE = "update"
+    }
+
+    private fun notifyKey(type: String) = "hc_notify_on_$type"
+
+    private fun notifyDefault(type: String): Boolean = when (type) {
+        // 库存提醒默认关（旧的每日提醒开关默认就是关），其余默认开
+        NotifyType.STOCK -> false
+        else -> true
+    }
+
+    /** 某类通知是否开启；库存类型直接复用旧的每日提醒开关，避免两处状态打架。 */
+    fun isNotifyEnabled(context: Context, type: String): Boolean {
+        if (type == NotifyType.STOCK) return isStockReminderEnabled(context)
+        return prefs(context).getBoolean(notifyKey(type), notifyDefault(type))
+    }
+
+    fun setNotifyEnabled(context: Context, type: String, enabled: Boolean) {
+        if (type == NotifyType.STOCK) {
+            setStockReminderEnabled(context, enabled)
+            return
+        }
+        prefs(context).edit().putBoolean(notifyKey(type), enabled).apply()
+    }
+
+    /** 各类定时提醒的触发时刻（HH:mm）。 */
+    fun notifyTime(context: Context, type: String): String = when (type) {
+        NotifyType.STOCK -> stockReminderTime(context)
+        NotifyType.BILL -> prefs(context).getString("hc_notify_time_bill", "09:00").orEmpty()
+        NotifyType.BUDGET -> prefs(context).getString("hc_notify_time_budget", "20:30").orEmpty()
+        else -> "09:00"
+    }
+
+    fun setNotifyTime(context: Context, type: String, time: String) {
+        when (type) {
+            NotifyType.STOCK -> setStockReminderTime(context, time)
+            NotifyType.BILL -> prefs(context).edit().putString("hc_notify_time_bill", time).apply()
+            NotifyType.BUDGET -> prefs(context).edit().putString("hc_notify_time_budget", time).apply()
+        }
+    }
+
+    // 免打扰时段：时段内不弹「库存 / 账单 / 预算」这类可延后的提醒；消息按自己的免打扰开关处理
+    fun isDndWindowEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("hc_notify_dnd_on", false)
+
+    fun setDndWindowEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("hc_notify_dnd_on", enabled).apply()
+    }
+
+    fun dndStart(context: Context): String =
+        prefs(context).getString("hc_notify_dnd_start", "22:30").orEmpty()
+
+    fun setDndStart(context: Context, time: String) {
+        prefs(context).edit().putString("hc_notify_dnd_start", time).apply()
+    }
+
+    fun dndEnd(context: Context): String =
+        prefs(context).getString("hc_notify_dnd_end", "08:00").orEmpty()
+
+    fun setDndEnd(context: Context, time: String) {
+        prefs(context).edit().putString("hc_notify_dnd_end", time).apply()
+    }
+
+    /** 摘要缓存：Receivers 跑在没有协程的后台上下文，只能读这里写好的正文。 */
+    fun billReminderSummary(context: Context): String =
+        prefs(context).getString("hc_notify_bill_summary", "").orEmpty()
+
+    fun setBillReminderSummary(context: Context, summary: String) {
+        prefs(context).edit().putString("hc_notify_bill_summary", summary).apply()
+    }
+
+    fun budgetReminderSummary(context: Context): String =
+        prefs(context).getString("hc_notify_budget_summary", "").orEmpty()
+
+    fun setBudgetReminderSummary(context: Context, summary: String) {
+        prefs(context).edit().putString("hc_notify_budget_summary", summary).apply()
+    }
 }

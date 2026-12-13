@@ -133,6 +133,10 @@ fun FloorplanScreen(
     var scenes by remember { mutableStateOf<List<DisplayEntity>>(emptyList()) }
 
     var webReady by remember { mutableStateOf(false) }
+    /** 舞台（web 3D 页面）自身的加载失败原因：非空时用原生错误卡替代浏览器白页 */
+    var stageError by remember { mutableStateOf<String?>(null) }
+    /** 是否已从「联调地址」回落到线上地址，避免反复重试循环 */
+    var fellBackToServer by remember { mutableStateOf(false) }
     var anchors by remember { mutableStateOf<Map<String, Pair<Float, Float>>>(emptyMap()) }
     var planMode by remember { mutableStateOf(false) }
     var showPods by remember { mutableStateOf(true) }
@@ -187,6 +191,19 @@ fun FloorplanScreen(
 
     // 调试用：debug 包里若存在 files/fp_dev_url，就优先用它（配合 adb reverse 做本地联调）
     val resolvedUrl = remember(webUrl) { devOverrideUrl(context) ?: webUrl }
+
+    /**
+     * 舞台加载看门狗：真机上联调地址失效（adb reverse 断开、files/fp_dev_url 残留）
+     * 时 WebView 可能既不回调 onReceivedError 也不 ready，卡在加载圈里。
+     * 这里 15 秒没就绪就切到原生错误卡，给用户一个能点的重试。
+     */
+    LaunchedEffect(resolvedUrl) {
+        if (webReady) return@LaunchedEffect
+        kotlinx.coroutines.delay(15_000)
+        if (!webReady && stageError == null) {
+            stageError = if (resolvedUrl != webUrl) "联调地址不可用" else "户型图页面加载超时"
+        }
+    }
 
     // ---- 把「真正可见的舞台尺寸」推给 web ----------------------------------
     // 底部面板是叠在舞台之上的，WebView 自身比可见区高一截；只按 WebView 尺寸取景会让
@@ -290,6 +307,35 @@ fun FloorplanScreen(
                                     err: android.webkit.WebResourceError,
                                 ) {
                                     Log.d("FPWEB", "load-error ${err.errorCode} ${req.url}")
+                                    if (!req.isForMainFrame) return
+                                    // 联调地址失效（典型：残留的 files/fp_dev_url 指向
+                                    // 127.0.0.1:5199，而 adb reverse 早已断开）自动回落到
+                                    // 线上地址，用户不会看到浏览器那张「网页无法打开」白页。
+                                    if (!fellBackToServer && resolvedUrl != webUrl) {
+                                        fellBackToServer = true
+                                        stageError = null
+                                        view.loadUrl(embedOf(webUrl))
+                                    } else {
+                                        stageError = "无法打开户型图页面（${err.errorCode}）"
+                                    }
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView,
+                                    req: android.webkit.WebResourceRequest,
+                                    resp: android.webkit.WebResourceResponse,
+                                ) {
+                                    if (!req.isForMainFrame) return
+                                    Log.d("FPWEB", "http-error ${resp.statusCode} ${req.url}")
+                                    if (resp.statusCode >= 400) {
+                                        if (!fellBackToServer && resolvedUrl != webUrl) {
+                                            fellBackToServer = true
+                                            stageError = null
+                                            view.loadUrl(embedOf(webUrl))
+                                        } else {
+                                            stageError = "户型图页面返回 ${resp.statusCode}"
+                                        }
+                                    }
                                 }
 
                                 // 页面每次加载完重新推一遍舞台尺寸：首帧的推送可能早于
@@ -313,22 +359,35 @@ fun FloorplanScreen(
                                     onAnchors = { list -> anchors = list },
                                     onTap = { id -> selectedId = id },
                                     onBlank = { selectedId = null },
-                                    onReady = { webReady = true },
+                                    onReady = { webReady = true; stageError = null },
                                     tokenProvider = { appToken },                                ),
                                 "FpNative",
                             )
-                            loadUrl(
-                                if (resolvedUrl.contains("?")) "$resolvedUrl&embed=1"
-                                else "$resolvedUrl?embed=1",
-                            )
+                            loadUrl(embedOf(resolvedUrl))
                             webView.value = this
                         }
                     },
                     update = { },
                 )
 
-                if (loading || !webReady) {
+                if ((loading || !webReady) && stageError == null) {
                     StageLoading(Modifier.align(Alignment.Center))
+                }
+
+                // 舞台加载失败：用原生错误卡换掉浏览器默认的「网页无法打开」白页，
+                // 并给一个能点的重试（重试先回到线上地址，不再纠缠失效的联调地址）。
+                stageError?.let { message ->
+                    StageErrorCard(
+                        modifier = Modifier.align(Alignment.Center),
+                        message = message,
+                        onRetry = {
+                            stageError = null
+                            webReady = false
+                            anchors = emptyMap()
+                            fellBackToServer = true
+                            webView.value?.loadUrl(embedOf(webUrl))
+                        },
+                    )
                 }
 
                 // 原生浮标（位置来自 web 的设备图标投影）
@@ -522,13 +581,32 @@ private class FpWebBridge(
 /** Compose 颜色 → #RRGGBB（给 web 的 CSS / three.js 用）。 */
 private fun hexOf(c: Color): String = "#%06X".format(0xFFFFFF and c.toArgb())
 
-/** debug 包的本地联调地址（存在 files/fp_dev_url 时生效），正式包永远走 baseUrl。 */
+/** 舞台 URL 加 embed=1（内嵌模式：隐藏 web 自己的导航与面板）。 */
+private fun embedOf(url: String): String =
+    if (url.contains("?")) "$url&embed=1" else "$url?embed=1"
+
+/**
+ * debug 包的本地联调地址（存在 files/fp_dev_url 时生效），正式包永远走 baseUrl。
+ *
+ * 只接受回环地址（配合 `adb reverse tcp:5199 tcp:5199` 才有意义）。这个文件是联调
+ * 留下的痕迹，`adb reverse` 一断它就变成死地址 —— 渲染层会在加载失败时自动回落到
+ * 线上地址（见 WebViewClient.onReceivedError），这里额外过滤掉明显不合法的内容。
+ */
 private fun devOverrideUrl(context: android.content.Context): String? {
     val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
     if (!debuggable) return null
-    return runCatching {
-        File(context.filesDir, "fp_dev_url").takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
-    }.getOrNull()
+    val raw = runCatching {
+        File(context.filesDir, "fp_dev_url").takeIf { it.exists() }?.readText()?.trim()
+    }.getOrNull().orEmpty()
+    if (raw.isEmpty()) return null
+    val host = runCatching { java.net.URI(raw).host }.getOrNull().orEmpty()
+    val isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+    if (!isLoopback) {
+        // 非回环的联调地址通常是手误，直接忽略，避免把线上访问导到奇怪的主机上
+        Log.d("FPWEB", "ignore dev override (not loopback): $raw")
+        return null
+    }
+    return raw
 }
 
 /* ===================== 头部 ===================== */

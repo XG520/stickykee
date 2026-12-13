@@ -122,7 +122,7 @@ data class WallpaperSpec(
     fun normalized(): WallpaperSpec = WallpaperSpec(
         mode = if (mode in MODES) mode else MODE_NONE,
         ref = ref.trim(),
-        preset = if (preset in PRESETS) preset else "",
+        preset = if (preset in ALL_PRESETS) preset else "",
         color = if (ColorHex.parse(color) != null) color.trim() else "",
         overlay = overlay.coerceIn(0, 80),
         blur = blur.coerceIn(0, 40),
@@ -134,7 +134,16 @@ data class WallpaperSpec(
         const val MODE_IMAGE = "image"
         val MODES = listOf(MODE_NONE, MODE_PRESET, MODE_IMAGE)
         /** 内置程序化壁纸：不占包体、无网络也能即时切换（预加载即常量，见《规范》§3.3） */
+        /** 静态图案：极光 / 暮色 / 网格 / 纸感 / 海浪 */
         val PRESETS = listOf("aurora", "dusk", "grid", "paper", "waves")
+        /**
+         * 动态图案：渲染层以帧时钟驱动（纯绘制、无资源、无网络）。
+         * 主题的 motion.scale = 0 时自动降级为首帧静态画面，不做动画。
+         */
+        val ANIMATED_PRESETS = listOf(
+            "starlight", "sakura", "neon", "ink", "sunrise", "bamboo", "bokeh", "aurora-flow",
+        )
+        val ALL_PRESETS = PRESETS + ANIMATED_PRESETS
     }
 }
 

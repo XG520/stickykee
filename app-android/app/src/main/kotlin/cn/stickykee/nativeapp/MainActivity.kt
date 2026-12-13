@@ -42,6 +42,18 @@ class MainActivity : ComponentActivity() {
             requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        // 每次冷启动重排定时提醒：升级 APK / 清数据 / 系统杀掉闹钟后仍能按点提醒
+        runCatching {
+            cn.stickykee.nativeapp.service.StockReminderScheduler.apply(this)
+            cn.stickykee.nativeapp.service.DailyNotifyScheduler.apply(this)
+        }
+        // 新版本检查：命中才弹一条系统通知（同一版本只提醒一次）
+        cn.stickykee.nativeapp.service.UpdateChecker.checkAsync(this)
+        // 预生成账单 / 预算提醒正文，后台到点直接照读
+        cn.stickykee.nativeapp.service.NotifySummaryRefresher.refreshAsync(this)
+        // 注册通知渠道（系统设置里可见分类开关）
+        runCatching { cn.stickykee.nativeapp.service.NotificationService.init(this) }
+
         val kvStore = KeyValueStore(applicationContext)
         val repo = ServerConfigRepository(kvStore)
         val store = EntityStateStore()
