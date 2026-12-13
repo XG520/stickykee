@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -66,6 +67,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -199,7 +201,7 @@ fun FloorplanScreen(
      */
     LaunchedEffect(resolvedUrl) {
         if (webReady) return@LaunchedEffect
-        kotlinx.coroutines.delay(15_000)
+        delay(15_000)
         if (!webReady && stageError == null) {
             stageError = if (resolvedUrl != webUrl) "联调地址不可用" else "户型图页面加载超时"
         }
@@ -377,6 +379,8 @@ fun FloorplanScreen(
                 // 舞台加载失败：用原生错误卡换掉浏览器默认的「网页无法打开」白页，
                 // 并给一个能点的重试（重试先回到线上地址，不再纠缠失效的联调地址）。
                 stageError?.let { message ->
+                    // 先把 WebView 自己的错误页盖住，避免和原生错误卡叠在一起看不清
+                    Box(Modifier.fillMaxSize().background(p.bgBase.copy(alpha = 0.94f)))
                     StageErrorCard(
                         modifier = Modifier.align(Alignment.Center),
                         message = message,
@@ -703,6 +707,57 @@ private fun StageLoading(modifier: Modifier = Modifier) {
         CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
         Spacer(Modifier.height(12.dp))
         Text(text = "正在加载 3D 户型…", style = t.fontXS.copy(fontSize = 12.sp), color = p.textMid)
+    }
+}
+
+/** 舞台加载失败的原生卡片：说清原因 + 一个重试入口，避免把浏览器错误页暴露给用户。 */
+@Composable
+private fun StageErrorCard(
+    modifier: Modifier = Modifier,
+    message: String,
+    onRetry: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val shape = HyperStyle.shape(20.dp)
+    Column(
+        modifier = modifier
+            .padding(horizontal = 28.dp)
+            .clip(shape)
+            .background(p.bgGlass2)
+            .border(BorderStroke(0.8.dp, p.hairline), shape)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.CloudOff,
+            contentDescription = null,
+            tint = p.textMid,
+            modifier = Modifier.size(26.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "3D 户型没能打开",
+            style = t.fontMD.copy(fontSize = 14.sp),
+            color = p.textHi,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = message,
+            style = t.fontXS.copy(fontSize = 11.5.sp),
+            color = p.textMid,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .clip(HyperStyle.shape(12.dp))
+                .background(p.accent)
+                .fpClick(onRetry)
+                .padding(horizontal = 22.dp, vertical = 9.dp),
+        ) {
+            Text(text = "重试", style = t.fontMD.copy(fontSize = 13.sp), color = p.onAccent)
+        }
     }
 }
 
