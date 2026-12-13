@@ -2,10 +2,12 @@ package cn.stickykee.nativeapp.ui.launcher
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +55,7 @@ import kotlinx.coroutines.launch
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
+import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeCard
 import cn.stickykee.nativeapp.ui.card.CardCanvas
 import cn.stickykee.nativeapp.ui.card.CardView
@@ -347,6 +350,8 @@ internal fun IconVisual(
 
     val on = entity != null && isOn(entity)
     val highlight = entity != null && entity.domain in CONTROL_DOMAINS && on
+    // 自定义图片（长按 → 更换图标或图片）：铺满图标块，不染色、不叠底色
+    val customImage = ItemStyleStore.image(itemKey(item))
     Box(
         modifier = Modifier
             .size(blockWp, blockHp)
@@ -355,14 +360,23 @@ internal fun IconVisual(
             .border(1.dp, if (selected) p.accent else tint.copy(alpha = if (highlight) 0.55f else 0.24f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        val glyph = iconGlyph(item, entity)
-        if (glyph != null) {
-            Icon(
-                imageVector = glyph,
-                contentDescription = iconLabel(item, entity, ""),
-                modifier = Modifier.size(minOf(blockWp, blockHp) * (0.52f * m.iconScale.toFloat() * iconGlyphScale())),
-                tint = cn.stickykee.nativeapp.ui.design.Sk.mix(tint, p.textHi, 0.28f),
+        if (customImage != null) {
+            Image(
+                bitmap = customImage,
+                contentDescription = iconLabel(item, entity, itemKey(item)),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
+        } else {
+            val glyph = iconGlyph(item, entity)
+            if (glyph != null) {
+                Icon(
+                    imageVector = glyph,
+                    contentDescription = iconLabel(item, entity, ""),
+                    modifier = Modifier.size(minOf(blockWp, blockHp) * (0.52f * m.iconScale.toFloat() * iconGlyphScale())),
+                    tint = cn.stickykee.nativeapp.ui.design.Sk.mix(tint, p.textHi, 0.28f),
+                )
+            }
         }
     }
 }
@@ -379,6 +393,10 @@ internal fun iconStateLine(item: LauncherItem, entity: DisplayEntity?): String =
     entity?.let(::stateText).orEmpty()
 
 internal fun iconGlyph(item: LauncherItem, entity: DisplayEntity?): ImageVector? {
+    // 单个图标自定义字形优先（长按图标 → 更换图标）
+    val own = ItemStyleStore.glyph(itemKey(item))
+    if (own.isNotBlank()) ThemeGlyphs.of(own)?.let { return it }
+
     // 单图标字形替换优先（主题定制：用户为某个应用/设备域指定的内置字形）
     val pack = ThemeRuntime.view.resources.iconPack
     val key = if (item.kind == "icon") entity?.domain.orEmpty() else item.appId.ifBlank { item.presetId }
@@ -421,6 +439,9 @@ internal fun iconGlyphScale(): Float = when (ThemeRuntime.view.resources.iconPac
 }
 
 internal fun iconLabel(item: LauncherItem, entity: DisplayEntity?, key: String): String {
+    // 逐个图标的自定义名称优先（长按图标 → 重命名）
+    val custom = ItemStyleStore.label(key.ifBlank { itemKey(item) })
+    if (custom.isNotBlank()) return custom
     val app = APP_ENTRIES.firstOrNull { it.appId == item.appId }
     return app?.label ?: entity?.let(::displayName)
         ?: PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }?.label

@@ -31,6 +31,8 @@ fun GlassSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     scrollableContent: Boolean = false,
+    // 可选自定义头部：传入后替换默认的 SectionHeader(title)，用于带副标题/关闭按钮的表单弹层
+    headerContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val p = LocalPalette.current
@@ -69,13 +71,14 @@ fun GlassSheet(
             opaqueSurface = true,
             elevation = t.sheetElevation,
         ) {
+            val header: @Composable () -> Unit = headerContent ?: { SectionHeader(title = title) }
             if (scrollableContent) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    SectionHeader(title = title)
+                    header()
                     content()
                 }
             } else {
-                SectionHeader(title = title)
+                header()
                 content()
             }
         }

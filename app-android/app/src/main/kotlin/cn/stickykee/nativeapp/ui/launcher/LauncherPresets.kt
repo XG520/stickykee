@@ -71,7 +71,7 @@ val PRESET_ENTRIES = listOf(
     PresetEntry("greeting", "问候", 2, 1, group = "基础仪表盘"),
     PresetEntry("date", "日期", 1, 1, group = "基础仪表盘"),
     PresetEntry("overview", "设备概览", 4, 1, group = "基础仪表盘"),
-    PresetEntry("flipclock", "翻页时钟", 3, 1, group = "基础仪表盘"),
+    PresetEntry("flipclock", "翻页时钟", 2, 1, group = "基础仪表盘"),
     PresetEntry("weather", "天气", 2, 2, group = "基础仪表盘"),
     // ---- 开关设备 ----
     PresetEntry("ent_light", "灯光", 1, 2, renderer = "toggle", needEntity = true,

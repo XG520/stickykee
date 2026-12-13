@@ -51,7 +51,7 @@ internal object WallpaperAssets {
  * 以 cover 方式铺满当前绘制区：按图片比例放大到完全覆盖，居中裁切。
  * [pulse] 是 1 附近的呼吸缩放系数（1.00–1.03），让底图有极轻微的视差呼吸。
  */
-internal fun DrawScope.drawAssetCover(bitmap: ImageBitmap, pulse: Float = 1f) {
+internal fun DrawScope.drawAssetCover(bitmap: ImageBitmap, pulse: Float = 1f, alpha: Float = 1f) {
     val sw = size.width
     val sh = size.height
     val bw = bitmap.width.toFloat()
@@ -65,5 +65,6 @@ internal fun DrawScope.drawAssetCover(bitmap: ImageBitmap, pulse: Float = 1f) {
         image = bitmap,
         dstOffset = IntOffset(dx.toInt(), dy.toInt()),
         dstSize = IntSize(dw.toInt(), dh.toInt()),
+        alpha = alpha,
     )
 }

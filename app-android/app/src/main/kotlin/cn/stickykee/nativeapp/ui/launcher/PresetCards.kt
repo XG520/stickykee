@@ -3,13 +3,16 @@ package cn.stickykee.nativeapp.ui.launcher
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Sensors
@@ -35,18 +39,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -134,8 +144,9 @@ private fun weatherCond(state: String): String = when (state.lowercase()) {
     "partlycloudy", "partly_cloudy" -> "多云"
     "cloudy", "mostlycloudy", "overcast" -> "阴"
     "fog", "haze", "foggy" -> "雾"
-    "rain", "raining", "drizzle" -> "雨"
+    "rain", "raining", "rainy", "drizzle" -> "雨"
     "snow", "snowy" -> "雪"
+    "thunderstorm", "thunder", "storm", "lightning" -> "雷"
     "unknown", "unavailable" -> "暂无数据"
     else -> state
 }
@@ -159,6 +170,8 @@ internal fun presetPadV(wv: WidgetView): androidx.compose.ui.unit.Dp = when (wv.
 @Composable
 private fun PresetCardShell(
     modifier: Modifier,
+    padH: androidx.compose.ui.unit.Dp? = null,
+    padV: androidx.compose.ui.unit.Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
@@ -172,7 +185,7 @@ private fun PresetCardShell(
         modifier = modifier
             .clip(shape)
             .background(Brush.linearGradient(listOf(bg, bgEnd)), shape)
-            .padding(horizontal = presetPadH(wv), vertical = presetPadV(wv)),
+            .padding(horizontal = padH ?: presetPadH(wv), vertical = padV ?: presetPadV(wv)),
         verticalArrangement = Arrangement.Center,
         content = content,
     )
@@ -313,116 +326,141 @@ internal fun PresetFlipClockView(now: Long, modifier: Modifier) {
     val dateLine = remember(now) { SimpleDateFormat("M.d", Locale.getDefault()).format(cal.time) + " · " + listOf("日", "一", "二", "三", "四", "五", "六")[cal.get(Calendar.DAY_OF_WEEK) - 1] }
     val period = if (cal.get(Calendar.HOUR_OF_DAY) < 12) "上午" else "下午"
 
-    PresetCardShell(modifier) {
+    // 两格窄卡：卡片内边距收紧，七位牌按可用宽度等分（weight），不写死牌宽
+    PresetCardShell(modifier, padH = 10.dp, padV = 8.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(dateLine, style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(period, style = DesignTokens.fontXS.copy(color = c.sub))
+            Text(period, style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1)
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(1.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FlipDigit(hh[0], c)
-            FlipDigit(hh[1], c)
+            FlipDigit(hh[0], c, Modifier.weight(1f))
+            FlipDigit(hh[1], c, Modifier.weight(1f))
             FlipColon(c)
-            FlipDigit(mm[0], c)
-            FlipDigit(mm[1], c)
+            FlipDigit(mm[0], c, Modifier.weight(1f))
+            FlipDigit(mm[1], c, Modifier.weight(1f))
             FlipColon(c)
-            FlipDigit(ss[0], c)
-            FlipDigit(ss[1], c)
+            FlipDigit(ss[0], c, Modifier.weight(1f))
+            FlipDigit(ss[1], c, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun FlipDigit(ch: Char, c: ShellColors) {
-    val cardW = 26.dp
-    val cardH = 36.dp
+private fun FlipDigit(ch: Char, c: ShellColors, modifier: Modifier = Modifier) {
+    val cardH = 32.dp
     // 四瓣机械翻页（对齐 web tplFlipClock）：静止上瓣立即新值、静止下瓣保持旧值，
-    // 翻板绕中缝 0→-180°，前脸旧值翻走、后脸新值翻入，ease-in-out 匀加减速。
+    // 翻板绕中缝 0→-180°，前脸旧值翻走、后脸新值翻入。
+    // 帧循环自驱动：桌面这一层每秒只重组一次，靠 Animatable/LaunchedEffect 的事件式动画
+    // 无法稳定拿到中间帧（实测直接落到 1.0），所以这里用 withFrameNanos 自己积分进度。
+    val chNow = rememberUpdatedState(ch)
     val shown = remember { mutableStateOf(ch) }
     val oldFace = remember { mutableStateOf(ch) }
     val nextFace = remember { mutableStateOf(ch) }
-    val settled = remember { mutableStateOf(true) }
-    val progress = remember { Animatable(1f) }
-    LaunchedEffect(ch) {
-        if (shown.value != ch) {
-            oldFace.value = shown.value
-            nextFace.value = ch
-            shown.value = ch
-            settled.value = false
-            progress.snapTo(0f)
-            progress.animateTo(
-                1f,
-                tween(500, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
-            )
-            oldFace.value = ch
-            nextFace.value = ch
-            settled.value = true
+    val progress = remember { mutableStateOf(1f) }
+    LaunchedEffect(Unit) {
+        var last = shown.value
+        var startNs = 0L
+        while (true) {
+            val ns = withFrameNanos { it }
+            val target = chNow.value
+            if (target != last) {
+                oldFace.value = last
+                nextFace.value = target
+                shown.value = target
+                last = target
+                startNs = ns
+                progress.value = 0f
+            } else if (progress.value < 1f) {
+                val t = ((ns - startNs) / 1_000_000f / FLIP_MS).coerceIn(0f, 1f)
+                // ease-in-out（smoothstep）：机械翻牌是匀加速匀减速，不用强调曲线
+                val np = t * t * (3f - 2f * t)
+                progress.value = np
+                // 落定后下瓣立即同步新值，否则静止态下半会残留上一位数字
+                if (np >= 1f) oldFace.value = nextFace.value
+            }
         }
     }
     val p = progress.value
     val rotX = -180f * p
+    val halfT = (p / 0.5f).coerceIn(0f, 1f)
     val frontA = if (p < 0.5f) 1f else 0f
     val backA = if (p < 0.5f) 0f else 1f
-    val flipAlpha = if (settled.value) 0f else 1f
+    val flipped = p < 1f
+    // 受光：翻走的一瓣逐渐压暗，翻入的一瓣从暗回亮（真实翻牌只有受光面才亮）
+    val frontShade = 0.55f * halfT
+    val backShade = 0.55f * (1f - ((p - 0.5f) / 0.5f).coerceIn(0f, 1f))
     val numStyle = DesignTokens.fontSM.copy(
-        fontSize = 20.sp,
-        lineHeight = 24.sp,
+        fontSize = 16.sp,
+        lineHeight = 19.sp,
         fontWeight = FontWeight.Bold,
         color = c.text,
         textAlign = TextAlign.Center,
     )
 
     Box(
-        modifier = Modifier
-            .padding(horizontal = 1.dp)
-            .width(cardW)
+        modifier = modifier
             .height(cardH)
             .clip(RoundedCornerShape(6.dp))
-            .background(c.glass2.copy(alpha = 0.7f))
-            .drawBehind {
-                val y = size.height / 2f
-                drawLine(
-                    color = c.hairline.copy(alpha = 0.35f),
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            },
+            .border(1.dp, c.hairline.copy(alpha = 0.30f), RoundedCornerShape(6.dp)),
     ) {
-        // 静止上瓣：翻页瞬间即新值；静止下瓣：落定前保持旧值
-        HalfDigit(shown.value, numStyle, true, 1f)
-        HalfDigit(oldFace.value, numStyle, false, 1f)
-        // 翻板：绕中缝 0 → -180°，90° 处前后脸硬切换（等价 backface-visibility:hidden）
+        // 静止上瓣立即新值：翻板翻走后露出的就是它，翻页感全靠这层「新旧分离」
+        HalfDigit(shown.value, numStyle, true, 1f, plate = c.glass2)
+        // 静止下瓣在落定前保持旧值
+        HalfDigit(oldFace.value, numStyle, false, 1f, plate = c.glass2)
+        if (flipped) {
+            // 翻板：绕牌中线 0 → -180°，90° 处前后脸硬切换（等价 backface-visibility:hidden）
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        rotationX = rotX
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        // 相机距离取 3 倍牌高：足够近才有明显翻折透视，又不至于穿模
+                        cameraDistance = 3f * cardH.toPx()
+                    },
+            ) {
+                HalfDigit(oldFace.value, numStyle, true, frontA, shade = frontShade, plate = c.glass2)
+                HalfDigit(nextFace.value, numStyle, false, backA, shade = backShade, backFace = true, plate = c.glass2)
+            }
+        }
+        // 中缝：压在最上层，翻折时牌面一分为二的机械感
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .graphicsLayer {
-                    rotationX = rotX
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    cameraDistance = 60f
-                    this.alpha = flipAlpha
+                .drawBehind {
+                    val y = size.height / 2f
+                    drawLine(
+                        color = Color.Black.copy(alpha = 0.45f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx(),
+                    )
                 },
-        ) {
-            HalfDigit(oldFace.value, numStyle, true, frontA)
-            HalfDigit(nextFace.value, numStyle, false, backA, backFace = true)
-        }
+        )
     }
 }
 
-/** 半页字形：Canvas 直接绘制全字并裁剪到上/下半页矩形，避开 Compose 布局裁字。 */
+/** 单次翻页时长：与 web 端 .5s ease-in-out 对齐 */
+private const val FLIP_MS = 500f
+
+/** 半页字形：Canvas 直接绘制全字并裁剪到上/下半页矩形，避开 Compose 布局裁字。
+ *  每瓣自绘不透明牌面（上瓣略亮、下瓣略暗），这样翻板翻走时能真正露出底下的新值。 */
 @Composable
 private fun HalfDigit(
     text: Char,
     style: TextStyle,
     isTop: Boolean,
     alpha: Float,
+    shade: Float = 0f,
     backFace: Boolean = false,
+    plate: Color = Color.Black,
 ) {
     val measurer = rememberTextMeasurer()
     val textLayout = remember(text, style) {
@@ -444,6 +482,24 @@ private fun HalfDigit(
                 val half = size.height / 2f
                 val y0 = if (isTop) 0f else half
                 clipRect(0f, y0, size.width, y0 + half) {
+                    // 牌面：上瓣受顶光更亮，下瓣在阴影里更暗
+                    drawRect(
+                        color = plate.copy(alpha = 0.94f),
+                        topLeft = Offset(0f, y0),
+                        size = androidx.compose.ui.geometry.Size(size.width, half),
+                    )
+                    drawRect(
+                        color = if (isTop) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.10f),
+                        topLeft = Offset(0f, y0),
+                        size = androidx.compose.ui.geometry.Size(size.width, half),
+                    )
+                    if (shade > 0f) {
+                        drawRect(
+                            color = Color.Black.copy(alpha = shade),
+                            topLeft = Offset(0f, y0),
+                            size = androidx.compose.ui.geometry.Size(size.width, half),
+                        )
+                    }
                     drawText(
                         textLayoutResult = textLayout,
                         topLeft = Offset(
@@ -458,9 +514,10 @@ private fun HalfDigit(
 
 @Composable
 private fun FlipColon(c: ShellColors) {
+    // 与牌同高（32dp），两点居中排布、间距 12dp，使两点中心正好落在上/下半牌中心
     Column(
-        modifier = Modifier.height(36.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.width(5.dp).height(32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Dot(c.accent)
@@ -479,55 +536,327 @@ private fun Dot(color: Color) {
 }
 
 // ---------------------------------------------------------------------------
-// 天气卡（weather）：取首个 weather 实体，无实体时占位
+/** 按 sRGB 相对亮度判断基底是否为深色（<0.5 视为深底）。 */
+private fun Color.isDarkBase(): Boolean {
+    val l = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+    return l < 0.5f
+}
+
+// 天气卡（weather）：动态天空，对齐 web 端 tplWeather / 小米天气动画
+// 天幕渐变按场景切换，云层缓慢漂移，日月光晕呼吸，雨雪粒子、雷闪、雾带全程原生 Canvas 绘制
 // ---------------------------------------------------------------------------
+
+private enum class WxScene { SUNNY, NIGHT, PARTLY, CLOUDY, RAIN, SNOW, THUNDER, FOG }
+
+private fun wxSceneOf(state: String): WxScene {
+    val s = state.lowercase()
+    return when {
+        s.contains("thunder") || s.contains("lightning") -> WxScene.THUNDER
+        s.contains("rain") || s.contains("drizzle") || s.contains("shower") -> WxScene.RAIN
+        s.contains("snow") || s.contains("sleet") -> WxScene.SNOW
+        s.contains("fog") || s.contains("haze") || s.contains("mist") -> WxScene.FOG
+        s.contains("partly") -> WxScene.PARTLY
+        s.contains("cloud") || s.contains("overcast") -> WxScene.CLOUDY
+        s.contains("night") -> WxScene.NIGHT
+        s.contains("clear") || s.contains("sunny") -> WxScene.SUNNY
+        else -> WxScene.CLOUDY
+    }
+}
+
+
+@Composable
+private fun WeatherSky(
+    scene: WxScene,
+    modifier: Modifier,
+    fore: Color,
+    darkBase: Boolean,
+    baseBrush: Brush,
+    accent: Color,
+    accentSoft: Color,
+) {
+    val clock = remember { mutableStateOf(0L) }
+    // 帧循环自驱（桌面每秒只重组一次，事件式动画取不到中间帧），限流到 ~30fps 控制功耗
+    LaunchedEffect(Unit) {
+        var lastBucket = -1L
+        while (true) {
+            val ns = withFrameNanos { it }
+            val bucket = ns / 33_000_000L
+            if (bucket != lastBucket) {
+                lastBucket = bucket
+                clock.value = ns / 1_000_000L
+            }
+        }
+    }
+
+    val seed = remember { java.util.Random(20261213L) }
+    val stars = remember { List(26) { floatArrayOf(seed.nextFloat(), seed.nextFloat() * 0.62f, seed.nextFloat() * 6.28f) } }
+    val drops = remember { List(46) { floatArrayOf(seed.nextFloat(), 0.55f + seed.nextFloat() * 0.8f, 0.09f + seed.nextFloat() * 0.08f, seed.nextFloat()) } }
+    val flakes = remember { List(30) { floatArrayOf(seed.nextFloat(), 0.05f + seed.nextFloat() * 0.06f, seed.nextFloat() * 6.28f, 0.7f + seed.nextFloat() * 0.6f) } }
+
+    Canvas(modifier) {
+        val t = clock.value / 1000f
+        val w = size.width
+        val h = size.height
+
+        // 主题卡片基底：与其它卡片同一套渐变，保证任何主题下材质、色调一致
+        drawRect(baseBrush)
+
+        // 程序化柔云（低透明，颜色取主题强调柔底/前景），不引入固定天气蓝
+        drawSceneClouds(t, w, h, scene, accentSoft, fore)
+
+        // 夜间星点（跟随前景色）
+        if (scene == WxScene.NIGHT) {
+            stars.forEach { s ->
+                val a = 0.25f + 0.55f * ((kotlin.math.sin(t * 1.5f + s[2]) + 1f) / 2f)
+                drawCircle(fore.copy(alpha = a), radius = 1.1.dp.toPx(), center = Offset(s[0] * w, s[1] * h))
+            }
+        }
+
+        // 日/月柔和光斑，右上，轻微呼吸；日光斑取主题强调色，月盘取前景色
+        when (scene) {
+            WxScene.NIGHT -> drawMoon(Offset(w * 0.76f, h * 0.22f), 11.dp.toPx(), t, fore)
+            WxScene.SUNNY, WxScene.PARTLY -> drawSun(Offset(w * 0.78f, h * 0.20f), 12.dp.toPx(), t, accent)
+            else -> Unit
+        }
+
+        if (scene == WxScene.FOG) drawFogBand(t, w, h, fore, darkBase)
+
+        if (scene == WxScene.RAIN) {
+            drops.forEach { d ->
+                val y = ((t * d[1] * 0.55f + d[3]) % 1f) * (h + 60.dp.toPx()) - 30.dp.toPx()
+                val x = d[0] * w
+                val len = h * d[2]
+                drawLine(
+                    color = fore.copy(alpha = if (darkBase) 0.32f else 0.26f),
+                    start = Offset(x, y),
+                    end = Offset(x - 2.4.dp.toPx(), y + len),
+                    strokeWidth = 0.9.dp.toPx(),
+                )
+            }
+        }
+        if (scene == WxScene.SNOW) {
+            flakes.forEach { f ->
+                val y = ((t * f[1] + f[2] / 6.28f) % 1f) * h
+                val x = f[0] * w + kotlin.math.sin(t * 0.9f + f[2]) * 5.dp.toPx()
+                drawCircle(fore.copy(alpha = if (darkBase) 0.85f else 0.5f), radius = (1.0 + f[3] * 0.9).dp.toPx(), center = Offset(x, y))
+            }
+        }
+        if (scene == WxScene.THUNDER) {
+            val cyc = t / 4.4f
+            val frac = cyc - kotlin.math.floor(cyc)
+            if (frac < 0.05f) drawRect(fore.copy(alpha = 0.5f * (1f - frac / 0.05f)))
+        }
+    }
+}
+
+/** 场景柔云：按天气疏密画几条横向柔椭圆，颜色取自主题，缓慢漂移。 */
+private fun DrawScope.drawSceneClouds(
+    t: Float, w: Float, h: Float, scene: WxScene, cloudTint: Color, fore: Color,
+) {
+    val count = when (scene) {
+        WxScene.SUNNY, WxScene.NIGHT -> 1
+        WxScene.PARTLY -> 2
+        else -> 3
+    }
+    repeat(count) { i ->
+        val cy = h * (0.16f + i * 0.20f)
+        val dx = ((t * (4f + i * 3f)) % (w * 1.4f)) - w * 0.2f
+        val tint = if (scene == WxScene.RAIN || scene == WxScene.THUNDER)
+            fore.copy(alpha = 0.07f + 0.04f * i)
+        else cloudTint.copy(alpha = 0.16f + 0.05f * i)
+        drawOval(
+            brush = Brush.radialGradient(
+                listOf(tint, Color.Transparent),
+                center = Offset(dx + w * 0.3f, cy), radius = w * 0.34f,
+            ),
+            topLeft = Offset(dx, cy - h * 0.06f),
+            size = Size(w * 0.6f, h * 0.12f),
+        )
+    }
+}
+
+private fun DrawScope.drawSun(center: Offset, r: Float, t: Float, accent: Color) {
+    val pulse = 0.95f + 0.05f * kotlin.math.sin(t * 1.1f)
+    val glowR = r * 2.8f * pulse
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0f to accent.copy(alpha = 0.95f),
+                0.32f to accent.copy(alpha = 0.5f),
+                1f to Color.Transparent,
+            ),
+            center = center, radius = glowR,
+        ),
+        radius = glowR, center = center,
+    )
+}
+
+private fun DrawScope.drawMoon(center: Offset, r: Float, t: Float, fore: Color) {
+    val pulse = 0.96f + 0.04f * kotlin.math.sin(t * 0.8f)
+    val glowR = r * 3.0f * pulse
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(fore.copy(alpha = 0.30f), Color.Transparent),
+            center = center, radius = glowR,
+        ),
+        radius = glowR, center = center,
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0f to fore.copy(alpha = 0.95f),
+                0.8f to fore.copy(alpha = 0.70f),
+                1f to fore.copy(alpha = 0f),
+            ),
+            center = center, radius = r,
+        ),
+        radius = r, center = center,
+    )
+}
+
+private fun DrawScope.drawFogBand(t: Float, w: Float, h: Float, fore: Color, darkBase: Boolean) {
+    val fogAlpha = if (darkBase) 0.34f else 0.26f
+    for (i in 0 until 3) {
+        val y = h * (0.32f + i * 0.19f)
+        val dx = ((t * (6f + i * 4f)) % (w * 1.5f)) - w * 0.25f
+        drawOval(
+            brush = Brush.radialGradient(
+                listOf(fore.copy(alpha = fogAlpha), Color.Transparent),
+                center = Offset(dx + w * 0.5f, y), radius = w * 0.72f,
+            ),
+            topLeft = Offset(dx, y - h * 0.09f),
+            size = Size(w * 1.2f, h * 0.19f),
+        )
+    }
+}
 
 @Composable
 internal fun PresetWeatherView(entities: Map<String, DisplayEntity>, modifier: Modifier) {
-    val c = shellColors()
     val w = weatherEntity(entities)
+    val t = DesignTokens
+    val p = LocalPalette.current
+    val wv = ThemeRuntime.view.resources.widget
+    val radius = t.radiusCard * wv.radiusScale.toFloat()
+    val shape = RoundedCornerShape(radius)
+    val scene = wxSceneOf(w?.state ?: "")
+    // 跟随主题：前景文字取主题 textHi（可被 widget.text 覆盖），基底取主题卡片渐变；
+    // 云/光斑/粒子取主题强调色，整卡与其它卡片同一套材质与配色。
+    val fore = wv.text ?: p.textHi
+    val darkBase = p.bgBase.isDarkBase()
+    val accent = wv.accent ?: p.accentInk
+    val baseBrush = Brush.linearGradient(listOf(wv.bg ?: p.cardBg, p.bgGlass2))
+    val cellBg = p.bgGlass1.copy(alpha = if (darkBase) 0.32f else 0.5f)
 
-    PresetCardShell(modifier) {
-        if (w == null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Outlined.WbSunny, contentDescription = null, tint = c.info)
-                Text("暂无天气数据", style = DesignTokens.fontMD.copy(color = c.sub))
-            }
-            return@PresetCardShell
-        }
-        val temp = numAttr(w, "temperature")?.let { "${it.toInt()}°" } ?: "—"
-        val condition = weatherCond(w.state)
-        val hum = numAttr(w, "humidity")?.let { "${it.toInt()}%" } ?: "—"
-        val wind = numAttr(w, "wind_speed")?.let { "${it.toInt()}" } ?: "—"
-        val feels = numAttr(w, "apparent_temperature") ?: numAttr(w, "feels_like") ?: numAttr(w, "temperature")
+    Box(modifier.clip(shape)) {
+        WeatherSky(scene, Modifier.matchParentSize(), fore, darkBase, baseBrush, accent, p.accentSoft)
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Outlined.WbSunny, contentDescription = null, tint = c.info)
-            Text(temp, style = DesignTokens.fontXL.copy(fontWeight = FontWeight.SemiBold, color = c.text))
-            Text(condition, style = DesignTokens.fontSM.copy(color = c.sub), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
         ) {
-            WeatherMetaCell("湿度", hum, c, Modifier.weight(1f))
-            WeatherMetaCell("风速", wind, c, Modifier.weight(1f))
-            if (feels != null) WeatherMetaCell("体感", "${feels.toInt()}°", c, Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(Icons.Outlined.Place, contentDescription = null, tint = fore.copy(alpha = 0.82f), modifier = Modifier.size(11.dp))
+                Text("天气预报", style = t.fontXS.copy(fontWeight = FontWeight.SemiBold, color = fore.copy(alpha = 0.92f)), maxLines = 1)
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            if (w == null) {
+                Text("暂无天气数据", style = t.fontMD.copy(color = fore.copy(alpha = 0.9f)))
+                return@Column
+            }
+
+            val temp = numAttr(w, "temperature")?.toInt()?.toString() ?: "—"
+            val condition = weatherCond(w.state)
+            val hum = numAttr(w, "humidity")?.toInt()?.toString() ?: "—"
+            val wind = numAttr(w, "wind_speed")?.toInt()?.toString() ?: "—"
+            val feels = numAttr(w, "apparent_temperature") ?: numAttr(w, "feels_like") ?: numAttr(w, "temperature")
+
+            Row(verticalAlignment = Alignment.Bottom) {
+                OutlineText(
+                    temp,
+                    style = t.fontXL.copy(
+                        fontSize = 44.sp,
+                        lineHeight = 46.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.Transparent,
+                    ),
+                    outline = fore.copy(alpha = 0.95f),
+                )
+                Text(
+                    "°",
+                    style = t.fontXL.copy(fontSize = 22.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium, color = fore.copy(alpha = 0.88f)),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    condition,
+                    style = t.fontSM.copy(fontWeight = FontWeight.Medium, color = fore.copy(alpha = 0.92f)),
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                WxMetaCell("湿度", "$hum%", Modifier.weight(1f), fore, cellBg)
+                WxMetaCell("风速", wind, Modifier.weight(1f), fore, cellBg)
+                WxMetaCell("体感", if (feels != null) "${feels.toInt()}°" else "—", Modifier.weight(1f), fore, cellBg)
+            }
+        }
+    }
+}
+
+/** 空心描边大字：字心透出天幕背景，浅描边，对齐小米天气温度数字 */
+@Composable
+private fun OutlineText(
+    text: String,
+    style: TextStyle,
+    outline: Color,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 1.1.dp,
+) {
+    val measurer = rememberTextMeasurer()
+    val layout = remember(text, style, measurer) { measurer.measure(text, style) }
+    val density = LocalDensity.current
+    Box(
+        modifier.size(
+            with(density) { layout.size.width.toDp() },
+            with(density) { layout.size.height.toDp() },
+        ),
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            drawText(
+                textLayoutResult = layout,
+                color = outline,
+                drawStyle = Stroke(strokeWidth.toPx()),
+            )
         }
     }
 }
 
 @Composable
-private fun WeatherMetaCell(label: String, value: String, c: ShellColors, modifier: Modifier) {
+private fun WxMetaCell(label: String, value: String, modifier: Modifier, fore: Color, cellBg: Color) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(c.glass2.copy(alpha = 0.6f))
+            .clip(RoundedCornerShape(7.dp))
+            .background(cellBg)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = c.text), maxLines = 1)
-        Text(label, style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1)
+        Text(
+            value,
+            style = DesignTokens.fontXS.copy(fontWeight = FontWeight.SemiBold, color = fore),
+            maxLines = 1,
+        )
+        Text(
+            label,
+            style = DesignTokens.fontXS.copy(color = fore.copy(alpha = 0.72f)),
+            maxLines = 1,
+        )
     }
 }
 

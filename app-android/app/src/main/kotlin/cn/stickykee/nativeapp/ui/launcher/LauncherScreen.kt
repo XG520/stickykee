@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
@@ -33,8 +34,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,9 +60,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +82,7 @@ import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeCard
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.ui.card.CardLayoutStore
+import cn.stickykee.nativeapp.ui.card.CardCanvas
 import cn.stickykee.nativeapp.ui.card.CardView
 import cn.stickykee.nativeapp.ui.card.cardCanvas
 import cn.stickykee.nativeapp.ui.card.cardValues
@@ -113,6 +124,7 @@ fun LauncherScreen(
     val m = LauncherMetrics
     val d = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
 
     val entities by store.states.collectAsState()
     val actions = remember(entityApi, store) { LauncherActions(entityApi, store) }
@@ -132,6 +144,14 @@ fun LauncherScreen(
 
     var editing by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    // 长按图标：动作菜单（重命名 / 换图标 / 信息），不进编辑模式。锚点 = 长按点的根坐标
+    var menuEntry by remember { mutableStateOf<SlotEntry?>(null) }
+    var menuAnchor by remember { mutableStateOf(Offset.Zero) }
+    // 菜单里打开的二级弹窗："rename" / "icon" / "info"
+    var itemDialog by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    // 逐个图标的名称/字形/图片：启动读一次，之后读内存态
+    LaunchedEffect(Unit) { ItemStyleStore.ensure(context) }
     // 长按空白格时记录插入位置（-1 表示追加到队尾）
     var pendingIndex by remember { mutableStateOf(-1) }
     var pendingSlot by remember { mutableStateOf(-1) }
@@ -271,6 +291,8 @@ fun LauncherScreen(
         showAdd = false
         resetPending()
     }
+    BackHandler(enabled = itemDialog.isNotBlank()) { itemDialog = "" }
+    BackHandler(enabled = menuEntry != null && itemDialog.isBlank()) { menuEntry = null }
     BackHandler(enabled = drawerKey != null) { closeDrawer() }
 
     // 同一故障只提示一次：断网时重复操作不再刷屏，状态由常驻引导条说明
@@ -431,7 +453,7 @@ fun LauncherScreen(
                         val ch = down.changes.firstOrNull() ?: continue
                         if (!ch.pressed) continue
                         // 弹层内的手势交还弹层自己处理（这里不 consume）
-                        if (showAdd || drawerKey != null) continue
+                        if (showAdd || drawerKey != null || menuEntry != null) continue
                         val start = reg.rootOrigin + ch.position
                         val hit = reg.entryAt(start)
                         // 选择圆按「谁画了它」命中（改样式不改命中几何，与原 × 同一条规则）：
@@ -444,8 +466,8 @@ fun LauncherScreen(
                         var dragging = false
                         // 长按已选中的图标 = 整组聚合拖动（与单图标拖拽互斥）
                         var groupDragging = false
-                        // 本次长按只是「进入编辑模式」，不算打开功能
-                        var enteredEditing = false
+                        // 本次长按落在图标上：抬手未移动就弹动作菜单（小米 / iOS 行为）
+                        var menuPick = false
                         var pressed = true
                         // 拖拽意图一旦判定就锁存被抓取元素：之后每一帧都跟手。之前每帧都要重新命中，
                         // 指针移到空白格或网格边界外（dock、页预览条一带）时 hit 变 null，整组在半路
@@ -456,12 +478,21 @@ fun LauncherScreen(
                         val longTimer = scope.launch {
                             delay(longMs)
                             if (!pressed) return@launch
-                            // 时限内已经移动 = 翻页/拖拽意图，不是「长按进入编辑模式」
+                            // 时限内已经移动 = 翻页/拖拽意图，不是「长按」
                             if (!longPressIntent(moved, badge)) return@launch
                             held = true
-                            if (!editing) {
+                            // 与小米桌面一致：按满时长立刻反馈（震一下），不等抬手
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (editing) return@launch
+                            if (hit != null) {
+                                // 长按图标 = 立刻弹出动作菜单，手指仍按着也算触发；
+                                // 之后若继续移动，下面会关掉菜单转成拖拽
+                                menuPick = true
+                                menuEntry = hit
+                                menuAnchor = start
+                            } else {
+                                // 长按空白 = 进入仪表盘编辑模式
                                 editing = true
-                                if (hit != null) enteredEditing = true
                             }
                         }
                         while (true) {
@@ -478,6 +509,8 @@ fun LauncherScreen(
                             if ((pos - start).getDistanceSquared() > slopPx * slopPx) moved = true
                             val target = dragTarget(grabbed, held, editing, hit, badge, moved)
                             if (target != null) {
+                                // 菜单已经弹出、手指又继续移动：让位给拖拽（小米同款）
+                                if (menuEntry != null) menuEntry = null
                                 if (grabbed == null) {
                                     // 长按已选中的图标 = 整组收拢；单图标仍按原规则拖拽
                                     if (held && target.key in group.selected) groupDragging = true
@@ -512,8 +545,12 @@ fun LauncherScreen(
                         } else if (selectEntry != null) {
                             // 空心圆 = 选择 / 取消选择；删除只在胶囊的删除按钮上执行（一次 commit）
                             group.toggle(selectEntry.key)
-                        } else if (enteredEditing) {
-                            // 长按图标 = 进入编辑模式，不打开该图标的功能
+                        } else if (menuPick && !moved && hit != null) {
+                            // 菜单在按满时长那一刻已经弹出；这里只兜底（例如计时器被系统延迟）
+                            if (menuEntry == null) {
+                                menuEntry = hit
+                                menuAnchor = start
+                            }
                         } else if (held && !moved && hit == null) {
                             markAddAt(start)
                         } else {
@@ -537,7 +574,14 @@ fun LauncherScreen(
                 // DockBar 自己的 translationY 插值（见 AnimatedSlot / editSlotDelta）。
                 .padding(top = if (editing) m.editTopReserve else 0.dp,
                     bottom = if (editing) m.editStripReserve else 0.dp)
-                .then(if (drawerKey != null) Modifier.blur(blurRadius) else Modifier),
+                // 长按菜单 / 抽屉打开时整层磨玻璃：菜单是浮在模糊桌面上的独立卡片
+                .then(
+                    when {
+                        menuEntry != null -> Modifier.blur(m.blurMax)
+                        drawerKey != null -> Modifier.blur(blurRadius)
+                        else -> Modifier
+                    },
+                ),
         ) {
             // 首次布局加载完成前显示整屏加载圈，避免「0 桌面项目 + 仪表盘是空的」闪现
             if (launcher.layout == null && launcher.loading) {
@@ -834,12 +878,8 @@ fun LauncherScreen(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = t.space3, vertical = t.space1)
-                    .clip(RoundedCornerShape(t.radiusPill))
-                    .background(p.bgGlass2, RoundedCornerShape(t.radiusPill))
-                    .border(t.strokeWidth, p.hairlineHi, RoundedCornerShape(t.radiusPill))
-                    .padding(horizontal = t.space1, vertical = t.space1),
-                horizontalArrangement = Arrangement.spacedBy(t.space1),
+                    .padding(horizontal = t.space3, vertical = t.space1),
+                horizontalArrangement = Arrangement.spacedBy(t.space2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (group.selected.isNotEmpty()) {
@@ -981,8 +1021,9 @@ fun LauncherScreen(
                 entities = entities,
                 cards = cardLayout.layout?.pages?.flatMap { it.cards }.orEmpty(),
                 existingItems = pages.getOrNull(pagerState.currentPage)?.items.orEmpty(),
-                target = if (pendingSlot >= 0) "插入到长按的空白格" else "追加到仪表盘末尾",
+                target = if (pendingSlot >= 0) "放到你长按的空白位置" else "追加到当前页末尾",
                 initialTab = addTab,
+                canvas = canvas,
                 onAdd = { item ->
                     val curId = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
                     val index = pendingIndex
@@ -1013,185 +1054,140 @@ fun LauncherScreen(
                 },
             )
         }
+
+        // 长按图标：动作菜单 + 二级弹窗（同包组件，全部原生 Compose，不依赖 Web）
+        val menu = menuEntry
+        if (menu != null) {
+            val mKey = menu.key
+            val mItem = menu.item
+            val mEntity = entities[itemEntityId(mItem)]
+            // 菜单里点开二级弹窗要等这一下抬手事件走完：Dialog 若在 UP 之前建出来，
+            // 那个 UP 会被当成「点到弹窗外」直接 dismiss，表现为「点了没反应」
+            fun openDialog(id: String) {
+                if (itemDialog.isNotBlank()) return
+                scope.launch {
+                    delay(160)
+                    if (itemDialog.isBlank()) itemDialog = id
+                }
+            }
+            LauncherItemMenu(
+                item = mItem,
+                anchor = menuAnchor,
+                inDock = menu.zone != SlotZone.GRID,
+                onDismiss = { menuEntry = null },
+                onRename = { openDialog("rename") },
+                onChangeIcon = { openDialog("icon") },
+                onInfo = { openDialog("info") },
+                onMoveToDesktop = {
+                    val at = launcher.dockItems.indexOfFirst { itemKey(it) == mKey }
+                    if (at >= 0) {
+                        scope.launch { report(launcher.moveItemFromDock(currentPageId(), at), "移到桌面失败") }
+                    }
+                    menuEntry = null
+                },
+            )
+
+            when (itemDialog) {
+                "rename" -> ItemRenameDialog(
+                    current = ItemStyleStore.label(mKey),
+                    hint = defaultLabelOf(mItem, mEntity),
+                    onDismiss = { itemDialog = "" },
+                    onConfirm = { value ->
+                        ItemStyleStore.rename(context, mKey, value)
+                        itemDialog = ""
+                        menuEntry = null
+                    },
+                )
+
+                "icon" -> ItemIconDialog(
+                    currentGlyph = ItemStyleStore.glyph(mKey),
+                    hasImage = ItemStyleStore.image(mKey) != null,
+                    onDismiss = { itemDialog = "" },
+                    onPickGlyph = { glyph ->
+                        ItemStyleStore.setGlyph(context, mKey, glyph)
+                        itemDialog = ""
+                        menuEntry = null
+                    },
+                    onPickImage = { uri ->
+                        val ok = ItemStyleStore.setImage(context, mKey, uri)
+                        if (!ok) scope.launch { snackbar.showSnackbar("读取图片失败，换一张试试") }
+                        itemDialog = ""
+                        menuEntry = null
+                    },
+                    onReset = {
+                        ItemStyleStore.reset(context, mKey)
+                        itemDialog = ""
+                        menuEntry = null
+                    },
+                )
+
+                "info" -> ItemInfoDialog(
+                    title = iconLabel(mItem, mEntity, mKey),
+                    rows = itemInfoRows(mItem, mEntity, menu, pagerState.currentPage),
+                    onDismiss = { itemDialog = "" },
+                )
+            }
+        }
     }
 }
 
 private fun cardOf(store: CardLayoutStore, cardId: String): NativeCard? =
     store.layout?.pages?.flatMap { it.cards }?.firstOrNull { it.id == cardId }
 
-@Composable
-private fun AddSheet(
-    entities: Map<String, DisplayEntity>,
-    cards: List<NativeCard>,
-    existingItems: List<LauncherItem>,
-    target: String,
-    initialTab: Int,
-    onAdd: (LauncherItem) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val p = LocalPalette.current
-    val t = DesignTokens
-
-    var which by remember { mutableStateOf(initialTab) }
-    var q by remember { mutableStateOf("") }
-    var domain by remember { mutableStateOf("") }
-    val existingKeys = remember(existingItems) { existingItems.map(::itemKey).toSet() }
-
-    // 实体类小组件：先选卡片类型，再进入二级列表选要绑定的实体
-    var pendingPreset by remember { mutableStateOf<PresetEntry?>(null) }
-
-    GlassSheet(title = "添加到仪表盘", onDismissRequest = onDismiss, scrollableContent = true) {
-        Text(
-            text = target,
-            style = t.fontXS.copy(color = p.textLow),
-            modifier = Modifier.padding(bottom = t.space1),
-        )
-
-        SegmentedControl(
-            options = listOf("设备", "小组件", "功能"),
-            selectedIndex = which,
-            onSelect = { which = it; pendingPreset = null },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        SearchField(
-            value = q,
-            onValueChange = { q = it },
-            placeholder = "搜索名称或 entity_id",
-            modifier = Modifier.padding(top = t.space2),
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(top = t.space1),
-            horizontalArrangement = Arrangement.spacedBy(t.space1),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Chip(
-                "全部",
-                domain.isEmpty(),
-                { domain = "" },
-                modifier = Modifier.heightIn(min = t.minTouch),
-            )
-            LAUNCHER_DOMAINS.forEach { d ->
-                Chip(
-                    domainLabel(d),
-                    domain == d,
-                    { domain = d },
-                    modifier = Modifier.heightIn(min = t.minTouch),
-                    tone = ChipTone.Accent,
-                )
-            }
-        }
-
-        val list: List<Pair<LauncherItem, String>> = if (which == 0) {
-            entities.values
-                .filter { LAUNCHER_DOMAINS.contains(it.domain) }
-                .filter { domain.isEmpty() || it.domain == domain }
-                .filter { q.isBlank() || displayName(it).lowercase().contains(q.lowercase()) || it.entityId.lowercase().contains(q.lowercase()) }
-                .sortedBy { displayName(it) }
-                .map { LauncherItem(kind = "icon", entityId = it.entityId) to displayName(it) }
-                .filterNot { itemKey(it.first) in existingKeys }
-                .take(12)
-        } else if (which == 1) {
-            val pe = pendingPreset
-            if (pe != null) {
-                // 二级：为该卡片类型挑选要绑定的实体（域为空表示不限制）
-                entities.values
-                    .filter { pe.domains.isEmpty() || pe.domains.contains(it.domain) }
-                    .filter { q.isBlank() || displayName(it).lowercase().contains(q.lowercase()) || it.entityId.lowercase().contains(q.lowercase()) }
-                    .sortedBy { displayName(it) }
-                    .map {
-                        LauncherItem(kind = "preset", presetId = pe.presetId, entityId = it.entityId, w = pe.w, h = pe.h) to displayName(it)
-                    }
-                    .filterNot { itemKey(it.first) in existingKeys }
-                    .take(24)
-            } else {
-                val presetItems = PRESET_ENTRIES
-                    .filter { q.isBlank() || it.label.lowercase().contains(q.lowercase()) }
-                    .map { LauncherItem(kind = "preset", presetId = it.presetId, w = it.w, h = it.h) to it.label }
-                val cardItems = cards.map { normalizeCard(it) }
-                    .filter { q.isBlank() || it.title.lowercase().contains(q.lowercase()) }
-                    .map { LauncherItem(kind = "widget", cardId = it.id, w = it.w, h = it.h) to it.title.ifBlank { it.id } }
-                (presetItems + cardItems)
-                    .filterNot { itemKey(it.first) in existingKeys }
-                    .take(12)
-            }
-        } else {
-            APP_ENTRIES.map { LauncherItem(kind = "app", appId = it.appId) to it.label }
-                .filterNot { itemKey(it.first) in existingKeys }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = t.space2)
-                .heightIn(max = 240.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(t.space1),
-        ) {
-            if (pendingPreset != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { pendingPreset = null }
-                        .padding(vertical = t.space1),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(t.space1),
-                ) {
-                    Text("‹", style = t.fontLG.copy(color = p.accent))
-                    Text("返回 · 选择${pendingPreset!!.label}要绑定的设备",
-                        style = t.fontSM.copy(color = p.textHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (list.isEmpty()) {
-                Text(
-                    text = when {
-                        pendingPreset != null -> "没有匹配的设备实体"
-                        which == 0 && entities.values.none { LAUNCHER_DOMAINS.contains(it.domain) } -> "没有可添加的设备实体"
-                        which == 0 -> "没有可添加的设备"
-                        which == 1 && cards.isEmpty() -> "还没有卡片，先去卡片编辑器新建"
-                        which == 1 -> "没有可添加的小组件"
-                        else -> "功能入口已全部添加"
-                    },
-                    style = t.fontMD.copy(color = p.textMid),
-                )
-            } else {
-                list.forEach { (item, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = t.minTouch)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                onClick = {
-                                    val entry = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }
-                                    if (item.kind == "preset" && entry?.needEntity == true && item.entityId.isBlank()) {
-                                        pendingPreset = entry
-                                    } else {
-                                        onAdd(item)
-                                    }
-                                },
-                            )
-                            .padding(vertical = t.space1),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = label.orEmpty(),
-                            style = t.fontMD.copy(color = p.textHi),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${item.w}×${item.h}",
-                            style = t.fontXS.copy(color = p.textLow),
-                        )
-                    }
-                }
-            }
-        }
+/** 默认名称（忽略用户自定义）：重命名弹窗的占位提示、信息面板里对照「原名」用。 */
+internal fun defaultLabelOf(item: LauncherItem, entity: DisplayEntity?): String {
+    APP_ENTRIES.firstOrNull { it.appId == item.appId }?.let { return it.label }
+    if (entity != null) return displayName(entity)
+    PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }?.let { return it.label }
+    return when (item.kind) {
+        "widget" -> "自定义卡片"
+        else -> "图标"
     }
 }
+
+/** 「查看信息」的行内容：类型、位置、实体/应用标识、状态、是否自定义过外观。 */
+internal fun itemInfoRows(
+    item: LauncherItem,
+    entity: DisplayEntity?,
+    entry: SlotEntry,
+    pageIndex: Int,
+): List<Pair<String, String>> {
+    val kindText = when (item.kind) {
+        "app" -> "功能入口"
+        "widget" -> "自定义卡片"
+        "preset" -> "预设小组件"
+        else -> "设备图标"
+    }
+    val position = when {
+        entry.zone != SlotZone.GRID -> "底部常驻栏 · 第 ${entry.index + 1} 位"
+        entry.slot >= 0 -> "第 ${pageIndex + 1} 页 · 第 ${entry.slot / 64 + 1} 行第 ${entry.slot % 64 + 1} 列"
+        else -> "第 ${pageIndex + 1} 页"
+    }
+    val rows = mutableListOf<Pair<String, String>>()
+    rows += "类型" to kindText
+    rows += "位置" to position
+    if (item.entityId.isNotBlank()) {
+        rows += "实体" to item.entityId
+        if (entity != null) {
+            if (!entity.area.isNullOrBlank()) rows += "区域" to entity.area.orEmpty()
+            if (!entity.floor.isNullOrBlank()) rows += "楼层" to entity.floor.orEmpty()
+            if (entity.domain.isNotBlank()) rows += "域" to entity.domain
+            rows += "状态" to stateText(entity)
+        }
+    }
+    if (item.appId.isNotBlank()) rows += "功能" to item.appId
+    if (item.cardId.isNotBlank()) rows += "卡片" to item.cardId
+    if (item.presetId.isNotBlank()) rows += "预设" to item.presetId
+    val style = ItemStyleStore.style(entry.key)
+    if (style != null) {
+        val changed = buildList {
+            if (style.label.isNotBlank()) add("名称")
+            if (style.glyph.isNotBlank()) add("内置字形")
+            if (style.image.isNotBlank()) add("自定义图片")
+        }
+        if (changed.isNotEmpty()) rows += "自定义" to changed.joinToString(" · ")
+    }
+    return rows
+}
+
+

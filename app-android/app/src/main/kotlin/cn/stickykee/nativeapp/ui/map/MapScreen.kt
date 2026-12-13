@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.map
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +68,7 @@ import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.service.AvatarRepository
+import cn.stickykee.nativeapp.service.GpsTracker
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.PrimaryButton
@@ -104,6 +106,31 @@ import com.amap.api.maps.model.PolylineOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** 经纬度是否为有效定位：非 0、有限值，且落在中国大陆常见经纬度范围内（剔除定位未就绪回传的 0,0 / 越界坐标）。 */
+private fun isValidGeo(lat: Double, lng: Double): Boolean =
+    lat.isFinite() && lng.isFinite() &&
+        !(lat == 0.0 && lng == 0.0) &&
+        lat in 3.0..54.0 && lng in 73.0..135.0
+
+/** 两点间球面直线距离（米）；同坐标系（GCJ-02）下相对距离误差可忽略。 */
+private fun haversineMeters(a: LatLng, b: LatLng): Double {
+    val r = 6_371_000.0
+    val dLat = Math.toRadians(b.latitude - a.latitude)
+    val dLng = Math.toRadians(b.longitude - a.longitude)
+    val s = sin(dLat / 2) * sin(dLat / 2) +
+        cos(Math.toRadians(a.latitude)) * cos(Math.toRadians(b.latitude)) *
+        sin(dLng / 2) * sin(dLng / 2)
+    return 2 * r * atan2(sqrt(s), sqrt(1 - s))
+}
+
+/** 距离格式化：不足 1 公里显示米，否则保留 1 位小数公里。 */
+private fun fmtDistance(m: Double): String =
+    if (m < 1000) "${Math.round(m)} 米" else "${"%.1f".format(m / 1000)} 公里"
 
 /**
  * 原生高德地图页（设计文档 §8：地图显示 → 高德 Android SDK）。
@@ -134,6 +161,8 @@ fun MapScreen(
 
     // 我的位置（高德蓝点回调，GCJ-02），路线规划起点
     var myGcj by remember { mutableStateOf<LatLng?>(null) }
+    // 定位过程中的可见提示（空 = 无提示）
+    var mineError by remember { mutableStateOf<String?>(null) }
 
     // 记忆 MapView 实例（Compose 重组不重建）
     val mapView = remember { MapView(context).apply { onCreate(null) } }
@@ -153,17 +182,43 @@ fun MapScreen(
             uiSettings.isMyLocationButtonEnabled = false
             uiSettings.isZoomControlsEnabled = false
             uiSettings.isCompassEnabled = true
-            isMyLocationEnabled = ContextCompat.checkSelfPermission(
+            val locPerm = ContextCompat.checkSelfPermission(
                 context, Manifest.permission.ACCESS_FINE_LOCATION,
-            ) == PackageManager.PERMISSION_GRANTED
-            // 蓝点定位回调：缓存我的位置（GCJ-02）作路线规划起点
-            setOnMyLocationChangeListener { loc -> myGcj = LatLng(loc.latitude, loc.longitude) }
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.ACCESS_COARSE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+            isMyLocationEnabled = locPerm
+            // 蓝点定位回调：缓存我的位置（GCJ-02）作路线规划起点。
+            // 定位未就绪 / 鉴权异常时可能回传 0,0 或越界坐标，必须过滤，否则点「回到我的位置」会飞到海上。
+            setOnMyLocationChangeListener { loc ->
+                if (loc == null) return@setOnMyLocationChangeListener
+                if (!isValidGeo(loc.latitude, loc.longitude)) {
+                    Log.w("MapScreen", "忽略无效蓝点定位: ${loc.latitude},${loc.longitude}")
+                    return@setOnMyLocationChangeListener
+                }
+                myGcj = LatLng(loc.latitude, loc.longitude)
+                Log.i("MapScreen", "蓝点定位: ${loc.latitude},${loc.longitude}, acc=${loc.accuracy}")
+            }
         }
     }
 
     // WGS-84 → GCJ-02 转换器（复用实例）
     val converter = remember { CoordinateConverter(context).from(CoordinateConverter.CoordType.GPS) }
     fun toGcj(lat: Double, lng: Double): LatLng = converter.coord(LatLng(lat, lng)).convert()
+
+    // 进页面主动预热一次系统定位，填充我的位置（蓝点回调迟迟不来时也有兜底起点）。
+    // 系统 LocationManager 返回 WGS-84，必须经 toGcj 转 GCJ-02 再上高德底图。
+    LaunchedEffect(Unit) {
+        if (myGcj == null && GpsTracker.hasPermission(context)) {
+            GpsTracker.gpsOnce(context, "warmup", 10_000) { _, ok, lat, lng, _, _ ->
+                if (ok && isValidGeo(lat, lng)) {
+                    myGcj = toGcj(lat, lng)
+                    Log.i("MapScreen", "预热系统定位: $lat,$lng")
+                }
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         mapView.onResume()
@@ -367,8 +422,24 @@ fun MapScreen(
     }
 
     fun focusMine() {
-        val c = myGcj ?: return
-        runCatching { amap.animateCamera(CameraUpdateFactory.newLatLngZoom(c, 16f)) }
+        val cur = myGcj
+        if (cur != null && isValidGeo(cur.latitude, cur.longitude)) {
+            mineError = null
+            runCatching { amap.animateCamera(CameraUpdateFactory.newLatLngZoom(cur, 16f)) }
+            return
+        }
+        // 蓝点尚未回传或坐标无效：主动通过系统定位拉一次当前位置（WGS-84 → GCJ-02）
+        mineError = "正在获取当前位置…"
+        GpsTracker.gpsOnce(context, "mine", 10_000) { _, ok, lat, lng, _, _ ->
+            if (ok && isValidGeo(lat, lng)) {
+                val c = toGcj(lat, lng)
+                myGcj = c
+                mineError = null
+                runCatching { amap.animateCamera(CameraUpdateFactory.newLatLngZoom(c, 16f)) }
+            } else {
+                mineError = "暂未获取到定位，请检查定位权限与位置开关"
+            }
+        }
     }
 
     fun overview() {
@@ -424,6 +495,13 @@ fun MapScreen(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
         // 顶部摘要：家的范围 + 在家人数，做成一枚薄玻璃胶囊，既不挡地图又能读清
+        // 当前位置到家的直线距离（同坐标系 GCJ-02）；围栏内归为「在家」，围栏外显示「离家 X」。
+        // 注意：顶部不再展示 zone.radius 静态围栏半径（那是地图上家圆圈的大小，不是距离）。
+        val mePos = myGcj
+        val homePos = homeGcj
+        val homeDist = if (mePos != null && homePos != null) haversineMeters(mePos, homePos) else null
+        val insideHome = homeDist != null && homeZoneMark != null && homeDist <= homeZoneMark.radius
+
         if (persons.isNotEmpty() || homeZoneMark != null) {
             SkGlassPill(
                 modifier = Modifier
@@ -439,7 +517,13 @@ fun MapScreen(
                 )
                 Text(
                     text = buildString {
-                        homeZoneMark?.let { append(it.name).append(" · ").append(it.radius.toInt()).append(" 米") }
+                        homeZoneMark?.let { hz ->
+                            append(hz.name)
+                            // 围栏内不重复写「在家」（人员段已表达在家状态）；围栏外才显示离家距离。
+                            if (homeDist != null && !insideHome) {
+                                append(" · 离家 " + fmtDistance(homeDist))
+                            }
+                        }
                         if (persons.isNotEmpty()) {
                             if (isNotEmpty()) append(" · ")
                             append("在家 ").append(MapEntities.homeCount(persons)).append("/").append(persons.size)
@@ -449,6 +533,21 @@ fun MapScreen(
                     modifier = Modifier.padding(start = 6.dp).widthIn(max = 240.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // 定位过程提示（居中在顶部胶囊下方，不遮挡地图主体）
+        mineError?.let { msg ->
+            SkGlassPill(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = t.space3, top = 72.dp),
+            ) {
+                Text(
+                    text = msg,
+                    style = t.fontSM.copy(color = if (msg.startsWith("暂未")) p.err else p.accentInk),
                 )
             }
         }

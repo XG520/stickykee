@@ -78,6 +78,11 @@
             android:foregroundServiceType="dataSync"
             android:exported="false" />
 
+        <!-- 高德定位服务（蓝点定位依赖；aar 已声明时由 merger 合并，此处兜底显式登记） -->
+        <service
+            android:name="com.amap.api.location.APSService"
+            android:exported="false" />
+
         <!-- 原生扫码（相机预览 + ML Kit 条码识别） -->
         <activity
             android:name=".scan.BarcodeScannerActivity"

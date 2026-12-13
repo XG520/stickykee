@@ -1,0 +1,1061 @@
+package cn.stickykee.nativeapp.ui.launcher
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.common.model.DisplayEntity
+import cn.stickykee.nativeapp.common.model.LauncherItem
+import cn.stickykee.nativeapp.common.model.NativeCard
+import cn.stickykee.nativeapp.common.model.itemKey
+import cn.stickykee.nativeapp.common.model.normalizeCard
+import cn.stickykee.nativeapp.ui.card.CardCanvas
+import cn.stickykee.nativeapp.ui.card.CardView
+import cn.stickykee.nativeapp.ui.card.cardValues
+import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.theme.DesignTokens
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.coroutines.delay
+import kotlin.math.min
+
+/**
+ * 「添加到仪表盘」面板。
+ *
+ * 版面语言：顶部是带辉光的题目区（这次添加会落到哪，一眼可见），
+ * 下面是分段 + 检索 + 按语义分组的挑选区；所有条目都是「可按下、有回弹、点了有确认」的实体。
+ *
+ * 关键设计决策：
+ *  1) 小组件预览严格按真实格子比例等比缩放渲染（1 格 = 112dp 设计基准，整体缩到 88dp/格），
+ *     宽卡不会被压扁、文字不会溢出，宽卡 3 格以上独占一行形成节奏；
+ *  2) 设备按域成组，整组共用一张卡、行间发丝分割线，减少满屏边框噪音；
+ *  3) 选中段用实心强调色滑块承载，切换时内容整体淡入上移。
+ */
+@Composable
+internal fun AddSheet(
+    entities: Map<String, DisplayEntity>,
+    cards: List<NativeCard>,
+    existingItems: List<LauncherItem>,
+    target: String,
+    initialTab: Int,
+    canvas: CardCanvas,
+    onAdd: (LauncherItem) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val t = DesignTokens
+
+    var which by remember { mutableStateOf(initialTab.coerceIn(0, 2)) }
+    var q by remember { mutableStateOf("") }
+    var domain by remember { mutableStateOf("") }
+    var pendingPreset by remember { mutableStateOf<PresetEntry?>(null) }
+    var addedKeys by remember { mutableStateOf(emptySet<String>()) }
+    val existingKeys = remember(existingItems) { existingItems.map(::itemKey).toSet() }
+    val now = remember { System.currentTimeMillis() }
+    val query = q.trim().lowercase()
+
+    fun gone(item: LauncherItem) =
+        itemKey(item) in existingKeys || itemKey(item) in addedKeys
+
+    fun commit(item: LauncherItem) {
+        addedKeys = addedKeys + itemKey(item)
+        onAdd(item)
+    }
+
+    fun matchName(e: DisplayEntity) =
+        query.isBlank() ||
+            displayName(e).lowercase().contains(query) ||
+            e.entityId.lowercase().contains(query)
+
+    val deviceEntities = entities.values
+        .filter { LAUNCHER_DOMAINS.contains(it.domain) }
+        .filter { domain.isEmpty() || it.domain == domain }
+        .filter { matchName(it) }
+        .sortedBy { displayName(it) }
+        .filterNot { gone(LauncherItem(kind = "icon", entityId = it.entityId)) }
+
+    val presetEntries = PRESET_ENTRIES
+        .filter { query.isBlank() || it.label.lowercase().contains(query) }
+        .filterNot { gone(LauncherItem(kind = "preset", presetId = it.presetId)) }
+
+    val cardEntries = cards.map { normalizeCard(it) }
+        .filter { query.isBlank() || it.title.lowercase().contains(query) }
+        .filterNot { gone(LauncherItem(kind = "widget", cardId = it.id)) }
+
+    val appEntries = APP_ENTRIES
+        .filter { query.isBlank() || it.label.lowercase().contains(query) }
+        .filterNot { gone(LauncherItem(kind = "app", appId = it.appId)) }
+
+    val pendingEntities: List<DisplayEntity> = pendingPreset?.let { pe ->
+        entities.values
+            .filter { pe.domains.isEmpty() || pe.domains.contains(it.domain) }
+            .filter { matchName(it) }
+            .sortedBy { displayName(it) }
+            .filterNot {
+                gone(LauncherItem(kind = "preset", presetId = pe.presetId, entityId = it.entityId, w = pe.w, h = pe.h))
+            }
+    } ?: emptyList()
+
+    GlassSheet(
+        title = "添加到仪表盘",
+        onDismissRequest = onDismiss,
+        scrollableContent = true,
+        headerContent = { AddHeader(target = target, onClose = onDismiss) },
+    ) {
+        AddTabBar(
+            which = which,
+            onSelect = { index ->
+                if (index != which) {
+                    which = index
+                    pendingPreset = null
+                }
+            },
+            modifier = Modifier.padding(top = t.space2),
+        )
+
+        AddSearch(
+            value = q,
+            onValueChange = { q = it },
+            modifier = Modifier.padding(top = t.space2),
+        )
+
+        if (which == 0 && pendingPreset == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(top = t.space2, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(t.space1),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DomainPill("全部", domain.isEmpty()) { domain = "" }
+                LAUNCHER_DOMAINS.forEach { d ->
+                    DomainPill(domainLabel(d), domain == d) { domain = d }
+                }
+            }
+        }
+
+        KeyedFadeIn(key = "${which}_${pendingPreset?.presetId}") {
+            when {
+                pendingPreset != null -> BindingBody(
+                    entry = pendingPreset!!,
+                    entities = pendingEntities,
+                    onBack = { pendingPreset = null },
+                    onPick = ::commit,
+                )
+
+                which == 0 -> DeviceBody(deviceEntities, ::commit)
+
+                which == 1 -> WidgetBody(
+                    presetEntries = presetEntries,
+                    cardEntries = cardEntries,
+                    entities = entities,
+                    now = now,
+                    canvas = canvas,
+                    onPickPreset = { pe ->
+                        if (pe.needEntity) pendingPreset = pe
+                        else commit(LauncherItem(kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h))
+                    },
+                    onPickCard = { nc ->
+                        commit(LauncherItem(kind = "widget", cardId = nc.id, w = nc.w, h = nc.h))
+                    },
+                )
+
+                else -> AppBody(appEntries) { commit(LauncherItem(kind = "app", appId = it.appId)) }
+            }
+        }
+        Spacer(Modifier.height(t.space5))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 题目区
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun AddHeader(target: String, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = t.space2)) {
+        // 标题上方的强调短标记：面板的视觉签名，不抢内容
+        Box(
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .width(26.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(
+                    Brush.horizontalGradient(listOf(p.accent, p.accent.copy(alpha = 0.25f))),
+                ),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(t.space2),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    "添加到仪表盘",
+                    style = t.fontLG.copy(fontWeight = FontWeight.SemiBold, color = p.textHi),
+                    maxLines = 1,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(Modifier.size(4.dp).clip(CircleShape).background(p.accent))
+                    Text(
+                        target,
+                        style = t.fontXS.copy(color = p.textMid),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(p.bgGlass2)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClose,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = p.textMid, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 分段切换
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun AddTabBar(which: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val options: List<Pair<String, ImageVector>> = listOf(
+        "设备" to Icons.Outlined.Devices,
+        "小组件" to Icons.Outlined.Widgets,
+        "功能" to Icons.Outlined.Apps,
+    )
+    val shape = RoundedCornerShape(t.radiusPill)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(shape)
+            .background(p.bgGlass2)
+            // 顶部 1dp 内阴影，让分段栏有"凹槽"实感
+            .drawBehind {
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.14f),
+                    size = Size(size.width, 1.dp.toPx()),
+                )
+            }
+            .border(1.dp, p.hairline, shape),
+    ) {
+        val segWidth = maxWidth / options.size
+        val slide by animateDpAsState(
+            targetValue = segWidth * which,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 700f),
+            label = "tabSlide",
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = slide)
+                .width(segWidth)
+                .fillMaxHeight()
+                .padding(4.dp)
+                .clip(shape)
+                .background(p.accent),
+        )
+        Row(modifier = Modifier.fillMaxSize()) {
+            options.forEachIndexed { index, (label, glyph) ->
+                val selected = index == which
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(index) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        glyph,
+                        contentDescription = null,
+                        tint = if (selected) p.onAccent else p.textLow,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        label,
+                        style = t.fontSM.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) p.onAccent else p.textMid,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 检索
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun AddSearch(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(t.radiusPill)
+    val ring by animateFloatAsState(if (focused) 1f else 0f, tween(180), label = "searchRing")
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(shape)
+            .background(p.bgGlass1)
+            .border(1.dp, lerp(p.hairline, p.accent, ring), shape)
+            .padding(horizontal = t.space2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(t.space1),
+    ) {
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = p.textLow, modifier = Modifier.size(16.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            textStyle = t.fontMD.copy(color = p.textHi),
+            singleLine = true,
+            cursorBrush = SolidColor(p.accentInk),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { focused = it.isFocused },
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text("搜索名称或 entity_id", style = t.fontMD.copy(color = p.textLow), maxLines = 1)
+                    }
+                    inner()
+                }
+            },
+        )
+        if (value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(p.bgGlass2)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        onValueChange("")
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = "清空", tint = p.textMid, modifier = Modifier.size(12.dp))
+            }
+        }
+    }
+}
+
+/** 域筛选胶囊：固定 34dp 高，宽度包裹文字，选中态实心强调色。 */
+@Composable
+private fun DomainPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, 0.94f)
+    val shape = RoundedCornerShape(t.radiusPill)
+
+    Row(
+        modifier = Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .height(34.dp)
+            .clip(shape)
+            .background(if (selected) p.accent else p.bgGlass1)
+            .border(1.dp, if (selected) p.accent else p.hairline, shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = t.fontXS.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) p.onAccent else p.textMid,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 设备
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun DeviceBody(entities: List<DisplayEntity>, onPick: (LauncherItem) -> Unit) {
+    val t = DesignTokens
+    if (entities.isEmpty()) {
+        EmptyGraphic(Icons.Outlined.Devices, "这里还没有可添加的设备", "换个分类，或直接搜索设备名称")
+        return
+    }
+    val grouped = entities.groupBy { it.domain }
+    Column(verticalArrangement = Arrangement.spacedBy(t.space3), modifier = Modifier.padding(top = t.space3)) {
+        LAUNCHER_DOMAINS.forEach { d ->
+            val items = grouped[d].orEmpty()
+            if (items.isEmpty()) return@forEach
+            GroupHeader(domainLabel(d), items.size, launcherImage(d))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(t.radiusCard))
+                    .background(LocalPalette.current.bgGlass1)
+                    .sheen().cornerGlow(LocalPalette.current.accent)
+                    .border(1.dp, LocalPalette.current.hairline, RoundedCornerShape(t.radiusCard)),
+            ) {
+                items.forEachIndexed { i, e ->
+                    if (i > 0) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 56.dp, end = t.space2)
+                                .height(1.dp)
+                                .background(LocalPalette.current.divider),
+                        )
+                    }
+                    val item = LauncherItem(kind = "icon", entityId = e.entityId)
+                    EntityRow(
+                        item = item,
+                        title = displayName(e),
+                        subtitle = e.entityId,
+                        state = stateText(e),
+                        entity = e,
+                    ) { onPick(item) }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 小组件
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun WidgetBody(
+    presetEntries: List<PresetEntry>,
+    cardEntries: List<NativeCard>,
+    entities: Map<String, DisplayEntity>,
+    now: Long,
+    canvas: CardCanvas,
+    onPickPreset: (PresetEntry) -> Unit,
+    onPickCard: (NativeCard) -> Unit,
+) {
+    val t = DesignTokens
+    if (presetEntries.isEmpty() && cardEntries.isEmpty()) {
+        EmptyGraphic(Icons.Outlined.Widgets, "没有可添加的小组件", "它们都已经在桌面上了，或换个关键词找找")
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(t.space3), modifier = Modifier.padding(top = t.space3)) {
+        presetEntries.groupBy { it.group }.forEach { (group, entries) ->
+            GroupHeader(group, entries.size, null)
+            // 宽卡（≥3 格）独占整行，窄卡两列：版面有节奏，也不把宽卡挤成一条缝
+            var i = 0
+            while (i < entries.size) {
+                val pe = entries[i]
+                if (pe.w >= 3) {
+                    WidgetTile(
+                        item = LauncherItem(kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h),
+                        label = pe.label,
+                        entities = entities,
+                        now = now,
+                        canvas = canvas,
+                        card = null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { onPickPreset(pe) }
+                    i += 1
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        val pair = entries.drop(i).take(2).filter { it.w < 3 }
+                        pair.forEach { p ->
+                            WidgetTile(
+                                item = LauncherItem(kind = "preset", presetId = p.presetId, w = p.w, h = p.h),
+                                label = p.label,
+                                entities = entities,
+                                now = now,
+                                canvas = canvas,
+                                card = null,
+                                modifier = Modifier.weight(1f),
+                            ) { onPickPreset(p) }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                    i += 2
+                }
+            }
+        }
+        if (cardEntries.isNotEmpty()) {
+            GroupHeader("我的卡片", cardEntries.size, null)
+            cardEntries.chunked(2).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                    rowItems.forEach { nc ->
+                        WidgetTile(
+                            item = LauncherItem(kind = "widget", cardId = nc.id, w = nc.w, h = nc.h),
+                            label = nc.title.ifBlank { nc.id },
+                            entities = entities,
+                            now = now,
+                            canvas = canvas,
+                            card = nc,
+                            modifier = Modifier.weight(1f),
+                        ) { onPickCard(nc) }
+                    }
+                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 功能
+// ---------------------------------------------------------------------------
+
+private val APP_HINTS = mapOf(
+    "map" to "定位与轨迹",
+    "floorplan" to "房间与设备分布",
+    "devices" to "全部设备与场景",
+    "messages" to "通知与提醒",
+    "life" to "记账 · 库存 · 清单",
+    "settings" to "主题与偏好",
+)
+
+@Composable
+private fun AppBody(appEntries: List<AppEntry>, onPick: (AppEntry) -> Unit) {
+    val t = DesignTokens
+    if (appEntries.isEmpty()) {
+        EmptyGraphic(Icons.Outlined.Apps, "功能都已放上桌面", "去仪表盘整理一下它们的位置吧")
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(t.space2), modifier = Modifier.padding(top = t.space3)) {
+        var index = 0
+        appEntries.chunked(2).forEach { rowItems ->
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                rowItems.forEach { app ->
+                    StaggerIn(index++, Modifier.weight(1f)) {
+                        AppTile(app = app, hint = APP_HINTS[app.appId].orEmpty()) { onPick(app) }
+                    }
+                }
+                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 二级：选择绑定实体
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun BindingBody(
+    entry: PresetEntry,
+    entities: List<DisplayEntity>,
+    onBack: () -> Unit,
+    onPick: (LauncherItem) -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = t.space2)
+            .clip(RoundedCornerShape(t.radiusCard))
+            .background(p.accentPale)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onBack)
+            .padding(horizontal = t.space2, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(Icons.Outlined.ChevronLeft, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(16.dp))
+        Text(
+            "选一台设备绑定到「${entry.label}」",
+            style = t.fontSM.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+
+    if (entities.isEmpty()) {
+        EmptyGraphic(Icons.Outlined.Devices, "没有匹配的设备", "这个卡片类型下还没有可用实体")
+        return
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = t.space2)
+            .clip(RoundedCornerShape(t.radiusCard))
+            .background(p.bgGlass1)
+            .sheen().cornerGlow(LocalPalette.current.accent)
+            .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+    ) {
+        entities.forEachIndexed { i, e ->
+            if (i > 0) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 56.dp, end = t.space2)
+                        .height(1.dp)
+                        .background(p.divider),
+                )
+            }
+            val item = LauncherItem(kind = "preset", presetId = entry.presetId, entityId = e.entityId, w = entry.w, h = entry.h)
+            EntityRow(
+                item = item,
+                title = displayName(e),
+                subtitle = e.entityId,
+                state = stateText(e),
+                entity = e,
+            ) { onPick(item) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 原子组件
+// ---------------------------------------------------------------------------
+
+/** 组头：图标/竖条 + 名称 + 数量，右侧渐隐细线。 */
+@Composable
+private fun GroupHeader(title: String, count: Int, icon: ImageVector?) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(t.space1),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(14.dp))
+        } else {
+            Box(Modifier.width(3.dp).height(13.dp).clip(RoundedCornerShape(2.dp)).background(p.accent))
+        }
+        Text(
+            title,
+            style = t.fontMD.copy(color = p.textHi, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+        )
+        Text(
+            "$count",
+            style = t.fontXS.copy(color = p.accentInk, fontWeight = FontWeight.Medium),
+            modifier = Modifier
+                .clip(RoundedCornerShape(t.radiusPill))
+                .background(p.accent.copy(alpha = 0.14f))
+                .padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(listOf(p.divider, Color.Transparent)),
+                ),
+        )
+    }
+}
+
+/** 设备行：图标块 + 名称/entity_id + 状态点。行本身不带边框，由外层成组卡片承载。 */
+@Composable
+private fun EntityRow(
+    item: LauncherItem,
+    title: String,
+    subtitle: String,
+    state: String,
+    entity: DisplayEntity?,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateFloatAsState(if (pressed) 1f else 0f, tween(120), label = "rowPress")
+    val tint = iconTint(item, entity, p)
+    val glyph = iconGlyph(item, entity)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(p.pressOverlay.copy(alpha = bg))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = t.space2, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(t.space2),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(
+                    Brush.linearGradient(listOf(tint.copy(alpha = 0.26f), tint.copy(alpha = 0.07f))),
+                )
+                .border(1.dp, tint.copy(alpha = 0.16f), RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (glyph != null) Icon(glyph, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = t.fontMD.copy(color = p.textHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = t.fontXS.copy(color = p.textLow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        run {
+            val on = entity != null && isOn(entity)
+            val offline = state.contains("离线") || state.contains("不可用") || state.contains("unknown")
+            val pillBg = when {
+                offline -> p.err.copy(alpha = 0.15f)
+                on -> p.ok.copy(alpha = 0.15f)
+                else -> p.textLow.copy(alpha = 0.13f)
+            }
+            val pillFg = when {
+                offline -> p.err
+                on -> p.ok
+                else -> p.textMid
+            }
+            Text(
+                state,
+                style = t.fontXS.copy(color = pillFg, fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(t.radiusPill))
+                    .background(pillBg)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** 小组件卡：等比缩放的真实预览 + 名称/尺寸 + 「＋」。 */
+@Composable
+private fun WidgetTile(
+    item: LauncherItem,
+    label: String,
+    entities: Map<String, DisplayEntity>,
+    now: Long,
+    canvas: CardCanvas,
+    card: NativeCard?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, 0.965f)
+    val shape = RoundedCornerShape(t.radiusCard)
+    val innerShape = RoundedCornerShape(t.radiusCard * 0.7f)
+    val cell = 112.dp      // 卡片设计基准：与 CardView 的 CARD_CELL_HEIGHT 对齐
+    val previewUnit = 88.dp // 预览区每格视觉高度
+
+    Column(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(p.bgGlass1)
+            .sheen().cornerGlow(LocalPalette.current.accent)
+            .border(1.dp, p.hairline, shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(t.space1),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(previewUnit * item.h.coerceIn(1, 2))
+                .clip(innerShape)
+                // 预览舞台：比卡片更深的底 + 内描边，让真实卡片"浮"起来
+                .background(
+                    Brush.verticalGradient(
+                        listOf(p.washBottom.copy(alpha = 0.9f), p.bgGlass2.copy(alpha = 0.85f)),
+                    ),
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.05f), innerShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            // requiredSize：忽略父约束按真实设计尺寸排版，再由 graphicsLayer 等比缩小，
+            // 用 size() 会被父约束压小，卡片内容就会挤成一团
+            val designW = cell * item.w
+            val designH = cell * item.h.coerceIn(1, 2)
+            val s = min(min(maxWidth / designW, maxHeight / designH), 1f)
+            Box(
+                modifier = Modifier
+                    .requiredSize(designW, designH)
+                    .graphicsLayer {
+                        scaleX = s
+                        scaleY = s
+                    },
+            ) {
+                when (item.kind) {
+                    "preset" -> PresetWidgetView(item.presetId, now, entities, null, Modifier.fillMaxSize())
+                    "widget" -> if (card != null) {
+                        CardView(
+                            card = card,
+                            canvas = canvas,
+                            values = cardValues(card, entities),
+                            modifier = Modifier.fillMaxSize(),
+                            compactEmpty = true,
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 1.dp, bottom = 1.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(t.space1),
+        ) {
+            Text(
+                label,
+                style = t.fontSM.copy(color = p.textHi, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "${item.w}×${item.h}",
+                style = t.fontXS.copy(color = p.textLow, fontWeight = FontWeight.Medium),
+                maxLines = 1,
+            )
+            // 动作按钮放在名称行，卡片预览区域保持干净不被遮挡
+            Box(
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(p.accent.copy(alpha = 0.16f))
+                    .border(1.dp, p.accent.copy(alpha = 0.22f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = "添加 $label", tint = p.accentInk, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+/** 功能磁贴：图标 + 名称 + 用途提示。 */
+@Composable
+private fun AppTile(app: AppEntry, hint: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, 0.965f)
+    val shape = RoundedCornerShape(t.radiusCard)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(p.bgGlass1)
+            .sheen().cornerGlow(LocalPalette.current.accent)
+            .border(1.dp, p.hairline, shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = t.space2, vertical = t.space2),
+        verticalArrangement = Arrangement.spacedBy(t.space1),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(
+                    Brush.linearGradient(listOf(p.accent.copy(alpha = 0.30f), p.accent.copy(alpha = 0.10f))),
+                )
+                .border(1.dp, p.accent.copy(alpha = 0.18f), RoundedCornerShape(13.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(app.glyph, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(21.dp))
+        }
+        Text(app.label, style = t.fontMD.copy(color = p.textHi, fontWeight = FontWeight.SemiBold), maxLines = 1)
+        if (hint.isNotBlank()) {
+            Text(hint, style = t.fontXS.copy(color = p.textLow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** 空态：图标圆底 + 标题 + 引导。 */
+@Composable
+private fun EmptyGraphic(icon: ImageVector, title: String, hint: String) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = t.space5),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(t.space1),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(listOf(p.accentSoft, Color.Transparent)),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = p.textLow, modifier = Modifier.size(26.dp))
+        }
+        Text(title, style = t.fontMD.copy(color = p.textHi, fontWeight = FontWeight.SemiBold), maxLines = 1)
+        Text(hint, style = t.fontXS.copy(color = p.textLow), maxLines = 2)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 动效
+// ---------------------------------------------------------------------------
+
+/** 顶部微高光：给平涂的卡片加一层玻璃反光，拉开材质层次。 */
+private fun Modifier.sheen(alpha: Float = 0.05f): Modifier = this.drawBehind {
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = alpha),
+            1f to Color.Transparent,
+            startY = 0f,
+            endY = size.height * 0.6f,
+        ),
+    )
+}
+
+/** 右上角柔光：像有一束光打在卡片右上，卡片不再是纯平涂。 */
+private fun Modifier.cornerGlow(color: Color, strength: Float = 0.18f): Modifier = this.drawBehind {
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(color.copy(alpha = strength), Color.Transparent),
+            center = Offset(size.width * 0.96f, -size.height * 0.05f),
+            radius = size.maxDimension * 0.8f,
+        ),
+    )
+}
+
+/** 按压缩放：弹簧回弹，替代 ripple。 */
+@Composable
+private fun rememberPressScale(source: MutableInteractionSource, target: Float = 0.975f): Float {
+    val pressed by source.collectIsPressedAsState()
+    return animateFloatAsState(
+        targetValue = if (pressed) target else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 900f),
+        label = "pressScale",
+    ).value
+}
+
+/** 内容块切换：淡入 + 轻微上移。 */
+@Composable
+private fun KeyedFadeIn(key: Any, content: @Composable () -> Unit) {
+    var shown by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        delay(20)
+        shown = true
+    }
+    val a by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        label = "keyedFade",
+    )
+    Box(
+        modifier = Modifier.graphicsLayer {
+            alpha = a
+            translationY = (1f - a) * 16.dp.toPx()
+        },
+    ) {
+        content()
+    }
+}
+
+/** 列表项交错入场。 */
+@Composable
+private fun StaggerIn(index: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay((index.coerceAtMost(8) * 24).toLong())
+        shown = true
+    }
+    val a by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "staggerIn",
+    )
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = a
+            translationY = (1f - a) * 12.dp.toPx()
+        },
+    ) {
+        content()
+    }
+}
