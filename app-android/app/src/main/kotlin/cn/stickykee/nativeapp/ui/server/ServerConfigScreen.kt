@@ -31,16 +31,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.common.api.NetTls
 import cn.stickykee.nativeapp.common.model.Addr
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.activeAddr
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
+import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkButton
 import cn.stickykee.nativeapp.ui.design.SkField
 import cn.stickykee.nativeapp.ui.design.SkIconBadge
 import cn.stickykee.nativeapp.ui.design.SkPage
 import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkSwitch
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
@@ -56,13 +59,27 @@ fun ServerConfigScreen(
 ) {
     val p = LocalPalette.current
     var url by remember { mutableStateOf("") }
+    var scheme by remember { mutableStateOf(0) } // 0=http 1=https
+    var insecure by remember { mutableStateOf(NetTls.insecure) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(repo) {
         val act = repo.loadConfig().activeAddr()
-        if (act != null) url = act.url
+        if (act != null) {
+            url = act.url
+            scheme = if (act.url.startsWith("https://")) 1 else 0
+        }
+    }
+
+    // 协议与地址输入联动：切换协议时改写前缀，地址里手打协议时同步分段
+    fun applyScheme(idx: Int) {
+        scheme = idx
+        val prefix = if (idx == 0) "http://" else "https://"
+        val host = url.trim().removePrefix("http://").removePrefix("https://")
+        url = if (host.isBlank()) prefix else prefix + host
+        if (idx == 1) insecure = true
     }
 
     SkPage {
@@ -86,14 +103,50 @@ fun ServerConfigScreen(
             )
             Spacer(Modifier.height(24.dp))
             SkSurface(elevation = 12.dp) {
+                Text(text = "协议", style = SkType.label, color = p.textLow)
+                Spacer(Modifier.height(6.dp))
+                SegmentedControl(
+                    options = listOf("http", "https"),
+                    selectedIndex = scheme,
+                    onSelect = ::applyScheme,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
                 SkField(
                     value = url,
-                    onValueChange = { url = it },
-                    placeholder = "http://192.168.0.66:18480",
+                    onValueChange = {
+                        url = it
+                        scheme = if (it.trim().startsWith("https://")) 1 else 0
+                    },
+                    placeholder = "192.168.0.66:18480",
                     label = "服务器地址",
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Go,
                 )
+                Spacer(Modifier.height(12.dp))
+                // 自签 https 的唯一可行开关：家用实例几乎都是自签或 IP 直连
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "忽略 SSL 证书",
+                            style = SkType.sub.copy(color = if (scheme == 1) p.textHi else p.textLow),
+                        )
+                        Text(
+                            text = if (scheme == 1) "自签名 / IP 直连的 https 地址需要开启"
+                            else "仅 https 地址需要",
+                            style = SkType.label,
+                            color = p.textLow,
+                        )
+                    }
+                    SkSwitch(
+                        checked = insecure,
+                        onCheckedChange = { insecure = it },
+                        enabled = scheme == 1,
+                    )
+                }
                 if (error != null) {
                     Spacer(Modifier.height(12.dp))
                     Row(
@@ -114,11 +167,17 @@ fun ServerConfigScreen(
                     text = "保存并连接",
                     onClick = {
                         if (loading) return@SkButton
-                        val trimmed = url.trim().trimEnd('/')
-                        if (trimmed.isEmpty()) {
+                        // 协议由分段控件决定：用户只输 host 时也补全前缀，避免 http/https 混用
+                        val host = url.trim().trimEnd('/')
+                            .removePrefix("http://").removePrefix("https://")
+                        if (host.isBlank()) {
                             error = "请输入服务器地址"
                             return@SkButton
                         }
+                        val trimmed = (if (scheme == 0) "http://" else "https://") + host
+                        // TLS 策略：https 且用户开启忽略证书 → 全局生效（本页没有 kv，
+                        // 由随后进入的登录页在保存实例时统一持久化）
+                        NetTls.insecure = scheme == 1 && insecure
                         loading = true
                         error = null
                         scope.launch {
@@ -155,7 +214,7 @@ fun ServerConfigScreen(
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "地址通常形如 http://主机:18480，局域网与远程地址可以分别添加",
+                    text = "地址通常形如 主机:18480；https 实例请在上方切到 https 并开启忽略证书",
                     style = SkType.sub,
                     color = p.textLow,
                 )

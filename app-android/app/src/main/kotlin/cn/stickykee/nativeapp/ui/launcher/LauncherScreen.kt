@@ -72,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
 import androidx.compose.ui.zIndex
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.model.DisplayEntity
@@ -376,7 +377,10 @@ fun LauncherScreen(
         if (slot >= 0) {
             val base = gridItems(pageId)
             val preview = if (fromDock) base + sized(item) else base
-            val cells = liveGridCells(preview, key, slot, drag.originSlot, m.columns)
+            // 用注册表里的「当前窗口列数」：横屏列数与预设不同，这里必须与屏幕上排布同源，
+            // 否则松手写回的 slot 按竖屏列数算，切回竖屏会整体错位
+            val cols = if (reg.columns > 0) reg.columns else m.columns
+            val cells = liveGridCells(preview, key, slot, drag.originSlot, cols)
             val slots = cells.associate { itemKey(it.item) to it.row * 64 + it.col }
             scope.launch { report(launcher.dropToGrid(pageId, key, slots, fromDock)) }
             return
@@ -406,7 +410,10 @@ fun LauncherScreen(
         val existing = pages.firstOrNull { it.id == target }?.items.orEmpty()
             .filterNot { itemKey(it) in sel }
             .map(::sized)
-        val slots = groupSlots(existing, moved, group.anchorSlot, m.columns, m.ROWS_PER_PAGE)
+        // 与当前窗口排布同源（横屏列数/行数可能与预设不同）
+        val gCols = if (reg.columns > 0) reg.columns else m.columns
+        val gRows = if (reg.rows > 0) reg.rows else m.ROWS_PER_PAGE
+        val slots = groupSlots(existing, moved, group.anchorSlot, gCols, gRows)
         val fit = moved.filter { (slots[itemKey(it)] ?: -1) >= 0 }
         val overflow = moved.filter { (slots[itemKey(it)] ?: -1) < 0 }
         var landed = target
@@ -418,7 +425,7 @@ fun LauncherScreen(
             if (overflow.isNotEmpty()) {
                 val newId = launcher.addPage()
                 if (newId == null) { report("没有可用页放置剩余图标"); return@launch }
-                val fresh = groupSlots(emptyList(), overflow, group.anchorSlot, m.columns, m.ROWS_PER_PAGE)
+                val fresh = groupSlots(emptyList(), overflow, group.anchorSlot, gCols, gRows)
                 val err = launcher.placeGroupOnPage(overflow, newId, fresh)
                 if (err != null) { report(err); return@launch }
                 landed = newId
@@ -651,25 +658,50 @@ fun LauncherScreen(
                             } else {
                                 baseItems
                             }
-                            // 过渡期间逐帧重组时不再逐帧重算排布：输入不变直接复用（根因之一）
-                            val cells = remember(previewItems, isCurrent, drag.key, drag.liveSlot, drag.originSlot, m.columns) {
-                                if (isCurrent && drag.key != null && !drag.returning) {
-                                    liveGridCells(previewItems, drag.key, drag.liveSlot, drag.originSlot, m.columns)
+                            // 横屏 / 平板：按可用宽高换一套行列（只影响当前窗口的排布，不动存储）。
+                            // 列数取「每列约 96dp」，行数取预设与可用高的较小值；再用「列×行 ≥ 页容量」
+                            // 兜底 —— 放不下的图标会被 placeCells 挤到 (0,0) 重叠，必须保证一屏装得下一页。
+                            val win = LocalWindowLayout.current
+                            val effColumns = remember(win.width, win.height, m.columns) {
+                                if (!win.isLandscape) {
+                                    m.columns
                                 } else {
-                                    placeCells(previewItems, m.columns)
+                                    var cols = (win.width.value / 96f).toInt().coerceIn(m.columns, 8)
+                                    var rows = (win.height.value / 92f).toInt().coerceIn(2, m.ROWS_PER_PAGE)
+                                    while (cols * rows < m.PAGE_CAPACITY && cols < 8) cols++
+                                    while (cols * rows < m.PAGE_CAPACITY && rows < m.ROWS_PER_PAGE) rows++
+                                    cols
+                                }
+                            }
+                            val effRows = remember(win.width, win.height, m.columns, m.ROWS_PER_PAGE) {
+                                if (!win.isLandscape) {
+                                    m.ROWS_PER_PAGE
+                                } else {
+                                    val rows = (win.height.value / 92f).toInt().coerceIn(2, m.ROWS_PER_PAGE)
+                                    if (effColumns * rows < m.PAGE_CAPACITY) {
+                                        ((m.PAGE_CAPACITY + effColumns - 1) / effColumns).coerceAtMost(m.ROWS_PER_PAGE + 2)
+                                    } else rows
+                                }
+                            }
+                            // 过渡期间逐帧重组时不再逐帧重算排布：输入不变直接复用（根因之一）
+                            val cells = remember(previewItems, isCurrent, drag.key, drag.liveSlot, drag.originSlot, effColumns, effRows) {
+                                if (isCurrent && drag.key != null && !drag.returning) {
+                                    liveGridCells(previewItems, drag.key, drag.liveSlot, drag.originSlot, effColumns)
+                                } else {
+                                    placeCells(previewItems, effColumns, effRows)
                                 }
                             }
                             val contentRows = (maxRow(cells) + 1).coerceAtLeast(1)
                             // 整屏均匀分布（小米式）：行数取「预设行数」与「内容行数」的较大值，
                             // 行高 = 可用高度 ÷ 行数，自动铺满全屏、不留大块空白；屏越大间距越舒展
-                            val rows = maxOf(contentRows, m.ROWS_PER_PAGE)
+                            val rows = maxOf(contentRows, effRows)
                             val availH = (maxHeight - m.edge * 2 - m.gapV * (rows - 1)).coerceAtLeast(0.dp)
                             val cellHdp = if (availH > 0.dp) availH / rows else m.cellHeight
                             val gapHpx = with(d) { m.gapH.toPx() }
                             val gapVpx = with(d) { m.gapV.toPx() }
                             val edgePx = with(d) { m.edge.toPx() }
                             val cellHpx = with(d) { cellHdp.toPx() }
-                            val cellWpx = gridCellWidth(with(d) { maxWidth.toPx() }, m.columns, gapHpx, edgePx)
+                            val cellWpx = gridCellWidth(with(d) { maxWidth.toPx() }, effColumns, gapHpx, edgePx)
                             val tilePx = min(with(d) { m.tile.toPx() }, cellWpx)
                             // label 两行行高按字号 ×1.2 计（与 LauncherIcon 实际排版同一口径）
                             val labelGapPx = with(d) { m.labelGap.toPx() }
@@ -678,7 +710,7 @@ fun LauncherScreen(
                             if (isCurrent) {
                                 reg.rows = rows
                                 reg.labelH = labelGapPx + labelLinePx + stateLinePx
-                                reg.columns = m.columns
+                                reg.columns = effColumns
                                 reg.cellW = cellWpx
                                 reg.cellH = cellHpx
                                 reg.gapH = gapHpx
@@ -969,10 +1001,13 @@ fun LauncherScreen(
                                 reg.registerPreview(page.id, coords.positionInRoot(), coords.size.width, coords.size.height)
                             },
                     ) {
-                        val cells = placeCells(page.items.filterNot { itemKey(it) in dockKeys }.map(::sized), m.columns)
-                        for (r in 0 until m.ROWS_PER_PAGE) {
+                        // 缩略图与当前窗口同源：横屏是 8×4，缩略点阵也按 8 列 4 行画，比例与屏幕一致
+                        val pCols = if (reg.columns > 0) reg.columns else m.columns
+                        val pRows = if (reg.rows > 0) reg.rows else m.ROWS_PER_PAGE
+                        val cells = placeCells(page.items.filterNot { itemKey(it) in dockKeys }.map(::sized), pCols, pRows)
+                        for (r in 0 until pRows) {
                             Row(horizontalArrangement = Arrangement.spacedBy(m.thumbGap)) {
-                                for (c in 0 until m.columns) {
+                                for (c in 0 until pCols) {
                                     val filled = cells.any { it.row == r && it.col == c }
                                     Box(
                                         modifier = Modifier

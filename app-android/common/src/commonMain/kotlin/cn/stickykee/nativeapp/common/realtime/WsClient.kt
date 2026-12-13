@@ -2,8 +2,9 @@ package cn.stickykee.nativeapp.common.realtime
 
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
-import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
+import cn.stickykee.nativeapp.common.api.NetTls
+import cn.stickykee.nativeapp.common.api.platformWsClient
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
@@ -47,8 +48,12 @@ enum class WsStatus { DISCONNECTED, CONNECTING, CONNECTED, RECONNECTING }
 class WsClient(
     private val store: EntityStateStore,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    private val http: HttpClient = defaultWsClient,
+    private val httpOverride: HttpClient? = null,
 ) {
+    /** 与 REST 同一套 TLS 策略：wss + 自签证书时同样要能连上，否则界面「已连接」只在 http 下成立 */
+    private val http: HttpClient
+        get() = httpOverride ?: if (NetTls.insecure) insecureWsClient else defaultWsClient
+
     private val _status = MutableStateFlow(WsStatus.DISCONNECTED)
     val status: StateFlow<WsStatus> = _status.asStateFlow()
 
@@ -305,13 +310,11 @@ class WsClient(
         private const val CONNECTION_STABLE_MS = 5_000L
         /** 断线确认窗口：等网络能力轮询落下，避免断网时先闪一帧「重连中」。 */
         private const val DISCONNECT_GRACE_MS = 1_000L
-        /** 全局共享 WS Client。 */
-        val defaultWsClient: HttpClient by lazy {
-            HttpClient {
-                install(WebSockets)
-                // ContentNegotiation 对 WS 帧非必需，但保留用于未来 JSON 序列化
-            }
-        }
+        /** 全局共享 WS Client（严格校验）。 */
+        val defaultWsClient: HttpClient by lazy { platformWsClient(insecureTls = false) }
+
+        /** 忽略证书的 WS Client：wss + 自签实例用，按需惰性创建。 */
+        val insecureWsClient: HttpClient by lazy { platformWsClient(insecureTls = true) }
     }
 }
 

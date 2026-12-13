@@ -95,8 +95,14 @@ class MessageGate : NoticeGate {
  */
 class ApiClient(
     val baseUrl: String,
-    private val http: HttpClient = defaultClient,
+    private val httpOverride: HttpClient? = null,
 ) {
+    /**
+     * 实际使用的客户端：没显式注入时按 [NetTls.insecure] 现取 —— 用 getter 而不是构造期默认值，
+     * 用户在外观/服务器设置里切换「忽略 SSL 证书」后，新建的 ApiClient 立即走新策略。
+     */
+    private val http: HttpClient
+        get() = httpOverride ?: clientFor(NetTls.insecure)
     /** 当前登录 token（登录成功后 configureAuth，登出传 null）。 */
     var token: String? = null
         private set
@@ -271,19 +277,14 @@ class ApiClient(
     ): ByteArray = exec(HttpMethod.Get, path, params).body<ByteArray>()
 
     companion object {
-        /** 全局共享 HttpClient：JSON 序列化 + 30s 请求超时。 */
-        val defaultClient: HttpClient by lazy {
-            HttpClient {
-                install(ContentNegotiation) {
-                    json(stickyJson)
-                }
-                install(HttpTimeout) {
-                    requestTimeoutMillis = 30_000
-                    connectTimeoutMillis = 15_000
-                    socketTimeoutMillis = 30_000
-                }
-                expectSuccess = false // 非 2xx 由 exec() 统一归一为 ApiException
-            }
-        }
+        /** 严格校验（系统默认）的客户端。 */
+        val defaultClient: HttpClient by lazy { platformHttpClient(insecureTls = false) }
+
+        /** 忽略证书链与主机名校验的客户端（家用自签 https 用），按需惰性创建。 */
+        val insecureClient: HttpClient by lazy { platformHttpClient(insecureTls = true) }
+
+        /** 按开关取客户端；两个实例各自复用连接池，切换开关不会反复重建。 */
+        fun clientFor(insecureTls: Boolean): HttpClient =
+            if (insecureTls) insecureClient else defaultClient
     }
 }

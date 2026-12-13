@@ -22,6 +22,8 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.security.CredentialVault
+import cn.stickykee.nativeapp.common.api.NetTls
+import cn.stickykee.nativeapp.ui.design.ProvideWindowLayout
 import cn.stickykee.nativeapp.ui.login.LoginScreen
 import cn.stickykee.nativeapp.ui.server.ServerConfigScreen
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -53,6 +55,9 @@ fun NavGraph(
         val scope = rememberCoroutineScope()
 
         LaunchedEffect(repo) {
+            // TLS 策略要在第一个请求之前恢复：自签 https 实例若丢了这个开关，
+            // 冷启动后所有请求都会以 SSLHandshakeException 收场
+            NetTls.restore(runCatching { kv.getString(NetTls.KEY_INSECURE_TLS) }.getOrNull())
             val rawConfig = repo.loadConfig()
             // 规范化地址（缺协议补 http://）：与 LoginScreen 加载时的自愈逻辑一致，
             // 避免冷启动跳过登录页时，历史地址簿里无协议的 URL 被 Ktor 当作相对路径
@@ -72,6 +77,8 @@ fun NavGraph(
             loading = false
         }
 
+        // 窗口尺寸只在根部分档一次，登录页/外壳/弹层共用同一份横竖屏判断
+        ProvideWindowLayout {
         Box(modifier = modifier.fillMaxSize().appBackground(LocalPalette.current)) {
             // 状态栏图标明暗跟随当前背景亮度（深色动态壁纸上用白色图标）
             cn.stickykee.nativeapp.ui.theme.SystemBarsForCurrentTheme(LocalPalette.current)
@@ -91,6 +98,7 @@ fun NavGraph(
 
                     Dest.Login.route -> LoginScreen(
                         repo = repo,
+                        kv = kv,
                         vault = vault,
                         apiFor = { root -> AuthApi(ApiClient(root)) },
                         onLoginSuccess = { user, root ->
@@ -135,6 +143,7 @@ fun NavGraph(
                     )
                 }
             }
+        }
         }
     }
 }

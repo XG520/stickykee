@@ -75,12 +75,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.ApiException
 import cn.stickykee.nativeapp.common.api.AuthApi
+import cn.stickykee.nativeapp.common.api.NetTls
 import cn.stickykee.nativeapp.common.model.Addr
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.model.activeAddr
 import cn.stickykee.nativeapp.common.model.normalizedServerUrl
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
+import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.security.CredentialVault
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
 import cn.stickykee.nativeapp.ui.components.GlassSheet
@@ -91,6 +93,7 @@ import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkIconBadge
 import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkSwitch
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -103,6 +106,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun LoginScreen(
     repo: ServerConfigRepository,
+    kv: KeyValueStore,
     vault: CredentialVault,
     apiFor: (String) -> AuthApi,
     onLoginSuccess: (UserSession, String) -> Unit,
@@ -127,6 +131,10 @@ fun LoginScreen(
     var editName by remember { mutableStateOf("") }
     var editUrl by remember { mutableStateOf("") }
     var editType by remember { mutableStateOf(0) }
+    // 地址协议：0=http 1=https。与 editUrl 内的前缀联动，用户不必手打 "https://"
+    var editScheme by remember { mutableStateOf(0) }
+    // 忽略 SSL 证书：家用 HA 多为自签 https / IP 直连，默认跟随全局开关
+    var editInsecure by remember { mutableStateOf(NetTls.insecure) }
     var invalidUser by remember { mutableStateOf(false) }
     var invalidPass by remember { mutableStateOf(false) }
 
@@ -255,6 +263,8 @@ fun LoginScreen(
                                 editName = ""
                                 editUrl = ""
                                 editType = 0
+                                editScheme = 0
+                                editInsecure = NetTls.insecure
                                 sheetOpen = true
                             }
                         )
@@ -341,6 +351,8 @@ fun LoginScreen(
                             editName = ""
                             editUrl = ""
                             editType = 0
+                            editScheme = 0
+                            editInsecure = NetTls.insecure
                             sheetOpen = true
                         }
                         .padding(vertical = 10.dp, horizontal = 4.dp),
@@ -547,11 +559,38 @@ fun LoginScreen(
                         invalidMessage = ""
                     )
                     Spacer(modifier = Modifier.height(t.space3))
+                    // 协议：显式选择 http/https，不用手打前缀；切换时同步改写已输入的地址前缀
+                    Text(
+                        text = "协议",
+                        style = SkType.label.copy(color = p.textLow),
+                    )
+                    Spacer(modifier = Modifier.height(t.space1))
+                    SegmentedControl(
+                        options = listOf("http", "https"),
+                        selectedIndex = editScheme,
+                        onSelect = { idx ->
+                            editScheme = idx
+                            val scheme = if (idx == 0) "http://" else "https://"
+                            val host = editUrl.trim()
+                                .removePrefix("http://")
+                                .removePrefix("https://")
+                            editUrl = if (host.isBlank()) scheme else scheme + host
+                            // 选 https 时默认打开忽略自签证书（家用 HA 几乎都是自签），
+                            // 用户可再手动关掉；选回 http 时该开关无效，无需回改
+                            if (idx == 1) editInsecure = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(t.space3))
                     FieldBlock(
                         label = "地址",
                         value = editUrl,
-                        onValueChange = { editUrl = it },
-                        placeholder = "http://192.168.1.100:8123",
+                        onValueChange = {
+                            editUrl = it
+                            // 用户直接粘贴带协议的地址时，让上面的分段跟随，避免两处状态打架
+                            editScheme = if (it.trim().startsWith("https://")) 1 else 0
+                        },
+                        placeholder = "192.168.1.100:8123",
                         leadingIcon = Icons.Outlined.Public,
                         keyboardType = KeyboardType.Uri,
                         imeAction = ImeAction.Done,
@@ -559,6 +598,33 @@ fun LoginScreen(
                         invalid = false,
                         invalidMessage = ""
                     )
+                    Spacer(modifier = Modifier.height(t.space3))
+                    // 忽略 SSL 证书：自签 https / IP 直连时系统校验必然失败，这里给出显式开关
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(t.radiusChip))
+                            .background(p.bgGlass1, RoundedCornerShape(t.radiusChip))
+                            .padding(start = t.space3, end = t.space1, top = t.space1, bottom = t.space1),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "忽略 SSL 证书",
+                                style = SkType.sub.copy(color = if (editScheme == 1) p.textHi else p.textLow),
+                            )
+                            Text(
+                                text = if (editScheme == 1) "自签名 / IP 直连的 https 实例需要开启"
+                                else "仅 https 地址需要",
+                                style = t.fontXS.copy(color = p.textLow),
+                            )
+                        }
+                        SkSwitch(
+                            checked = editInsecure,
+                            onCheckedChange = { editInsecure = it },
+                            enabled = editScheme == 1,
+                        )
+                    }
                     Spacer(modifier = Modifier.height(t.space3))
                     SegmentedControl(
                         options = listOf("本地网络", "远程访问"),
@@ -594,6 +660,11 @@ fun LoginScreen(
                                 val newCfg = cur.copy(addresses = newAddresses, activeId = newActive)
                                 repo.saveConfig(newCfg)
                                 config = newCfg
+                                // TLS 策略随实例保存：https + 忽略证书 → 全局开关打开并持久化，
+                                // 下次冷启动在 NavGraph 里读回；http 实例不启用（该开关无意义）
+                                val insecureNow = editInsecure && newAddr.url.startsWith("https://")
+                                NetTls.insecure = insecureNow
+                                kv.putString(NetTls.KEY_INSECURE_TLS, NetTls.encode(insecureNow))
                                 if (newActive == id) {
                                     activeId = id
                                     urlInput = newAddr.url
