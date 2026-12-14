@@ -19,6 +19,17 @@ val CONTROL_DOMAINS = setOf("light", "switch", "fan", "humidifier", "lock")
 /** 数值型传感器：单击打开历史折线图，而不是设备抽屉。 */
 val SENSOR_NUMERIC_DOMAINS = setOf("sensor", "number", "input_number", "counter")
 
+/**
+ * 遥控器按键可绑定的实体域：开关 / 按钮 / 可控设备 / 场景 / 媒体等能接收命令的对象；
+ * 纯传感器、状态传感器、天气等不可控对象不进候选。
+ */
+val REMOTE_BIND_DOMAINS = setOf(
+    "light", "switch", "plug", "valve", "siren", "group",
+    "fan", "humidifier", "climate", "water_heater", "cover",
+    "lock", "media_player", "remote", "scene", "script",
+    "automation", "button", "input_button", "input_boolean",
+)
+
 fun domainLabel(domain: String): String = when (domain) {
     "light" -> "灯光"
     "switch" -> "开关"

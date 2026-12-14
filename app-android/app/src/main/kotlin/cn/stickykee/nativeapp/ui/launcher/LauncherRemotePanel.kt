@@ -52,6 +52,18 @@ fun RemoteKeyBindSheet(
     val p = LocalPalette.current
     val t = DesignTokens
     var local by remember { mutableStateOf(key) }
+    var q by remember { mutableStateOf("") }
+    val query = q.trim().lowercase()
+
+    val candidates = entities.values
+        .filter { it.entityId.isNotBlank() }
+        .filter { it.domain in REMOTE_BIND_DOMAINS || it.entityId == local.entity }
+        .filter {
+            query.isBlank() ||
+                displayName(it).lowercase().contains(query) ||
+                it.entityId.lowercase().contains(query)
+        }
+        .sortedBy { displayName(it) }
 
     GlassSheet(title = "配置「${remoteKeyDef(key.key).label}」按键", onDismissRequest = onDismiss, scrollableContent = true) {
         Row(
@@ -71,6 +83,8 @@ fun RemoteKeyBindSheet(
             )
         }
 
+        AddSearch(value = q, onValueChange = { q = it }, modifier = Modifier.padding(top = t.space2))
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -83,12 +97,18 @@ fun RemoteKeyBindSheet(
                 title = "解绑此按键", subtitle = "发送命令时不再带实体", state = "",
                 onClick = { local = local.copy(entity = "") },
             )
-            entities.values.filter { it.entityId.isNotBlank() }.sortedBy { displayName(it) }.forEach { e ->
-                BindRow(
-                    title = displayName(e), subtitle = e.entityId,
-                    state = if (local.entity.isNotBlank() && local.entity == e.entityId) "已绑定" else stateText(e),
-                    onClick = { local = local.copy(entity = e.entityId) },
-                )
+            if (candidates.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(vertical = t.space4), contentAlignment = Alignment.Center) {
+                    Text("没有可绑定的可控设备", style = t.fontSM.copy(color = p.textLow), maxLines = 1)
+                }
+            } else {
+                candidates.forEach { e ->
+                    BindRow(
+                        title = displayName(e), subtitle = e.entityId,
+                        state = if (local.entity.isNotBlank() && local.entity == e.entityId) "已绑定" else stateText(e),
+                        onClick = { local = local.copy(entity = e.entityId) },
+                    )
+                }
             }
         }
 

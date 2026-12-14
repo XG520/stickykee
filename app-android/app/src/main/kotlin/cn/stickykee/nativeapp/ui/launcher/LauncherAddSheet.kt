@@ -369,7 +369,7 @@ private fun AddTabBar(which: Int, onSelect: (Int) -> Unit, modifier: Modifier = 
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun AddSearch(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun AddSearch(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val t = DesignTokens
     var focused by remember { mutableStateOf(false) }
