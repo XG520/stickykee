@@ -175,6 +175,22 @@ class SlotRegistry {
         previewRects[pageId] = Rect(origin.x, origin.y, origin.x + w, origin.y + h)
     }
 
+    /** 卡片内按键命中区（根坐标）：entryKey -> (keyId -> rect)，由按键按钮 onGloballyPositioned 回写 */
+    val keyRects = mutableStateMapOf<String, MutableMap<String, Rect>>()
+
+    fun setKeyRect(entryKey: String, keyId: String, rect: Rect) {
+        val m = keyRects.getOrPut(entryKey) { mutableMapOf() }
+        if (rect.width <= 0f || rect.height <= 0f) m.remove(keyId) else m[keyId] = rect
+    }
+
+    /** 根坐标先命中元素，再在其按键区内定位具体键；返回 (entry, keyId)。 */
+    fun keyAt(pRoot: Offset): Pair<SlotEntry, String>? {
+        val e = entryAt(pRoot) ?: return null
+        val m = keyRects[e.key] ?: return null
+        val k = m.entries.firstOrNull { it.value.contains(pRoot) }?.key ?: return null
+        return e to k
+    }
+
     fun previewPageAt(pRoot: Offset): String =
         previewRects.entries.firstOrNull { it.value.contains(pRoot) }?.key.orEmpty()
 
@@ -710,6 +726,7 @@ internal fun AnimatedSlot(
     selected: Boolean = false,
     transitioning: Boolean = false,
     onRemoteKey: (cn.stickykee.nativeapp.common.model.RemoteKey) -> Unit = {},
+    onRegisterRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _, _ -> },
 ) {
     val m = LauncherMetrics
     // spec 必须 remember：每次重组都新建 spring 实例，逐帧重组时是纯分配压力
@@ -721,7 +738,7 @@ internal fun AnimatedSlot(
         val ax by animateFloatAsState(entry.x, if (transitioning) holdSpec else spec, label = "slotX")
         val ay by animateFloatAsState(entry.y, if (transitioning) holdSpec else spec, label = "slotY")
         val pos = Offset(ax, ay)
-        LauncherIcon(entry, entities, now, canvas, cardOf, editing, 0f, pos, selected = selected, onRemoteKey = onRemoteKey)
+        LauncherIcon(entry, entities, now, canvas, cardOf, editing, 0f, pos, selected = selected, onRemoteKey = onRemoteKey, onRegisterRect = onRegisterRect)
     }
 }
 

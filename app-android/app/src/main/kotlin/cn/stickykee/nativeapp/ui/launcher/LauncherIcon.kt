@@ -109,6 +109,7 @@ fun LauncherIcon(
     liftScale: Float = 1.06f,
     selected: Boolean = false,
     onRemoteKey: (cn.stickykee.nativeapp.common.model.RemoteKey) -> Unit = {},
+    onRegisterRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _, _ -> },
 ) {
     val p = LocalPalette.current
     val m = LauncherMetrics
@@ -156,7 +157,7 @@ fun LauncherIcon(
             // 而不是槽位（格宽）的右上角 —— 格宽通常比块宽几十 px（平板横屏能到 100px+），
             // 之前挂在外层会让圆飘到图标右上方半个格子的位置，与 badgeCenter 的命中圆心错开。
             Box {
-                IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf, selected = selected, renderScale = entry.editK, onRemoteKey = onRemoteKey)
+                IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf, selected = selected, renderScale = entry.editK, entryKey = entry.key, onRemoteKey = onRemoteKey, registerRect = onRegisterRect)
 
                 if (editing && !lift) {
                     // 选择触发按钮：空心圆（未选中只有描边），圆心与 badgeCenter 同源。
@@ -295,7 +296,9 @@ internal fun IconVisual(
     cardOf: (String) -> NativeCard?,
     selected: Boolean = false,
     renderScale: Float = 1f,
+    entryKey: String = "",
     onRemoteKey: (cn.stickykee.nativeapp.common.model.RemoteKey) -> Unit = {},
+    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _, _ -> },
 ) {
     val p = LocalPalette.current
     val m = LauncherMetrics
@@ -367,6 +370,7 @@ internal fun IconVisual(
             PresetWidgetView(
                 item.presetId, now, entities, entity, Modifier.fillMaxSize(),
                 w = item.w, h = item.h, remoteKeys = item.remoteKeys,
+                entryKey = entryKey, onKey = onRemoteKey, registerRect = registerRect,
             )
         }
         return

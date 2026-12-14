@@ -51,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,6 +71,7 @@ import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.card.defaultRemoteKeys
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.delay
@@ -101,6 +104,7 @@ internal fun AddSheet(
     var q by remember { mutableStateOf("") }
     var domain by remember { mutableStateOf("") }
     var pendingPreset by remember { mutableStateOf<PresetEntry?>(null) }
+    var compactToggle by remember { mutableStateOf(false) }
     var addedKeys by remember { mutableStateOf(emptySet<String>()) }
     val existingKeys = remember(existingItems) { existingItems.map(::itemKey).toSet() }
     val now = remember { System.currentTimeMillis() }
@@ -188,6 +192,8 @@ internal fun AddSheet(
                 pendingPreset != null -> BindingBody(
                     entry = pendingPreset!!,
                     entities = pendingEntities,
+                    compact = compactToggle,
+                    onCompactChange = { compactToggle = it },
                     onBack = { pendingPreset = null },
                     onPick = ::commit,
                 )
@@ -199,8 +205,13 @@ internal fun AddSheet(
                     entities = entities,
                     now = now,
                     onPickPreset = { pe ->
-                        if (pe.needEntity) pendingPreset = pe
-                        else commit(LauncherItem(kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h))
+                        if (pe.needEntity) {
+                            compactToggle = false
+                            pendingPreset = pe
+                        } else commit(LauncherItem(
+                            kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h,
+                            remoteKeys = if (pe.renderer == "remote") defaultRemoteKeys() else emptyList(),
+                        ))
                     },
                 )
 
@@ -362,6 +373,7 @@ private fun AddSearch(value: String, onValueChange: (String) -> Unit, modifier: 
     val p = LocalPalette.current
     val t = DesignTokens
     var focused by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
     val shape = RoundedCornerShape(t.radiusPill)
     val ring by animateFloatAsState(if (focused) 1f else 0f, tween(180), label = "searchRing")
 
@@ -372,6 +384,9 @@ private fun AddSearch(value: String, onValueChange: (String) -> Unit, modifier: 
             .clip(shape)
             .background(p.bgGlass1)
             .border(1.dp, lerp(p.hairline, p.accent, ring), shape)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                focusRequester.requestFocus()
+            }
             .padding(horizontal = t.space2),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(t.space1),
@@ -386,6 +401,7 @@ private fun AddSearch(value: String, onValueChange: (String) -> Unit, modifier: 
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             modifier = Modifier
                 .weight(1f)
+                .focusRequester(focusRequester)
                 .onFocusChanged { focused = it.isFocused },
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
@@ -589,11 +605,22 @@ private fun AppBody(appEntries: List<AppEntry>, onPick: (AppEntry) -> Unit) {
 private fun BindingBody(
     entry: PresetEntry,
     entities: List<DisplayEntity>,
+    compact: Boolean,
+    onCompactChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onPick: (LauncherItem) -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
+    val w = if (compact) 1 else entry.w
+    val h = if (compact) 1 else entry.h
+    var q by remember { mutableStateOf("") }
+    val query = q.trim().lowercase()
+    val shown = entities.filter {
+        it.entityId.isNotBlank() && (query.isBlank() ||
+            displayName(it).lowercase().contains(query) ||
+            it.entityId.lowercase().contains(query))
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -614,8 +641,22 @@ private fun BindingBody(
         )
     }
 
-    if (entities.isEmpty()) {
-        EmptyGraphic(Icons.Outlined.Devices, "没有匹配的设备", "这个卡片类型下还没有可用实体")
+    // 开关/灯光类提供 1×1 图标按钮与 1×2 竖卡两种形态
+    if (entry.renderer == "toggle") {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = t.space2),
+            horizontalArrangement = Arrangement.spacedBy(t.space2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SizeChip("1×1 图标", !compact) { onCompactChange(true) }
+            SizeChip("1×2 卡片", compact) { onCompactChange(false) }
+        }
+    }
+
+    AddSearch(value = q, onValueChange = { q = it }, modifier = Modifier.padding(top = t.space2))
+
+    if (shown.isEmpty()) {
+        EmptyGraphic(Icons.Outlined.Devices, "没有匹配的设备", "换个名称或 entity_id 试试")
         return
     }
     Column(
@@ -627,7 +668,7 @@ private fun BindingBody(
             .sheen().cornerGlow(LocalPalette.current.accent)
             .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
     ) {
-        entities.forEachIndexed { i, e ->
+        shown.forEachIndexed { i, e ->
             if (i > 0) {
                 Box(
                     Modifier
@@ -637,7 +678,7 @@ private fun BindingBody(
                         .background(p.divider),
                 )
             }
-            val item = LauncherItem(kind = "preset", presetId = entry.presetId, entityId = e.entityId, w = entry.w, h = entry.h)
+            val item = LauncherItem(kind = "preset", presetId = entry.presetId, entityId = e.entityId, w = w, h = h)
             EntityRow(
                 item = item,
                 title = displayName(e),
@@ -649,13 +690,35 @@ private fun BindingBody(
     }
 }
 
+@Composable
+private fun SizeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(t.radiusPill))
+            .background(if (selected) p.accent.copy(alpha = 0.16f) else p.bgGlass1)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = t.fontXS.copy(color = if (selected) p.accentInk else p.textMid, fontWeight = FontWeight.Medium),
+            maxLines = 1,
+        )
+    }
+}
+
 /**
  * 预设卡已上桌面后的「更换绑定设备」弹层：
  * 按该预设卡的可选域列出实体，当前绑定置顶并标注，点一行即回写该卡片的 entityId。
  */
 @Composable
 internal fun RebindSheet(
-    entry: PresetEntry,
+    label: String,
+    domains: List<String>,
+    sampleItem: LauncherItem,
     currentEntityId: String,
     entities: Map<String, DisplayEntity>,
     onPick: (String) -> Unit,
@@ -667,7 +730,8 @@ internal fun RebindSheet(
     val query = q.trim().lowercase()
 
     val candidates = entities.values
-        .filter { entry.domains.isEmpty() || entry.domains.contains(it.domain) }
+        .filter { it.entityId.isNotBlank() }
+        .filter { domains.isEmpty() || domains.contains(it.domain) }
         .filter {
             query.isBlank() ||
                 displayName(it).lowercase().contains(query) ||
@@ -685,7 +749,7 @@ internal fun RebindSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "「${entry.label}」当前绑定：${entities[currentEntityId]?.let(::displayName) ?: currentEntityId.ifBlank { "未绑定" }}",
+                "「$label」当前绑定：${entities[currentEntityId]?.let(::displayName) ?: currentEntityId.ifBlank { "未绑定" }}",
                 style = t.fontSM.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -717,7 +781,7 @@ internal fun RebindSheet(
                     )
                 }
                 EntityRow(
-                    item = LauncherItem(kind = "preset", presetId = entry.presetId, entityId = e.entityId, w = entry.w, h = entry.h),
+                    item = sampleItem.copy(entityId = e.entityId),
                     title = displayName(e),
                     subtitle = if (e.entityId == currentEntityId) "当前绑定 · ${e.entityId}" else e.entityId,
                     state = stateText(e),

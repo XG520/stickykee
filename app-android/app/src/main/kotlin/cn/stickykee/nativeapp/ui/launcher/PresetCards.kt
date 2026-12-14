@@ -2,11 +2,15 @@ package cn.stickykee.nativeapp.ui.launcher
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,9 +45,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +65,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -72,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.RemoteKey
+import cn.stickykee.nativeapp.ui.card.remoteKeyDef
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -894,13 +903,25 @@ private fun EntityShell(
     val c = shellColors()
     val wv = ThemeRuntime.view.resources.widget
     val radius = DesignTokens.radiusCard * wv.radiusScale.toFloat()
-    val bg = if (active) c.accent.copy(alpha = 0.16f) else c.glass2.copy(alpha = 0.6f)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 700f),
+        label = "shellScale",
+    )
+    val bg = when {
+        pressed -> c.accent.copy(alpha = 0.26f)
+        active -> c.accent.copy(alpha = 0.16f)
+        else -> c.glass2.copy(alpha = 0.6f)
+    }
     var m = modifier
+        .graphicsLayer { scaleX = scale; scaleY = scale }
         .fillMaxWidth()
         .clip(RoundedCornerShape(radius))
         .background(bg, RoundedCornerShape(radius))
         .padding(horizontal = 12.dp, vertical = presetPadV(wv))
-    if (onClick != null) m = m.clickable { onClick() }
+    if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null) { onClick() }
     Column(modifier = m.fillMaxWidth(), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally, content = content)
 }
@@ -1129,45 +1150,135 @@ internal fun PresetEntityGenericCard(e: DisplayEntity?, modifier: Modifier) {
     }
 }
 
-/** 遥控器预设卡：桌面只画迷你预览（标题 + 方向键轮廓 + 绑定进度），整组按键在面板内操作。 */
+/**
+ * 遥控器预设卡：卡内直接铺按键（无二级面板）。点按由根层手势按按钮命中区触发；
+ * 每个按钮的根坐标矩形回写注册表，长按该键由根层弹单键绑定配置。
+ */
 @Composable
-internal fun PresetRemotePreview(keys: List<RemoteKey>, entities: Map<String, DisplayEntity>, modifier: Modifier) {
+internal fun PresetRemotePad(
+    keys: List<RemoteKey>,
+    entryKey: String,
+    onKey: (RemoteKey) -> Unit,
+    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
+    modifier: Modifier,
+) {
     val c = shellColors()
-    val bound = keys.count { it.entity.isNotBlank() }
+    fun keyOf(id: String): RemoteKey =
+        keys.firstOrNull { it.key == id }
+            ?: RemoteKey(key = id, label = remoteKeyDef(id).label, service = remoteKeyDef(id).defaultService, command = remoteKeyDef(id).defaultCommand)
+
     EntityShell(active = false, modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Outlined.Tv, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
-            Text(
-                "电视遥控器",
-                style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = c.text),
-                maxLines = 1,
-            )
-        }
-        Column(
-            modifier = Modifier.padding(top = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // 顶行：电源 / 控制中心 / 语音助手 / 静音
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.size(20.dp))
-                Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = null, tint = c.sub, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.size(20.dp))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.KeyboardArrowLeft, contentDescription = null, tint = c.sub, modifier = Modifier.size(20.dp))
-                Icon(Icons.Outlined.Place, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
-                Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.sub, modifier = Modifier.size(20.dp))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.size(20.dp))
-                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = c.sub, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.size(20.dp))
+            listOf("power", "center", "focus", "mute").forEach { id ->
+                RemotePadKey(
+                    def = remoteKeyDef(id),
+                    bound = keyOf(id).entity.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                    entryKey = entryKey, keyId = id,
+                    registerRect = registerRect,
+                    onClick = { onKey(keyOf(id)) },
+                )
             }
         }
-        Text(
-            if (bound == 0) "未绑定设备" else "已绑定 $bound/${keys.size} 键",
-            style = DesignTokens.fontXS.copy(color = c.sub),
-            maxLines = 1, modifier = Modifier.padding(top = 6.dp),
-        )
+        // 中部：亮度列 / 方向键 / 音量列
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                listOf("brightness_up", "brightness_down").forEach { id ->
+                    RemotePadKey(remoteKeyDef(id), keyOf(id).entity.isNotBlank(), Modifier.fillMaxWidth(),
+                        entryKey, id, registerRect) { onKey(keyOf(id)) }
+                }
+            }
+            Column(modifier = Modifier.weight(1.3f), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                PadArrow("up", keyOf("up"), entryKey, registerRect, onKey)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PadArrow("left", keyOf("left"), entryKey, registerRect, onKey)
+                    RemotePadKey(remoteKeyDef("ok"), keyOf("ok").entity.isNotBlank(), Modifier.size(42.dp),
+                        entryKey, "ok", registerRect, accent = true) { onKey(keyOf("ok")) }
+                    PadArrow("right", keyOf("right"), entryKey, registerRect, onKey)
+                }
+                PadArrow("down", keyOf("down"), entryKey, registerRect, onKey)
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                listOf("volume_up", "volume_down").forEach { id ->
+                    RemotePadKey(remoteKeyDef(id), keyOf(id).entity.isNotBlank(), Modifier.fillMaxWidth(),
+                        entryKey, id, registerRect) { onKey(keyOf(id)) }
+                }
+            }
+        }
+        // 底行：菜单 / 多任务 / 返回 / 主页
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf("menu", "tasks", "back", "home").forEach { id ->
+                RemotePadKey(remoteKeyDef(id), keyOf(id).entity.isNotBlank(), Modifier.weight(1f),
+                    entryKey, id, registerRect) { onKey(keyOf(id)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PadArrow(
+    id: String,
+    key: RemoteKey,
+    entryKey: String,
+    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
+    onKey: (RemoteKey) -> Unit,
+) {
+    val def = remoteKeyDef(id)
+    RemotePadKey(def, key.entity.isNotBlank(), Modifier.size(36.dp), entryKey, id, registerRect) { onKey(key) }
+}
+
+@Composable
+private fun RemotePadKey(
+    def: cn.stickykee.nativeapp.ui.card.RemoteKeyDef,
+    bound: Boolean,
+    modifier: Modifier,
+    entryKey: String,
+    keyId: String,
+    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
+    accent: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.85f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 700f),
+        label = "remoteKeyScale",
+    )
+    val bg = when {
+        pressed -> p.accent.copy(alpha = 0.42f)
+        accent -> p.accent.copy(alpha = 0.22f)
+        bound -> p.accent.copy(alpha = 0.12f)
+        else -> p.bgGlass2
+    }
+    val tint = if (pressed || accent) p.accentInk else p.textHi
+    Box(
+        modifier = modifier
+            .clickable(interactionSource = interaction, indication = null, onClick = {})
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(1.dp, p.accent.copy(alpha = if (pressed) 0.6f else if (accent || bound) 0.35f else 0.18f), RoundedCornerShape(12.dp))
+            .onGloballyPositioned { registerRect(entryKey, keyId, it.boundsInRoot()) }
+            .padding(vertical = 11.dp, horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(def.icon, contentDescription = def.label, tint = tint,
+            modifier = Modifier.size(20.dp))
     }
 }

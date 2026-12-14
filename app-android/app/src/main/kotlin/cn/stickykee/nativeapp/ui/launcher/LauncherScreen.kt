@@ -90,6 +90,7 @@ import cn.stickykee.nativeapp.ui.card.CardCanvas
 import cn.stickykee.nativeapp.ui.card.CardView
 import cn.stickykee.nativeapp.ui.card.cardCanvas
 import cn.stickykee.nativeapp.ui.card.cardValues
+import cn.stickykee.nativeapp.ui.card.remoteKeyDef
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
@@ -163,7 +164,8 @@ fun LauncherScreen(
     // 预设卡「更换绑定设备」弹层的目标条目
     var rebindTarget by remember { mutableStateOf<SlotEntry?>(null) }
     // 遥控器面板 / 按键配置 / 传感器折线图的当前目标
-    var remotePadTarget by remember { mutableStateOf<SlotEntry?>(null) }
+    var bindTarget by remember { mutableStateOf<SlotEntry?>(null) }
+    var bindKeyId by remember { mutableStateOf<String?>(null) }
     var remoteConfigTarget by remember { mutableStateOf<SlotEntry?>(null) }
     var chartEntityId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -311,7 +313,7 @@ fun LauncherScreen(
     BackHandler(enabled = itemDialog.isNotBlank()) { itemDialog = "" }
     BackHandler(enabled = menuEntry != null && itemDialog.isBlank()) { menuEntry = null }
     BackHandler(enabled = drawerKey != null) { closeDrawer() }
-    BackHandler(enabled = remotePadTarget != null) { remotePadTarget = null }
+    BackHandler(enabled = bindTarget != null) { bindTarget = null; bindKeyId = null }
     BackHandler(enabled = remoteConfigTarget != null) { remoteConfigTarget = null }
     BackHandler(enabled = chartEntityId != null) { chartEntityId = null }
 
@@ -321,6 +323,13 @@ fun LauncherScreen(
         val msg = if (launcher.offline || cardLayout.offline) err else "$prefix：$err"
         val notice = launcher.next(msg) ?: return
         scope.launch { snackbar.showSnackbar(notice) }
+    }
+
+    /** 取条目内某键的绑定；未登记时回退出厂默认服务 / 命令。 */
+    fun remoteKeyOf(item: LauncherItem, keyId: String): RemoteKey {
+        val def = remoteKeyDef(keyId)
+        return item.remoteKeys.firstOrNull { it.key == keyId }
+            ?: RemoteKey(key = keyId, label = def.label, service = def.defaultService, command = def.defaultCommand)
     }
 
     /** 遥控器按键执行：解析实体 / 服务 / 命令，直连 HA 服务（命令类按键不做乐观开关预写）。 */
@@ -352,7 +361,8 @@ fun LauncherScreen(
     fun sized(item: LauncherItem): LauncherItem {
         if (item.kind == "preset") {
             val pe = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }
-            if (pe != null && (item.w != pe.w || item.h != pe.h)) {
+            // 仅在尺寸缺失时回退注册表默认；已选的 1×1 紧凑形态保持不变
+            if (pe != null && (item.w <= 0 || item.h <= 0)) {
                 return item.copy(w = pe.w, h = pe.h, slot = -1)
             }
         }
@@ -395,13 +405,7 @@ fun LauncherScreen(
             // 旧的自定义卡片不再提供编辑入口：点击仅做无害的空操作，避免误入已下线的编辑器
             "widget" -> Unit
             "icon" -> handleEntityTap(e.item)
-            "preset" -> {
-                val renderer = presetEntry(e.item.presetId)?.renderer
-                when (renderer) {
-                    "remote" -> remotePadTarget = e.key
-                    else -> handleEntityTap(e.item)
-                }
-            }
+            "preset" -> handleEntityTap(e.item)
         }
     }
 
@@ -522,6 +526,8 @@ fun LauncherScreen(
                         if (showAdd || drawerKey != null || menuEntry != null) continue
                         val start = reg.rootOrigin + ch.position
                         val hit = reg.entryAt(start)
+                        // 卡片内按键命中：点按直触发，长按该键弹单键绑定（优先级高于卡片菜单）
+                        val keyHit = reg.keyAt(start)
                         // 选择圆按「谁画了它」命中（改样式不改命中几何，与原 × 同一条规则）：
                         // dock 槽位命中区比槽距宽、未满时重叠，中心最近规则会把圆归到相邻图标，
                         // 选择就落到别的图标上
@@ -535,6 +541,7 @@ fun LauncherScreen(
                         // 本次长按落在图标上：抬手未移动就弹动作菜单（小米 / iOS 行为）
                         var menuPick = false
                         var pressed = true
+                        var lastUp: Offset = start
                         // 拖拽意图一旦判定就锁存被抓取元素：之后每一帧都跟手。之前每帧都要重新命中，
                         // 指针移到空白格或网格边界外（dock、页预览条一带）时 hit 变 null，整组在半路
                         // 冻住、无法向下移动
@@ -550,7 +557,11 @@ fun LauncherScreen(
                             // 与小米桌面一致：按满时长立刻反馈（震一下），不等抬手
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (editing) return@launch
-                            if (hit != null) {
+                            if (keyHit != null) {
+                                // 长按卡内按键：直接进入该键的绑定配置，不弹卡片动作菜单
+                                bindTarget = keyHit.first
+                                bindKeyId = keyHit.second
+                            } else if (hit != null) {
                                 // 长按图标 = 立刻弹出动作菜单，手指仍按着也算触发；
                                 // 之后若继续移动，下面会关掉菜单转成拖拽
                                 menuPick = true
@@ -572,11 +583,13 @@ fun LauncherScreen(
                                 break
                             }
                             val pos = reg.rootOrigin + c.position
+                            lastUp = pos
                             if ((pos - start).getDistanceSquared() > slopPx * slopPx) moved = true
                             val target = dragTarget(grabbed, held, editing, hit, badge, moved)
                             if (target != null) {
                                 // 菜单已经弹出、手指又继续移动：让位给拖拽（小米同款）
                                 if (menuEntry != null) menuEntry = null
+                                if (bindTarget != null) { bindTarget = null; bindKeyId = null }
                                 if (grabbed == null) {
                                     // 长按已选中的图标 = 整组收拢；单图标仍按原规则拖拽
                                     if (held && target.key in group.selected) groupDragging = true
@@ -619,11 +632,17 @@ fun LauncherScreen(
                             }
                         } else if (held && !moved && hit == null) {
                             markAddAt(start)
-                        } else {
-                            // 只有「按下未移动直接抬手」才触发点击；滑动的抬手不补发 click
+                        } else if (!held) {
+                            // 只有「按下未移动直接抬手」才触发点击；滑动的抬手不补发 click。
+                            // 长按（held）已弹菜单 / 按键绑定 / 进入编辑态，抬手不再补发 tap。
                             // （编辑模式下单击图标无反应，删除只走右上角 ×）
                             val tap = tapIntent(hit, moved, badge, editing)
-                            if (tap != null) openEntry(tap)
+                            if (tap != null) {
+                                val upKey = reg.keyAt(lastUp)
+                                if (upKey != null && upKey.first.key == tap.key) {
+                                    execRemoteKey(remoteKeyOf(tap.item, upKey.second))
+                                } else openEntry(tap)
+                            }
                         }
                     }
                 }
@@ -859,7 +878,7 @@ fun LauncherScreen(
                                     },
                             ) {
                                 drawEntries.forEach { e ->
-                                    AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, e.key in group.selected, transitioning, onRemoteKey = ::execRemoteKey)
+                                    AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, e.key in group.selected, transitioning, onRemoteKey = ::execRemoteKey, onRegisterRect = { _, keyId, rect -> reg.setKeyRect(e.key, keyId, rect) })
                                 }
                             }
                         }
@@ -1218,13 +1237,13 @@ fun LauncherScreen(
                     }
                     menuEntry = null
                 },
-                onRebind = if (mItem.kind == "preset" && presetNeedEntity(mItem.presetId)) {
+                onRebind = if (menu.zone == SlotZone.GRID && rebindableItem(mItem)) {
                     {
                         menuEntry = null
                         rebindTarget = menu
                     }
                 } else null,
-                onRemoteConfig = if (presetEntry(mItem.presetId)?.renderer == "remote") {
+                onRemoteConfig = if (mItem.kind == "preset" && presetEntry(mItem.presetId)?.renderer == "remote") {
                     {
                         menuEntry = null
                         remoteConfigTarget = menu
@@ -1286,12 +1305,14 @@ fun LauncherScreen(
             }
         }
 
-        // 预设卡「更换绑定设备」：按同域实体列表换绑，写回该条目的 entityId
+        // 「更换绑定设备」：预设卡按同域过滤；实体图标 / 遗留卡片列出全部实体，写回 entityId
         val rebind = rebindTarget
-        val rebindEntry = rebind?.let { presetEntry(it.item.presetId) }
-        if (rebind != null && rebindEntry != null) {
+        if (rebind != null) {
+            val rebindEntry = presetEntry(rebind.item.presetId)
             RebindSheet(
-                entry = rebindEntry,
+                label = rebindEntry?.label ?: "设备",
+                domains = rebindEntry?.domains ?: emptyList(),
+                sampleItem = rebind.item,
                 currentEntityId = rebind.item.entityId,
                 entities = entities,
                 onPick = { entityId ->
@@ -1304,6 +1325,54 @@ fun LauncherScreen(
                 },
                 onDismiss = { rebindTarget = null },
             )
+        }
+
+        // 遥控器按键列表：卡片级「配置遥控器按键」入口，点行进单键绑定
+        val cfgEntry = remoteConfigTarget
+        if (cfgEntry != null) {
+            RemoteKeysSheet(
+                keys = cfgEntry.item.remoteKeys,
+                entities = entities,
+                onPick = { keyId ->
+                    remoteConfigTarget = null
+                    bindTarget = cfgEntry
+                    bindKeyId = keyId
+                },
+                onDismiss = { remoteConfigTarget = null },
+            )
+        }
+
+        // 遥控器单键绑定：长按卡内某一键弹出，保存后回写该键的实体
+        val bindEntry = bindTarget
+        val bindId = bindKeyId
+        if (bindEntry != null && bindId != null) {
+            val bindKey = remoteKeyOf(bindEntry.item, bindId)
+            RemoteKeyBindSheet(
+                key = bindKey,
+                entities = entities,
+                onSave = { saved ->
+                    val keys = bindEntry.item.remoteKeys
+                        .map { if (it.key == saved.key) saved else it }
+                        .ifEmpty { listOf(saved) }
+                    val key = bindEntry.key
+                    val pageId = currentPageId()
+                    bindTarget = null
+                    bindKeyId = null
+                    scope.launch { report(launcher.setRemoteKeys(pageId, key, keys), "保存按键失败") }
+                },
+                onDismiss = { bindTarget = null; bindKeyId = null },
+            )
+        }
+
+        // 数值传感器历史折线图（原生 Canvas，无 WebView）
+        val chartId = chartEntityId
+        if (chartId != null) {
+            val chartEntity = entities[chartId]
+            if (chartEntity != null) {
+                SensorChartSheet(entity = chartEntity, entityApi = entityApi, onDismiss = { chartEntityId = null })
+            } else {
+                chartEntityId = null
+            }
         }
 
         // 长按菜单删除：二次确认后按所在分区删除（网格 / dock）

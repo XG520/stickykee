@@ -101,7 +101,7 @@ val PRESET_ENTRIES = listOf(
     PresetEntry("ent_action", "场景/脚本", 1, 2, renderer = "action", needEntity = true,
         domains = listOf("scene", "script", "automation", "button", "input_button"), group = "场景"),
     // ---- 遥控器 ----
-    PresetEntry("ent_remote", "电视遥控器", 4, 3, renderer = "remote", needEntity = false,
+    PresetEntry("ent_remote", "电视遥控器", 4, 4, renderer = "remote", needEntity = false,
         domains = listOf("remote"), group = "遥控器"),
     // ---- 通用兜底 ----
     PresetEntry("ent_generic", "通用卡片", 1, 2, renderer = "generic", needEntity = true,
@@ -144,6 +144,17 @@ internal fun presetEntry(presetId: String): PresetEntry? =
 internal fun presetNeedEntity(presetId: String): Boolean = presetEntry(presetId)?.needEntity == true
 
 /**
+ * 条目是否可在长按菜单里更换绑定实体：
+ * - 需实体的预设卡；
+ * - 已带实体的实体图标 / 遗留卡片（不限制域）。
+ */
+internal fun rebindableItem(item: LauncherItem): Boolean = when (item.kind) {
+    "preset" -> presetNeedEntity(item.presetId)
+    "icon", "widget" -> item.entityId.isNotBlank()
+    else -> false
+}
+
+/**
  * 预设小组件渲染入口：按 presetId / 渲染器分发到对应卡片实现。
  * 基础卡无需实体；实体卡读取 [entity]，点击回调 [onAction]（服务名 + 数据）。
  * 所有卡片走当前主题的小组件配色/圆角/密度，纯 Compose 渲染，无 Web 依赖。
@@ -159,6 +170,9 @@ fun PresetWidgetView(
     w: Int = 1,
     h: Int = 2,
     remoteKeys: List<RemoteKey> = emptyList(),
+    entryKey: String = "",
+    onKey: (RemoteKey) -> Unit = {},
+    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _, _ -> },
 ) {
     val entry = PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
     val compact = w == 1 && h == 1
@@ -178,7 +192,7 @@ fun PresetWidgetView(
         "lock" -> PresetEntityLockCard(entity, modifier)
         "action" -> PresetEntityActionCard(entity, modifier, onAction)
         "generic" -> PresetEntityGenericCard(entity, modifier)
-        "remote" -> PresetRemotePreview(remoteKeys, entities, modifier)
+        "remote" -> PresetRemotePad(remoteKeys, entryKey, onKey, registerRect, modifier)
         else -> {}
     }
 }
