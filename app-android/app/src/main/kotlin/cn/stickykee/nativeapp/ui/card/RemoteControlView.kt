@@ -61,7 +61,7 @@ fun RemoteControlView(
             )
             RemoteRow(listOfNotNull(byId("down")), canvas, Modifier.weight(1f), onKey, centerSingle = true)
         }
-        // 底部：亮度 / 音量 / 静音 / 聚宝
+        // 底部：亮度 / 音量 / 静音 / 语音助手
         RemoteRow(
             listOfNotNull(byId("brightness_down"), byId("brightness_up"), byId("volume_down")),
             canvas, Modifier.weight(1f), onKey,

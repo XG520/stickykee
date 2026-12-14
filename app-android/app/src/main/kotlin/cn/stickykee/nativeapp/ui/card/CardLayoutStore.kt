@@ -175,14 +175,16 @@ class CardLayoutStore(
     suspend fun saveCard(pageId: String, card: NativeCard): String? {
         if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
         val base = layout ?: CardLayout()
+        // 新建卡片 id 为空时补稳定 id：否则 launcher 侧 widget 按 cardId 引用会匹配不到
+        val stable = if (card.id.isBlank()) card.copy(id = "c" + System.currentTimeMillis().toString(36)) else card
         val pages = base.pages.ifEmpty { listOf(CardPage(id = "p1", name = "首页")) }
         val targetId = pageId.ifBlank { pages.first().id }
         val updated = pages.map { page ->
             if (page.id != targetId) return@map page
-            if (page.cards.any { it.id == card.id }) {
-                page.copy(cards = page.cards.map { if (it.id == card.id) card else it })
+            if (page.cards.any { it.id == stable.id }) {
+                page.copy(cards = page.cards.map { if (it.id == stable.id) stable else it })
             } else {
-                page.copy(cards = page.cards + card)
+                page.copy(cards = page.cards + stable)
             }
         }
         return commit(base.copy(pages = updated))

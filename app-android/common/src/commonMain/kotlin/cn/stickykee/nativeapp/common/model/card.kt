@@ -125,6 +125,7 @@ val CARD_GLYPHS = mapOf(
     "light" to "✳",
     "water" to "◡",
     "plug" to "⌁",
+    "remote" to "◫",
 )
 
 /** 强调色调（原型 TONES 表）。 */

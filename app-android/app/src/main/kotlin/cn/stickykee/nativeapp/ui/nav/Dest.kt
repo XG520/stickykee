@@ -65,6 +65,4 @@ sealed interface Detail {
     data object FloorplanEditor : Detail
     data object AutomationEditor : Detail
     data class Chat(val user: String) : Detail
-    /** 原生卡片编辑器（按 pageId + cardId 定位） */
-    data class CardEditor(val pageId: String, val cardId: String) : Detail
 }

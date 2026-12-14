@@ -434,6 +434,17 @@ class LauncherLayoutStore(
     }
 
     /**
+     * 更换预设卡绑定的实体：[key] 定位条目，改为 [entityId]（保持 presetId、格位与尺寸）。
+     * 键会随实体变化（preset:xxx:entity），因此按旧键匹配后整体替换。
+     */
+    suspend fun rebindItem(pageId: String, key: String, entityId: String): String? =
+        mutate(pageId) { page ->
+            page.copy(items = page.items.map { item ->
+                if (itemKey(item) == key) item.copy(entityId = entityId) else item
+            })
+        }
+
+    /**
      * 批量删除（胶囊的删除按钮）：一次 commit 完成，被删元素可能来自网格或 dock。
      * 删完若某页空了且还有其他页，自动删掉空页（与单删同一规则）。
      */

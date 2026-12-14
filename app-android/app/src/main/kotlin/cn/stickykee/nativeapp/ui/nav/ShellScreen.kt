@@ -76,7 +76,6 @@ import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
 import cn.stickykee.nativeapp.ui.floorplan.FloorplanScreen
 import cn.stickykee.nativeapp.ui.card.CardLayoutStore
-import cn.stickykee.nativeapp.ui.cardeditor.CardEditorScreen
 import cn.stickykee.nativeapp.ui.finance.AccountsScreen
 import cn.stickykee.nativeapp.ui.finance.AddTransactionScreen
 import cn.stickykee.nativeapp.ui.finance.AutoFinanceScreen
@@ -504,21 +503,6 @@ fun ShellScreen(
     val canViewFinance = session.isAdmin || session.financeView == true
     val canOperateFinance = session.isAdmin || session.financeOperate == true
 
-    fun cardOf(layout: CardLayout?, pageId: String, cardId: String): NativeCard {
-        val page = layout?.pages?.firstOrNull { it.id == pageId } ?: layout?.pages?.firstOrNull()
-        return page?.cards?.firstOrNull { it.id == cardId } ?: NativeCard()
-    }
-
-    fun persistCard(pageId: String, card: NativeCard) {
-        // 新建卡片时 id 为空：在这里补一个稳定 id，后续保存走替换分支
-        val target = card.copy(id = card.id.ifBlank { "c" + System.currentTimeMillis().toString(36) })
-        scope.launch {
-            val err = cardLayout.saveCard(pageId, target)
-            // 同一故障只提示一次（断网时重复保存不会刷屏）
-            cardLayout.next(err)?.let { snackbar.showSnackbar(it) }
-        }
-    }
-
     Box(Modifier.fillMaxSize().appBackground(LocalPalette.current)) {
         when (val detail = stack.lastOrNull()) {
         null -> Scaffold(
@@ -548,9 +532,6 @@ fun ShellScreen(
                                 "life" -> push(Detail.Life)
                                 "settings" -> push(Detail.Settings)
                             }
-                        },
-                        onEditCard = { pageId, cardId ->
-                            push(Detail.CardEditor(pageId, cardId))
                         },
                     )
                 }
@@ -760,15 +741,6 @@ fun ShellScreen(
                 url = "$baseUrl/apk/devices",
                 token = session.token,
                 serverUrl = baseUrl,
-                onBack = ::pop,
-            )
-
-            is Detail.CardEditor -> CardEditorScreen(
-                cardApi = cardApi,
-                entityApi = entityApi,
-                store = store,
-                card = cardOf(cardLayout.layout, detail.pageId, detail.cardId),
-                onSave = { card -> persistCard(detail.pageId, card) },
                 onBack = ::pop,
             )
 

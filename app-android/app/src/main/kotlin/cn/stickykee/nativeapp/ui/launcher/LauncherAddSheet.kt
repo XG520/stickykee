@@ -69,11 +69,6 @@ import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.itemKey
-import cn.stickykee.nativeapp.common.model.normalizeCard
-import cn.stickykee.nativeapp.ui.card.CardCanvas
-import cn.stickykee.nativeapp.ui.card.CardView
-import cn.stickykee.nativeapp.ui.card.cardValues
-import cn.stickykee.nativeapp.ui.card.remoteTemplateCard
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -95,14 +90,11 @@ import kotlin.math.min
 @Composable
 internal fun AddSheet(
     entities: Map<String, DisplayEntity>,
-    cards: List<NativeCard>,
     existingItems: List<LauncherItem>,
     target: String,
     initialTab: Int,
-    canvas: CardCanvas,
     onAdd: (LauncherItem) -> Unit,
     onDismiss: () -> Unit,
-    onPickTemplateCard: (NativeCard) -> Unit = {},
 ) {
     val t = DesignTokens
 
@@ -138,10 +130,6 @@ internal fun AddSheet(
     val presetEntries = PRESET_ENTRIES
         .filter { query.isBlank() || it.label.lowercase().contains(query) }
         .filterNot { gone(LauncherItem(kind = "preset", presetId = it.presetId)) }
-
-    val cardEntries = cards.map { normalizeCard(it) }
-        .filter { query.isBlank() || it.title.lowercase().contains(query) }
-        .filterNot { gone(LauncherItem(kind = "widget", cardId = it.id)) }
 
     val appEntries = APP_ENTRIES
         .filter { query.isBlank() || it.label.lowercase().contains(query) }
@@ -209,18 +197,12 @@ internal fun AddSheet(
 
                 which == 1 -> WidgetBody(
                     presetEntries = presetEntries,
-                    cardEntries = cardEntries,
                     entities = entities,
                     now = now,
-                    canvas = canvas,
                     onPickPreset = { pe ->
                         if (pe.needEntity) pendingPreset = pe
                         else commit(LauncherItem(kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h))
                     },
-                    onPickCard = { nc ->
-                        commit(LauncherItem(kind = "widget", cardId = nc.id, w = nc.w, h = nc.h))
-                    },
-                    onPickTemplate = { t -> onPickTemplateCard(t) },
                 )
 
                 else -> AppBody(appEntries) { commit(LauncherItem(kind = "app", appId = it.appId)) }
@@ -519,16 +501,12 @@ private fun DeviceBody(entities: List<DisplayEntity>, onPick: (LauncherItem) -> 
 @Composable
 private fun WidgetBody(
     presetEntries: List<PresetEntry>,
-    cardEntries: List<NativeCard>,
     entities: Map<String, DisplayEntity>,
     now: Long,
-    canvas: CardCanvas,
     onPickPreset: (PresetEntry) -> Unit,
-    onPickCard: (NativeCard) -> Unit,
-    onPickTemplate: (NativeCard) -> Unit,
 ) {
     val t = DesignTokens
-    if (presetEntries.isEmpty() && cardEntries.isEmpty()) {
+    if (presetEntries.isEmpty()) {
         EmptyGraphic(Icons.Outlined.Widgets, "没有可添加的小组件", "它们都已经在桌面上了，或换个关键词找找")
         return
     }
@@ -545,8 +523,6 @@ private fun WidgetBody(
                         label = pe.label,
                         entities = entities,
                         now = now,
-                        canvas = canvas,
-                        card = null,
                         modifier = Modifier.fillMaxWidth(),
                     ) { onPickPreset(pe) }
                     i += 1
@@ -559,47 +535,12 @@ private fun WidgetBody(
                                 label = p.label,
                                 entities = entities,
                                 now = now,
-                                canvas = canvas,
-                                card = null,
                                 modifier = Modifier.weight(1f),
                             ) { onPickPreset(p) }
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                     i += 2
-                }
-            }
-        }
-        // 内置模板：电视遥控器（独立原生卡片，逐键绑定实体）
-        run {
-            val remoteTemplate = remoteTemplateCard("remote-template-preview")
-            GroupHeader("遥控器", 1, null)
-            WidgetTile(
-                item = LauncherItem(kind = "widget", cardId = remoteTemplate.id, w = remoteTemplate.w, h = remoteTemplate.h),
-                label = remoteTemplate.title,
-                entities = entities,
-                now = now,
-                canvas = canvas,
-                card = remoteTemplate,
-                modifier = Modifier.fillMaxWidth(),
-            ) { onPickTemplate(remoteTemplate) }
-        }
-        if (cardEntries.isNotEmpty()) {
-            GroupHeader("我的卡片", cardEntries.size, null)
-            cardEntries.chunked(2).forEach { rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                    rowItems.forEach { nc ->
-                        WidgetTile(
-                            item = LauncherItem(kind = "widget", cardId = nc.id, w = nc.w, h = nc.h),
-                            label = nc.title.ifBlank { nc.id },
-                            entities = entities,
-                            now = now,
-                            canvas = canvas,
-                            card = nc,
-                            modifier = Modifier.weight(1f),
-                        ) { onPickCard(nc) }
-                    }
-                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -706,6 +647,86 @@ private fun BindingBody(
                 entity = e,
             ) { onPick(item) }
         }
+    }
+}
+
+/**
+ * 预设卡已上桌面后的「更换绑定设备」弹层：
+ * 按该预设卡的可选域列出实体，当前绑定置顶并标注，点一行即回写该卡片的 entityId。
+ */
+@Composable
+internal fun RebindSheet(
+    entry: PresetEntry,
+    currentEntityId: String,
+    entities: Map<String, DisplayEntity>,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    var q by remember { mutableStateOf("") }
+    val query = q.trim().lowercase()
+
+    val candidates = entities.values
+        .filter { entry.domains.isEmpty() || entry.domains.contains(it.domain) }
+        .filter {
+            query.isBlank() ||
+                displayName(it).lowercase().contains(query) ||
+                it.entityId.lowercase().contains(query)
+        }
+        .sortedWith(compareByDescending<DisplayEntity> { it.entityId == currentEntityId }.thenBy { displayName(it) })
+
+    GlassSheet(title = "更换绑定设备", onDismissRequest = onDismiss, scrollableContent = true) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(t.radiusCard))
+                .background(p.accentPale)
+                .padding(horizontal = t.space2, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "「${entry.label}」当前绑定：${entities[currentEntityId]?.let(::displayName) ?: currentEntityId.ifBlank { "未绑定" }}",
+                style = t.fontSM.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        AddSearch(value = q, onValueChange = { q = it }, modifier = Modifier.padding(top = t.space2))
+
+        if (candidates.isEmpty()) {
+            EmptyGraphic(Icons.Outlined.Devices, "没有匹配的设备", "这个卡片类型下还没有可用实体")
+            return@GlassSheet
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = t.space2)
+                .clip(RoundedCornerShape(t.radiusCard))
+                .background(p.bgGlass1)
+                .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+        ) {
+            candidates.forEachIndexed { i, e ->
+                if (i > 0) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 56.dp, end = t.space2)
+                            .height(1.dp)
+                            .background(p.divider),
+                    )
+                }
+                EntityRow(
+                    item = LauncherItem(kind = "preset", presetId = entry.presetId, entityId = e.entityId, w = entry.w, h = entry.h),
+                    title = displayName(e),
+                    subtitle = if (e.entityId == currentEntityId) "当前绑定 · ${e.entityId}" else e.entityId,
+                    state = stateText(e),
+                    entity = e,
+                ) { onPick(e.entityId) }
+            }
+        }
+        Spacer(Modifier.height(t.space4))
     }
 }
 
@@ -828,8 +849,6 @@ private fun WidgetTile(
     label: String,
     entities: Map<String, DisplayEntity>,
     now: Long,
-    canvas: CardCanvas,
-    card: NativeCard?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -880,18 +899,8 @@ private fun WidgetTile(
                         scaleY = s
                     },
             ) {
-                when (item.kind) {
-                    "preset" -> PresetWidgetView(item.presetId, now, entities, null, Modifier.fillMaxSize())
-                    "widget" -> if (card != null) {
-                        CardView(
-                            card = card,
-                            canvas = canvas,
-                            values = cardValues(card, entities),
-                            modifier = Modifier.fillMaxSize(),
-                            compactEmpty = true,
-                        )
-                    }
-                    else -> Unit
+                if (item.kind == "preset") {
+                    PresetWidgetView(item.presetId, now, entities, null, Modifier.fillMaxSize())
                 }
             }
         }

@@ -5,7 +5,6 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.BrightnessLow
-import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -13,6 +12,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Power
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeDown
@@ -53,7 +53,7 @@ val REMOTE_KEY_DEFS: List<RemoteKeyDef> = listOf(
     RemoteKeyDef("volume_down", "音量-", Icons.Outlined.VolumeDown, "send_command", "VOLUME_DOWN"),
     RemoteKeyDef("volume_up", "音量+", Icons.Outlined.VolumeUp, "send_command", "VOLUME_UP"),
     RemoteKeyDef("mute", "静音", Icons.Outlined.VolumeMute, "send_command", "MUTE"),
-    RemoteKeyDef("focus", "聚宝", Icons.Outlined.CenterFocusStrong, "send_command", "FOCUS"),
+    RemoteKeyDef("focus", "语音助手", Icons.Outlined.Mic, "send_command", "VOICE"),
 )
 
 val REMOTE_KEY_DEF_MAP: Map<String, RemoteKeyDef> = REMOTE_KEY_DEFS.associateBy { it.key }
@@ -83,4 +83,21 @@ fun remoteTemplateCard(id: String): NativeCard = NativeCard(
     h = 3,
     color = "primary",
     keys = defaultRemoteKeys(),
+)
+
+/** 遥控器常用服务（编辑器下拉；可写全限定 domain.service）。 */
+val REMOTE_SERVICE_OPTIONS = listOf(
+    "press" to "按下",
+    "toggle" to "开关",
+    "turn_on" to "打开",
+    "turn_off" to "关闭",
+    "send_command" to "发送命令",
+    "select" to "确定",
+    "home" to "主页",
+    "back" to "返回",
+    "volume_up" to "音量+",
+    "volume_down" to "音量-",
+    "brightness_up" to "亮度+",
+    "brightness_down" to "亮度-",
+    "mute_volume" to "静音",
 )

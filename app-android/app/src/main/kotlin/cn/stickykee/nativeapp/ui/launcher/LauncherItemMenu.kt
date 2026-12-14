@@ -31,12 +31,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddToHomeScreen
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,7 +94,8 @@ internal fun LauncherItemMenu(
     onChangeIcon: () -> Unit,
     onInfo: () -> Unit,
     onMoveToDesktop: () -> Unit,
-    onEditCard: (() -> Unit)? = null,
+    onRebind: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val d = LocalDensity.current
@@ -175,9 +177,19 @@ internal fun LauncherItemMenu(
             Spacer(Modifier.height(6.dp))
 
             MenuRow(Icons.Outlined.Palette, "更换图标或图片", p.accentInk, onClick = onChangeIcon)
-            if (onEditCard != null) MenuRow(Icons.Outlined.Tune, "编辑卡片", p.textMid, onClick = { onEditCard!!() })
+            if (onRebind != null) MenuRow(Icons.Outlined.Devices, "更换绑定设备", p.textMid, onClick = { onRebind!!() })
             MenuRow(Icons.Outlined.Info, "查看信息", p.textMid, onClick = onInfo)
             if (inDock) MenuRow(Icons.Outlined.AddToHomeScreen, "移到桌面", p.textMid, onClick = onMoveToDesktop)
+            if (onDelete != null) {
+                Spacer(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(1.dp)
+                        .background(p.hairline.copy(alpha = 0.6f)),
+                )
+                MenuRow(Icons.Outlined.Delete, "删除", p.err, labelColor = p.err, onClick = { onDelete!!() })
+            }
             Spacer(Modifier.height(2.dp))
         }
     }
@@ -209,9 +221,11 @@ private fun MenuRow(
     label: String,
     tint: Color,
     onClick: () -> Unit,
+    labelColor: Color = Color.Unspecified,
 ) {
     val p = LocalPalette.current
     val act by rememberUpdatedState(onClick)
+    val textColor = if (labelColor != Color.Unspecified) labelColor else p.textHi
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -236,7 +250,7 @@ private fun MenuRow(
         Text(
             text = label,
             style = SkType.body,
-            color = p.textHi,
+            color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

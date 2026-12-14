@@ -48,6 +48,7 @@ val TONE_OPTIONS = listOf(
 val CARD_COLOR_OPTIONS = listOf("primary" to "琥珀", "ok" to "绿色", "warn" to "橙色", "err" to "红色", "info" to "蓝色")
 val ICON_OPTIONS = listOf(
     "thermostat" to "温度", "home" to "房屋", "light" to "灯光", "water" to "水滴", "plug" to "插座",
+    "remote" to "遥控器",
 )
 val ACTION_ON_OPTIONS = listOf("click" to "点击", "longpress" to "长按", "double" to "双击")
 val SIZE_OPTIONS = listOf("1" to "1 格", "2" to "2 格", "3" to "3 格", "4" to "4 格")
@@ -149,7 +150,7 @@ class CardEditorState(startCard: NativeCard) {
     var drawerOpen by mutableStateOf(false)     // .library.open
     var moreMenuOpen by mutableStateOf(false)
     var jsonOpen by mutableStateOf(false)
-    var advancedOpen by mutableStateOf(true)
+    var advancedOpen by mutableStateOf(false)
     var moreTypesOpen by mutableStateOf(true)
 
     var previewMode by mutableStateOf("phone")  // phone(2 列) / wall(4 列)
@@ -452,6 +453,23 @@ class CardEditorState(startCard: NativeCard) {
             else -> action
         }
         card = card.copy(actions = card.actions.toMutableList().also { it[index] = next })
+        syncJson()
+    }
+
+    // ---------- 遥控器按键 ----------
+
+    /** 更新遥控器按键绑定（entity / service / command / label）。 */
+    fun updateKey(index: Int, field: String, raw: String) {
+        val key = card.keys.getOrNull(index) ?: return
+        beginEdit("key:$index:$field")
+        val next = when (field) {
+            "entity" -> key.copy(entity = raw.trim())
+            "service" -> key.copy(service = raw.trim())
+            "command" -> key.copy(command = raw.trim())
+            "label" -> key.copy(label = raw)
+            else -> key
+        }
+        card = card.copy(keys = card.keys.toMutableList().also { it[index] = next })
         syncJson()
     }
 

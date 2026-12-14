@@ -131,6 +131,13 @@ fun presetItem(presetId: String): LauncherItem? =
 /** 条目按渲染器归并。 */
 internal fun presetRenderer(entry: PresetEntry): String = entry.renderer
 
+/** 按 presetId 取注册表条目（未知 id 返回 null）。 */
+internal fun presetEntry(presetId: String): PresetEntry? =
+    PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
+
+/** 该预设卡是否需要绑定实体（决定长按菜单是否给「更换绑定设备」）。 */
+internal fun presetNeedEntity(presetId: String): Boolean = presetEntry(presetId)?.needEntity == true
+
 /**
  * 预设小组件渲染入口：按 presetId / 渲染器分发到对应卡片实现。
  * 基础卡无需实体；实体卡读取 [entity]，点击回调 [onAction]（服务名 + 数据）。

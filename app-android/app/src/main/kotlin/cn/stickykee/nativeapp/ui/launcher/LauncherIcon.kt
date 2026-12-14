@@ -315,21 +315,25 @@ internal fun IconVisual(
             transformOrigin = TransformOrigin(0.5f, 0.5f)
         }
         if (card == null) {
-            // 统一错误占位：红色描边 + 居中提示，占格不塌陷、不留空白
+            // 悬挂引用（cardId 找不到对应卡片）：中性空态占位，占格不塌陷；文案允许两行、
+            // 字号按较小边长折算，避免窄卡里被裁成半截字（此前“无数据”被挤成“无数”）。
+            val fallback = "卡片缺失"
+            val fontSize = minOf(blockW, blockH).toFloat() * 0.16f
             Box(
                 modifier = scaleMod.size(blockWp, blockHp)
                     .clip(shape)
-                    .background(p.err.copy(alpha = 0.10f), shape)
-                    .border(1.dp, p.err.copy(alpha = 0.45f), shape),
+                    .background(p.bgGlass1, shape)
+                    .border(1.dp, p.hairline, shape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "无数据",
+                    text = fallback,
                     style = TextStyle(
-                        fontSize = (blockHp.value * 0.24f).sp,
-                        color = p.err,
+                        fontSize = fontSize.sp,
+                        color = p.textMid,
+                        lineHeight = (fontSize * 1.2).sp,
                     ),
-                    maxLines = 1,
+                    maxLines = 2,
                     textAlign = TextAlign.Center,
                 )
             }

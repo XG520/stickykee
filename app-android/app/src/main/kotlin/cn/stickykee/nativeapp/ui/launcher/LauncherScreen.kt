@@ -95,6 +95,7 @@ import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.PillButton
 import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.components.GlassConfirm
 import cn.stickykee.nativeapp.ui.components.SearchField
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
@@ -125,7 +126,6 @@ fun LauncherScreen(
     theme: ThemeConfig,
     snackbar: SnackbarHostState,
     onOpenApp: (String) -> Unit,
-    onEditCard: (String, String) -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -155,8 +155,13 @@ fun LauncherScreen(
     // 长按图标：动作菜单（重命名 / 换图标 / 信息），不进编辑模式。锚点 = 长按点的根坐标
     var menuEntry by remember { mutableStateOf<SlotEntry?>(null) }
     var menuAnchor by remember { mutableStateOf(Offset.Zero) }
+    // 长按菜单「删除」的二次确认
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<SlotEntry?>(null) }
     // 菜单里打开的二级弹窗："rename" / "icon" / "info"
     var itemDialog by remember { mutableStateOf("") }
+    // 预设卡「更换绑定设备」弹层的目标条目
+    var rebindTarget by remember { mutableStateOf<SlotEntry?>(null) }
     val context = LocalContext.current
     // 逐个图标的名称/字形/图片：启动读一次，之后读内存态
     LaunchedEffect(Unit) { ItemStyleStore.ensure(context) }
@@ -357,11 +362,8 @@ fun LauncherScreen(
     fun openEntry(e: SlotEntry) {
         when (e.item.kind) {
             "app" -> onOpenApp(e.item.appId)
-            "widget" -> {
-                // 遥控器卡：桌面按键直接发指令，单击不进编辑器；配置入口走长按菜单「编辑卡片」
-                val wc = cardLookup(e.item.cardId)
-                if (wc == null || wc.type != "remote") onEditCard(currentPageId(), e.item.cardId)
-            }
+            // 旧的自定义卡片不再提供编辑入口：点击仅做无害的空操作，避免误入已下线的编辑器
+            "widget" -> Unit
             "icon" -> {
                 drawerKey = e.key
                 drawerClosing = false
@@ -1027,6 +1029,11 @@ fun LauncherScreen(
                 horizontalArrangement = Arrangement.spacedBy(t.space1, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // 缩略图与当前窗口同源：横屏是 8×4，缩略点阵也按 8 列 4 行画，比例与屏幕一致
+                val pCols = if (reg.columns > 0) reg.columns else m.columns
+                val pRows = if (reg.rows > 0) reg.rows else m.ROWS_PER_PAGE
+                val previewW = m.thumbCell * pCols + m.thumbGap * (pCols - 1)
+                val previewH = m.thumbCell * pRows + m.thumbGap * (pRows - 1)
                 pages.forEach { page ->
                     val target = group.targetPage == page.id
                     val current = pagerState.currentPage == pages.indexOf(page)
@@ -1041,9 +1048,6 @@ fun LauncherScreen(
                                 reg.registerPreview(page.id, coords.positionInRoot(), coords.size.width, coords.size.height)
                             },
                     ) {
-                        // 缩略图与当前窗口同源：横屏是 8×4，缩略点阵也按 8 列 4 行画，比例与屏幕一致
-                        val pCols = if (reg.columns > 0) reg.columns else m.columns
-                        val pRows = if (reg.rows > 0) reg.rows else m.ROWS_PER_PAGE
                         val cells = placeCells(page.items.filterNot { itemKey(it) in dockKeys }.map(::sized), pCols, pRows)
                         for (r in 0 until pRows) {
                             Row(horizontalArrangement = Arrangement.spacedBy(m.thumbGap)) {
@@ -1059,6 +1063,34 @@ fun LauncherScreen(
                             }
                         }
                     }
+                }
+
+                // 新增一页：与页缩略图同尺寸的「+」占位，点击追加空白页并跳转过去
+                val addShape = RoundedCornerShape(t.radiusCard)
+                Box(
+                    modifier = Modifier
+                        .size(previewW, previewH)
+                        .clip(addShape)
+                        .background(p.accentPale, addShape)
+                        .border(t.strokeWidth, p.accent, addShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            scope.launch {
+                                val newId = launcher.addPage()
+                                if (newId != null) {
+                                    val idx = launcher.layout?.pages?.indexOfFirst { it.id == newId } ?: 0
+                                    pagerState.scrollToPage(
+                                        idx.coerceIn(0, (launcher.layout?.pages?.size ?: 1) - 1),
+                                    )
+                                }
+                            }
+                        }
+                        .padding(3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("+", style = t.fontLG.copy(fontWeight = FontWeight.SemiBold), color = p.accentInk)
                 }
             }
         }
@@ -1118,27 +1150,13 @@ fun LauncherScreen(
             }
             AddSheet(
                 entities = entities,
-                cards = cardLayout.layout?.pages?.flatMap { it.cards }.orEmpty(),
                 existingItems = pages.getOrNull(pagerState.currentPage)?.items.orEmpty(),
                 target = if (pendingSlot >= 0) "放到你长按的空白位置" else "追加到当前页末尾",
                 initialTab = addTab,
-                canvas = canvas,
                 onAdd = { item -> commitItem(item) },
                 onDismiss = {
                     showAdd = false
                     resetPending()
-                },
-                onPickTemplateCard = { template ->
-                    val newId = "c" + System.currentTimeMillis().toString(36)
-                    val card = template.copy(id = newId)
-                    scope.launch {
-                        val err = cardLayout.saveCard(currentPageId(), card)
-                        if (err != null) {
-                            report(err, "添加遥控器失败")
-                        } else {
-                            commitItem(LauncherItem(kind = "widget", cardId = newId, w = card.w, h = card.h))
-                        }
-                    }
                 },
             )
         }
@@ -1173,12 +1191,17 @@ fun LauncherScreen(
                     }
                     menuEntry = null
                 },
-                onEditCard = if (mItem.kind == "widget") {
+                onRebind = if (mItem.kind == "preset" && presetNeedEntity(mItem.presetId)) {
                     {
                         menuEntry = null
-                        onEditCard(currentPageId(), mItem.cardId)
+                        rebindTarget = menu
                     }
                 } else null,
+                onDelete = {
+                    deleteTarget = menu
+                    menuEntry = null
+                    confirmDelete = true
+                },
             )
 
             when (itemDialog) {
@@ -1221,6 +1244,55 @@ fun LauncherScreen(
                     onDismiss = { itemDialog = "" },
                 )
             }
+        }
+
+        // 预设卡「更换绑定设备」：按同域实体列表换绑，写回该条目的 entityId
+        val rebind = rebindTarget
+        val rebindEntry = rebind?.let { presetEntry(it.item.presetId) }
+        if (rebind != null && rebindEntry != null) {
+            RebindSheet(
+                entry = rebindEntry,
+                currentEntityId = rebind.item.entityId,
+                entities = entities,
+                onPick = { entityId ->
+                    val key = rebind.key
+                    val pageId = currentPageId()
+                    rebindTarget = null
+                    scope.launch {
+                        report(launcher.rebindItem(pageId, key, entityId), "更换绑定失败")
+                    }
+                },
+                onDismiss = { rebindTarget = null },
+            )
+        }
+
+        // 长按菜单删除：二次确认后按所在分区删除（网格 / dock）
+        if (confirmDelete) {
+            val target = deleteTarget
+            val tEntity = target?.let { entities[itemEntityId(it.item)] }
+            GlassConfirm(
+                title = "删除图标",
+                text = "确定删除「${target?.let { iconLabel(it.item, tEntity, it.key) } ?: ""}」？删除后可重新添加。",
+                confirmText = "删除",
+                dismissText = "取消",
+                onConfirm = {
+                    if (target != null) {
+                        scope.launch {
+                            if (target.zone == SlotZone.GRID) {
+                                report(launcher.removeItem(currentPageId(), target.key), "删除失败")
+                            } else {
+                                report(launcher.removeFromDock(target.index), "删除失败")
+                            }
+                        }
+                    }
+                    confirmDelete = false
+                    deleteTarget = null
+                },
+                onDismiss = {
+                    confirmDelete = false
+                    deleteTarget = null
+                },
+            )
         }
     }
 }
