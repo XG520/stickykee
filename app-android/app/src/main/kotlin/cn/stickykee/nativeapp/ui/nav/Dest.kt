@@ -25,6 +25,8 @@ sealed interface Detail {
     /** 足迹 / 轨迹回放独立窗口：从地图页进入，自带 MapView 与播放条 */
     data object TrackReplay : Detail
     data object Devices : Detail
+    /** HA 持久通知列表：persistent_notification 合成实体，支持单条/全部关闭 */
+    data object Notifications : Detail
     data object Conversations : Detail
     data object Life : Detail
     data object Settings : Detail

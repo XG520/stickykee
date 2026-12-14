@@ -476,6 +476,8 @@ func notificationEntities(raw json.RawMessage) []model.EntityState {
 		NotificationID string `json:"notification_id"`
 		Title          string `json:"title"`
 		Message        string `json:"message"`
+		Severity       string `json:"severity"` // info / warning / critical
+		Icon           string `json:"icon"`
 		CreationDate   int64  `json:"creationDate"` // 毫秒时间戳（旧字段）
 		CreatedAt      string `json:"created_at"`   // ISO 时间（新字段）
 	}
@@ -500,11 +502,17 @@ func notificationEntities(raw json.RawMessage) []model.EntityState {
 		if title == "" {
 			title = id
 		}
+		severity := n.Severity
+		if severity == "" {
+			severity = "info"
+		}
 		attrs, err := json.Marshal(map[string]string{
 			"title":           title,
 			"message":         n.Message,
 			"notification_id": id,
 			"friendly_name":   title,
+			"severity":        severity,
+			"icon":            n.Icon,
 		})
 		if err != nil {
 			continue

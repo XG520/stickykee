@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.SnackbarHostState
@@ -88,6 +89,7 @@ fun DevicesScreen(
     entityApi: EntityApi,
     sceneApi: SceneApi,
     store: EntityStateStore,
+    onOpenNotifications: () -> Unit = {},
     onBack: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
@@ -112,11 +114,14 @@ fun DevicesScreen(
     LaunchedEffect(entityApi) { reload() }
 
     val all = states.values.toList()
-    val onCount = all.count { it.state in ON_STATES }
+    // persistent_notification 是服务端合成的通知实体，单独进通知页，不混进设备列表
+    val devices = all.filter { it.domain != "persistent_notification" }
+    val notifCount = all.size - devices.size
+    val onCount = devices.count { it.state in ON_STATES }
     val subtitle = when {
         loading && all.isEmpty() -> "正在同步家庭状态…"
-        all.isEmpty() -> "还没有可用设备"
-        else -> "${all.size} 台设备 · $onCount 台运行中"
+        devices.isEmpty() -> "还没有可用设备"
+        else -> "${devices.size} 台设备 · $onCount 台运行中"
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -135,6 +140,19 @@ fun DevicesScreen(
                     },
                 )
 
+                SkRow(
+                    title = "通知",
+                    sub = if (notifCount > 0) "$notifCount 条提醒" else "查看 Home Assistant 提醒",
+                    icon = Icons.Outlined.Notifications,
+                    tone = p.warn,
+                    onClick = onOpenNotifications,
+                    showChevron = true,
+                    trailing = if (notifCount > 0) {
+                        { SkCountBadge("$notifCount", p.warn) }
+                    } else null,
+                    modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 2.dp),
+                )
+
                 SkSegmented(
                     options = listOf("设备", "场景"),
                     selectedIndex = tab,
@@ -146,11 +164,11 @@ fun DevicesScreen(
                     ScenesPane(api = sceneApi, snackbar = snackbar)
                 } else {
                     when {
-                        loading && all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        loading && devices.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("正在同步家庭状态…", style = SkType.sub, color = p.textMid)
                         }
 
-                        error != null && all.isEmpty() -> SkEmpty(
+                        error != null && devices.isEmpty() -> SkEmpty(
                             title = error!!,
                             hint = "检查网络或实例连接后重试",
                             icon = Icons.Rounded.SearchOff,
@@ -160,7 +178,7 @@ fun DevicesScreen(
                         )
 
                         else -> DevicePane(
-                            entities = all,
+                            entities = devices,
                             onToggle = { e ->
                                 val turningOn = e.state !in ON_STATES
                                 scope.launch {

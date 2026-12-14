@@ -97,6 +97,7 @@ import cn.stickykee.nativeapp.ui.im.ConversationsScreen
 import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
 import cn.stickykee.nativeapp.ui.map.MapScreen
 import cn.stickykee.nativeapp.ui.map.TrackReplayScreen
+import cn.stickykee.nativeapp.ui.notification.NotificationsScreen
 import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
 import cn.stickykee.nativeapp.ui.settings.SettingsContext
@@ -585,7 +586,19 @@ fun ShellScreen(
                 apiClient = apiClient,
                 instanceId = instanceId,
             )
-            Detail.Devices -> DevicesScreen(entityApi = entityApi, sceneApi = sceneApi, store = store, onBack = ::pop)
+            Detail.Devices -> DevicesScreen(
+                entityApi = entityApi,
+                sceneApi = sceneApi,
+                store = store,
+                onOpenNotifications = { push(Detail.Notifications) },
+                onBack = ::pop,
+            )
+            Detail.Notifications -> NotificationsScreen(
+                entityApi = entityApi,
+                store = store,
+                snackbar = snackbar,
+                onBack = ::pop,
+            )
             Detail.Conversations -> ConversationsScreen(api = imApi, onOpenChat = { push(Detail.Chat(it)) }, onBack = ::pop)
             Detail.Life -> LifeHomeScreen(
                 financeVisible = canViewFinance,
