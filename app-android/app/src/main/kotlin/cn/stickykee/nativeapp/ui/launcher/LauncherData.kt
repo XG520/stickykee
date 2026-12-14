@@ -16,6 +16,9 @@ val LAUNCHER_DOMAINS = listOf(
 /** 桌面以更明显的色底高亮这些可控域的激活状态；操作统一放在设备抽屉中。 */
 val CONTROL_DOMAINS = setOf("light", "switch", "fan", "humidifier", "lock")
 
+/** 数值型传感器：单击打开历史折线图，而不是设备抽屉。 */
+val SENSOR_NUMERIC_DOMAINS = setOf("sensor", "number", "input_number", "counter")
+
 fun domainLabel(domain: String): String = when (domain) {
     "light" -> "灯光"
     "switch" -> "开关"

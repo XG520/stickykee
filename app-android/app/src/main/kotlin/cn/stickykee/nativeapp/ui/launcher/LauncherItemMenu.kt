@@ -38,6 +38,8 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,6 +97,9 @@ internal fun LauncherItemMenu(
     onInfo: () -> Unit,
     onMoveToDesktop: () -> Unit,
     onRebind: (() -> Unit)? = null,
+    onRemoteConfig: (() -> Unit)? = null,
+    onTapMode: (() -> Unit)? = null,
+    tapModeLabel: String = "",
     onDelete: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
@@ -178,6 +183,8 @@ internal fun LauncherItemMenu(
 
             MenuRow(Icons.Outlined.Palette, "更换图标或图片", p.accentInk, onClick = onChangeIcon)
             if (onRebind != null) MenuRow(Icons.Outlined.Devices, "更换绑定设备", p.textMid, onClick = { onRebind!!() })
+            if (onRemoteConfig != null) MenuRow(Icons.Outlined.Tune, "配置遥控器按键", p.textMid, onClick = { onRemoteConfig!!() })
+            if (onTapMode != null) MenuRow(Icons.Outlined.TouchApp, tapModeLabel, p.textMid, onClick = { onTapMode!!() })
             MenuRow(Icons.Outlined.Info, "查看信息", p.textMid, onClick = onInfo)
             if (inDock) MenuRow(Icons.Outlined.AddToHomeScreen, "移到桌面", p.textMid, onClick = onMoveToDesktop)
             if (onDelete != null) {

@@ -15,6 +15,7 @@ import cn.stickykee.nativeapp.common.event.SyncStatus
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.LauncherLayout
 import cn.stickykee.nativeapp.common.model.LauncherPage
+import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeLauncherItem
 import cn.stickykee.nativeapp.common.model.stickyJson
@@ -441,6 +442,22 @@ class LauncherLayoutStore(
         mutate(pageId) { page ->
             page.copy(items = page.items.map { item ->
                 if (itemKey(item) == key) item.copy(entityId = entityId) else item
+            })
+        }
+
+    /** 更新遥控器卡的逐键绑定；按旧键定位后整体替换，保持 presetId / 格位 / 尺寸。 */
+    suspend fun setRemoteKeys(pageId: String, key: String, keys: List<RemoteKey>): String? =
+        mutate(pageId) { page ->
+            page.copy(items = page.items.map { item ->
+                if (itemKey(item) == key) item.copy(remoteKeys = keys) else item
+            })
+        }
+
+    /** 更新条目尺寸（1×1 / 1×2 紧凑形态）。 */
+    suspend fun resizeItem(pageId: String, key: String, w: Int, h: Int): String? =
+        mutate(pageId) { page ->
+            page.copy(items = page.items.map { item ->
+                if (itemKey(item) == key) item.copy(w = w, h = h) else item
             })
         }
 

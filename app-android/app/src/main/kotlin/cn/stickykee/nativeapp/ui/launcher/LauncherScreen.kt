@@ -162,6 +162,10 @@ fun LauncherScreen(
     var itemDialog by remember { mutableStateOf("") }
     // 预设卡「更换绑定设备」弹层的目标条目
     var rebindTarget by remember { mutableStateOf<SlotEntry?>(null) }
+    // 遥控器面板 / 按键配置 / 传感器折线图的当前目标
+    var remotePadTarget by remember { mutableStateOf<SlotEntry?>(null) }
+    var remoteConfigTarget by remember { mutableStateOf<SlotEntry?>(null) }
+    var chartEntityId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     // 逐个图标的名称/字形/图片：启动读一次，之后读内存态
     LaunchedEffect(Unit) { ItemStyleStore.ensure(context) }
@@ -307,6 +311,9 @@ fun LauncherScreen(
     BackHandler(enabled = itemDialog.isNotBlank()) { itemDialog = "" }
     BackHandler(enabled = menuEntry != null && itemDialog.isBlank()) { menuEntry = null }
     BackHandler(enabled = drawerKey != null) { closeDrawer() }
+    BackHandler(enabled = remotePadTarget != null) { remotePadTarget = null }
+    BackHandler(enabled = remoteConfigTarget != null) { remoteConfigTarget = null }
+    BackHandler(enabled = chartEntityId != null) { chartEntityId = null }
 
     // 同一故障只提示一次：断网时重复操作不再刷屏，状态由常驻引导条说明
     fun report(err: String?, prefix: String = "保存失败") {
@@ -359,20 +366,40 @@ fun LauncherScreen(
             .filterNot { itemKey(it) in dockKeys }
             .map(::sized)
 
+    /** 实体单击分流：可控域按偏好直切/开抽屉；数值传感器开折线图；其余开抽屉。 */
+    fun handleEntityTap(item: LauncherItem) {
+        val eid = item.entityId
+        if (eid.isBlank()) return
+        val ent = entities[eid]
+        val domain = ent?.domain ?: DomainOf(eid)
+        when {
+            domain in SENSOR_NUMERIC_DOMAINS -> chartEntityId = eid
+            domain in CONTROL_DOMAINS -> {
+                if (LauncherPrefs.tapOpensDrawer(context)) {
+                    drawerKey = "icon:$eid"
+                    drawerClosing = false
+                } else {
+                    scope.launch { actions.invoke(eid, "toggle")?.let { report(it, "执行失败") } }
+                }
+            }
+            else -> {
+                drawerKey = "icon:$eid"
+                drawerClosing = false
+            }
+        }
+    }
+
     fun openEntry(e: SlotEntry) {
         when (e.item.kind) {
             "app" -> onOpenApp(e.item.appId)
             // 旧的自定义卡片不再提供编辑入口：点击仅做无害的空操作，避免误入已下线的编辑器
             "widget" -> Unit
-            "icon" -> {
-                drawerKey = e.key
-                drawerClosing = false
-            }
+            "icon" -> handleEntityTap(e.item)
             "preset" -> {
-                // 绑定实体的预设卡：点击同样打开设备抽屉做集中控制，不在卡片上直接发控制指令。
-                if (e.item.entityId.isNotBlank()) {
-                    drawerKey = "icon:${e.item.entityId}"
-                    drawerClosing = false
+                val renderer = presetEntry(e.item.presetId)?.renderer
+                when (renderer) {
+                    "remote" -> remotePadTarget = e.key
+                    else -> handleEntityTap(e.item)
                 }
             }
         }
@@ -1197,6 +1224,19 @@ fun LauncherScreen(
                         rebindTarget = menu
                     }
                 } else null,
+                onRemoteConfig = if (presetEntry(mItem.presetId)?.renderer == "remote") {
+                    {
+                        menuEntry = null
+                        remoteConfigTarget = menu
+                    }
+                } else null,
+                onTapMode = if ((mEntity?.domain ?: DomainOf(mItem.entityId)) in CONTROL_DOMAINS) {
+                    {
+                        LauncherPrefs.setTapOpensDrawer(context, !LauncherPrefs.tapOpensDrawer(context))
+                        menuEntry = null
+                    }
+                } else null,
+                tapModeLabel = if (LauncherPrefs.tapOpensDrawer(context)) "单击：打开抽屉" else "单击：直接切换",
                 onDelete = {
                     deleteTarget = menu
                     menuEntry = null

@@ -24,6 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Place
@@ -67,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
+import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -931,29 +936,59 @@ private fun EntityCompactBody(
     )
 }
 
-/** 开关类：灯光 / 开关 / 风扇 / 加湿器，点击 toggle。 */
+/** 开关类：灯光 / 开关 / 风扇 / 加湿器，点击 toggle。compact=1×1 时只留图标按钮。 */
 @Composable
 internal fun PresetEntityToggleCard(
     e: DisplayEntity?,
     modifier: Modifier,
     onAction: (String) -> Unit,
+    compact: Boolean = false,
 ) {
     if (e == null) { EmptyEntityCard(modifier); return }
     val c = shellColors()
     val on = isOn(e)
     EntityShell(active = on, modifier, onClick = { onAction("toggle") }) {
-        EntityCompactBody(e, c, on, if (on) "开" else "关", if (on) c.accent else c.text)
+        if (compact) {
+            Icon(domainIcon(e.domain), contentDescription = null,
+                tint = if (on) c.accent else c.sub, modifier = Modifier.size(22.dp))
+            Text(
+                displayName(e).ifBlank { e.entityId.substringAfter('.') },
+                style = DesignTokens.fontXS.copy(color = c.sub),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        } else {
+            EntityCompactBody(e, c, on, if (on) "开" else "关", if (on) c.accent else c.text)
+        }
     }
 }
 
-/** 数值传感器：大数值 + 单位。 */
+/** 数值传感器：大数值 + 单位。compact=1×1 时压缩为小字号数值 + 名称。 */
 @Composable
-internal fun PresetEntitySensorCard(e: DisplayEntity?, modifier: Modifier) {
+internal fun PresetEntitySensorCard(e: DisplayEntity?, modifier: Modifier, compact: Boolean = false) {
     if (e == null) { EmptyEntityCard(modifier); return }
     val c = shellColors()
     val value = e.state.ifBlank { "—" } + e.unit.orEmpty()
     EntityShell(active = false, modifier) {
-        EntityCompactBody(e, c, false, value, c.text)
+        if (compact) {
+            Icon(domainIcon(e.domain), contentDescription = null, tint = c.sub,
+                modifier = Modifier.size(18.dp))
+            Text(
+                value,
+                style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = c.text),
+                maxLines = 1, modifier = Modifier.padding(top = 2.dp),
+            )
+            Text(
+                displayName(e).ifBlank { e.entityId.substringAfter('.') },
+                style = DesignTokens.fontXS.copy(color = c.sub),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+        } else {
+            EntityCompactBody(e, c, false, value, c.text)
+        }
     }
 }
 
@@ -1091,5 +1126,48 @@ internal fun PresetEntityGenericCard(e: DisplayEntity?, modifier: Modifier) {
     val c = shellColors()
     EntityShell(active = isOn(e), modifier) {
         EntityCompactBody(e, c, isOn(e), stateText(e), c.text)
+    }
+}
+
+/** 遥控器预设卡：桌面只画迷你预览（标题 + 方向键轮廓 + 绑定进度），整组按键在面板内操作。 */
+@Composable
+internal fun PresetRemotePreview(keys: List<RemoteKey>, entities: Map<String, DisplayEntity>, modifier: Modifier) {
+    val c = shellColors()
+    val bound = keys.count { it.entity.isNotBlank() }
+    EntityShell(active = false, modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Outlined.Tv, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
+            Text(
+                "电视遥控器",
+                style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = c.text),
+                maxLines = 1,
+            )
+        }
+        Column(
+            modifier = Modifier.padding(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.size(20.dp))
+                Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = null, tint = c.sub, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(20.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.KeyboardArrowLeft, contentDescription = null, tint = c.sub, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Place, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.sub, modifier = Modifier.size(20.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.size(20.dp))
+                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = c.sub, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(20.dp))
+            }
+        }
+        Text(
+            if (bound == 0) "未绑定设备" else "已绑定 $bound/${keys.size} 键",
+            style = DesignTokens.fontXS.copy(color = c.sub),
+            maxLines = 1, modifier = Modifier.padding(top = 6.dp),
+        )
     }
 }

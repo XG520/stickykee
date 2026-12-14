@@ -16,6 +16,8 @@ data class LauncherItem(
     val w: Int = 1,
     val h: Int = 1,
     val slot: Int = -1,                         // 指定格（row * 64 + col），-1 表示按顺序自动排布
+    /** 遥控器预设卡的逐键绑定（key → 实体 / 服务 / 命令）；旧布局无此字段时默认为空 */
+    val remoteKeys: List<RemoteKey> = emptyList(),
 )
 
 @Serializable

@@ -47,4 +47,11 @@ class EntityApi(
     /** 设备注册表（S4 设备分组用）：对齐 handler registry.List。 */
     suspend fun listDevices(): JsonObject =
         api.getJson("$base/registry/devices").jsonObject
+
+    /** 实体历史（折线图用）：返回 HA /api/history/period 的原始分组结构。 */
+    suspend fun history(entityId: String, startIso: String, endIso: String): JsonElement =
+        api.getJson(
+            "$base/history",
+            mapOf("entity" to entityId, "start" to startIso, "end" to endIso),
+        )
 }

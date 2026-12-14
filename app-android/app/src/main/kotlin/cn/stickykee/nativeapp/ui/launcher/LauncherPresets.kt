@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
+import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -99,6 +100,9 @@ val PRESET_ENTRIES = listOf(
     // ---- 场景动作 ----
     PresetEntry("ent_action", "场景/脚本", 1, 2, renderer = "action", needEntity = true,
         domains = listOf("scene", "script", "automation", "button", "input_button"), group = "场景"),
+    // ---- 遥控器 ----
+    PresetEntry("ent_remote", "电视遥控器", 4, 3, renderer = "remote", needEntity = false,
+        domains = listOf("remote"), group = "遥控器"),
     // ---- 通用兜底 ----
     PresetEntry("ent_generic", "通用卡片", 1, 2, renderer = "generic", needEntity = true,
         domains = emptyList(), group = "通用"),
@@ -122,6 +126,7 @@ val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "ent_lock" to Icons.Outlined.Lock,
     "ent_action" to Icons.Outlined.PlayCircle,
     "ent_generic" to Icons.Outlined.Widgets,
+    "ent_remote" to Icons.Outlined.Tv,
 )
 
 fun presetItem(presetId: String): LauncherItem? =
@@ -151,8 +156,12 @@ fun PresetWidgetView(
     entity: DisplayEntity?,
     modifier: Modifier = Modifier,
     onAction: (String) -> Unit = {},
+    w: Int = 1,
+    h: Int = 2,
+    remoteKeys: List<RemoteKey> = emptyList(),
 ) {
     val entry = PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
+    val compact = w == 1 && h == 1
     when (entry?.renderer ?: presetId) {
         "clock" -> PresetClockView(now, modifier)
         "greeting" -> PresetGreetingView(now, entities, modifier)
@@ -160,8 +169,8 @@ fun PresetWidgetView(
         "overview" -> PresetOverviewView(entities, modifier)
         "flipclock" -> PresetFlipClockView(now, modifier)
         "weather" -> PresetWeatherView(entities, modifier)
-        "toggle" -> PresetEntityToggleCard(entity, modifier, onAction)
-        "sensor" -> PresetEntitySensorCard(entity, modifier)
+        "toggle" -> PresetEntityToggleCard(entity, modifier, onAction, compact = compact)
+        "sensor" -> PresetEntitySensorCard(entity, modifier, compact = compact)
         "binary" -> PresetEntityBinaryCard(entity, modifier)
         "climate" -> PresetEntityClimateCard(entity, modifier)
         "cover" -> PresetEntityCoverCard(entity, modifier)
@@ -169,6 +178,7 @@ fun PresetWidgetView(
         "lock" -> PresetEntityLockCard(entity, modifier)
         "action" -> PresetEntityActionCard(entity, modifier, onAction)
         "generic" -> PresetEntityGenericCard(entity, modifier)
+        "remote" -> PresetRemotePreview(remoteKeys, entities, modifier)
         else -> {}
     }
 }

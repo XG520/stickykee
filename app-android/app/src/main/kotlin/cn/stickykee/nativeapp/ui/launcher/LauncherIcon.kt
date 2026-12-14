@@ -364,7 +364,10 @@ internal fun IconVisual(
                 .size(blockWp, blockHp),
             contentAlignment = Alignment.Center,
         ) {
-            PresetWidgetView(item.presetId, now, entities, entity, Modifier.fillMaxSize())
+            PresetWidgetView(
+                item.presetId, now, entities, entity, Modifier.fillMaxSize(),
+                w = item.w, h = item.h, remoteKeys = item.remoteKeys,
+            )
         }
         return
     }
