@@ -73,6 +73,7 @@ import cn.stickykee.nativeapp.common.model.normalizeCard
 import cn.stickykee.nativeapp.ui.card.CardCanvas
 import cn.stickykee.nativeapp.ui.card.CardView
 import cn.stickykee.nativeapp.ui.card.cardValues
+import cn.stickykee.nativeapp.ui.card.remoteTemplateCard
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -101,6 +102,7 @@ internal fun AddSheet(
     canvas: CardCanvas,
     onAdd: (LauncherItem) -> Unit,
     onDismiss: () -> Unit,
+    onPickTemplateCard: (NativeCard) -> Unit = {},
 ) {
     val t = DesignTokens
 
@@ -218,6 +220,7 @@ internal fun AddSheet(
                     onPickCard = { nc ->
                         commit(LauncherItem(kind = "widget", cardId = nc.id, w = nc.w, h = nc.h))
                     },
+                    onPickTemplate = { t -> onPickTemplateCard(t) },
                 )
 
                 else -> AppBody(appEntries) { commit(LauncherItem(kind = "app", appId = it.appId)) }
@@ -522,6 +525,7 @@ private fun WidgetBody(
     canvas: CardCanvas,
     onPickPreset: (PresetEntry) -> Unit,
     onPickCard: (NativeCard) -> Unit,
+    onPickTemplate: (NativeCard) -> Unit,
 ) {
     val t = DesignTokens
     if (presetEntries.isEmpty() && cardEntries.isEmpty()) {
@@ -565,6 +569,20 @@ private fun WidgetBody(
                     i += 2
                 }
             }
+        }
+        // 内置模板：电视遥控器（独立原生卡片，逐键绑定实体）
+        run {
+            val remoteTemplate = remoteTemplateCard("remote-template-preview")
+            GroupHeader("遥控器", 1, null)
+            WidgetTile(
+                item = LauncherItem(kind = "widget", cardId = remoteTemplate.id, w = remoteTemplate.w, h = remoteTemplate.h),
+                label = remoteTemplate.title,
+                entities = entities,
+                now = now,
+                canvas = canvas,
+                card = remoteTemplate,
+                modifier = Modifier.fillMaxWidth(),
+            ) { onPickTemplate(remoteTemplate) }
         }
         if (cardEntries.isNotEmpty()) {
             GroupHeader("我的卡片", cardEntries.size, null)

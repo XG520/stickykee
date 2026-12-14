@@ -1,0 +1,86 @@
+package cn.stickykee.nativeapp.ui.card
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.BrightnessHigh
+import androidx.compose.material.icons.outlined.BrightnessLow
+import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Power
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VolumeDown
+import androidx.compose.material.icons.outlined.VolumeMute
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.ui.graphics.vector.ImageVector
+import cn.stickykee.nativeapp.common.model.NativeCard
+import cn.stickykee.nativeapp.common.model.RemoteKey
+
+/**
+ * 电视遥控器键位元数据：键位 id、文案、原生矢量图标、默认服务 / 命令。
+ * 纯 Compose 矢量渲染，不依赖任何 Web 资源。
+ */
+data class RemoteKeyDef(
+    val key: String,
+    val label: String,
+    val icon: ImageVector,
+    val defaultService: String,
+    val defaultCommand: String = "",
+    val accent: Boolean = false,
+)
+
+/** 遥控器出厂默认键位（17 键）。实体留空，由卡片编辑器逐键绑定。 */
+val REMOTE_KEY_DEFS: List<RemoteKeyDef> = listOf(
+    RemoteKeyDef("power", "电源", Icons.Outlined.Power, "toggle", accent = true),
+    RemoteKeyDef("menu", "菜单", Icons.Outlined.Menu, "send_command", "MENU"),
+    RemoteKeyDef("tasks", "多任务", Icons.Outlined.Apps, "send_command", "TASK"),
+    RemoteKeyDef("back", "返回", Icons.Outlined.ArrowBack, "send_command", "BACK"),
+    RemoteKeyDef("home", "主页", Icons.Outlined.Home, "send_command", "HOME"),
+    RemoteKeyDef("center", "控制中心", Icons.Outlined.Tune, "send_command", "SETTINGS"),
+    RemoteKeyDef("up", "上", Icons.Outlined.KeyboardArrowUp, "send_command", "UP"),
+    RemoteKeyDef("left", "左", Icons.Outlined.KeyboardArrowLeft, "send_command", "LEFT"),
+    RemoteKeyDef("ok", "确定", Icons.Outlined.Done, "send_command", "OK", accent = true),
+    RemoteKeyDef("right", "右", Icons.Outlined.KeyboardArrowRight, "send_command", "RIGHT"),
+    RemoteKeyDef("down", "下", Icons.Outlined.KeyboardArrowDown, "send_command", "DOWN"),
+    RemoteKeyDef("brightness_down", "亮度-", Icons.Outlined.BrightnessLow, "send_command", "BRIGHTNESS_DOWN"),
+    RemoteKeyDef("brightness_up", "亮度+", Icons.Outlined.BrightnessHigh, "send_command", "BRIGHTNESS_UP"),
+    RemoteKeyDef("volume_down", "音量-", Icons.Outlined.VolumeDown, "send_command", "VOLUME_DOWN"),
+    RemoteKeyDef("volume_up", "音量+", Icons.Outlined.VolumeUp, "send_command", "VOLUME_UP"),
+    RemoteKeyDef("mute", "静音", Icons.Outlined.VolumeMute, "send_command", "MUTE"),
+    RemoteKeyDef("focus", "聚宝", Icons.Outlined.CenterFocusStrong, "send_command", "FOCUS"),
+)
+
+val REMOTE_KEY_DEF_MAP: Map<String, RemoteKeyDef> = REMOTE_KEY_DEFS.associateBy { it.key }
+
+/** 键位元数据兜底：未知键回退到确定键。 */
+fun remoteKeyDef(key: String): RemoteKeyDef =
+    REMOTE_KEY_DEF_MAP[key] ?: REMOTE_KEY_DEFS.first { it.key == "ok" }
+
+/** 生成出厂默认按键列表（实体未绑定）。 */
+fun defaultRemoteKeys(): List<RemoteKey> = REMOTE_KEY_DEFS.map { def ->
+    RemoteKey(
+        key = def.key,
+        label = def.label,
+        entity = "",
+        service = def.defaultService,
+        command = def.defaultCommand,
+    )
+}
+
+/** 新建一张遥控器卡片模板。 */
+fun remoteTemplateCard(id: String): NativeCard = NativeCard(
+    id = id,
+    type = "remote",
+    title = "电视遥控器",
+    icon = "remote",
+    w = 2,
+    h = 3,
+    color = "primary",
+    keys = defaultRemoteKeys(),
+)

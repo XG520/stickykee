@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,6 +93,7 @@ internal fun LauncherItemMenu(
     onChangeIcon: () -> Unit,
     onInfo: () -> Unit,
     onMoveToDesktop: () -> Unit,
+    onEditCard: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val d = LocalDensity.current
@@ -173,6 +175,7 @@ internal fun LauncherItemMenu(
             Spacer(Modifier.height(6.dp))
 
             MenuRow(Icons.Outlined.Palette, "更换图标或图片", p.accentInk, onClick = onChangeIcon)
+            if (onEditCard != null) MenuRow(Icons.Outlined.Tune, "编辑卡片", p.textMid, onClick = { onEditCard!!() })
             MenuRow(Icons.Outlined.Info, "查看信息", p.textMid, onClick = onInfo)
             if (inDock) MenuRow(Icons.Outlined.AddToHomeScreen, "移到桌面", p.textMid, onClick = onMoveToDesktop)
             Spacer(Modifier.height(2.dp))

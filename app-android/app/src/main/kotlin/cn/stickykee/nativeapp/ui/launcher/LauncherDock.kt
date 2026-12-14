@@ -709,6 +709,7 @@ internal fun AnimatedSlot(
     editing: Boolean,
     selected: Boolean = false,
     transitioning: Boolean = false,
+    onRemoteKey: (cn.stickykee.nativeapp.common.model.RemoteKey) -> Unit = {},
 ) {
     val m = LauncherMetrics
     // spec 必须 remember：每次重组都新建 spring 实例，逐帧重组时是纯分配压力
@@ -720,7 +721,7 @@ internal fun AnimatedSlot(
         val ax by animateFloatAsState(entry.x, if (transitioning) holdSpec else spec, label = "slotX")
         val ay by animateFloatAsState(entry.y, if (transitioning) holdSpec else spec, label = "slotY")
         val pos = Offset(ax, ay)
-        LauncherIcon(entry, entities, now, canvas, cardOf, editing, 0f, pos, selected = selected)
+        LauncherIcon(entry, entities, now, canvas, cardOf, editing, 0f, pos, selected = selected, onRemoteKey = onRemoteKey)
     }
 }
 
@@ -738,6 +739,7 @@ internal fun DockBar(
     transitioning: Boolean,
     dragKey: String?,
     group: GroupState,
+    onRemoteKey: (cn.stickykee.nativeapp.common.model.RemoteKey) -> Unit = {},
 ) {
     val m = LauncherMetrics
     val d = LocalDensity.current
@@ -802,7 +804,7 @@ internal fun DockBar(
                 .onGloballyPositioned { coords -> reg.dockOrigin = coords.positionInRoot() },
             contentAlignment = Alignment.TopStart,
         ) {
-            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, it.key in group.selected, transitioning = transitioning) }
+            entries.forEach { AnimatedSlot(it, entities, now, canvas, cardOf, editing, it.key in group.selected, transitioning = transitioning, onRemoteKey = onRemoteKey) }
         }
     }
 }

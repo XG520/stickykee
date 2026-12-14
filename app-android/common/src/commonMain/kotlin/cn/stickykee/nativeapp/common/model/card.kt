@@ -54,6 +54,24 @@ data class CardAction(
     val link: String = "",
 )
 
+/**
+ * 遥控器按键：每键独立绑定一个 HA 实体与触发服务。
+ * - [service]：HA 服务名（press / toggle / turn_on / turn_off / send_command /
+ *   volume_up / volume_down / brightness_up / brightness_down / select / home / back / …），
+ *   也可写全限定 `domain.service`。
+ * - [command]：send_command 时下发的命令名（写入 service_data.command）。
+ * - [data]：附加服务参数（键值对，透传到 service_data）。
+ */
+@Serializable
+data class RemoteKey(
+    val key: String = "",
+    val label: String = "",
+    val entity: String = "",
+    val service: String = "press",
+    val command: String = "",
+    val data: Map<String, String> = emptyMap(),
+)
+
 /** 原生卡片。 */
 @Serializable
 data class NativeCard(
@@ -67,6 +85,7 @@ data class NativeCard(
     val bindings: List<CardBinding> = emptyList(), // 上限 4
     val nodes: List<CardNode> = emptyList(),
     val actions: List<CardAction> = emptyList(),
+    val keys: List<RemoteKey> = emptyList(), // 遥控器卡片按键（type = remote）
 )
 
 /** 卡片页（多页布局）。 */
@@ -122,4 +141,5 @@ fun normalizeCard(card: NativeCard): NativeCard = card.copy(
     bindings = card.bindings,
     nodes = card.nodes,
     actions = card.actions,
+    keys = card.keys,
 )

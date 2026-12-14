@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.CardNode
 import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.PieSegment
+import cn.stickykee.nativeapp.common.model.RemoteKey
 
 /**
  * 原生卡片渲染（严格按原型 runtime-card 结构与几何：head 图标+名称、nodes 列表、
@@ -43,6 +44,7 @@ fun CardView(
     selectedNodeIndex: Int = -1,
     onNodeClick: (Int) -> Unit = {},
     onNodeAction: (CardNode) -> Unit = {},
+    onRemoteKey: (RemoteKey) -> Unit = {},
     highlightSelected: Boolean = false,
     emptyMessage: String = "从左侧选择一个组件开始",
     compactEmpty: Boolean = false,
@@ -84,6 +86,14 @@ fun CardView(
             )
         }
 
+        if (card.type == "remote") {
+            RemoteControlView(
+                keys = card.keys,
+                canvas = canvas,
+                modifier = Modifier.weight(1f),
+                onKey = onRemoteKey,
+            )
+        } else {
         val visible = card.nodes.withIndex().filter { evalWhen(it.value.whenExpr, values) }
         if (card.nodes.isEmpty()) {
             val emptyModifier = Modifier
@@ -124,6 +134,7 @@ fun CardView(
                     )
                 }
             }
+        }
         }
     }
 }

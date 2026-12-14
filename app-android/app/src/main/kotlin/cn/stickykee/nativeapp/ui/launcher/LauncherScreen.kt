@@ -77,8 +77,10 @@ import cn.stickykee.nativeapp.ui.design.WindowForm
 import androidx.compose.ui.zIndex
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.model.DisplayEntity
+import cn.stickykee.nativeapp.common.model.DomainOf
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
+import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.common.model.ThemeConfig
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeCard
@@ -97,8 +99,12 @@ import cn.stickykee.nativeapp.ui.components.SearchField
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.min
 
 /**
@@ -305,6 +311,25 @@ fun LauncherScreen(
         scope.launch { snackbar.showSnackbar(notice) }
     }
 
+    /** 遥控器按键执行：解析实体 / 服务 / 命令，直连 HA 服务（命令类按键不做乐观开关预写）。 */
+    fun execRemoteKey(key: RemoteKey) {
+        if (key.entity.isBlank()) { report("该按键未绑定实体", "无法执行"); return }
+        scope.launch {
+            var svc = key.service
+            var domain = DomainOf(key.entity)
+            if (svc.contains(".")) { domain = svc.substringBefore("."); svc = svc.substringAfter(".") }
+            val data = mutableMapOf<String, JsonElement>()
+            if (key.command.isNotBlank()) data["command"] = JsonPrimitive(key.command)
+            key.data.forEach { (k, v) -> data[k] = JsonPrimitive(v) }
+            // send_command 未写全限定域时，兜底走 remote 域
+            val callDomain = if (svc == "send_command" && domain == DomainOf(key.entity)) "remote" else domain
+            val error = runCatching {
+                withContext(Dispatchers.Default) { entityApi.callService(callDomain, svc, key.entity, data) }
+            }.exceptionOrNull()?.message
+            report(error, "按键失败")
+        }
+    }
+
     // 用户主动重试：经事件总线触发同步（本层不引用同步模块），结果由事件总线回传后提示。
     // gate 在 requestSync 内已复位，所以这次尝试的结果仍会出现一次（不会重复刷屏）
     fun retryNow() {
@@ -332,7 +357,11 @@ fun LauncherScreen(
     fun openEntry(e: SlotEntry) {
         when (e.item.kind) {
             "app" -> onOpenApp(e.item.appId)
-            "widget" -> onEditCard(currentPageId(), e.item.cardId)
+            "widget" -> {
+                // 遥控器卡：桌面按键直接发指令，单击不进编辑器；配置入口走长按菜单「编辑卡片」
+                val wc = cardLookup(e.item.cardId)
+                if (wc == null || wc.type != "remote") onEditCard(currentPageId(), e.item.cardId)
+            }
             "icon" -> {
                 drawerKey = e.key
                 drawerClosing = false
@@ -801,7 +830,7 @@ fun LauncherScreen(
                                     },
                             ) {
                                 drawEntries.forEach { e ->
-                                    AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, e.key in group.selected, transitioning)
+                                    AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, e.key in group.selected, transitioning, onRemoteKey = ::execRemoteKey)
                                 }
                             }
                         }
@@ -872,7 +901,7 @@ fun LauncherScreen(
             val dockOrder = if (drag.key != null) liveDockOrder(dockNow, drag.key, drag.liveIndex, drag.item) else dockNow
             DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing,
                 if (transitioning) editDockDY(stripPx, editT, editing) else 0f,
-                transitioning, drag.key, group)
+                transitioning, drag.key, group, onRemoteKey = ::execRemoteKey)
         }
 
         // 根层拖拽悬浮层：跟手时位置 = 指针 + 抓取偏移（完全跟手）；
@@ -1063,6 +1092,30 @@ fun LauncherScreen(
         }
 
         if (showAdd) {
+            fun commitItem(item: LauncherItem) {
+                val curId = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
+                val index = pendingIndex
+                val slot = pendingSlot
+                scope.launch {
+                    // 当前页已满一屏：先开一页，新图标放到新页首格，并滑到新页
+                    if (pageFull[curId] == true) {
+                        val newId = launcher.addPage()
+                        if (newId != null) {
+                            val err = launcher.addItem(newId, item.copy(slot = 0), 0)
+                            if (err != null) report(err)
+                            else {
+                                resetPending()
+                                val targetIndex = launcher.layout?.pages?.indexOfFirst { it.id == newId } ?: 0
+                                pagerState.scrollToPage(targetIndex.coerceIn(0, (launcher.layout?.pages?.size ?: 1) - 1))
+                            }
+                            return@launch
+                        }
+                    }
+                    val err = launcher.addItem(curId, item.copy(slot = slot), index)
+                    if (err != null) report(err)
+                    else resetPending()
+                }
+            }
             AddSheet(
                 entities = entities,
                 cards = cardLayout.layout?.pages?.flatMap { it.cards }.orEmpty(),
@@ -1070,33 +1123,22 @@ fun LauncherScreen(
                 target = if (pendingSlot >= 0) "放到你长按的空白位置" else "追加到当前页末尾",
                 initialTab = addTab,
                 canvas = canvas,
-                onAdd = { item ->
-                    val curId = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
-                    val index = pendingIndex
-                    val slot = pendingSlot
-                    scope.launch {
-                        // 当前页已满一屏：先开一页，新图标放到新页首格，并滑到新页
-                        if (pageFull[curId] == true) {
-                            val newId = launcher.addPage()
-                            if (newId != null) {
-                                val err = launcher.addItem(newId, item.copy(slot = 0), 0)
-                                if (err != null) report(err)
-                                else {
-                                    resetPending()
-                                    val targetIndex = launcher.layout?.pages?.indexOfFirst { it.id == newId } ?: 0
-                                    pagerState.scrollToPage(targetIndex.coerceIn(0, (launcher.layout?.pages?.size ?: 1) - 1))
-                                }
-                                return@launch
-                            }
-                        }
-                        val err = launcher.addItem(curId, item.copy(slot = slot), index)
-                        if (err != null) report(err)
-                        else resetPending()
-                    }
-                },
+                onAdd = { item -> commitItem(item) },
                 onDismiss = {
                     showAdd = false
                     resetPending()
+                },
+                onPickTemplateCard = { template ->
+                    val newId = "c" + System.currentTimeMillis().toString(36)
+                    val card = template.copy(id = newId)
+                    scope.launch {
+                        val err = cardLayout.saveCard(currentPageId(), card)
+                        if (err != null) {
+                            report(err, "添加遥控器失败")
+                        } else {
+                            commitItem(LauncherItem(kind = "widget", cardId = newId, w = card.w, h = card.h))
+                        }
+                    }
                 },
             )
         }
@@ -1131,6 +1173,12 @@ fun LauncherScreen(
                     }
                     menuEntry = null
                 },
+                onEditCard = if (mItem.kind == "widget") {
+                    {
+                        menuEntry = null
+                        onEditCard(currentPageId(), mItem.cardId)
+                    }
+                } else null,
             )
 
             when (itemDialog) {
