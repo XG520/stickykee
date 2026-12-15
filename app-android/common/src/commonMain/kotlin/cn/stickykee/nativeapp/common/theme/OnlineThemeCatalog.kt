@@ -20,6 +20,9 @@ object OnlineThemeCatalog {
         "aurora-night", "paper-morning", "grid-tech", "dusk-warm", "waves-ocean",
     )
 
+    /** 是否已下线（旧缓存 / 旧安装包携带也不再在商店列出）。 */
+    fun isRetired(id: String): Boolean = id in RETIRED_IDS
+
     /**
      * 合并内置目录 / 在线目录 / 本地自定义：以 id 去重，优先级
      * 自定义（用户自己的）> 在线（含最新元数据）> 内置（离线兜底）。
@@ -33,7 +36,7 @@ object OnlineThemeCatalog {
         val byId = LinkedHashMap<String, ThemeSpec>()
         builtIn.filterNot { it.id in RETIRED_IDS }.forEach { byId[it.id] = it.normalized() }
         online.filterNot { it.id in RETIRED_IDS }.forEach { byId[it.id] = it.normalized() }
-        custom.forEach { spec ->
+        custom.filterNot { it.id in RETIRED_IDS }.forEach { spec ->
             val c = spec.normalized()
             // 自定义主题优先（用户可编辑字段胜出），但商店元数据从在线/内置同 id 版本继承，
             // 否则「改名/自定义」会让下载量、评分、上架时间清零，推荐排序与「最新」失真。

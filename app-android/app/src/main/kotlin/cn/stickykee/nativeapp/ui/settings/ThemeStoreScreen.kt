@@ -528,7 +528,9 @@ private fun ManageSection(
     val t = DesignTokens
     val scope = rememberCoroutineScope()
     val revision = state?.revision ?: 0L
-    val installed = remember(revision, store.custom) { store.custom }
+    val installed = remember(revision, store.custom) {
+        store.custom.filterNot { cn.stickykee.nativeapp.common.theme.OnlineThemeCatalog.isRetired(it.id) }
+    }
     if (installed.isEmpty()) return
 
     SkSectionLabel("我的主题（${installed.size}）")
