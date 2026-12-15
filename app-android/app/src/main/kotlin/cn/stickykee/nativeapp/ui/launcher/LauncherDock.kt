@@ -469,11 +469,26 @@ internal fun liveGridCells(
     val base = placeCells(others, columns)
     val occupant = base.firstOrNull { covers(it, liveSlot) }
     val dragItem = items.firstOrNull { itemKey(it) == dragKey } ?: return base
+
+    // base 占用表：判断被挤走的元素能否回到原槽（原槽已被别的块占住就不回退，交给自动排布）
+    val baseOcc = HashSet<Long>()
+    base.forEach { c ->
+        for (r in c.row until c.row + c.item.h) for (cc in c.col until c.col + c.item.w)
+            baseOcc.add(r * 64L + cc)
+    }
+    fun originFree(item: LauncherItem): Boolean {
+        if (originSlot < 0) return false
+        val row = originSlot / 64
+        val col = originSlot % 64
+        return blockFits(baseOcc, row, col, item.w, item.h, columns)
+    }
+
     val pinned = ArrayList<LauncherItem>(base.size + 1)
     pinned += dragItem.copy(slot = liveSlot)
     base.forEach { cell ->
-        val slot = if (occupant != null && itemKey(cell.item) == itemKey(occupant.item) && originSlot >= 0) originSlot
-        else cell.row * 64 + cell.col
+        val backToOrigin = occupant != null &&
+            itemKey(cell.item) == itemKey(occupant.item) && originFree(cell.item)
+        val slot = if (backToOrigin) originSlot else cell.row * 64 + cell.col
         pinned += cell.item.copy(slot = slot)
     }
     return placeCells(pinned, columns, pinFirstId = dragKey)

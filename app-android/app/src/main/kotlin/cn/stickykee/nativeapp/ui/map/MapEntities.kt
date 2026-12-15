@@ -83,11 +83,12 @@ object MapEntities {
         avatarForEntity: (String) -> String = { "" },
     ): List<PersonMark> = entities.mapNotNull { e ->
         val domain = e.domain.ifBlank { DomainOf(e.entityId) }
-        if (domain != "person" && domain != "device_tracker") return@mapNotNull null
         val a = attrs(e.attributes) ?: return@mapNotNull null
-        val lat = num(a, "latitude") ?: return@mapNotNull null
-        val lng = num(a, "longitude") ?: return@mapNotNull null
-        if (!lat.isFinite() || !lng.isFinite() || (lat == 0.0 && lng == 0.0)) return@mapNotNull null
+        // 设备定位常落在「所在位置」传感器上（geocoded_location / suo_zai_wei_zhi），
+        // 与 person / device_tracker 一并作为当前位置标记。
+        val includeSensor = domain == "sensor" && isLocationSensor(e, a)
+        if (domain != "person" && domain != "device_tracker" && !includeSensor) return@mapNotNull null
+        val (lat, lng) = geo(a) ?: return@mapNotNull null
         val (home, label) = personStateInfo(e.state)
         PersonMark(
             entityId = e.entityId,
@@ -102,7 +103,7 @@ object MapEntities {
             location = str(a, "location_name").ifBlank { str(a, "source") }
                 .ifBlank { e.state },
             source = str(a, "source"),
-            accuracy = num(a, "gps_accuracy"),
+            accuracy = num(a, "gps_accuracy") ?: num(a, "accuracy"),
         )
     }.sortedBy { it.name.lowercase() }
 
@@ -199,6 +200,14 @@ object MapEntities {
 
     private fun attrs(el: JsonElement?): Map<String, JsonElement>? =
         runCatching { el?.jsonObject }.getOrNull()
+
+    /** 读取坐标：优先 latitude/longitude，兼容原生上报的 lat/lng；过滤 0,0 与非有限值。 */
+    private fun geo(a: Map<String, JsonElement>): Pair<Double, Double>? {
+        val lat = num(a, "latitude") ?: num(a, "lat") ?: return null
+        val lng = num(a, "longitude") ?: num(a, "lng") ?: return null
+        if (!lat.isFinite() || !lng.isFinite() || (lat == 0.0 && lng == 0.0)) return null
+        return lat to lng
+    }
 
     private fun num(a: Map<String, JsonElement>, key: String): Double? =
         runCatching { a[key]?.jsonPrimitive?.doubleOrNull }.getOrNull()

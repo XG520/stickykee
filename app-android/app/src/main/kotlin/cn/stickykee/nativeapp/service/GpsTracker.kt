@@ -85,6 +85,23 @@ object GpsTracker {
         }
     }
 
+    /**
+     * 最近一次已知定位（可能偏旧，仅作进页面时的镜头兜底，不等新鲜定位）。
+     * 无权限 / 无缓存 / 越界坐标时返回 null。
+     */
+    fun cachedLocation(context: Context): Location? {
+        return try {
+            if (!hasLocPermission(context)) return null
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            if (last != null && last.latitude != 0.0 && last.longitude != 0.0) last else null
+        } catch (e: Exception) {
+            Log.e(TAG, "cachedLocation error", e)
+            null
+        }
+    }
+
     fun requestPermission(context: Context, onResult: GpsResult) {
         try {
             if (hasLocPermission(context)) {

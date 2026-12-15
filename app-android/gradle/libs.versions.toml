@@ -24,8 +24,8 @@ androidCompileSdk = "35"
 androidMinSdk = "26"
 androidTargetSdk = "35"
 
-# 高德地图 SDK（官方推荐的单构件，含地图+定位+搜索；Maven Central 发布）
-amap = "11.3.100_loc11.3.101_sea9.8.1"
+# 导航组合构件：地图+定位+搜索+导航引擎（Maven Central 发布）
+amapNavi = "11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1"
 
 
 # 扫码（库存）：CameraX 预览 + ML Kit bundled 条码识别
@@ -59,8 +59,8 @@ androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-ru
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastorePreferences" }
 
-# 高德地图（官方 maven: https://maven.aliyun.com/repository/public）
-amap-bundle = { module = "com.amap.api:3dmap-location-search", version.ref = "amap" }
+# 高德导航组合包（地图+定位+搜索+导航引擎，避免 .so/assets 重复打包）
+amap-navi-bundle = { module = "com.amap.api:navi-3dmap-location-search", version.ref = "amapNavi" }
 
 
 

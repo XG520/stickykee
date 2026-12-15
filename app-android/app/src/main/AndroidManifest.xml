@@ -39,9 +39,22 @@
     <!-- 语音通话（Opus-over-WS 中继，需麦克风采集） -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- 高德导航：导航期间保持唤醒锁 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />
+
+    <!-- 外部地图兜底导航：Android 11 包可见性声明，否则 resolveActivity 看不到已装地图 -->
+    <queries>
+        <package android:name="com.autonavi.minimap" />
+        <package android:name="com.baidu.BaiduMap" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+    </queries>
 
     <application
         android:label="糯米"
@@ -71,6 +84,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 高德导航组件页面（AmapNaviPage 拉起；横竖屏切换不重建） -->
+        <activity
+            android:name="com.amap.api.navi.AmapRouteActivity"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:theme="@android:style/Theme.NoTitleBar" />
 
         <!-- WS 保活前台服务 -->
         <service

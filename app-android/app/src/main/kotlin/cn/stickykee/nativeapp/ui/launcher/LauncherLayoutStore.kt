@@ -16,6 +16,7 @@ import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.LauncherLayout
 import cn.stickykee.nativeapp.common.model.LauncherPage
 import cn.stickykee.nativeapp.common.model.RemoteKey
+import cn.stickykee.nativeapp.common.model.ThemeConfig
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeLauncherItem
 import cn.stickykee.nativeapp.common.model.stickyJson
@@ -121,7 +122,11 @@ class LauncherLayoutStore(
             runCatching { stickyJson.decodeFromString(LauncherLayout.serializer(), it) }.getOrNull()
         } ?: LauncherLayout()
         val base = parsed.copy(
-            pages = parsed.pages.map { page -> page.copy(items = page.items.distinctBy(::itemKey).map(::refitItem)) },
+            pages = repaginate(
+                parsed.pages.map { page ->
+                    page.copy(items = page.items.distinctBy(::itemKey).map(::refitItem))
+                },
+            ),
         )
         layout = base
         loading = false
@@ -173,7 +178,11 @@ class LauncherLayoutStore(
             return
         }
         val base = parsed.copy(
-            pages = parsed.pages.map { page -> page.copy(items = page.items.distinctBy(::itemKey).map(::refitItem)) },
+            pages = repaginate(
+                parsed.pages.map { page ->
+                    page.copy(items = page.items.distinctBy(::itemKey).map(::refitItem))
+                },
+            ),
         )
         layout = base
         loading = false
@@ -204,6 +213,43 @@ class LauncherLayoutStore(
         val entry = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId } ?: return item
         // 占格尺寸变化后旧落点槽位可能与新尺寸冲突，清掉让网格重新自动落位，避免堆叠重叠。
         return item.copy(w = entry.w, h = entry.h, slot = -1)
+    }
+
+    /** 读取持久化的网格预设（冷启动时 LauncherMetrics 可能还没应用主题，不能直接用它的行列数）。 */
+    private suspend fun gridCapacity(): Pair<Int, Int> {
+        val raw = runCatching { kv.getString("theme") }.getOrNull()
+        val presetKey = runCatching {
+            raw?.let { stickyJson.decodeFromString(ThemeConfig.serializer(), it).gridPreset }
+        }.getOrNull()
+        val preset = if (presetKey != null) GridPreset.fromKey(presetKey) else LauncherMetrics.preset
+        return preset.columns to preset.rows
+    }
+
+    /**
+     * 加载 / 同步回来后按当前网格容量重排：单页装不下的条目整体拆到后续新页，
+     * 卡片保持原始 w/h，不在本页压缩堆叠（小米桌面满页自动翻页口径）。
+     */
+    private suspend fun repaginate(pages: List<LauncherPage>): List<LauncherPage> {
+        val (columns, rows) = gridCapacity()
+        val out = mutableListOf<LauncherPage>()
+        pages.forEach { page ->
+            if (page.items.isEmpty()) {
+                out += page
+                return@forEach
+            }
+            var remaining = page.items
+            var idx = 0
+            while (remaining.isNotEmpty()) {
+                val (cells, overflow) = packPage(remaining, columns, rows)
+                val placed = cells.map { it.item.copy(slot = it.row * 64 + it.col) }
+                val id = if (idx == 0) page.id else "${page.id}_x$idx"
+                val name = if (idx == 0) page.name else "${page.name}·${idx + 1}"
+                out += LauncherPage(id = id, name = name, items = placed)
+                remaining = overflow
+                idx += 1
+            }
+        }
+        return out
     }
 
     /**

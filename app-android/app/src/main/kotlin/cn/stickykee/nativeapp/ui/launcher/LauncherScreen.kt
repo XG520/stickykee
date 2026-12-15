@@ -768,10 +768,9 @@ fun LauncherScreen(
                                     placeCells(previewItems, effColumns, effRows)
                                 }
                             }
-                            val contentRows = (maxRow(cells) + 1).coerceAtLeast(1)
-                            // 整屏均匀分布（小米式）：行数取「预设行数」与「内容行数」的较大值，
-                            // 行高 = 可用高度 ÷ 行数，自动铺满全屏、不留大块空白；屏越大间距越舒展
-                            val rows = maxOf(contentRows, effRows)
+                            // 行数固定为预设行数：卡片保持原始 w/h 与格高，溢出条目在加载时已拆到后续页，
+                            // 不在本页靠增加行数来压缩行高 / 缩放卡片（小米桌面满页自动翻页口径）。
+                            val rows = effRows
                             val availH = (maxHeight - m.edge * 2 - m.gapV * (rows - 1)).coerceAtLeast(0.dp)
                             val cellHdp = if (availH > 0.dp) availH / rows else m.cellHeight
                             val gapHpx = with(d) { m.gapH.toPx() }
@@ -808,11 +807,14 @@ fun LauncherScreen(
                             val reserveStep = (topPx + stripPx) / rows
                             val cellHVisual = if (transitioning) editVisualCellH(cellHpx, reserveStep, editT, editing) else cellHpx
 
-                            // 本页是否已占满一屏（占用格数 ≥ 本页容量）：满则新增图标自动开新页
+                            // 本页是否已占满一屏：按真实打包结果判断 —— 有元素落到续行（超出主行数）
+                            // 或占用格数达到容量即视为满，新增图标自动开新页（小米口径）。
                             val capacity = m.PAGE_CAPACITY
-                            LaunchedEffect(baseItems, capacity) {
+                            LaunchedEffect(baseItems, capacity, effColumns, effRows) {
+                                val packed = placeCells(baseItems, effColumns, effRows)
+                                val overflow = packed.any { it.row >= effRows }
                                 val used = baseItems.sumOf { it.w * it.h }
-                                val full = used >= capacity
+                                val full = overflow || used >= capacity
                                 if (pageFull[page.id] != full) pageFull[page.id] = full
                             }
 

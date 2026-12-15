@@ -2,8 +2,12 @@ package cn.stickykee.nativeapp.ui.map
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.util.Log
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +40,10 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.ViewInAr
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -52,14 +60,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,8 +112,18 @@ import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.Marker
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.MyLocationStyle
+import com.amap.api.maps.model.Poi
 import com.amap.api.maps.model.Polyline
 import com.amap.api.maps.model.PolylineOptions
+import com.amap.api.navi.AmapNaviPage
+import com.amap.api.navi.AmapNaviParams
+import com.amap.api.navi.AmapNaviType
+import com.amap.api.navi.AmapPageType
+import com.amap.api.services.core.ServiceSettings
+import com.amap.api.services.core.LatLonPoint
+import com.amap.api.services.core.PoiItem
+import com.amap.api.services.poisearch.PoiResult
+import com.amap.api.services.poisearch.PoiSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -131,6 +152,13 @@ private fun haversineMeters(a: LatLng, b: LatLng): Double {
 /** 距离格式化：不足 1 公里显示米，否则保留 1 位小数公里。 */
 private fun fmtDistance(m: Double): String =
     if (m < 1000) "${Math.round(m)} 米" else "${"%.1f".format(m / 1000)} 公里"
+
+/** 读取打包进 Manifest 的高德 Key；占位符/空值视为未配置有效 Android Key。 */
+private fun readAmapKey(context: Context): String? = runCatching {
+    context.packageManager
+        .getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+        .metaData?.getString("com.amap.api.v2.apikey")
+}.getOrNull()
 
 /**
  * 原生高德地图页（设计文档 §8：地图显示 → 高德 Android SDK）。
@@ -163,6 +191,9 @@ fun MapScreen(
     var myGcj by remember { mutableStateOf<LatLng?>(null) }
     // 定位过程中的可见提示（空 = 无提示）
     var mineError by remember { mutableStateOf<String?>(null) }
+    // 待地图加载完成后应用的初始镜头落点（GCJ-02）；进页面时地图尚未布局，
+    // 直接 moveCamera 会被忽略，需等 onMapLoaded 回调再归位。
+    var focusTarget by remember { mutableStateOf<LatLng?>(null) }
 
     // 记忆 MapView 实例（Compose 重组不重建）
     val mapView = remember { MapView(context).apply { onCreate(null) } }
@@ -170,6 +201,11 @@ fun MapScreen(
     // AMap 对象 + 蓝点定位（保持原逻辑）
     val amap = remember {
         mapView.map.apply {
+            setOnMapLoadedListener {
+                focusTarget?.let { t ->
+                    runCatching { moveCamera(CameraUpdateFactory.newLatLngZoom(t, 15f)) }
+                }
+            }
             myLocationStyle = MyLocationStyle().apply {
                 // 只定位一次并居中，之后不再跟随蓝点抢占镜头：
                 // LOCATION_TYPE_LOCATION_ROTATE / FOLLOW 会在每次定位回调把镜头锁回我的位置，
@@ -211,6 +247,12 @@ fun MapScreen(
     // 系统 LocationManager 返回 WGS-84，必须经 toGcj 转 GCJ-02 再上高德底图。
     LaunchedEffect(Unit) {
         if (myGcj == null && GpsTracker.hasPermission(context)) {
+            // 先用最近一次已知定位兜底镜头，再拉一次新鲜定位，避免等不到 GPS 时一直停在默认城市。
+            GpsTracker.cachedLocation(context)?.let { last ->
+                if (isValidGeo(last.latitude, last.longitude)) {
+                    myGcj = toGcj(last.latitude, last.longitude)
+                }
+            }
             GpsTracker.gpsOnce(context, "warmup", 10_000) { _, ok, lat, lng, _, _ ->
                 if (ok && isValidGeo(lat, lng)) {
                     myGcj = toGcj(lat, lng)
@@ -255,18 +297,100 @@ fun MapScreen(
     var routeError by remember { mutableStateOf<String?>(null) }
     var routeSummary by remember { mutableStateOf("") }
     var routePolyline by remember { mutableStateOf<Polyline?>(null) }
-    var endPt by remember { mutableStateOf<LatLng?>(null) }   // 地图选点终点（GCJ-02）
+    var endPt by remember { mutableStateOf<LatLng?>(null) }   // 选定终点（GCJ-02）；null 时回落家
     var endMarker by remember { mutableStateOf<Marker?>(null) }
+    var endName by remember { mutableStateOf("") }              // 终点名称（家人 / POI / 选点）
     var pickEnd by remember { mutableStateOf(false) }
+    var destMenuOpen by remember { mutableStateOf(false) }
+    var poiQuery by remember { mutableStateOf("") }
+    var poiResults by remember { mutableStateOf<List<PoiItem>>(emptyList()) }
+    var poiSearching by remember { mutableStateOf(false) }
+    var poiError by remember { mutableStateOf<String?>(null) }
 
     // 家的位置：zone.home（或其它 zone 兜底）attributes（WGS-84）→ GCJ-02
     val homeGcj = remember(homeZoneMark) {
         homeZoneMark?.let { toGcj(it.lat, it.lng) }
     }
+    // 首个可用的当前位置标记（person / device_tracker / 位置传感器），WGS-84 → GCJ-02
+    val firstPersonGcj = remember(persons) {
+        persons.firstOrNull { isValidGeo(it.lat, it.lng) }?.let { toGcj(it.lat, it.lng) }
+    }
+    // 终点下拉里可选的家人 / 设备（仅带有效坐标）
+    val routePersons = remember(persons) { persons.filter { isValidGeo(it.lat, it.lng) } }
+    // 当前终点展示名：选定名优先，否则回落到家
+    val effectiveEndLabel = endName.ifBlank { homeZoneMark?.name ?: "家" }
+    // 首次拿到有效落点时归位一次：系统 GPS 当前位置 → HA 人员/传感器位置 → 家；
+    // 否则会一直停在高德默认的北京。只自动归位一次，之后用户手动平移 / 点标记不被抢镜头。
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(myGcj, firstPersonGcj, homeGcj) {
+        if (focused) return@LaunchedEffect
+        val target = myGcj ?: firstPersonGcj ?: homeGcj ?: return@LaunchedEffect
+        if (!isValidGeo(target.latitude, target.longitude)) return@LaunchedEffect
+        focused = true
+        focusTarget = target
+        // 地图已布局则立即归位；未布局时由 onMapLoaded 回调应用 focusTarget。
+        runCatching { amap.moveCamera(CameraUpdateFactory.newLatLngZoom(target, 15f)) }
+    }
 
     fun clearRoute() {
         runCatching { routePolyline?.remove() }; routePolyline = null
         routeSummary = ""
+    }
+
+    // 选定终点（家人 / 设备 / POI 搜索结果）：落标记、清旧路线、镜头归位。
+    fun applyDestination(point: LatLng, label: String) {
+        endPt = point
+        endName = label
+        pickEnd = false
+        clearRoute()
+        runCatching { endMarker?.remove() }
+        endMarker = amap.addMarker(
+            MarkerOptions().position(point).title(label)
+                .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN)),
+        )
+        runCatching { amap.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 15f)) }
+    }
+
+    // 回到默认终点（家 zone.home）。
+    fun resetDestinationHome() {
+        endPt = null
+        endName = ""
+        pickEnd = false
+        clearRoute()
+        runCatching { endMarker?.remove() }
+        endMarker = null
+    }
+
+    // POI 关键字搜索：以当前位置为圆心就近排序；结果点选后写为终点。
+    fun runPoiSearch() {
+        val kw = poiQuery.trim()
+        if (kw.isEmpty()) return
+        poiSearching = true
+        poiError = null
+        poiResults = emptyList()
+        runCatching {
+            ServiceSettings.updatePrivacyShow(context, true, true)
+            ServiceSettings.updatePrivacyAgree(context, true)
+            val query = PoiSearch.Query(kw, "", "")
+            myGcj?.let { query.setLocation(LatLonPoint(it.latitude, it.longitude)) }
+            query.setDistanceSort(true)
+            val search = PoiSearch(context, query)
+            search.setOnPoiSearchListener(object : PoiSearch.OnPoiSearchListener {
+                override fun onPoiSearched(result: PoiResult?, rCode: Int) {
+                    poiSearching = false
+                    if (rCode == 1000 && result != null) {
+                        poiResults = result.pois ?: emptyList()
+                    } else {
+                        poiError = "地点搜索失败（rCode=$rCode）"
+                    }
+                }
+                override fun onPoiItemSearched(item: PoiItem?, rCode: Int) {}
+            })
+            search.searchPOIAsyn()
+        }.onFailure {
+            poiSearching = false
+            poiError = it.message ?: "地点搜索失败"
+        }
     }
 
     fun planRoute() {
@@ -287,10 +411,118 @@ fun MapScreen(
                     runCatching { amap.animateCamera(CameraUpdateFactory.newLatLngBounds(b, 120)) }
                 }
             } catch (e: Exception) {
-                routeError = e.message ?: "路线规划失败"
+                val key = readAmapKey(context)
+                routeError = if (key.isNullOrBlank() || key == "placeholder-for-local-compile") {
+                    "未配置有效高德 Key，App 内无法规划路线；可点「开始导航」调起手机地图"
+                } else {
+                    e.message ?: "路线规划失败"
+                }
             } finally {
                 routeLoading = false
             }
+        }
+    }
+
+    // 未配置有效高德 Key 时，兜底调起手机上已装的第三方地图 App（高德 → 百度 → 系统 geo）。
+    // 坐标均为 GCJ-02；高德 dev=0、百度 coord_type=gcj02。
+    fun launchExternalNavi(to: LatLng, toName: String) {
+        val amapT = when (routeMode) {
+            RouteMode.WALK -> "2"
+            RouteMode.RIDE -> "3"
+            else -> "0"
+        }
+        val baiduMode = when (routeMode) {
+            RouteMode.WALK -> "walking"
+            RouteMode.RIDE -> "riding"
+            else -> "driving"
+        }
+        fun resolve(intent: Intent): Boolean = runCatching {
+            intent.resolveActivity(context.packageManager) != null
+        }.getOrDefault(false)
+
+        // 高德地图 App
+        val amapUri = Uri.parse("androidamap://route/plan/").buildUpon().apply {
+            appendQueryParameter("sourceApplication", "stickykee")
+            appendQueryParameter("dev", "0")
+            appendQueryParameter("t", amapT)
+            myGcj?.let {
+                appendQueryParameter("slat", it.latitude.toString())
+                appendQueryParameter("slon", it.longitude.toString())
+                appendQueryParameter("sname", "我的位置")
+            }
+            appendQueryParameter("dlat", to.latitude.toString())
+            appendQueryParameter("dlon", to.longitude.toString())
+            appendQueryParameter("dname", toName.ifBlank { "目的地" })
+        }.build()
+        val amapIntent = Intent(Intent.ACTION_VIEW, amapUri)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (resolve(amapIntent)) {
+            runCatching { context.startActivity(amapIntent) }.onFailure {
+                routeError = "高德地图拉起失败：${it.message ?: it.javaClass.simpleName}"
+            }
+            return
+        }
+
+        // 百度地图 App
+        val origin = myGcj?.let { "latlng:${it.latitude},${it.longitude}|name:我的位置" } ?: "latlng:${to.latitude},${to.longitude}|name:我的位置"
+        val dest = "latlng:${to.latitude},${to.longitude}|name:${toName.ifBlank { "目的地" }}"
+        val baiduUri = Uri.parse("baidumap://map/direction").buildUpon().apply {
+            appendQueryParameter("coord_type", "gcj02")
+            appendQueryParameter("src", "stickykee")
+            appendQueryParameter("mode", baiduMode)
+            appendQueryParameter("origin", origin)
+            appendQueryParameter("destination", dest)
+        }.build()
+        val baiduIntent = Intent(Intent.ACTION_VIEW, baiduUri)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (resolve(baiduIntent)) {
+            runCatching { context.startActivity(baiduIntent) }.onFailure {
+                routeError = "百度地图拉起失败：${it.message ?: it.javaClass.simpleName}"
+            }
+            return
+        }
+
+        // 系统 geo 兜底
+        val geoUri = Uri.parse("geo:${to.latitude},${to.longitude}?q=${to.latitude},${to.longitude}($toName)")
+        val geoIntent = Intent(Intent.ACTION_VIEW, geoUri)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (resolve(geoIntent)) {
+            runCatching { context.startActivity(geoIntent) }.onFailure {
+                routeError = "地图拉起失败：${it.message ?: it.javaClass.simpleName}"
+            }
+        } else {
+            routeError = "手机上未找到可用于导航的地图应用"
+        }
+    }
+
+    // 拉起导航：已配置有效高德 Key 走原生导航组件；否则兜底调起已装地图 App。
+    fun startNavi() {
+        val end = endPt ?: homeGcj ?: run {
+            routeError = "没有可用的终点（请地图选点或配置家 zone.home）"
+            return
+        }
+        val key = readAmapKey(context)
+        val keyValid = !key.isNullOrBlank() && key != "placeholder-for-local-compile"
+        if (!keyValid) {
+            launchExternalNavi(end, effectiveEndLabel)
+            return
+        }
+        val naviType = when (routeMode) {
+            RouteMode.WALK -> AmapNaviType.WALK
+            RouteMode.RIDE -> AmapNaviType.RIDE
+            else -> AmapNaviType.DRIVER
+        }
+        runCatching {
+            ServiceSettings.updatePrivacyShow(context, true, true)
+            ServiceSettings.updatePrivacyAgree(context, true)
+            val startPoi = myGcj?.let { Poi("我的位置", it, "") }
+            val endPoi = Poi(effectiveEndLabel, end, "")
+            val params = AmapNaviParams(startPoi, null, endPoi, naviType, AmapPageType.ROUTE)
+            params.setUseInnerVoice(true)
+            params.setShowCrossImage(true)
+            AmapNaviPage.getInstance().showRouteActivity(context, params, null)
+        }.onFailure {
+            routeError = "导航拉起失败：${it.message ?: it.javaClass.simpleName}"
         }
     }
 
@@ -397,10 +629,12 @@ fun MapScreen(
         amap.uiSettings.isTiltGesturesEnabled = true
         amap.uiSettings.isRotateGesturesEnabled = true
         val cp = runCatching { amap.cameraPosition }.getOrNull() ?: return@LaunchedEffect
+        // 初始落点尚未应用时，避免按默认北京位重设镜头。
+        val baseTarget = focusTarget ?: cp.target
         runCatching {
             amap.moveCamera(
                 CameraUpdateFactory.newCameraPosition(
-                    CameraPosition(cp.target, cp.zoom, style.tilt, MapLayers.normalizeBearing(cp.bearing)),
+                    CameraPosition(baseTarget, cp.zoom, style.tilt, MapLayers.normalizeBearing(cp.bearing)),
                 ),
             )
         }
@@ -462,6 +696,7 @@ fun MapScreen(
         if (pickEnd) {
             amap.setOnMapClickListener { ll ->
                 endPt = ll
+                endName = "地图选点"
                 runCatching { endMarker?.remove() }
                 endMarker = amap.addMarker(
                     MarkerOptions().position(ll).title("终点")
@@ -614,10 +849,145 @@ fun MapScreen(
                         }
                     }
 
-                    Text(
-                        text = "终点：" + (if (endPt != null) "地图选点" else if (homeGcj != null) "家（${homeZoneMark?.name ?: "zone.home"}）" else "未设置"),
-                        style = t.fontSM.copy(color = p.textMid),
-                    )
+                    // 终点下拉：家 + 家人 / 设备当前位置
+                    Column(verticalArrangement = Arrangement.spacedBy(t.space1)) {
+                        Row(
+                            Modifier.fillMaxWidth().height(46.dp)
+                                .clip(RoundedCornerShape(t.radiusChip))
+                                .background(p.bgGlass1)
+                                .padding(horizontal = t.space2)
+                                .skPressable { destMenuOpen = !destMenuOpen },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(t.space1),
+                        ) {
+                            Icon(Icons.Outlined.Place, null, tint = p.textMid, modifier = Modifier.size(18.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                                Text("终点", style = t.fontXS.copy(color = p.textLow), maxLines = 1)
+                                Text(
+                                    effectiveEndLabel,
+                                    style = t.fontSM.copy(color = p.textHi),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                Icons.Outlined.ChevronLeft, null, tint = p.textMid,
+                                modifier = Modifier.size(18.dp).rotate(180f),
+                            )
+                        }
+
+                        if (destMenuOpen) {
+                            DestOptionRow(
+                                icon = Icons.Outlined.Home,
+                                title = homeZoneMark?.name ?: "家",
+                                subtitle = "默认终点",
+                                selected = endPt == null,
+                                onClick = { resetDestinationHome(); destMenuOpen = false },
+                            )
+                            routePersons.forEach { pm ->
+                                DestOptionRow(
+                                    icon = Icons.Outlined.Person,
+                                    title = pm.name,
+                                    subtitle = personSnippet(pm),
+                                    selected = endPt != null && endName == pm.name,
+                                    onClick = {
+                                        applyDestination(toGcj(pm.lat, pm.lng), pm.name)
+                                        destMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    // 地点搜索（POI，就近排序）
+                    Row(
+                        Modifier.fillMaxWidth().height(44.dp)
+                            .clip(RoundedCornerShape(t.radiusChip))
+                            .background(p.bgGlass1)
+                            .padding(horizontal = t.space2),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(t.space1),
+                    ) {
+                        Icon(Icons.Outlined.Search, null, tint = p.textLow, modifier = Modifier.size(16.dp))
+                        BasicTextField(
+                            value = poiQuery,
+                            onValueChange = { poiQuery = it },
+                            textStyle = t.fontMD.copy(color = p.textHi),
+                            singleLine = true,
+                            cursorBrush = SolidColor(p.accentInk),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (poiQuery.isEmpty()) {
+                                        Text(
+                                            "搜索地点，如加油站、超市",
+                                            style = t.fontMD.copy(color = p.textLow),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                        )
+                        if (poiQuery.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier.size(20.dp).clip(CircleShape)
+                                    .background(p.bgGlass2)
+                                    .skPressable { poiQuery = ""; poiResults = emptyList() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Outlined.Close, "清空", tint = p.textMid, modifier = Modifier.size(12.dp))
+                            }
+                        } else {
+                            Icon(
+                                Icons.Outlined.Search, "搜索", tint = p.accentInk,
+                                modifier = Modifier.size(16.dp).skPressable { runPoiSearch() },
+                            )
+                        }
+                    }
+
+                    if (poiSearching) {
+                        Text("搜索中…", style = t.fontSM.copy(color = p.textMid))
+                    }
+                    poiError?.let { Text(it, style = t.fontSM.copy(color = p.err)) }
+
+                    poiResults.take(6).forEach { item ->
+                        val lp = item.latLonPoint ?: return@forEach
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(t.radiusChip))
+                                .background(p.bgGlass1)
+                                .padding(horizontal = t.space2, vertical = t.space1)
+                                .skPressable {
+                                    applyDestination(
+                                        LatLng(lp.latitude, lp.longitude),
+                                        item.title ?: item.poiId ?: "地点",
+                                    )
+                                    poiResults = emptyList()
+                                    poiQuery = ""
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(t.space1),
+                        ) {
+                            Icon(Icons.Outlined.Place, null, tint = p.textLow, modifier = Modifier.size(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    item.title ?: "地点",
+                                    style = t.fontSM.copy(color = p.textHi),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    item.snippet ?: "",
+                                    style = t.fontXS.copy(color = p.textLow),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
                     if (pickEnd) {
                         Text(text = "请点击地图选择终点…", style = t.fontSM.copy(color = p.accentInk))
                     }
@@ -640,6 +1010,13 @@ fun MapScreen(
                     }
                     routeError?.let { err ->
                         Text(text = err, style = t.fontSM.copy(color = p.err))
+                    }
+                    if (endPt != null || homeGcj != null) {
+                        SkButton(
+                            text = "开始导航",
+                            onClick = { startNavi() },
+                            fillWidth = true,
+                        )
                     }
                     if (routeSummary.isNotEmpty() || routePolyline != null) {
                         SkButton(
@@ -746,5 +1123,46 @@ fun MapScreen(
                 }
             }
         }
+    }
+}
+
+/** 终点下拉选项行：图标 + 主副标题 + 选中勾。 */
+@Composable
+private fun DestOptionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(t.radiusChip))
+            .background(if (selected) p.accent.copy(alpha = 0.16f) else p.bgGlass1)
+            .padding(horizontal = t.space2, vertical = t.space1)
+            .skPressable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(t.space1),
+    ) {
+        Icon(icon, null, tint = if (selected) p.accentInk else p.textMid, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = t.fontSM.copy(color = p.textHi),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = t.fontXS.copy(color = p.textLow),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (selected) Icon(Icons.Outlined.Check, null, tint = p.accentInk, modifier = Modifier.size(16.dp))
     }
 }

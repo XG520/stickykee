@@ -124,7 +124,7 @@ val amapBundleCfg = configurations.create("amapBundle") {
     isVisible = false
 }
 // 先声明依赖，再取 FileCollection；且保持惰性（不在配置阶段解析）
-dependencies.add(amapBundleCfg.name, libs.amap.bundle)
+dependencies.add(amapBundleCfg.name, libs.amap.navi.bundle)
 val amapTrees = amapBundleCfg.incoming.artifactView { }.files.elements
     .map { locations -> locations.map { zipTree(it.asFile) } }
 val amapNativeDir = layout.buildDirectory.dir("amap-jniLibs")
@@ -170,8 +170,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.core.ktx)
 
-    // 高德地图（自编译时用户在 local.properties 填自己的 Key）
-    implementation(libs.amap.bundle)
+    // 高德导航组合包（地图+定位+搜索+导航引擎；自编译时用户在 local.properties 填自己的 Key）
+    implementation(libs.amap.navi.bundle)
 
 
 
