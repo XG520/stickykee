@@ -77,13 +77,15 @@ class SlotRegistry {
      * 用格左上角当回弹目标会在松手瞬间跳一下。
      */
     var labelH = 0f
-    // 编辑态坐标系缩放系数：>1 时 onGloballyPositioned 报的 positionInRoot 含 graphicsLayer
-    // 变换（屏幕上看到的位置），而槽位 x/y 是未缩放的布局 px，命中判定需按此系数换算回局部 px。
-    // 当前编辑态已取消整层 scale（改为纯 padding 让位，dock 与页预览条不再坐标系错位），
-    // 故该值恒为 1、换算走恒等分支；保留字段与换算以兼容未来重新引入缩放的场景。
+    // 编辑态坐标系缩放系数：整张桌面（网格 + 页点 + dock）作为一块围绕中心等比缩放。
+    // onGloballyPositioned 报的 positionInRoot 是变换后（屏幕上看到的）位置，而槽位 x/y 是
+    // 未缩放的布局 px。变换只有「以同一点为中心的等比缩放」，两点相减后中心与位移项抵消，
+    // 所以「根坐标差 / editScale」就是布局差，命中判定按此换算即可。
     var editScale = 1f
 
-    /** 根坐标（手指按在屏幕上的位置）→ 容器局部 px（与槽位 x/y 同一坐标系） */
+    /** 根坐标（手指按在屏幕上的位置）→ 容器局部 px（与槽位 x/y 同一坐标系）。
+     *  onGloballyPositioned 报的 positionInRoot 已经是变换后（屏幕上）的位置，
+     *  与屏幕上手指位置同系，所以「两点差 / editScale」就是布局差，中心与位移项在做差时抵消。 */
     fun localPoint(origin: Offset, pRoot: Offset): Offset {
         val v = pRoot - origin
         if (editScale == 1f) return v
@@ -140,6 +142,23 @@ class SlotRegistry {
         val c = min(col, maxOf(0, columns - w))
         val r = min(row, maxOf(0, maxRow - h))
         return r * 64 + c
+    }
+
+    /**
+     * 夹取版落点：边缘翻页时指针会停在网格外框之外，按 [gridSlotAt] 直接算就是 -1，
+     * 提交会被判成「落点无效」而回弹，图标就搬不到下一页。
+     * 这里先把指针夹进网格可视范围，再折算槽位。
+     */
+    fun clampedGridSlotAt(pRoot: Offset, w: Int = 1, h: Int = 1): Int {
+        if (cellW <= 0f || cellH <= 0f || rows <= 0) return -1
+        val p = localPoint(gridOrigin, pRoot)
+        val maxX = columns * (cellW + gapH) - gapH
+        val maxY = rows * (cellH + gapV) - gapV
+        val col = floor(p.x.coerceIn(0f, maxX) / (cellW + gapH)).toInt()
+            .coerceIn(0, maxOf(0, columns - w))
+        val row = floor(p.y.coerceIn(0f, maxY) / (cellH + gapV)).toInt()
+            .coerceIn(0, maxOf(0, rows - h))
+        return row * 64 + col
     }
 
     /**
@@ -207,7 +226,11 @@ class DragState {
     var key by mutableStateOf<String?>(null)
     var item by mutableStateOf<LauncherItem?>(null)
     var pageId by mutableStateOf("")
+    /** 抓取时所在的页：边缘翻页会把 [pageId] 改到新页，用它判断这次拖拽是否跨了页 */
+    var startPageId by mutableStateOf("")
     var center by mutableStateOf(Offset.Zero)   // 视觉块中心（跟手）
+    /** 最新指针位置（根坐标）：页预览条按「手指压在哪一页的缩略图上」判定，比图标中心更直观 */
+    var pointer by mutableStateOf(Offset.Zero)
     var grab by mutableStateOf(Offset.Zero)      // 抓取点与块中心的偏移：图标不跳位
     var originSlot by mutableStateOf(-1)
     var originIndex by mutableStateOf(-1)
@@ -226,6 +249,7 @@ class DragState {
         key = entry.key
         item = entry.item
         this.pageId = pageId
+        startPageId = pageId
         originSlot = entry.slot
         originIndex = if (entry.slot < 0) entry.index else -1
         fromDock = entry.slot < 0
@@ -236,6 +260,7 @@ class DragState {
             Offset(entry.x + entry.blockW / 2f, entry.y + entry.blockH / 2f),
         )
         grab = center - pressRoot
+        pointer = pressRoot
         liveSlot = entry.slot
         liveIndex = entry.index
         // 回弹目标按「这个元素被画在哪里」算：网格是格内均分，dock 是顶基线
@@ -248,6 +273,7 @@ class DragState {
     /** 跟手：位置直接取指针点 + 抓取偏移（不做动画，完全跟手） */
     fun update(pressRoot: Offset, reg: SlotRegistry) {
         center = pressRoot + grab
+        pointer = pressRoot
         if (reg.inDock(pressRoot)) {
             liveSlot = -1
             liveIndex = reg.dockIndexAt(pressRoot, key, fromDock)
@@ -272,16 +298,21 @@ class DragState {
     /** 根层悬浮层：被拖物体在根容器中的左上角（px） */
     fun overlayEntry(reg: SlotRegistry): SlotEntry {
         val i = item ?: return SlotEntry("", LauncherItem(), 0f, 0f, 0f, 0f, 0f, 0f, index = 0)
-        val origin = center - Offset(blockW / 2f, blockH / 2f) - reg.rootOrigin
+        // 编辑态整盘按 editScale 缩小，浮层画在根层不受该变换，所以尺寸与居中偏移都要同比缩，
+        // 否则浮层比它占的格子大一圈，松手瞬间会「跳着归位」。
+        val k = if (reg.editScale > 0.01f) reg.editScale else 1f
+        val ow = blockW * k
+        val oh = blockH * k
+        val origin = center - Offset(ow / 2f, oh / 2f) - reg.rootOrigin
         return SlotEntry(
             key = key.orEmpty(),
             item = i,
             x = origin.x,
             y = origin.y,
-            w = blockW,
-            h = blockH,
-            blockW = blockW,
-            blockH = blockH,
+            w = ow,
+            h = oh,
+            blockW = ow,
+            blockH = oh,
             index = 0,
             zone = SlotZone.ROOT,
         )
@@ -291,6 +322,7 @@ class DragState {
         key = null
         item = null
         pageId = ""
+        startPageId = ""
         center = Offset.Zero
         grab = Offset.Zero
         originSlot = -1
@@ -454,7 +486,11 @@ internal fun liveDockOrder(
 }
 
 /**
- * 网格拖拽预览：被拖元素钉在实时槽位，占据该格的元素换到原点槽，其余行优先填空。
+ * 网格拖拽预览（位置保留口径，与小米桌面一致）：
+ * - 被拖元素钉到实时落点（拖到哪个格就落在哪个格）；
+ * - 落点矩形**覆盖到的**元素（含只压住一角的半重叠）就地腾出，然后按「先回自己的原格、
+ *   再就近」的顺序安放 —— 1×1 互换就是互相换位，大卡压住小图标时小图标就近让一格；
+ * - 其余元素一律沿用当前已落位的格，不重新打包、不被挤到别的空位。
  * 渲染与提交都走这份预览序 —— 松手落点与看到的让位完全一致，不存在回弹。
  */
 internal fun liveGridCells(
@@ -463,41 +499,204 @@ internal fun liveGridCells(
     liveSlot: Int,
     originSlot: Int,
     columns: Int,
+    rows: Int = LauncherMetrics.ROWS_PER_PAGE,
 ): List<LauncherCell> {
-    if (dragKey == null || liveSlot < 0) return placeCells(items, columns)
+    if (dragKey == null || liveSlot < 0) return placeCells(items, columns, rows)
+    val dragItem = items.firstOrNull { itemKey(it) == dragKey } ?: return placeCells(items, columns, rows)
     val others = items.filterNot { itemKey(it) == dragKey }
-    val base = placeCells(others, columns)
-    val occupant = base.firstOrNull { covers(it, liveSlot) }
-    val dragItem = items.firstOrNull { itemKey(it) == dragKey } ?: return base
 
-    // base 占用表：判断被挤走的元素能否回到原槽（原槽已被别的块占住就不回退，交给自动排布）
-    val baseOcc = HashSet<Long>()
-    base.forEach { c ->
-        for (r in c.row until c.row + c.item.h) for (cc in c.col until c.col + c.item.w)
-            baseOcc.add(r * 64L + cc)
+    // 预览与提交都只在「本页可见行」内找位置：越出可见区的位置会被渲染裁剪，
+    // 表现就是拖完以后卡片凭空消失（落盘还会记下一个屏幕外的行号）。
+    val rowCap = rows.coerceAtLeast(1)
+    val occ = HashSet<Long>()
+    val frozen = ArrayList<LauncherCell>()
+    val unplaced = ArrayList<LauncherItem>()
+
+    fun mark(row: Int, col: Int, w: Int, h: Int) {
+        for (rr in row until row + h) for (cc in col until col + w) occ.add(rr * 64L + cc)
     }
-    fun originFree(item: LauncherItem): Boolean {
-        if (originSlot < 0) return false
-        val row = originSlot / 64
-        val col = originSlot % 64
-        return blockFits(baseOcc, row, col, item.w, item.h, columns)
+    fun free(row: Int, col: Int, w: Int, h: Int) {
+        for (rr in row until row + h) for (cc in col until col + w) occ.remove(rr * 64L + cc)
+    }
+    fun fits(row: Int, col: Int, w: Int, h: Int) = blockFits(occ, row, col, w, h, columns)
+    fun firstFree(w: Int, h: Int): Pair<Int, Int>? {
+        for (row in 0 until rowCap) for (col in 0 until columns) {
+            if (fits(row, col, w, h)) return row to col
+        }
+        return null
+    }
+    /** 离 (row,col) 曼哈顿最近的空位：让位元素留在原位附近，不跳到首行首格 */
+    fun nearest(row: Int, col: Int, w: Int, h: Int): Pair<Int, Int>? {
+        var best: Pair<Int, Int>? = null
+        var bestDist = Int.MAX_VALUE
+        for (r in 0 until rowCap) for (c in 0 until columns) {
+            if (!fits(r, c, w, h)) continue
+            val d = abs(r - row) + abs(c - col)
+            if (d < bestDist) {
+                bestDist = d
+                best = r to c
+            }
+        }
+        return best
     }
 
-    val pinned = ArrayList<LauncherItem>(base.size + 1)
-    pinned += dragItem.copy(slot = liveSlot)
-    base.forEach { cell ->
-        val backToOrigin = occupant != null &&
-            itemKey(cell.item) == itemKey(occupant.item) && originFree(cell.item)
-        val slot = if (backToOrigin) originSlot else cell.row * 64 + cell.col
-        pinned += cell.item.copy(slot = slot)
+    // 其它元素：能钉住的一律冻结在当前已落位格；脏槽位先夹取到可放置范围再判冲突，
+    // 仍然放不下才进自动补满 —— 夹取是为了不让越界值把元素甩到别处（连带挤走别人）。
+    for (it in others) {
+        if (it.slot >= 0) {
+            // 行/列都夹回本页可见范围：历史脏槽位（比如第 8 行）不能让元素留在屏幕外
+            val r = (it.slot / 64).coerceIn(0, maxOf(0, rowCap - it.h))
+            val c = (it.slot % 64).coerceIn(0, maxOf(0, columns - it.w))
+            if (fits(r, c, it.w, it.h)) {
+                mark(r, c, it.w, it.h)
+                frozen += LauncherCell(it, r, c)
+                continue
+            }
+        }
+        unplaced += it
     }
-    return placeCells(pinned, columns, pinFirstId = dragKey)
+
+    val dR = (liveSlot / 64).coerceIn(0, maxOf(0, rowCap - dragItem.h))
+    val dC = (liveSlot % 64).coerceIn(0, maxOf(0, columns - dragItem.w))
+
+    // 落点矩形覆盖到的元素全部腾出（含半重叠）。以前只处理「正好压住左上角」的那一个，
+    // 半重叠时被拖块放不下就会掉到行优先的第一个空位 —— 表现为「拖这个、飞那个」。
+    fun overlaps(cell: LauncherCell, row: Int, col: Int, w: Int, h: Int): Boolean {
+        val r1 = cell.row
+        val r2 = cell.row + cell.item.h - 1
+        val c1 = cell.col
+        val c2 = cell.col + cell.item.w - 1
+        return row <= r2 && row + h - 1 >= r1 && col <= c2 && col + w - 1 >= c1
+    }
+
+    val covered = frozen.filter { overlaps(it, dR, dC, dragItem.w, dragItem.h) }
+    covered.forEach { free(it.row, it.col, it.item.w, it.item.h) }
+
+    // 被拖块钉到实时落点；极端情况下才就近找空位，绝不回退到 (0,0)。
+    val dragCells = ArrayList<LauncherCell>()
+    if (fits(dR, dC, dragItem.w, dragItem.h)) {
+        mark(dR, dC, dragItem.w, dragItem.h)
+        dragCells += LauncherCell(dragItem, dR, dC)
+    } else {
+        val p = nearest(dR, dC, dragItem.w, dragItem.h)
+        if (p != null) {
+            mark(p.first, p.second, dragItem.w, dragItem.h)
+            dragCells += LauncherCell(dragItem, p.first, p.second)
+        } else {
+            dragCells += LauncherCell(dragItem, maxOf(0, rowCap - dragItem.h), 0)
+        }
+    }
+
+    val coveredKeys = covered.map { itemKey(it.item) }.toSet()
+    val kept = frozen.filterNot { itemKey(it.item) in coveredKeys }
+
+    // 无槽位新元素：行优先补满
+    val restCells = ArrayList<LauncherCell>()
+    for (it in unplaced) {
+        val p = firstFree(it.w, it.h)
+        if (p != null) {
+            mark(p.first, p.second, it.w, it.h)
+            restCells += LauncherCell(it, p.first, p.second)
+        } else {
+            restCells += LauncherCell(it, maxOf(0, rowCap - it.h), 0)
+        }
+    }
+
+    // 被让位的元素：原格（已被自己腾出）→「原格附近最近空位」与「被拖块腾出的原槽」取更近者
+    // （等距时取原槽 = 1×1 互换就是互相换位）→ 全局补满。大地块先安放，
+    // 避免小图标先占了大地块唯一能落脚的位置。
+    for (cell in covered.sortedByDescending { it.item.w * it.item.h }) {
+        val it = cell.item
+        val near = nearest(cell.row, cell.col, it.w, it.h)
+        val home = originSlot.takeIf { s -> s >= 0 && fits(s / 64, s % 64, it.w, it.h) }
+            ?.let { s -> s / 64 to s % 64 }
+        val p = when {
+            fits(cell.row, cell.col, it.w, it.h) -> cell.row to cell.col
+            near != null && home != null ->
+                if (abs(home.first - cell.row) + abs(home.second - cell.col) <=
+                    abs(near.first - cell.row) + abs(near.second - cell.col)
+                ) home else near
+            home != null -> home
+            near != null -> near
+            else -> firstFree(it.w, it.h)
+        }
+        if (p != null) {
+            mark(p.first, p.second, it.w, it.h)
+            restCells += LauncherCell(it, p.first, p.second)
+        } else {
+            restCells += LauncherCell(it, maxOf(0, rowCap - it.h), 0)
+        }
+    }
+
+    return dragCells + kept + restCells
 }
 
-private fun covers(cell: LauncherCell, slot: Int): Boolean {
-    val row = slot / 64
-    val col = slot % 64
-    return row in cell.row until cell.row + cell.item.h && col in cell.col until cell.col + cell.item.w
+/**
+ * 落盘兜底：把「本次钉住的元素」之外的、与已占格冲突的元素就近挪开，
+ * 不冲突的元素一格都不动。UI 只提交被拖元素时也不会出现两条重叠在同一格，
+ * 并且不会像整页重打包那样把无关图标重新排一遍。
+ */
+internal fun resolveOverlaps(
+    items: List<LauncherItem>,
+    pinnedKeys: Set<String>,
+    columns: Int,
+    rows: Int = LauncherMetrics.ROWS_PER_PAGE,
+): List<LauncherItem> {
+    if (items.size < 2 || columns <= 0) return items
+    val occ = HashSet<Long>()
+
+    fun mark(row: Int, col: Int, w: Int, h: Int) {
+        for (r in row until row + h) for (c in col until col + w) occ.add(r * 64L + c)
+    }
+    fun fits(row: Int, col: Int, w: Int, h: Int) = blockFits(occ, row, col, w, h, columns)
+
+    // 只在「本页可见行」内找位置，避免修重叠时把元素挪到屏幕外的行
+    val rowCap = rows.coerceAtLeast(1)
+    fun nearest(row: Int, col: Int, w: Int, h: Int): Pair<Int, Int>? {
+        var best: Pair<Int, Int>? = null
+        var bestDist = Int.MAX_VALUE
+        for (r in 0 until rowCap) for (c in 0 until columns) {
+            if (!fits(r, c, w, h)) continue
+            val d = abs(r - row) + abs(c - col)
+            if (d < bestDist) {
+                bestDist = d
+                best = r to c
+            }
+        }
+        return best
+    }
+
+    val out = HashMap<String, Int>()
+    // 钉住的先占位：本次拖拽与它的让位结果优先拿到想要的格
+    for (it in items) {
+        if (itemKey(it) !in pinnedKeys || it.slot < 0) continue
+        val row = (it.slot / 64).coerceIn(0, maxOf(0, rowCap - it.h))
+        val col = (it.slot % 64).coerceIn(0, maxOf(0, columns - it.w))
+        if (fits(row, col, it.w, it.h)) {
+            mark(row, col, it.w, it.h)
+            out[itemKey(it)] = row * 64 + col
+        }
+    }
+    for (it in items) {
+        val k = itemKey(it)
+        if (k in pinnedKeys) continue
+        val row = if (it.slot >= 0) (it.slot / 64).coerceIn(0, maxOf(0, rowCap - it.h)) else 0
+        val col = if (it.slot >= 0) (it.slot % 64).coerceIn(0, maxOf(0, columns - it.w)) else 0
+        if (it.slot >= 0 && fits(row, col, it.w, it.h)) {
+            mark(row, col, it.w, it.h)
+            out[k] = row * 64 + col
+            continue
+        }
+        val p = nearest(row, col, it.w, it.h)
+        if (p != null) {
+            mark(p.first, p.second, it.w, it.h)
+            out[k] = p.first * 64 + p.second
+        } else {
+            // 找不到空位：留在可见区内（宁可临时重叠，也不能消失到屏幕外）
+            out[k] = maxOf(0, rowCap - it.h) * 64 + col
+        }
+    }
+    return items.map { it.copy(slot = out[itemKey(it)] ?: it.slot) }
 }
 
 /**

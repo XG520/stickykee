@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,12 +58,14 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -242,7 +245,9 @@ fun LauncherScreen(
 
     val pages = launcher.layout?.pages.orEmpty()
     val pagerState = rememberPagerState(pageCount = { pages.size })
-    fun currentPageId(): String = pages.getOrNull(pagerState.currentPage)?.id.orEmpty()
+    // 实时读布局：手势是长生命期协程，用 pages 快照会在翻页/新增页后指到错的页
+    fun currentPageId(): String =
+        launcher.layout?.pages?.getOrNull(pagerState.currentPage)?.id.orEmpty()
     val cardLookup: (String) -> NativeCard? = { cardOf(cardLayout, it) }
     // 面向用户的连接错误文案（接口地址 / 超时阈值只在日志里：store.rawError）
     val connErr = launcher.error ?: cardLayout.error
@@ -285,10 +290,17 @@ fun LauncherScreen(
     val transitioning = editTransitioning(editT, editing)
     val topPx = with(d) { m.editTopReserve.toPx() }
     val stripPx = with(d) { m.editStripReserve.toPx() }
-    // 编辑态不再整体缩放桌面：原先的 scale(0.9) + 顶部锚点把 dock 一带上移 0.1×屏高，
-    // 而页预览条画在根层贴屏幕底、不参与缩放，两个坐标系错位 → dock 与预览条之间出现
-    // 随屏高增大的大片空白。改为纯 padding 让位（top/bottom 各留一条），dock 与预览条
-    // 回到同一未缩放坐标系，间距恒定。过渡位移仍由 GPU translationY 插值承担。
+    // 编辑态 = 整张桌面（网格 + 页点 + dock）作为一块，围绕中心等比缩小到刚好让出
+    // 顶部操作条与底部预览条的高度；排版尺寸（格高、间距、卡片）一律不变，
+    // 因此卡片不会被压扁、间距与图标按同一比例一起缩 —— 不是「单独缩小图标」。
+    // 顶部胶囊与页预览条画在根层，不参与这块缩放。
+    var boardH by remember { mutableStateOf(0f) }
+    val fitK = if (boardH > topPx + stripPx && boardH > 0f) {
+        ((boardH - topPx - stripPx) / boardH).coerceIn(0.55f, 1f)
+    } else 1f
+    val boardScale = lerpF(1f, fitK, editT)
+    // 缩放绕中心，缩小后上下各让出 (1-k)H/2；再把整块往下/上挪，让上留白 = topPx、下留白 = stripPx
+    val boardDY = lerpF(0f, (topPx - stripPx) / 2f, editT)
 
     fun resetPending() {
         pendingIndex = -1
@@ -371,10 +383,16 @@ fun LauncherScreen(
     }
 
     // 网格里的元素（dock 里的元素只在 dock 行绘制，网格跳过避免双重绘制）
-    fun gridItems(pageId: String): List<LauncherItem> =
-        pages.firstOrNull { it.id == pageId }?.items.orEmpty()
-            .filterNot { itemKey(it) in dockKeys }
+    // 必须实时读 store 的最新布局：手势层是长生命期协程（pointerInput(Unit)），
+    // 捕获 composable 外层的 pages 只会拿到首次组合时的快照，用它算让位/落点会按老布局判断，
+    // 出现「明明放得下却把卡片塞到别处、甚至塞到屏幕外」。
+    fun gridItems(pageId: String): List<LauncherItem> {
+        val layout = launcher.layout ?: return emptyList()
+        val dockNow = layout.dock.map { itemKey(it) }.toSet()
+        return layout.pages.firstOrNull { it.id == pageId }?.items.orEmpty()
+            .filterNot { itemKey(it) in dockNow }
             .map(::sized)
+    }
 
     /** 实体单击分流：可控域按偏好直切/开抽屉；数值传感器开折线图；其余开抽屉。 */
     fun handleEntityTap(item: LauncherItem) {
@@ -435,17 +453,62 @@ fun LauncherScreen(
         // 落点与来源要在 drag.end() 之前定格：drag 是松手后立刻清空的状态，
         // 若把 drag.liveSlot / drag.fromDock 留在 launch 里读，读到的永远是 end() 之后的值
         val slot = drag.liveSlot
+        // 边缘翻页后指针通常还贴在外框之外：按网格算会得到 -1（判成落点无效而回弹）。
+        // 跨过页的拖拽把指针夹回网格内再折算槽位，这样「拖到边缘翻页 → 松手」就落在新页上。
+        val crossPage = pageId.isNotBlank() && pageId != drag.startPageId
+        val landSlot = if (slot >= 0 || !crossPage) slot
+        else reg.clampedGridSlotAt(drag.center, item.w, item.h)
         val insertIndex = drag.liveIndex
         val fromDock = drag.fromDock
-        if (slot >= 0) {
+        // 拖到底部页预览条上的另一页 = 直接把这一张搬到那一页：原页立刻少一张、目标页按空位落位，
+        // 不做整页重排，所以两侧的既有卡片都不会被动。目标页放不下时回弹，不硬塞也不缩放。
+        val destPage = reg.previewPageAt(drag.pointer).ifBlank { reg.previewPageAt(drag.center) }
+        if (destPage.isNotBlank() && destPage != pageId) {
+            val cols = if (reg.columns > 0) reg.columns else m.columns
+            val rowsNow = if (reg.rows > 0) reg.rows else m.ROWS_PER_PAGE
+            val moved = listOf(sized(item))
+            scope.launch {
+                val sel = moved.map(::itemKey).toSet()
+                val existing = launcher.layout?.pages?.firstOrNull { it.id == destPage }?.items.orEmpty()
+                    .filterNot { itemKey(it) in sel }
+                    .map(::sized)
+                val toSlots = groupSlots(existing, moved, -1, cols, rowsNow)
+                if ((toSlots[itemKey(moved.first())] ?: -1) < 0) {
+                    report("目标页已没有空位")
+                    drag.snapBack()
+                    return@launch
+                }
+                val err = launcher.placeGroupOnPage(moved, destPage, toSlots)
+                if (err != null) {
+                    report(err)
+                    drag.snapBack()
+                    return@launch
+                }
+                val idx = launcher.layout?.pages.orEmpty().indexOfFirst { it.id == destPage }
+                if (idx >= 0) pagerState.scrollToPage(idx)
+                drag.end()
+            }
+            return
+        }
+        if (landSlot >= 0) {
             val base = gridItems(pageId)
             val preview = if (fromDock) base + sized(item) else base
             // 用注册表里的「当前窗口列数」：横屏列数与预设不同，这里必须与屏幕上排布同源，
             // 否则松手写回的 slot 按竖屏列数算，切回竖屏会整体错位
             val cols = if (reg.columns > 0) reg.columns else m.columns
-            val cells = liveGridCells(preview, key, slot, drag.originSlot, cols)
+            val rowsNow = if (reg.rows > 0) reg.rows else LauncherMetrics.ROWS_PER_PAGE
+            // 跨页时不带「原槽优先」：原槽属于上一页，留着会让让位判断把元素吸到别的页位置
+            val originSlot = if (crossPage) -1 else drag.originSlot
+            val cells = liveGridCells(preview, key, landSlot, originSlot, cols, rowsNow)
+            // 只提交「被拖元素 + 位置真的变了的让位者」。
+            // 手势协程是 pointerInput(Unit) 起的长生命周期作用域，闭包里的 pages 是启动时的快照，
+            // 之后别的拖拽改动到不了这里；把它整体写回会把无关元素按旧坐标覆盖回去，
+            // 表现就是「拖一个，别的卡片自己跳回原位」。
+            // 冻结元素在 cells 里恒等于 preview 的槽位，所以「变了」等价于「本次参与让位」。
+            val before = preview.associate { itemKey(it) to it.slot }
             val slots = cells.associate { itemKey(it.item) to it.row * 64 + it.col }
-            scope.launch { report(launcher.dropToGrid(pageId, key, slots, fromDock)) }
+                .filter { (k, v) -> k == key || before[k] != v }
+            scope.launch { report(launcher.dropToGrid(pageId, key, slots, fromDock, cols, rowsNow)) }
             return
         }
         if (insertIndex >= 0) {
@@ -502,6 +565,43 @@ fun LauncherScreen(
 
     // 系统触摸阈值（dp → px 在组合期换算，手势层直接使用）
     val slopPx = with(d) { 9.dp.toPx() }
+    // 边缘翻页热区宽度与停留时长：拖到屏幕左右边缘停一下，自动翻到相邻页
+    val edgePx = with(d) { 46.dp.toPx() }
+    val edgeDwellMs = 420L
+    // 手势层只写这两个状态（指针贴在哪一侧 / 何时贴上去），计时与翻页由下面的看门狗驱动：
+    // 把协程写进手势 lambda 会捕获过多局部变量，在真机上触发 D8 的寄存器类型校验失败。
+    val edgeDir = remember { mutableIntStateOf(0) }
+    val edgeSince = remember { mutableLongStateOf(0L) }
+    val dragActive = drag.key != null || group.merged
+    LaunchedEffect(dragActive) {
+        if (!dragActive) {
+            edgeDir.intValue = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(50)
+            val dir = edgeDir.intValue
+            if (dir == 0) continue
+            if (System.currentTimeMillis() - edgeSince.longValue < edgeDwellMs) continue
+            val pagesNow = launcher.layout?.pages.orEmpty()
+            val nxt = pagerState.currentPage + dir
+            if (nxt !in pagesNow.indices) {
+                // 已经是最左/最右页：重置计时，不在同一侧反复触发
+                edgeSince.longValue = System.currentTimeMillis()
+                continue
+            }
+            pagerState.animateScrollToPage(nxt)
+            if (drag.key != null) {
+                // 归属迁到新页：松手就落在这一页，而不是被写回原页
+                drag.pageId = pagesNow.getOrNull(pagerState.currentPage)?.id ?: drag.pageId
+                // 原槽属于上一页，跨页后没有「原槽优先」的意义
+                drag.originSlot = -1
+            } else {
+                group.anchorSlot = -1
+            }
+            edgeSince.longValue = System.currentTimeMillis()
+        }
+    }
 
     // 顶栏已移除：状态栏留白统一由外层 Scaffold 的 content padding 处理，
     // 这里不再叠加 statusBarsPadding，页面顶部与状态栏直接衔接
@@ -572,6 +672,7 @@ fun LauncherScreen(
                                 editing = true
                             }
                         }
+                        // 事件循环：手指移动时持续更新落点；边缘翻页由 LaunchedEffect 的看门狗负责
                         while (true) {
                             val ev = awaitPointerEvent(PointerEventPass.Initial)
                             val c = ev.changes.firstOrNull() ?: continue
@@ -606,6 +707,18 @@ fun LauncherScreen(
                                 } else {
                                     if (drag.key == null) drag.begin(target, currentPageId(), start, reg)
                                     drag.update(pos, reg)
+                                }
+                                // 边缘热区判定：用相对根容器的横坐标，拖到左右两侧停一下即自动翻页
+                                val rw = reg.rootSize.width.toFloat()
+                                val nd = when {
+                                    rw <= 0f -> 0
+                                    c.position.x <= edgePx -> -1
+                                    c.position.x >= rw - edgePx -> 1
+                                    else -> 0
+                                }
+                                if (nd != edgeDir.intValue) {
+                                    edgeDir.intValue = nd
+                                    edgeSince.longValue = System.currentTimeMillis()
                                 }
                                 c.consume()
                             }
@@ -652,13 +765,16 @@ fun LauncherScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                // 编辑态为悬浮操作区预留空间（过渡瞬间固化一次，不再逐帧重排）。
-                // 不再对整层做 scale + 顶部锚点缩放——那会把 dock 一带上移 0.1×屏高，
-                // 而页预览条在根层贴底、不参与缩放，二者坐标系错位产生大片空白。
-                // 过渡期间的位置变化全部走 GPU：页内容由 pageBox 的 translationY 插值，dock 行由
-                // DockBar 自己的 translationY 插值（见 AnimatedSlot / editSlotDelta）。
-                .padding(top = if (editing) m.editTopReserve else 0.dp,
-                    bottom = if (editing) m.editStripReserve else 0.dp)
+                // 编辑态：整张桌面（网格 + 页点 + dock）作为一块，围绕中心等比缩放让出
+                // 顶部操作条与底部预览条的位置。这里不再改 padding —— 改 padding 会让网格
+                // 重新排版（格高变矮、卡片被压扁），看起来就成了「只缩小图标、间距没缩」。
+                .onSizeChanged { boardH = it.height.toFloat() }
+                .graphicsLayer {
+                    scaleX = boardScale
+                    scaleY = boardScale
+                    transformOrigin = TransformOrigin.Center
+                    translationY = boardDY
+                }
                 // 长按菜单 / 抽屉打开时整层磨玻璃：菜单是浮在模糊桌面上的独立卡片
                 .then(
                     when {
@@ -720,7 +836,9 @@ fun LauncherScreen(
                         state = pagerState,
                         // 拖拽期间锁页：让位预览只在当前页计算，翻页会让落点与预览不一致
                         // 整组聚合期间锁页：落点是底部页预览条，翻页会让落点与预览不一致
-                        userScrollEnabled = drag.key == null && !group.merged,
+                        // 拖拽中禁用滑动，避免 pager 和自定义拖拽同时跟手（整盘被横向拖走）；
+                                // 编辑态整体锁页：翻页只走底部页预览条与边缘翻页，不靠横滑
+                                userScrollEnabled = !editing && drag.key == null && !group.merged,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -763,7 +881,7 @@ fun LauncherScreen(
                             // 过渡期间逐帧重组时不再逐帧重算排布：输入不变直接复用（根因之一）
                             val cells = remember(previewItems, isCurrent, drag.key, drag.liveSlot, drag.originSlot, effColumns, effRows) {
                                 if (isCurrent && drag.key != null && !drag.returning) {
-                                    liveGridCells(previewItems, drag.key, drag.liveSlot, drag.originSlot, effColumns)
+                                    liveGridCells(previewItems, drag.key, drag.liveSlot, drag.originSlot, effColumns, effRows)
                                 } else {
                                     placeCells(previewItems, effColumns, effRows)
                                 }
@@ -772,6 +890,8 @@ fun LauncherScreen(
                             // 不在本页靠增加行数来压缩行高 / 缩放卡片（小米桌面满页自动翻页口径）。
                             val rows = effRows
                             val availH = (maxHeight - m.edge * 2 - m.gapV * (rows - 1)).coerceAtLeast(0.dp)
+                            // 格高只由可用高度决定，编辑态不再二次压缩：编辑态的空间让位由外层
+                            // 整盘缩放承担，内部排版与常态完全一致（间距因此也等比缩放）。
                             val cellHdp = if (availH > 0.dp) availH / rows else m.cellHeight
                             val gapHpx = with(d) { m.gapH.toPx() }
                             val gapVpx = with(d) { m.gapV.toPx() }
@@ -793,6 +913,8 @@ fun LauncherScreen(
                                 reg.cellH = cellHpx
                                 reg.gapH = gapHpx
                                 reg.gapV = gapVpx
+                                // 整盘缩放时屏幕坐标被同比例压缩，命中判定要按这个系数换算回布局 px
+                                reg.editScale = if (boardScale > 0.01f) boardScale else 1f
                                 // reg.tile 存「未受格高压缩的图标块尺寸」：dock 与拖拽浮层都读它，
                                 // 横屏下网格里的图标会按格高略缩，但 dock 应保持主题设定的大小
                                 reg.tile = with(d) { m.tile.toPx() }
@@ -800,12 +922,6 @@ fun LauncherScreen(
                                 reg.badgeHalf = with(d) { (m.badgeSize / 2).toPx() }
                                 reg.dockBandUp = with(d) { m.dockBandUp.toPx() }
                             }
-
-                            // 过渡插值（GPU，不触发 layout）：以 editT 作唯一形态因子（0=非编辑，
-                            // 1=编辑，与进出方向无关），统一公式对进入/退出两端都精确收敛到 static
-                            // 格高（delta=0）；首帧即按旧形态补偿，无 isRunning 的时序空窗。
-                            val reserveStep = (topPx + stripPx) / rows
-                            val cellHVisual = if (transitioning) editVisualCellH(cellHpx, reserveStep, editT, editing) else cellHpx
 
                             // 本页是否已占满一屏：按真实打包结果判断 —— 有元素落到续行（超出主行数）
                             // 或占用格数达到容量即视为满，新增图标自动开新页（小米口径）。
@@ -823,16 +939,11 @@ fun LauncherScreen(
                                 val multi = cell.item.kind == "widget" || cell.item.kind == "preset"
                                 val boxW = if (multi) cellWpx * cell.item.w + gapHpx * (cell.item.w - 1) else cellWpx
                                 val boxH = if (multi) cellHpx * cell.item.h else cellHpx
-                                // 编辑态上下预留操作条/预览条，网格格高被压矮；宽卡若只压高度、宽度不变，
-                                // 卡内垂直内容就会被挤扁裁切。内部按原始尺寸布局，再整体 GPU 等比缩放 editK
-                                // 缩进压缩框：宽高比不变，文字/图标同比例缩小，不被挤扁、不溢出。
-                                // 卡片高度基准：取「预设基准格高」和「当前格高」的较大者。
-                                // 编辑态上下预留操作条、横屏整屏更矮，两种情况都会让 cellHpx 变小；
-                                // 若还按缩小后的格高布局，卡内内容会被挤扁裁切（时钟只剩半截数字、
-                                // 设备概览只剩标题）。内部按基准尺寸排版，再整体 GPU 等比缩放进当前框。
-                                // 竖屏常规情况基准 = 当前格高，k = 1，与改动前完全一致。
+                                // 卡片内容基准高：取「预设基准格高」和「当前格高」的较大者。横屏整屏更矮、
+// 行数被拉多时格高会变小，卡内按基准尺寸排版再整体 GPU 等比缩放进当前框，避免挤扁裁切。
+                                // 编辑态不再额外抬基准（空间让位由整盘缩放承担），k 只反映格高本身。
                                 val baseCellHpx = with(d) { m.cellHeight.toPx() }
-                                val cellHNormal = maxOf(cellHpx + if (editing) reserveStep else 0f, baseCellHpx)
+                                val cellHNormal = maxOf(cellHpx, baseCellHpx)
                                 val editK = if (multi) (cellHpx / cellHNormal).coerceIn(0.6f, 1f) else 1f
                                 val rawBlockW = if (multi) boxW else tilePx
                                 val rawBlockH = if (multi) cellHNormal * cell.item.h else tilePx
@@ -857,13 +968,8 @@ fun LauncherScreen(
                                     hidden = isCurrent && group.hiddenFor(key),
                                 )
                             }
-                            // 渲染与命中用同一份「视觉槽位」：尺寸保持固化（尺寸不能 GPU 插值），
-                            // 只有位置按进度插值 —— 命中区必须与屏幕上看到的是同一个矩形
-                            val drawEntries = if (transitioning) entries.map { e ->
-                                val cells = if (e.item.kind == "widget" || e.item.kind == "preset") e.item.h else 1
-                                e.copy(y = e.y + editSlotDelta(e.slot / 64, cells, cellHpx, cellHVisual).y)
-                            } else entries
-                            if (isCurrent) reg.gridEntries = drawEntries
+                            // 编辑态让位改由整层缩放承担，内部槽位与常态完全一致：渲染与命中始终用同一份 entries
+                            if (isCurrent) reg.gridEntries = entries
 
                             Box(
                                 modifier = Modifier
@@ -872,14 +978,11 @@ fun LauncherScreen(
                                     // 列距 cellW+gapH 均分，左右对称。
                                     .padding(m.edge)
                                     .fillMaxSize()
-                                    .graphicsLayer {
-                                        translationY = if (transitioning) editContentDY(topPx, editT, editing) else 0f
-                                    }
                                     .onGloballyPositioned { coords ->
                                         if (isCurrent) reg.gridOrigin = coords.positionInRoot()
                                     },
                             ) {
-                                drawEntries.forEach { e ->
+                                entries.forEach { e ->
                                     AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, e.key in group.selected, transitioning, onRemoteKey = ::execRemoteKey, onRegisterRect = { _, keyId, rect -> reg.setKeyRect(e.key, keyId, rect) })
                                 }
                             }
@@ -950,7 +1053,8 @@ fun LauncherScreen(
             val dockNow = launcher.dockItems
             val dockOrder = if (drag.key != null) liveDockOrder(dockNow, drag.key, drag.liveIndex, drag.item) else dockNow
             DockBar(dockOrder, reg, entities, clockNow, canvas, cardLookup, editing,
-                if (transitioning) editDockDY(stripPx, editT, editing) else 0f,
+                // dock 在整盘缩放层内，与网格同比例缩小；不再单独做纵向让位
+                0f,
                 transitioning, drag.key, group, onRemoteKey = ::execRemoteKey)
         }
 
@@ -961,7 +1065,9 @@ fun LauncherScreen(
             val target = if (drag.returning) {
                 drag.originBlockRoot - reg.rootOrigin
             } else {
-                drag.blockTopLeft() - reg.rootOrigin
+                // 跟手阶段直接用浮层自己的左上角（已按 editScale 缩过）。用未缩放的
+                // blockTopLeft() 会让浮层比落点框偏左上 (1-k)·w/2，松手时看着「跳一下」。
+                Offset(overlay.x, overlay.y)
             }
             val spec = if (drag.returning) snapSpec else followSpec
             val ax by animateFloatAsState(target.x, spec, label = "snapX")
@@ -1082,8 +1188,11 @@ fun LauncherScreen(
                 val pRows = if (reg.rows > 0) reg.rows else m.ROWS_PER_PAGE
                 val previewW = m.thumbCell * pCols + m.thumbGap * (pCols - 1)
                 val previewH = m.thumbCell * pRows + m.thumbGap * (pRows - 1)
+                // 单张拖拽的悬停页：手指压在缩略图上就算（图标中心会因抓取偏移偏出缩略图）
+                val hoverPage = if (drag.key == null) ""
+                else reg.previewPageAt(drag.pointer).ifBlank { reg.previewPageAt(drag.center) }
                 pages.forEach { page ->
-                    val target = group.targetPage == page.id
+                    val target = group.targetPage == page.id || hoverPage == page.id
                     val current = pagerState.currentPage == pages.indexOf(page)
                     val shape = RoundedCornerShape(t.radiusCard)
                     Column(
@@ -1177,23 +1286,57 @@ fun LauncherScreen(
                 val index = pendingIndex
                 val slot = pendingSlot
                 scope.launch {
-                    // 当前页已满一屏：先开一页，新图标放到新页首格，并滑到新页
-                    if (pageFull[curId] == true) {
-                        val newId = launcher.addPage()
-                        if (newId != null) {
-                            val err = launcher.addItem(newId, item.copy(slot = 0), 0)
-                            if (err != null) report(err)
-                            else {
-                                resetPending()
-                                val targetIndex = launcher.layout?.pages?.indexOfFirst { it.id == newId } ?: 0
-                                pagerState.scrollToPage(targetIndex.coerceIn(0, (launcher.layout?.pages?.size ?: 1) - 1))
+                    val cols = if (reg.columns > 0) reg.columns else m.columns
+                    val rowsNow = if (reg.rows > 0) reg.rows else m.ROWS_PER_PAGE
+                    // 落位一律现算：长按空白给的槽位可能已被别的东西占了，
+                    // 而「当前页满」也不能只看上一次布局的快照 —— 否则会写进一个非法槽位（表现是卡片叠在一起或凭空消失）
+                    fun landOn(pageId: String, anchor: Int): Int {
+                        val existing = launcher.layout?.pages?.firstOrNull { it.id == pageId }
+                            ?.items.orEmpty()
+                            .filterNot { itemKey(it) == itemKey(item) }
+                            .map(::sized)
+                        return groupSlots(existing, listOf(sized(item)), anchor, cols, rowsNow)[itemKey(item)] ?: -1
+                    }
+
+                    var targetPage = curId
+                    var land = if (curId.isBlank()) -1 else landOn(curId, slot)
+                    if (land < 0) {
+                        // 当前页放不下：顺延到后面第一个放得下的页，不挤动已有卡片
+                        val order = launcher.layout?.pages.orEmpty()
+                        val from = order.indexOfFirst { it.id == curId }.coerceAtLeast(-1) + 1
+                        for (i in from until order.size) {
+                            val s = landOn(order[i].id, -1)
+                            if (s >= 0) {
+                                targetPage = order[i].id
+                                land = s
+                                break
                             }
-                            return@launch
                         }
                     }
-                    val err = launcher.addItem(curId, item.copy(slot = slot), index)
-                    if (err != null) report(err)
-                    else resetPending()
+                    if (land < 0) {
+                        // 所有页都满了才新开一页，新卡落在首格
+                        val newId = launcher.addPage()
+                        if (newId != null) {
+                            targetPage = newId
+                            land = 0
+                        }
+                    }
+                    if (land < 0) {
+                        report("桌面已经没有空位了")
+                        return@launch
+                    }
+                    val err = launcher.addItem(targetPage, item.copy(slot = land), index)
+                    if (err != null) {
+                        report(err)
+                        return@launch
+                    }
+                    resetPending()
+                    val targetIndex = launcher.layout?.pages?.indexOfFirst { it.id == targetPage } ?: 0
+                    if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
+                        pagerState.scrollToPage(
+                            targetIndex.coerceIn(0, (launcher.layout?.pages?.size ?: 1) - 1),
+                        )
+                    }
                 }
             }
             AddSheet(
@@ -1201,6 +1344,7 @@ fun LauncherScreen(
                 existingItems = pages.getOrNull(pagerState.currentPage)?.items.orEmpty(),
                 target = if (pendingSlot >= 0) "放到你长按的空白位置" else "追加到当前页末尾",
                 initialTab = addTab,
+                themeId = theme.themeId,
                 onAdd = { item -> commitItem(item) },
                 onDismiss = {
                     showAdd = false

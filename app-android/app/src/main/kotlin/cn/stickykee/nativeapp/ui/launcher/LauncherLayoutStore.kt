@@ -121,15 +121,19 @@ class LauncherLayoutStore(
         val parsed = raw?.let {
             runCatching { stickyJson.decodeFromString(LauncherLayout.serializer(), it) }.getOrNull()
         } ?: LauncherLayout()
+        val (gCols, gRows) = gridCapacity()
         val base = parsed.copy(
             pages = repaginate(
                 parsed.pages.map { page ->
-                    page.copy(items = page.items.distinctBy(::itemKey).map(::refitItem))
+                    page.copy(items = settle(page.items, gCols, gRows))
                 },
             ),
         )
         layout = base
         loading = false
+        // 布局在加载时会被夹回可见区 / 补上缺失槽位（历史脏数据、跨设备同步、网格预设变更）。
+        // 结果稳定但和磁盘里的原文不一致时回写一次，避免每次冷启动都重算，也避免脏槽位被再次同步出去。
+        if (raw != null && jsonOf(base) != raw) saveToCache()
         Log.d(
             "LauncherLayout",
             "loadFromCache ${if (raw == null) "EMPTY（本地无数据）" else "ok"}: pages=${base.pages.size} items=${base.pages.sumOf { it.items.size }} dock=${base.dock.size}",
@@ -177,10 +181,11 @@ class LauncherLayoutStore(
             error = "云端备份解析失败"
             return
         }
+        val (gCols, gRows) = gridCapacity()
         val base = parsed.copy(
             pages = repaginate(
                 parsed.pages.map { page ->
-                    page.copy(items = page.items.distinctBy(::itemKey).map(::refitItem))
+                    page.copy(items = settle(page.items, gCols, gRows))
                 },
             ),
         )
@@ -211,9 +216,28 @@ class LauncherLayoutStore(
     private fun refitItem(item: LauncherItem): LauncherItem {
         if (item.kind != "preset") return item
         val entry = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId } ?: return item
-        // 占格尺寸变化后旧落点槽位可能与新尺寸冲突，清掉让网格重新自动落位，避免堆叠重叠。
-        return item.copy(w = entry.w, h = entry.h, slot = -1)
+        // 只有占格尺寸真的变了，旧落点槽位才可能与新尺寸冲突，这时清掉让网格重新自动落位；
+        // 尺寸未变时保留用户已摆的槽位，避免每次冷启动 / 同步都把 preset 冲回首格。
+        val sizeChanged = entry.w != item.w || entry.h != item.h
+        return if (sizeChanged) {
+            item.copy(w = entry.w, h = entry.h, slot = -1)
+        } else {
+            item.copy(w = entry.w, h = entry.h)
+        }
     }
+
+    /**
+ * 载入时就地整理：去重、按预设修尺寸，再把历史遗留的「同格重叠」就近拆开。
+ * 必须先拆重叠再交给 packPage —— 带着重叠进入打包会让整页按行优先重排，
+ * 用户看到的就是「一启动桌面全乱了、卡片自己换位置」。
+ */
+private fun settle(items: List<LauncherItem>, columns: Int, rows: Int = LauncherMetrics.ROWS_PER_PAGE): List<LauncherItem> =
+    resolveOverlaps(
+        items.distinctBy(::itemKey).map(::refitItem),
+        emptySet(),
+        columns,
+        rows,
+    )
 
     /** 读取持久化的网格预设（冷启动时 LauncherMetrics 可能还没应用主题，不能直接用它的行列数）。 */
     private suspend fun gridCapacity(): Pair<Int, Int> {
@@ -242,15 +266,30 @@ class LauncherLayoutStore(
             while (remaining.isNotEmpty()) {
                 val (cells, overflow) = packPage(remaining, columns, rows)
                 val placed = cells.map { it.item.copy(slot = it.row * 64 + it.col) }
-                val id = if (idx == 0) page.id else "${page.id}_x$idx"
+                // 页 id 必须全局唯一：同一个 id 出现两次时 mutate() 会把两张页一起改，
+                // 表现为「拖一张卡，另一页也变了」「删不掉 / 内容被覆盖」。历史脏数据重复时同样就地改名。
+                var id = if (idx == 0) page.id else "${page.id}_x$idx"
+                var dup = 2
+                while (out.any { it.id == id }) {
+                    id = "${page.id}_${idx}_$dup"
+                    dup += 1
+                }
                 val name = if (idx == 0) page.name else "${page.name}·${idx + 1}"
                 out += LauncherPage(id = id, name = name, items = placed)
                 remaining = overflow
                 idx += 1
             }
         }
-        return out
+        // 内容完全相同的重复页自愈：历史上同 id 的两页会被 mutate() 一起改写，
+        // 结果就是「多出一个和前一页一模一样的页」，删哪一张都两边一起变。这里合并掉。
+        val seenSig = mutableSetOf<String>()
+        return out.filter { page ->
+            if (page.items.isEmpty()) true else seenSig.add(pageSignature(page))
+        }
     }
+
+    private fun pageSignature(page: LauncherPage): String =
+        page.items.map { "${itemKey(it)}@${it.slot}:${it.w}x${it.h}" }.sorted().joinToString("|")
 
     /**
      * 添加元素到指定页（不存在则建首页）。[index] 为 -1 时追加到队尾，
@@ -264,8 +303,15 @@ class LauncherLayoutStore(
         ) return null
         return mutate(pageId) { page ->
             val at = index.coerceIn(0, page.items.size)
-            if (at == page.items.size) page.copy(items = page.items + normalized)
-            else page.copy(items = page.items.subList(0, at) + normalized + page.items.subList(at, page.items.size))
+            val list = if (at == page.items.size) page.items + normalized
+            else page.items.subList(0, at) + normalized + page.items.subList(at, page.items.size)
+            // 没带合法槽位（例如从历史数据 / 外部同步进来）：就地为它找一个空位。
+            // 留着 slot=-1 会让它叠在 (0,0) 上或整张看不见。
+            page.copy(
+                items = if (normalized.slot < 0) {
+                    resolveOverlaps(list, emptySet(), LauncherMetrics.columns, LauncherMetrics.ROWS_PER_PAGE)
+                } else list,
+            )
         }
     }
 
@@ -423,7 +469,14 @@ class LauncherLayoutStore(
      * 提交网格拖拽结果：[slots] 为 UI 预览序（key → row * 64 + col），与屏幕上看到的让位完全一致。
      * [fromDock] 时元素先离开 dock 再进网格。返回错误信息，null 表示成功。
      */
-    suspend fun dropToGrid(pageId: String, key: String, slots: Map<String, Int>, fromDock: Boolean): String? {
+    suspend fun dropToGrid(
+        pageId: String,
+        key: String,
+        slots: Map<String, Int>,
+        fromDock: Boolean,
+        columns: Int = LauncherMetrics.columns,
+        rows: Int = LauncherMetrics.ROWS_PER_PAGE,
+    ): String? {
         if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
         val base = layout ?: return null
         val page = base.pages.firstOrNull { it.id == pageId } ?: return null
@@ -432,10 +485,30 @@ class LauncherLayoutStore(
         if (fromDock) {
             val dockItem = filled.firstOrNull { itemKey(it) == key } ?: return null
             items += dockItem
-        } else if (!items.any { itemKey(it) == key }) return null
-        val placed = items.map { it.copy(slot = slots[itemKey(it)] ?: it.slot) }
+        } else if (!items.any { itemKey(it) == key }) {
+            // 跨页搬移：元素在别的页（边缘翻页后松手就落到新页）。
+            // 这里把它取过来参与排布，提交时再从源页去掉，避免两页各存一份。
+            val fromOther = base.pages.firstNotNullOfOrNull { p ->
+                p.items.firstOrNull { itemKey(it) == key }
+            } ?: return null
+            items += fromOther
+        }
+        // 兜底：本次涉及的条目优先占位，其余元素只在真的撞格时就近挪开 ——
+        // 不整页重打包，因此不会出现「拖一个，一串无关卡片跟着动」。
+        val placed = resolveOverlaps(
+            items.map { it.copy(slot = slots[itemKey(it)] ?: it.slot) },
+            slots.keys,
+            columns,
+            rows,
+        )
         val next = base.copy(
-            pages = base.pages.map { p -> if (p.id != pageId) p else p.copy(items = placed) },
+            pages = base.pages.map { p ->
+                when {
+                    p.id == pageId -> p.copy(items = placed)
+                    // 跨页搬移后源页不再保留这张（同页拖拽时别的页本来就没有它，等价空操作）
+                    else -> p.copy(items = p.items.filterNot { itemKey(it) == key })
+                }
+            },
             dock = if (fromDock) filled.filterNot { itemKey(it) == key } else base.dock,
         )
         Log.d("LauncherLayout", "dropToGrid $key slot=${slots[key]} fromDock=$fromDock")
@@ -474,9 +547,9 @@ class LauncherLayoutStore(
         val base = layout ?: LauncherLayout()
         val pages = base.pages.ifEmpty { listOf(LauncherPage(id = "p1", name = "仪表盘", items = emptyList())) }
         val targetId = pageId.ifBlank { pages.first().id }
-        val updated = pages.map { page ->
-            if (page.id != targetId) page else transform(page)
-        }
+        // 只改第一处匹配：历史数据里若残留同 id 的两张页，map{} 会把两张一起改（另一页内容被覆盖）。
+        val hit = pages.indexOfFirst { it.id == targetId }
+        val updated = if (hit < 0) pages else pages.toMutableList().also { it[hit] = transform(it[hit]) }
         return commit(base.copy(pages = updated))
     }
 

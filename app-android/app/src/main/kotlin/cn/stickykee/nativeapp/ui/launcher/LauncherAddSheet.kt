@@ -95,6 +95,7 @@ internal fun AddSheet(
     existingItems: List<LauncherItem>,
     target: String,
     initialTab: Int,
+    themeId: String = "",
     onAdd: (LauncherItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -130,7 +131,7 @@ internal fun AddSheet(
         .sortedBy { displayName(it) }
         .filterNot { gone(LauncherItem(kind = "icon", entityId = it.entityId)) }
 
-    val presetEntries = PRESET_ENTRIES
+    val presetEntries = presetEntriesFor(themeId)
         .filter { query.isBlank() || it.label.lowercase().contains(query) }
         .filterNot { gone(LauncherItem(kind = "preset", presetId = it.presetId)) }
 

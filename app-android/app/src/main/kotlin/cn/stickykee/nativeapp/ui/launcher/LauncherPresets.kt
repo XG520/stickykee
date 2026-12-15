@@ -106,7 +106,27 @@ val PRESET_ENTRIES = listOf(
     // ---- 通用兜底 ----
     PresetEntry("ent_generic", "通用卡片", 1, 2, renderer = "generic", needEntity = true,
         domains = emptyList(), group = "通用"),
+    // ---- 主题专属（每套内置主题一张，见 ThemeCards.kt）----
+) + THEME_CARDS.map {
+    PresetEntry(it.presetId, it.label, THEME_CARD_W, THEME_CARD_H, renderer = "signature", group = THEME_CARD_GROUP)
+} + PresetEntry(
+    GENERIC_THEME_CARD.presetId, GENERIC_THEME_CARD.label,
+    THEME_CARD_W, THEME_CARD_H, renderer = "signature", group = THEME_CARD_GROUP,
 )
+
+/**
+ * 添加面板要列出的预设条目。
+ *
+ * 主题专属卡只列「当前主题」那一张：13 张全铺开会把面板变成主题目录，
+ * 而且其它主题的卡在当前配色下也只能算"半对不对"。当前主题没有专属母题
+ * （自定义 / 在线主题）时给一张跟随配色的通用主题卡。
+ */
+internal fun presetEntriesFor(themeId: String): List<PresetEntry> {
+    val own = themeCardFor(themeId)
+    return PRESET_ENTRIES.filter { e ->
+        if (e.group != THEME_CARD_GROUP) true else e.presetId == own.presetId
+    }
+}
 
 val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "clock" to Icons.Outlined.Schedule,
@@ -127,7 +147,8 @@ val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "ent_action" to Icons.Outlined.PlayCircle,
     "ent_generic" to Icons.Outlined.Widgets,
     "ent_remote" to Icons.Outlined.Tv,
-)
+) + (THEME_CARDS.map { it.presetId } + GENERIC_THEME_CARD.presetId)
+    .associateWith { Icons.Outlined.Widgets }
 
 fun presetItem(presetId: String): LauncherItem? =
     PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
@@ -193,6 +214,7 @@ fun PresetWidgetView(
         "action" -> PresetEntityActionCard(entity, modifier, onAction)
         "generic" -> PresetEntityGenericCard(entity, modifier)
         "remote" -> PresetRemotePad(remoteKeys, entryKey, onKey, registerRect, modifier)
+        "signature" -> PresetThemeCard(presetId, now, entities, modifier)
         else -> {}
     }
 }

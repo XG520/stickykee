@@ -111,7 +111,7 @@ private fun strAttr(e: DisplayEntity, key: String): String? {
 }
 
 /** 室内温度：空调当前温度优先，其次 temperature 类传感器状态。 */
-private fun indoorTemp(entities: Map<String, DisplayEntity>): Double? {
+internal fun indoorTemp(entities: Map<String, DisplayEntity>): Double? {
     val climate = entities.values.firstOrNull { it.domain == "climate" }
     climate?.let { numAttr(it, "current_temperature")?.let { v -> return v } }
     val sensor = entities.values.firstOrNull {
@@ -121,7 +121,7 @@ private fun indoorTemp(entities: Map<String, DisplayEntity>): Double? {
 }
 
 /** 室内湿度：humidity 类传感器状态。 */
-private fun indoorHumidity(entities: Map<String, DisplayEntity>): Double? =
+internal fun indoorHumidity(entities: Map<String, DisplayEntity>): Double? =
     entities.values.firstOrNull {
         (it.deviceClass ?: "").contains("humidity") && it.state.toDoubleOrNull() != null
     }?.state?.toDoubleOrNull()
@@ -130,11 +130,11 @@ private fun weatherEntity(entities: Map<String, DisplayEntity>): DisplayEntity? 
     entities.values.firstOrNull { it.domain == "weather" }
 
 /** 概览统计：总数 / 开启中 / 已关闭 / 灯光开启 / 设备类型数。 */
-private data class OverviewStats(
+internal data class OverviewStats(
     val total: Int, val active: Int, val offline: Int, val lightsOn: Int, val domains: Int,
 )
 
-private fun overviewStats(entities: Map<String, DisplayEntity>): OverviewStats {
+internal fun overviewStats(entities: Map<String, DisplayEntity>): OverviewStats {
     val devs = entities.values.toList()
     val active = devs.count { isOn(it) }
     val lightsOn = devs.count { it.domain == "light" && it.state == "on" }

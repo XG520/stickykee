@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.launcher
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.itemKey
+import kotlin.math.abs
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -148,10 +149,46 @@ private fun markCells(occ: HashSet<Long>, row: Int, col: Int, w: Int, h: Int) {
     for (r in row until row + h) for (c in col until col + w) occ.add(r * SLOT_BASE.toLong() + c)
 }
 
+/** 行优先找第一个能放下 w×h 的空位（新增 / 自动排布用，按列表顺序补满）。 */
+private fun firstFree(
+    occ: HashSet<Long>, w: Int, h: Int, columns: Int, rowCap: Int,
+): Pair<Int, Int>? {
+    for (row in 0 until rowCap) {
+        for (col in 0 until columns) {
+            if (blockFits(occ, row, col, w, h, columns)) return row to col
+        }
+    }
+    return null
+}
+
+/**
+ * 就近找空位：被挤掉、原槽被占的元素，回退到离原槽曼哈顿距离最近的空位，
+ * 而不是行优先从 (0,0) 抢占第一排首格（小米桌面口径：尽量留在原位附近）。
+ * 同距离按行优先 tiebreak，结果稳定。
+ */
+private fun nearestFree(
+    occ: HashSet<Long>, homeRow: Int, homeCol: Int,
+    w: Int, h: Int, columns: Int, rowCap: Int,
+): Pair<Int, Int>? {
+    var best: Pair<Int, Int>? = null
+    var bestDist = Int.MAX_VALUE
+    for (row in 0 until rowCap) {
+        for (col in 0 until columns) {
+            if (!blockFits(occ, row, col, w, h, columns)) continue
+            val dist = abs(row - homeRow) + abs(col - homeCol)
+            if (dist < bestDist) {
+                bestDist = dist
+                best = row to col
+            }
+        }
+    }
+    return best
+}
+
 /**
  * 排布元素（小米桌面同款行优先 first-fit 打包）：
  * - 先落位指定格（slot ≥ 0，拖拽定位 / 长按空格添加），被拖元素优先钉住；
- * - 其余元素按行优先找第一个能放下 w×h 的空位；
+ * - 钉不住的已有元素回到原槽附近最近的空位；无槽位的新元素按行优先 first-fit 补满；
  * - 超出本页主行数时延伸到续行承接；任何情况下都不回退到 (0,0) 与已有元素重叠，也不丢元素。
  */
 fun placeCells(
@@ -168,11 +205,21 @@ fun placeCells(
     val rowCap = (maxRows + columns * 2).coerceAtLeast(maxRows + 2)
     val pins = arrayOfNulls<LauncherCell>(normalized.size)
 
-    fun tryPin(item: LauncherItem, row: Int, col: Int): Boolean {
-        if (row < 0 || col < 0 || row + item.h > rowCap || col + item.w > columns) return false
-        if (!blockFits(occ, row, col, item.w, item.h, columns)) return false
+    /**
+     * 钉住指定格：越界槽位**夹取**到可放置范围，而不是直接丢弃钉位。
+     * 丢弃钉位会让该元素掉进行优先补满，同时把这一格让给别的元素 ——
+     * 表现为「拖一个、动一串」。夹取保证「本来放得下就留在原处附近」。
+     */
+    fun tryPin(item: LauncherItem, rowIn: Int, colIn: Int): Pair<Int, Int>? {
+        if (rowIn < 0 || colIn < 0) return null
+        val col = colIn.coerceIn(0, maxOf(0, columns - item.w))
+        // 行也夹到「本页可见行」内：越界钉位若按续行上限（rowCap）放行，元素会被钉在
+        // 屏幕外的那一行 —— 渲染只画 maxRows 行，用户看到的就是「卡片不见了」。
+        // 夹取后仍然冲突（真的塞不下）会返回 null，走回退逻辑延伸到续行。
+        val row = if (rowIn + item.h > maxRows) maxOf(0, maxRows - item.h) else rowIn
+        if (!blockFits(occ, row, col, item.w, item.h, columns)) return null
         markCells(occ, row, col, item.w, item.h)
-        return true
+        return row to col
     }
 
     // 被拖元素的落点优先：落点代表用户意图，先钉住，避免别的 pin 占掉拖拽块里的一格导致它闪现跳位。
@@ -181,39 +228,41 @@ fun placeCells(
         if (index >= 0) {
             val item = normalized[index]
             if (item.slot >= 0) {
-                val row = item.slot / SLOT_BASE
-                val col = item.slot % SLOT_BASE
-                if (tryPin(item, row, col)) pins[index] = LauncherCell(item, row, col)
+                tryPin(item, item.slot / SLOT_BASE, item.slot % SLOT_BASE)?.let {
+                    pins[index] = LauncherCell(item, it.first, it.second)
+                }
             }
         }
     }
 
-    // 其余带指定格的条目；越界 / 冲突 / 越行都回退到自动排布，不强行占格。
+    // 其余带指定格的条目；冲突时回退到自动排布，越界值先夹取再判冲突。
     for (index in normalized.indices) {
         if (pins[index] != null) continue
         val item = normalized[index]
         if (item.slot < 0) continue
-        val row = item.slot / SLOT_BASE
-        val col = item.slot % SLOT_BASE
-        if (tryPin(item, row, col)) pins[index] = LauncherCell(item, row, col)
+        tryPin(item, item.slot / SLOT_BASE, item.slot % SLOT_BASE)?.let {
+            pins[index] = LauncherCell(item, it.first, it.second)
+        }
     }
 
     val cells = ArrayList<LauncherCell>(normalized.size)
     normalized.forEachIndexed { index, item ->
         pins[index]?.let { cells += it; return@forEachIndexed }
-        var placed = false
-        outer@ for (row in 0 until rowCap) {
-            for (col in 0 until columns) {
-                if (blockFits(occ, row, col, item.w, item.h, columns)) {
-                    markCells(occ, row, col, item.w, item.h)
-                    cells += LauncherCell(item, row, col)
-                    placed = true
-                    break@outer
-                }
-            }
+        // 回退位：有原槽（拖拽 / 已落盘布局）的元素优先回到原槽附近的空位；
+        // 全新、无槽位的元素按列表顺序行优先补满。避免被挤元素被 (0,0) 首格吸走。
+        val homeRow = if (item.slot >= 0) item.slot / SLOT_BASE else 0
+        val homeCol = if (item.slot >= 0) item.slot % SLOT_BASE else 0
+        val pos = if (item.slot >= 0)
+            nearestFree(occ, homeRow, homeCol, item.w, item.h, columns, rowCap)
+        else
+            firstFree(occ, item.w, item.h, columns, rowCap)
+        if (pos != null) {
+            markCells(occ, pos.first, pos.second, item.w, item.h)
+            cells += LauncherCell(item, pos.first, pos.second)
+            return@forEachIndexed
         }
         // 极端兜底：续行上限仍装不下（脏数据保护）时放到最后续行首列，不与其它条目争主格。
-        if (!placed) cells += LauncherCell(item, rowCap - 1, 0)
+        cells += LauncherCell(item, rowCap - 1, 0)
     }
     return cells
 }
@@ -222,8 +271,9 @@ fun maxRow(cells: List<LauncherCell>): Int =
     cells.maxOfOrNull { it.row + it.item.h - 1 } ?: 0
 
 /**
- * 严格按一页容量打包：行优先 first-fit 找能放下 w×h 的空位；
- * 放不下的条目原样进入溢出表交给下一页承接 —— 不缩小卡片、不堆叠重叠。
+ * 严格按一页容量打包：先钉住已落位且放得下的条目（保留用户摆位），其余行优先 first-fit
+ * 找空位；放不下的条目原样进入溢出表交给下一页承接 —— 不缩小卡片、不堆叠重叠，也不把
+ * 已有槽位的条目按列表顺序冲到 (0,0)。
  */
 fun packPage(
     items: List<LauncherItem>,
@@ -236,19 +286,36 @@ fun packPage(
         .map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 4)) }
     val cells = ArrayList<LauncherCell>()
     val overflow = ArrayList<LauncherItem>()
+    val placed = HashSet<String>()
+
+    // 1. 优先保留已落位条目：槽位越界先夹取（不丢钉位），只有真冲突才进入下面的自动补满。
     for (item in normalized) {
-        var placed = false
+        if (item.slot < 0) continue
+        if (item.h > rows || item.w > columns) continue
+        val row = (item.slot / SLOT_BASE).coerceIn(0, rows - item.h)
+        val col = (item.slot % SLOT_BASE).coerceIn(0, columns - item.w)
+        if (!blockFits(occ, row, col, item.w, item.h, columns)) continue
+        markCells(occ, row, col, item.w, item.h)
+        cells += LauncherCell(item, row, col)
+        placed += itemKey(item)
+    }
+
+    // 2. 其余条目行优先补满本页；一页放不下的整体进溢出表，拆到后续页承接。
+    for (item in normalized) {
+        if (placed.contains(itemKey(item))) continue
+        var done = false
         outer@ for (r in 0 until rows) {
             for (c in 0 until columns) {
                 if (blockFits(occ, r, c, item.w, item.h, columns)) {
                     markCells(occ, r, c, item.w, item.h)
                     cells += LauncherCell(item, r, c)
-                    placed = true
+                    placed += itemKey(item)
+                    done = true
                     break@outer
                 }
             }
         }
-        if (!placed) overflow += item
+        if (!done) overflow += item
     }
     return cells to overflow
 }
