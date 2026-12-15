@@ -837,8 +837,8 @@ fun LauncherScreen(
                         // 拖拽期间锁页：让位预览只在当前页计算，翻页会让落点与预览不一致
                         // 整组聚合期间锁页：落点是底部页预览条，翻页会让落点与预览不一致
                         // 拖拽中禁用滑动，避免 pager 和自定义拖拽同时跟手（整盘被横向拖走）；
-                                // 编辑态整体锁页：翻页只走底部页预览条与边缘翻页，不靠横滑
-                                userScrollEnabled = !editing && drag.key == null && !group.merged,
+                        // 编辑态同样允许左右横滑翻页，只在卡片被拖动 / 整组聚合时才锁页
+                        userScrollEnabled = drag.key == null && !group.merged,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

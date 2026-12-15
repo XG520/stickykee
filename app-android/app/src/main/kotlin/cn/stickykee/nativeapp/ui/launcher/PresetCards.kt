@@ -186,6 +186,7 @@ private fun PresetCardShell(
     modifier: Modifier,
     padH: androidx.compose.ui.unit.Dp? = null,
     padV: androidx.compose.ui.unit.Dp? = null,
+    bgAlpha: Float = 1f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
@@ -193,8 +194,8 @@ private fun PresetCardShell(
     val wv = ThemeRuntime.view.resources.widget
     val radius = t.radiusCard * wv.radiusScale.toFloat()
     val shape = RoundedCornerShape(radius)
-    val bg = wv.bg ?: p.accentPale
-    val bgEnd = wv.bg ?: p.bgGlass2
+    val bg = (wv.bg ?: p.accentPale).copy(alpha = bgAlpha)
+    val bgEnd = (wv.bg ?: p.bgGlass2).copy(alpha = bgAlpha)
     Column(
         modifier = modifier
             .clip(shape)
@@ -217,6 +218,7 @@ private fun shellColors(): ShellColors {
         warn = p.warn,
         info = p.info,
         glass2 = p.bgGlass2,
+        plate = wv.bg ?: p.bgGlass2,
         hairline = p.hairline,
     )
 }
@@ -224,7 +226,7 @@ private fun shellColors(): ShellColors {
 private data class ShellColors(
     val text: Color, val sub: Color, val accent: Color,
     val ok: Color, val warn: Color, val info: Color,
-    val glass2: Color, val hairline: Color,
+    val glass2: Color, val plate: Color, val hairline: Color,
 )
 
 // ---------------------------------------------------------------------------
@@ -340,8 +342,9 @@ internal fun PresetFlipClockView(now: Long, modifier: Modifier) {
     val dateLine = remember(now) { SimpleDateFormat("M.d", Locale.getDefault()).format(cal.time) + " · " + listOf("日", "一", "二", "三", "四", "五", "六")[cal.get(Calendar.DAY_OF_WEEK) - 1] }
     val period = if (cal.get(Calendar.HOUR_OF_DAY) < 12) "上午" else "下午"
 
-    // 两格窄卡：卡片内边距收紧，七位牌按可用宽度等分（weight），不写死牌宽
-    PresetCardShell(modifier, padH = 10.dp, padV = 8.dp) {
+    // 两格窄卡：内边距跟随主题密度，七位牌按可用宽度等分（weight），不写死牌宽；
+    // 卡片底色半透明透出壁纸，避免整块实底压住动态背景
+    PresetCardShell(modifier, bgAlpha = 0.60f) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -366,9 +369,22 @@ internal fun PresetFlipClockView(now: Long, modifier: Modifier) {
     }
 }
 
+/** 翻页牌尺寸档：牌高 / 字号(sp) / 行高(sp)，跟随主题密度 */
+@Composable
+private fun flipMetrics(): Triple<androidx.compose.ui.unit.Dp, Float, Float> {
+    val wv = ThemeRuntime.view.resources.widget
+    return when (wv.density) {
+        WidgetStyleSpec.DENSITY_COMPACT -> Triple(28.dp, 14f, 17f)
+        WidgetStyleSpec.DENSITY_RELAXED -> Triple(35.dp, 17f, 20f)
+        else -> Triple(32.dp, 16f, 19f)
+    }
+}
+
 @Composable
 private fun FlipDigit(ch: Char, c: ShellColors, modifier: Modifier = Modifier) {
-    val cardH = 32.dp
+    val wv = ThemeRuntime.view.resources.widget
+    val (cardH, fs, lh) = flipMetrics()
+    val corner = (6.dp * wv.radiusScale.toFloat())
     // 四瓣机械翻页（对齐 web tplFlipClock）：静止上瓣立即新值、静止下瓣保持旧值，
     // 翻板绕中缝 0→-180°，前脸旧值翻走、后脸新值翻入。
     // 帧循环自驱动：桌面这一层每秒只重组一次，靠 Animatable/LaunchedEffect 的事件式动画
@@ -411,8 +427,8 @@ private fun FlipDigit(ch: Char, c: ShellColors, modifier: Modifier = Modifier) {
     val frontShade = 0.55f * halfT
     val backShade = 0.55f * (1f - ((p - 0.5f) / 0.5f).coerceIn(0f, 1f))
     val numStyle = DesignTokens.fontSM.copy(
-        fontSize = 16.sp,
-        lineHeight = 19.sp,
+        fontSize = fs.sp,
+        lineHeight = lh.sp,
         fontWeight = FontWeight.Bold,
         color = c.text,
         textAlign = TextAlign.Center,
@@ -421,13 +437,13 @@ private fun FlipDigit(ch: Char, c: ShellColors, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .height(cardH)
-            .clip(RoundedCornerShape(6.dp))
-            .border(1.dp, c.hairline.copy(alpha = 0.30f), RoundedCornerShape(6.dp)),
+            .clip(RoundedCornerShape(corner))
+            .border(1.dp, c.hairline.copy(alpha = 0.30f), RoundedCornerShape(corner)),
     ) {
         // 静止上瓣立即新值：翻板翻走后露出的就是它，翻页感全靠这层「新旧分离」
-        HalfDigit(shown.value, numStyle, true, 1f, plate = c.glass2)
+        HalfDigit(shown.value, numStyle, true, 1f, plate = c.plate)
         // 静止下瓣在落定前保持旧值
-        HalfDigit(oldFace.value, numStyle, false, 1f, plate = c.glass2)
+        HalfDigit(oldFace.value, numStyle, false, 1f, plate = c.plate)
         if (flipped) {
             // 翻板：绕牌中线 0 → -180°，90° 处前后脸硬切换（等价 backface-visibility:hidden）
             Box(
@@ -440,8 +456,8 @@ private fun FlipDigit(ch: Char, c: ShellColors, modifier: Modifier = Modifier) {
                         cameraDistance = 3f * cardH.toPx()
                     },
             ) {
-                HalfDigit(oldFace.value, numStyle, true, frontA, shade = frontShade, plate = c.glass2)
-                HalfDigit(nextFace.value, numStyle, false, backA, shade = backShade, backFace = true, plate = c.glass2)
+                HalfDigit(oldFace.value, numStyle, true, frontA, shade = frontShade, plate = c.plate)
+                HalfDigit(nextFace.value, numStyle, false, backA, shade = backShade, backFace = true, plate = c.plate)
             }
         }
         // 中缝：压在最上层，翻折时牌面一分为二的机械感
@@ -528,10 +544,11 @@ private fun HalfDigit(
 
 @Composable
 private fun FlipColon(c: ShellColors) {
-    // 与牌同高（32dp），两点居中排布、间距 12dp，使两点中心正好落在上/下半牌中心
+    // 与牌同高，两点居中排布，使两点中心正好落在上/下半牌中心；高度跟随主题密度档
+    val (cardH, _, _) = flipMetrics()
     Column(
-        modifier = Modifier.width(5.dp).height(32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        modifier = Modifier.width(5.dp).height(cardH),
+        verticalArrangement = Arrangement.spacedBy(cardH * 0.38f, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Dot(c.accent)
@@ -920,7 +937,7 @@ private fun EntityShell(
         .fillMaxWidth()
         .clip(RoundedCornerShape(radius))
         .background(bg, RoundedCornerShape(radius))
-        .padding(horizontal = 12.dp, vertical = presetPadV(wv))
+        .padding(horizontal = presetPadH(wv), vertical = presetPadV(wv))
     if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null) { onClick() }
     Column(modifier = m.fillMaxWidth(), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally, content = content)
@@ -935,12 +952,33 @@ private fun EmptyEntityCard(modifier: Modifier) {
     }
 }
 
-/** 窄卡（1×1）竖排：图标 → 状态大字 → 名称小字，居中排布，避免横排名称被压缩。 */
+/** 实体卡正文：row 主题图标居左、文字右列；其余主题竖排 图标→状态→名称，居中排布。 */
 @Composable
 private fun EntityCompactBody(
     e: DisplayEntity, c: ShellColors, active: Boolean,
     value: String, valueColor: Color,
 ) {
+    val wv = ThemeRuntime.view.resources.widget
+    val name = displayName(e).ifBlank { e.entityId.substringAfter('.') }
+    val iconTint = if (active) c.accent else c.sub
+    if (wv.layout == WidgetStyleSpec.LAYOUT_ROW) {
+        // row 主题：图标居左，状态与名称右列排布，贴合紧凑横排母题
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(domainIcon(e.domain), contentDescription = null, tint = iconTint,
+                modifier = Modifier.size(18.dp))
+            Column(horizontalAlignment = Alignment.Start) {
+                Text(value, style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = valueColor),
+                    maxLines = 1)
+                Text(name, style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+        }
+        return
+    }
     Icon(domainIcon(e.domain), contentDescription = null, tint = if (active) c.accent else c.sub,
         modifier = Modifier.size(18.dp))
     Text(
@@ -949,7 +987,7 @@ private fun EntityCompactBody(
         maxLines = 1, modifier = Modifier.padding(top = 2.dp),
     )
     Text(
-        displayName(e).ifBlank { e.entityId.substringAfter('.') },
+        name,
         style = DesignTokens.fontXS.copy(color = c.sub),
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,

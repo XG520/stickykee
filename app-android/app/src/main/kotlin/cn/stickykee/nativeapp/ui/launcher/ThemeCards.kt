@@ -718,41 +718,124 @@ private fun StarCard(now: Long, radius: Dp, k: Float, phase: Float) {
     val accent = wv.accent ?: Color(0xFF8FB4FF)
     val sub = text.copy(alpha = 0.6f)
     val moon = remember(now) { moonPhase(now) }
+    val cal = remember(now) { Calendar.getInstance().apply { timeInMillis = now } }
+    val hour = cal.get(Calendar.HOUR_OF_DAY)
+    // 与问候语同一口径：6–17 点为白天，其余为夜晚；白天不挂月亮
+    val isDay = hour in 6..17
 
     SigSurface(
         Modifier.fillMaxSize(), radius,
         Brush.verticalGradient(listOf(base, blend(base, accent, 0.14f))),
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            // 固定种子的伪随机星点：每帧稳定，不会闪
-            var seed = 20261215L
-            fun rnd(): Float {
-                seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFF
-                return ((seed shr 8) % 1000).toFloat() / 1000f
+            // 固定种子的伪随机星点：每帧稳定，不会闪；仅夜晚绘制
+            if (!isDay) {
+                var seed = 20261215L
+                fun rnd(): Float {
+                    seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFF
+                    return ((seed shr 8) % 1000).toFloat() / 1000f
+                }
+                repeat(34) {
+                    val x = rnd() * size.width
+                    val y = rnd() * size.height * 0.9f
+                    val r = rnd() * size.height * 0.007f + 0.7f
+                    val twinkle = 0.4f + 0.6f * ((sin((phase * 2f * PI.toFloat()) + it) + 1f) / 2f)
+                    drawCircle(Color.White.copy(alpha = 0.12f + 0.5f * twinkle), radius = r, center = Offset(x, y))
+                }
             }
-            repeat(34) {
-                val x = rnd() * size.width
-                val y = rnd() * size.height * 0.9f
-                val r = rnd() * size.height * 0.007f + 0.7f
-                val twinkle = 0.4f + 0.6f * ((sin((phase * 2f * PI.toFloat()) + it) + 1f) / 2f)
-                drawCircle(Color.White.copy(alpha = 0.12f + 0.5f * twinkle), radius = r, center = Offset(x, y))
-            }
-            // 月相：亮面圆 + 背景色偏移圆切出月牙
             val r = size.height * 0.15f
             val c = Offset(size.width * 0.86f, size.height * 0.26f)
-            drawCircle(accent.copy(alpha = 0.10f), radius = r * 1.7f, center = c)
-            drawCircle(Color(0xFFF4F7FF).copy(alpha = 0.92f), radius = r, center = c)
+            if (isDay) {
+                // 白昼日轮：柔暖光晕 + 暖白球体，替代夜空月亮
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(Color(0xFFFFE9B8).copy(alpha = 0.20f), Color(0xFFFFE9B8).copy(alpha = 0.06f), Color.Transparent),
+                        center = c, radius = r * 1.85f,
+                    ),
+                    radius = r * 1.85f, center = c,
+                )
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(Color(0xFFFFF8E6), Color(0xFFEFCF96)),
+                        center = Offset(c.x - r * 0.25f, c.y - r * 0.25f),
+                        radius = r * 1.15f,
+                    ),
+                    radius = r, center = c,
+                )
+            } else {
+            // 月轮：柔光晕 + 径向渐变球体 + 陨石坑 + 柔边月相阴影
+            // 外层柔光晕：径向渐变，外圈透明，不再是实心淡圆
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(accent.copy(alpha = 0.16f), accent.copy(alpha = 0.05f), Color.Transparent),
+                    center = c, radius = r * 1.9f,
+                ),
+                radius = r * 1.9f, center = c,
+            )
+            // 月体：球心亮、边缘压暗的球体明暗，明暗对比拉开
+            val lit = Color(0xFFF7FAFF)
+            val shade = Color(0xFF93A6C8)
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(lit, shade),
+                    center = Offset(c.x - r * 0.3f, c.y - r * 0.3f),
+                    radius = r * 1.15f,
+                ),
+                radius = r, center = c,
+            )
+            // 陨石坑：固定分布的暗斑 + 少量亮斑，给出月表斑驳质感
+            val darkCraters = listOf(
+                Offset(-0.26f, -0.12f) to 0.15f,
+                Offset(0.24f, 0.20f) to 0.11f,
+                Offset(0.05f, -0.32f) to 0.09f,
+                Offset(-0.05f, 0.28f) to 0.07f,
+            )
+            darkCraters.forEach { (d, cr) ->
+                drawCircle(
+                    shade.copy(alpha = 0.26f),
+                    radius = r * cr,
+                    center = Offset(c.x + d.x * r, c.y + d.y * r),
+                )
+            }
+            val lightCraters = listOf(
+                Offset(0.18f, -0.18f) to 0.07f,
+                Offset(-0.16f, 0.18f) to 0.06f,
+            )
+            lightCraters.forEach { (d, cr) ->
+                drawCircle(
+                    lit.copy(alpha = 0.22f),
+                    radius = r * cr,
+                    center = Offset(c.x + d.x * r, c.y + d.y * r),
+                )
+            }
+            // 月相阴影：略大于月体的柔边渐变圆偏移叠压，过渡带加宽，接缝融入暗面
             val frac = moon.second
             val offset = (if (frac < 0.5f) -(1f - frac * 2f) else (frac - 0.5f) * 2f) * r * 2f
-            drawCircle(base.copy(alpha = 0.96f), radius = r, center = Offset(c.x + offset, c.y))
+            if (offset > 0.5f || offset < -0.5f) {
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(base.copy(alpha = 0.97f), base.copy(alpha = 0.72f), Color.Transparent),
+                        center = Offset(c.x + offset, c.y),
+                        radius = r * 1.35f,
+                    ),
+                    radius = r * 1.1f, center = Offset(c.x + offset, c.y),
+                )
+            }
+            // 月面轮廓：一圈极淡的细边，收住正圆边界
+            drawCircle(
+                Color.White.copy(alpha = 0.12f),
+                radius = r, center = c,
+                style = Stroke(width = 1.2f),
+            )
+            }
         }
         Column(
             Modifier.fillMaxSize().padding(horizontal = 16.dp * k, vertical = 12.dp * k),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Tag("星河 · 月相", sub, k, spacing = 1.6f)
+            Tag(if (isDay) "星河 · 白昼" else "星河 · 月相", sub, k, spacing = 1.6f)
             Row(verticalAlignment = Alignment.Bottom) {
-                Big(moon.first, text, 26f, k, FontWeight.Light)
+                Big(if (isDay) "白昼" else moon.first, text, 26f, k, FontWeight.Light)
                 Spacer(Modifier.width(10.dp * k))
                 Sub(hhmm(now), sub, k)
             }
