@@ -10,6 +10,17 @@ package cn.stickykee.nativeapp.common.theme
 object OnlineThemeCatalog {
 
     /**
+     * 已下线主题 id：v1 静态臻选套已被 v2 动态套 / 基础色板取代。
+     * 即便旧在线目录缓存或旧安装包仍携带这些 id，商店也不再列出（本地数据不删除，仅隐藏）。
+     */
+    private val RETIRED_IDS = setOf(
+        // 原内置 v1 静态套
+        "builtin-aurora", "builtin-paper", "builtin-grid", "builtin-dusk", "builtin-waves",
+        // 原在线目录同名套
+        "aurora-night", "paper-morning", "grid-tech", "dusk-warm", "waves-ocean",
+    )
+
+    /**
      * 合并内置目录 / 在线目录 / 本地自定义：以 id 去重，优先级
      * 自定义（用户自己的）> 在线（含最新元数据）> 内置（离线兜底）。
      * 保证「离线也能用全部内置主题、在线时同一 id 显示下载量/评分/更新提示」。
@@ -20,8 +31,8 @@ object OnlineThemeCatalog {
         custom: List<ThemeSpec>,
     ): List<ThemeSpec> {
         val byId = LinkedHashMap<String, ThemeSpec>()
-        builtIn.forEach { byId[it.id] = it.normalized() }
-        online.forEach { byId[it.id] = it.normalized() }
+        builtIn.filterNot { it.id in RETIRED_IDS }.forEach { byId[it.id] = it.normalized() }
+        online.filterNot { it.id in RETIRED_IDS }.forEach { byId[it.id] = it.normalized() }
         custom.forEach { spec ->
             val c = spec.normalized()
             // 自定义主题优先（用户可编辑字段胜出），但商店元数据从在线/内置同 id 版本继承，
