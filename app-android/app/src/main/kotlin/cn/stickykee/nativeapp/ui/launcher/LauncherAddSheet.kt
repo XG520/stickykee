@@ -104,7 +104,7 @@ internal fun AddSheet(
     var q by remember { mutableStateOf("") }
     var activeDomain by remember { mutableStateOf("") }
     var pendingPreset by remember { mutableStateOf<PresetEntry?>(null) }
-    var compactToggle by remember { mutableStateOf(false) }
+    var compactToggle by remember { mutableStateOf(true) }
     var addedKeys by remember { mutableStateOf(emptySet<String>()) }
     val existingKeys = remember(existingItems) { existingItems.map(::itemKey).toSet() }
     val now = remember { System.currentTimeMillis() }
@@ -201,7 +201,7 @@ internal fun AddSheet(
                     now = now,
                     onPickPreset = { pe ->
                         if (pe.needEntity) {
-                            compactToggle = false
+                            compactToggle = true
                             pendingPreset = pe
                         } else commit(LauncherItem(
                             kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h,
@@ -675,7 +675,7 @@ private fun BindingBody(
     val p = LocalPalette.current
     val t = DesignTokens
     val w = if (compact) 1 else entry.w
-    val h = if (compact) 1 else entry.h
+    val h = if (compact) 1 else if (entry.renderer == "toggle") 2 else entry.h
     var q by remember { mutableStateOf("") }
     val query = q.trim().lowercase()
     val shown = entities.filter {
