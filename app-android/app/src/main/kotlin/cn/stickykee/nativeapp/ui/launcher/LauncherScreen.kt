@@ -23,25 +23,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -69,10 +61,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
@@ -89,21 +78,13 @@ import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeCard
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.ui.card.CardLayoutStore
-import cn.stickykee.nativeapp.ui.card.CardCanvas
-import cn.stickykee.nativeapp.ui.card.CardView
 import cn.stickykee.nativeapp.ui.card.cardCanvas
-import cn.stickykee.nativeapp.ui.card.cardValues
 import cn.stickykee.nativeapp.ui.card.remoteKeyDef
 import cn.stickykee.nativeapp.ui.card.defaultRemoteKeys
 import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
-import cn.stickykee.nativeapp.ui.components.Chip
-import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.PillButton
-import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
-import cn.stickykee.nativeapp.ui.components.SearchField
-import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.Dispatchers
@@ -1627,5 +1608,4 @@ internal fun itemInfoRows(
     }
     return rows
 }
-
 

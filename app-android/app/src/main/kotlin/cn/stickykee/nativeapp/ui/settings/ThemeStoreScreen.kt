@@ -22,8 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Star
@@ -66,18 +64,7 @@ import cn.stickykee.nativeapp.common.theme.ThemeStore
 import cn.stickykee.nativeapp.common.theme.WallpaperSpec
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
 import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
-import cn.stickykee.nativeapp.ui.components.Chip
-import cn.stickykee.nativeapp.ui.components.ChipTone
-import cn.stickykee.nativeapp.ui.components.EmptyState
-import cn.stickykee.nativeapp.ui.components.GlassCard
-import cn.stickykee.nativeapp.ui.components.GlassTopBar
 import cn.stickykee.nativeapp.ui.components.HyperSlider
-import cn.stickykee.nativeapp.ui.components.IconButtonSlot
-import cn.stickykee.nativeapp.ui.components.PrimaryButton
-import cn.stickykee.nativeapp.ui.components.SecondaryButton
-import cn.stickykee.nativeapp.ui.components.SearchField
-import cn.stickykee.nativeapp.ui.components.SectionHeader
-import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.theme.ACCENTS
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkButton

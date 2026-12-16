@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.RemoteKey
-import cn.stickykee.nativeapp.ui.card.REMOTE_KEY_DEFS
 import cn.stickykee.nativeapp.ui.card.remoteKeyDef
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.theme.DesignTokens

@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,7 +39,6 @@ import cn.stickykee.nativeapp.ui.design.SkChip
 import cn.stickykee.nativeapp.ui.design.SkCountBadge
 import cn.stickykee.nativeapp.ui.design.SkEmpty
 import cn.stickykee.nativeapp.ui.design.SkHero
-import cn.stickykee.nativeapp.ui.design.SkIconBadge
 import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkIcons
 import cn.stickykee.nativeapp.ui.design.SkPage

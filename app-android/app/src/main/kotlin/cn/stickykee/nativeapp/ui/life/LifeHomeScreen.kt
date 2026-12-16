@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.material.icons.outlined.Dashboard
@@ -63,7 +61,6 @@ import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.model.FinStats
 import cn.stickykee.nativeapp.common.model.FinTransaction
-import cn.stickykee.nativeapp.ui.components.IconButtonSlot
 import cn.stickykee.nativeapp.ui.components.ProgressBar
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkIconBadge

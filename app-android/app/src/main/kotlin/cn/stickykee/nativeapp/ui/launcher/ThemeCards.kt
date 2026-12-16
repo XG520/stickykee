@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.TextStyle
@@ -55,8 +54,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.sin
 
 /**
@@ -774,22 +771,7 @@ private fun weekText(now: Long): String {
 private fun hourOf(now: Long): Int = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
 
 /** 白昼进度：06:30 起算、18:30 结束（0..1）。只用于弧线/点阵的视觉位置，不做天文承诺。 */
-private fun dayProgress(now: Long): Float {
-    val cal = Calendar.getInstance().apply { timeInMillis = now }
-    val h = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
-    return ((h - 6.5f) / 12f).coerceIn(0f, 1f)
-}
 
-private fun dayPeriodWord(now: Long): String = when (val h = hourOf(now)) {
-    in 0..5 -> "深夜"
-    in 6..8 -> "清晨"
-    in 9..10 -> "上午"
-    in 11..12 -> "正午"
-    in 13..15 -> "午后"
-    in 16..17 -> "黄昏"
-    in 18..19 -> "入夜"
-    else -> if (h >= 20) "夜色" else "深夜"
-}
 
 /** 时辰：23–1 子、1–3 丑 …… 一小时半一换。 */
 private fun shichen(hour: Int): String {

@@ -45,7 +45,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,7 +58,6 @@ import cn.stickykee.nativeapp.common.model.FinTransaction
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.GlassCard
-import cn.stickykee.nativeapp.ui.components.GlassField
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.GlassTopBar
 import cn.stickykee.nativeapp.ui.components.IconButtonSlot

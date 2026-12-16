@@ -226,11 +226,6 @@ class InventoryApi(private val api: ApiClient) {
 
     suspend fun recognize(image: String): JsonElement =
         api.postJson("inventory/recognize", buildJsonObject { put("image", image) })
-
-    @Serializable
-    private data class MoveInput(
-        @SerialName("location_id") val locationId: Long,
-    )
 }
 
 /** 盘点单行：某物品在某个位置的应有数量（对齐 server/store.StocktakeLine）。 */

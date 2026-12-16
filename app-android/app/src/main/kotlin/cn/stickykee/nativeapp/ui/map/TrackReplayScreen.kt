@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Route
-import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -53,12 +51,7 @@ import cn.stickykee.nativeapp.common.api.TrackApi
 import cn.stickykee.nativeapp.common.api.TrackPoint
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.service.AvatarRepository
-import cn.stickykee.nativeapp.ui.components.Chip
-import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.GlassSheet
-import cn.stickykee.nativeapp.ui.components.PrimaryButton
-import cn.stickykee.nativeapp.ui.components.SectionHeader
-import cn.stickykee.nativeapp.ui.components.SecondaryButton
 import cn.stickykee.nativeapp.ui.design.SkButton
 import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkGlassCard
@@ -68,8 +61,6 @@ import cn.stickykee.nativeapp.ui.design.SkGlassPill
 import cn.stickykee.nativeapp.ui.design.SkGlassSelectRow
 import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkPanelTitle
-import cn.stickykee.nativeapp.ui.design.SkSectionLabel
-import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import com.amap.api.maps.AMap

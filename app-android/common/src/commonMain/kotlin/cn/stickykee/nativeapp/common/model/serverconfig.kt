@@ -1,6 +1,5 @@
 package cn.stickykee.nativeapp.common.model
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** 地址簿项（与 Web 端 / 旧 APK ServerConfigStore 共用契约）。 */

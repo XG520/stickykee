@@ -228,8 +228,6 @@ object WeatherSimulation {
     }
 
     private fun clamp(v: Double, min: Double, max: Double): Double = v.coerceIn(min, max)
-    private fun clampF(v: Float, min: Float, max: Float): Float = v.coerceIn(min, max)
-
     /**
      * 由真实天气指标推导渲染配置（对齐 mapWeatherDataToConfig）：
      * 雨量/雪量/风速/能见度 → 粒子数量、速度、风力、雷暴、云量、雾浓度、冰雹数、沙尘浓度。

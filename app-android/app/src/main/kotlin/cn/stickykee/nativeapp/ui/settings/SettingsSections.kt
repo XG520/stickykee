@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -75,7 +73,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.AuthApi
 import cn.stickykee.nativeapp.common.api.AssistantName
 import cn.stickykee.nativeapp.common.api.AssistantUser
@@ -85,7 +82,6 @@ import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.common.api.SensorApi
 import cn.stickykee.nativeapp.common.api.UserApi
 import cn.stickykee.nativeapp.common.model.UserSession
-import cn.stickykee.nativeapp.common.sync.SyncConfig
 import cn.stickykee.nativeapp.common.theme.ThemeCatalog
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.DailyNotifyScheduler
@@ -97,21 +93,9 @@ import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.service.StockReminderScheduler
 import cn.stickykee.nativeapp.service.SensorContextStore
 import cn.stickykee.nativeapp.service.TtsService
-import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
-import cn.stickykee.nativeapp.ui.components.GlassField
-import cn.stickykee.nativeapp.ui.components.GlassToggle
-import cn.stickykee.nativeapp.ui.components.GlassTopBar
-import cn.stickykee.nativeapp.ui.components.HyperActionRow
-import cn.stickykee.nativeapp.ui.components.IconButtonSlot
-import cn.stickykee.nativeapp.ui.components.ListItemRow
-import cn.stickykee.nativeapp.ui.components.PillButton
-import cn.stickykee.nativeapp.ui.components.PrimaryButton
-import cn.stickykee.nativeapp.ui.components.SectionHeader
-import cn.stickykee.nativeapp.ui.components.SecondaryButton
-import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.launcher.GridPreset
 import cn.stickykee.nativeapp.ui.theme.ACCENTS
 import cn.stickykee.nativeapp.ui.design.Sk
@@ -141,7 +125,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

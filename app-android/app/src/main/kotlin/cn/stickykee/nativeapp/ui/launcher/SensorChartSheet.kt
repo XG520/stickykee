@@ -43,8 +43,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.max
-import kotlin.math.min
 
 private data class ChartPoint(val t: Long, val v: Double)
 

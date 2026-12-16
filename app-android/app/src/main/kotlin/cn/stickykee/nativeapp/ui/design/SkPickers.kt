@@ -1,6 +1,5 @@
 package cn.stickykee.nativeapp.ui.design
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement

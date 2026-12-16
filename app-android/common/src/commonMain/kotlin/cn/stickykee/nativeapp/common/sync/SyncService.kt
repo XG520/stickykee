@@ -2,7 +2,6 @@ package cn.stickykee.nativeapp.common.sync
 
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.ApiException
-import cn.stickykee.nativeapp.common.event.AppEvent
 import cn.stickykee.nativeapp.common.event.EventBus
 import cn.stickykee.nativeapp.common.event.LayoutSaved
 import cn.stickykee.nativeapp.common.event.SyncDone

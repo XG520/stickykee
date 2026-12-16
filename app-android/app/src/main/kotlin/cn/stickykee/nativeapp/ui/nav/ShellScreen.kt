@@ -5,7 +5,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,14 +54,11 @@ import cn.stickykee.nativeapp.common.api.RecurringApi
 import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.common.api.SceneApi
 import cn.stickykee.nativeapp.common.api.TrackApi
-import cn.stickykee.nativeapp.common.model.CardLayout
-import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.ServerConfig
 import cn.stickykee.nativeapp.common.model.UserSession
 import cn.stickykee.nativeapp.common.model.activeAddr
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.realtime.WsClient
-import cn.stickykee.nativeapp.common.realtime.WsStatus
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository

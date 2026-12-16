@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -340,7 +339,6 @@ private fun JsonObject.obj(key: String): JsonObject? = (this[key] as? JsonObject
 
 private fun JsonObject.arr(key: String): JsonArray? = (this[key] as? JsonArray)
 
-private fun JsonArray.asObjects(): List<JsonObject> = mapNotNull { it as? JsonObject }
 
 private fun JsonObject.str(key: String): String? {
     val p = this[key] as? JsonPrimitive ?: return null

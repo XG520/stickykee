@@ -1,6 +1,5 @@
 package cn.stickykee.nativeapp.ui.theme
 
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals

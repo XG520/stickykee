@@ -79,7 +79,6 @@ object FloorplanGeometry {
     private const val CM = 0.01f
     private const val WALL_RGB = 0xF8F6F2
     private const val GLASS_RGB = 0xA8D0E4
-    private const val SLAB_RGB = 0xDEDAD1
     private const val FLOOR_RGB = 0xEFEBE2
     private const val FURN_RGB = 0xD6CFC1
     private const val ROOM_RGB = 0xE6E1D7

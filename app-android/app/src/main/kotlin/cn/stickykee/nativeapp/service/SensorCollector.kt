@@ -18,7 +18,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
-import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.telephony.TelephonyManager
@@ -30,7 +29,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.HttpURLConnection
 import java.net.URL
-import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 
