@@ -293,6 +293,9 @@ fun DrawScope.drawWeatherScene(theme: WeatherTheme, t: Float, assets: WeatherSce
         drawRect(color = Color(5, 5, 20).copy(alpha = theme.darkness.coerceIn(0f, 1f)), size = size)
     }
 
+    // 2.5) 夜空：星点 + 月亮（按当前时间与月相计算弧线轨迹；云/雨/雾等天气会自然遮挡或减淡）
+    drawNightSky(theme, time, u, w, h)
+
     // 3) 视差云层（cloudy / rainy / hail）
     if (theme.kind == WeatherKind.CLOUDY || theme.kind == WeatherKind.RAINY || theme.kind == WeatherKind.HAIL) {
         drawCloudOverlay(cfg, time, u, w, assets)
@@ -477,19 +480,279 @@ private fun DrawScope.drawRainScene(
                 strokeWidth = 1.15f * u,
                 cap = StrokeCap.Round,
             )
-            // 触地水花
-            if (endY >= ground && endY < ground + 12f) {
-                val splashAlpha = (1f - (endY - ground) / 12f).coerceIn(0f, 1f) * 0.6f
-                val bx = (x + wind * 2f) * u
-                val by = ground * u
-                drawCircle(Color(200, 220, 255).copy(alpha = splashAlpha), 0.9f * u, Offset(bx - 1.5f * u, by - 1f * u))
-                drawCircle(Color(200, 220, 255).copy(alpha = splashAlpha * 0.8f), 0.9f * u, Offset(bx + 1.8f * u, by - 1.6f * u))
-            }
         }
     }
 
+    // 底部撞击：雨丝/冰雹落到地面后产生水冠、重力反弹小水滴、水洼涟漪与底部湿痕
+    drawGroundImpact(cfg, t, u, logicalW, logicalH, ground, isHail)
+
     if (isHail) {
         drawHail(cfg, t, u, logicalW, logicalH, ground)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 夜空：星点 + 月亮（跟踪夜晚时间弧线 / 月相 / 天气可见度）
+// ---------------------------------------------------------------------------
+
+private data class StarSeed(val x: Float, val y: Float, val size: Float, val phase: Float, val speed: Float)
+
+private val STAR_SEEDS: List<StarSeed> by lazy {
+    val rnd = Random(8053)
+    List(90) {
+        StarSeed(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat() * 0.58f,
+            size = rnd.nextFloat() * 1.1f + 0.55f,
+            phase = rnd.nextFloat() * (PI.toFloat() * 2f),
+            speed = rnd.nextFloat() * 1.6f + 0.9f,
+        )
+    }
+}
+
+private fun DrawScope.drawNightSky(theme: WeatherTheme, t: Float, u: Float, w: Float, h: Float) {
+    val hour = ((theme.hour % 24f) + 24f) % 24f
+    // 夜晚系数：18:00 入夜 → 0:00 最深 → 6:00 天亮
+    val night = when {
+        hour >= 18f -> ((hour - 18f) / 6f).coerceIn(0f, 1f)
+        hour < 6f -> ((6f - hour) / 6f).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    if (night <= 0.02f) return
+
+    // 各天气对月亮的可见度：晴/冰冻最清晰，云/雨/雪逐渐被云层遮淡，雾/沙尘几乎看不见
+    val kind = theme.kind
+    val visibility = when (kind) {
+        WeatherKind.SUNNY -> 1f
+        WeatherKind.ICY -> 0.95f
+        WeatherKind.CLOUDY -> 0.58f
+        WeatherKind.SNOWY -> 0.36f
+        WeatherKind.RAINY -> 0.24f
+        WeatherKind.FOGGY -> 0.16f
+        WeatherKind.HAIL -> 0.18f
+        WeatherKind.SANDSTORM -> 0.06f
+    } * night
+
+    // 星点（晴天/冰冻多，阴雨雪少；随夜深逐渐显现并闪烁）
+    val starAmount = when (kind) {
+        WeatherKind.SUNNY -> 1f
+        WeatherKind.ICY -> 1f
+        WeatherKind.CLOUDY -> 0.32f
+        WeatherKind.SNOWY -> 0.22f
+        WeatherKind.RAINY -> 0.10f
+        WeatherKind.FOGGY -> 0.06f
+        WeatherKind.HAIL -> 0.08f
+        WeatherKind.SANDSTORM -> 0f
+    }
+    val starCount = (STAR_SEEDS.size * starAmount * night).toInt().coerceIn(0, STAR_SEEDS.size)
+    for (i in 0 until starCount) {
+        val s = STAR_SEEDS[i]
+        val twinkle = 0.45f + 0.55f * abs(sin(t * s.speed + s.phase))
+        drawCircle(
+            color = Color(0xE8F1FF).copy(alpha = (twinkle * 0.75f * night).coerceIn(0f, 0.8f)),
+            radius = s.size * u * (0.75f + 0.25f * twinkle),
+            center = Offset(s.x * w, s.y * h),
+        )
+    }
+
+    if (visibility <= 0.01f) return
+
+    // 月亮轨迹：18:00 从左侧升起，0:00 位于高空，6:00 从右侧落下；
+    // 轨迹偏右上避开左上角天气卡片与常用图标区域，保证夜晚月亮始终可见
+    val np = if (hour >= 18f) (hour - 18f) / 12f else (hour + 6f) / 12f
+    val mx = w * (0.32f + np * 0.52f)
+    val arc = sin(np.coerceIn(0f, 1f) * PI.toFloat())
+    val my = h * (0.30f - 0.19f * arc)
+    val moonRadius = max(18f * u, min(w, h) * 0.055f)
+    val center = Offset(mx, my)
+    val alpha = visibility.coerceIn(0f, 1f)
+
+    // 月晕（外层柔光 + 内层亮晕）
+    val haloR = moonRadius * 4.2f
+    drawCircle(
+        brush = Brush.radialGradient(
+            0f to Color(215, 228, 255).copy(alpha = 0.34f * alpha),
+            0.25f to Color(200, 218, 255).copy(alpha = 0.16f * alpha),
+            0.6f to Color(180, 205, 255).copy(alpha = 0.05f * alpha),
+            1f to Color(180, 205, 255).copy(alpha = 0f),
+            center = center,
+            radius = haloR,
+        ),
+        radius = haloR,
+        center = center,
+        blendMode = BlendMode.Screen,
+    )
+
+    // 月相：按当前日期做 29.53 天朔望周期近似（0=朔，0.5=望）
+    val epochDay = java.time.LocalDate.now().toEpochDay().toFloat()
+    val phase = (((epochDay - 6f) % 29.53f + 29.53f) % 29.53f) / 29.53f
+    val distFactor = (1f - abs(phase * 2f - 1f)).coerceIn(0f, 1f)
+    val shadowDx = (if (phase < 0.5f) -1f else 1f) * moonRadius * 2f * distFactor
+
+    val disc = Path().apply {
+        addOval(Rect(center.x - moonRadius, center.y - moonRadius, center.x + moonRadius, center.y + moonRadius))
+    }
+    val litPath = if (distFactor < 0.98f) {
+        val shadow = Path().apply {
+            val cx = center.x + shadowDx
+            addOval(Rect(cx - moonRadius * 1.02f, center.y - moonRadius * 1.02f, cx + moonRadius * 1.02f, center.y + moonRadius * 1.02f))
+        }
+        Path().apply { op(disc, shadow, androidx.compose.ui.graphics.PathOperation.Difference) }
+    } else disc
+
+    // 月盘：暖白月面（固定色，不随主题强调色变化）
+    drawPath(
+        path = litPath,
+        brush = Brush.radialGradient(
+            0f to Color(255, 253, 244).copy(alpha = 0.98f * alpha),
+            0.55f to Color(244, 242, 228).copy(alpha = 0.94f * alpha),
+            1f to Color(214, 220, 232).copy(alpha = 0.88f * alpha),
+            center = Offset(center.x - moonRadius * 0.28f, center.y - moonRadius * 0.30f),
+            radius = moonRadius * 1.55f,
+        ),
+    )
+
+    // 月面暗斑/环形山（低对比，只做质感）
+    val craters = listOf(
+        Triple(-0.32f, -0.18f, 0.20f),
+        Triple(0.22f, 0.12f, 0.16f),
+        Triple(-0.05f, 0.36f, 0.13f),
+        Triple(0.34f, -0.30f, 0.10f),
+        Triple(-0.42f, 0.24f, 0.09f),
+    )
+    for ((cx, cy, cr) in craters) {
+        drawCircle(
+            color = Color(150, 160, 180).copy(alpha = 0.20f * alpha),
+            radius = moonRadius * cr,
+            center = Offset(center.x + moonRadius * cx, center.y + moonRadius * cy),
+        )
+    }
+    // 月缘亮边
+    drawCircle(
+        color = Color(255, 255, 248).copy(alpha = 0.35f * alpha),
+        radius = moonRadius * 0.99f,
+        center = center,
+        style = Stroke(width = max(1f * u, moonRadius * 0.035f)),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 地面撞击溅射：雨滴/冰雹落到底部地面 → 水冠 + 重力反弹小水滴 + 水洼涟漪/湿痕
+// ---------------------------------------------------------------------------
+
+private data class GroundSplashSeed(
+    val x: Float,       // 撞击点横向 0..1
+    val phase: Float,   // 相位偏移（秒）
+    val size: Float,    // 撞击基准半径（逻辑 px）
+    val dir: Float,     // 初速度方向 ±1
+    val vx: Float,      // 水平初速度（逻辑 px/s）
+    val vy: Float,      // 竖直初速度（逻辑 px/s，向上为正）
+    val ripple: Float,  // 周期扰动
+)
+
+private val GROUND_SPLASH_SEEDS: List<GroundSplashSeed> by lazy {
+    val rnd = Random(5512)
+    List(40) {
+        GroundSplashSeed(
+            x = rnd.nextFloat(),
+            phase = rnd.nextFloat() * 3f,
+            size = 0.8f + rnd.nextFloat() * 1.3f,
+            dir = if (rnd.nextBoolean()) 1f else -1f,
+            vx = 6f + rnd.nextFloat() * 15f,
+            vy = 14f + rnd.nextFloat() * 18f,
+            ripple = rnd.nextFloat(),
+        )
+    }
+}
+
+private fun DrawScope.drawGroundImpact(
+    cfg: WeatherSimConfig,
+    t: Float,
+    u: Float,
+    logicalW: Float,
+    logicalH: Float,
+    ground: Float,
+    isHail: Boolean,
+) {
+    val intensity = cfg.intensity.coerceIn(0.15f, 1f)
+    val count = (if (isHail) 14 else 16 + 18 * intensity).toInt()
+        .coerceIn(10, GROUND_SPLASH_SEEDS.size)
+    val splashDur = if (isHail) 0.46f else 0.36f
+    val gravity = 115f
+    val gy = ground * u
+
+    // 底部水洼：湿痕渐变层
+    val bandH = logicalH * 0.10f
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color(150, 185, 225).copy(alpha = 0.05f),
+            1f to Color(150, 185, 225).copy(alpha = if (isHail) 0.14f else 0.10f),
+            startY = (ground - bandH) * u,
+            endY = logicalH * u,
+        ),
+        topLeft = Offset(0f, (ground - bandH) * u),
+        size = Size(logicalW * u, bandH * u),
+    )
+
+    for (i in 0 until count) {
+        val s = GROUND_SPLASH_SEEDS[i]
+        val hitX = s.x * logicalW
+        val period = 1.4f + s.ripple * 1.3f
+        val local = ((t + s.phase) % period + period) % period
+
+        if (local < splashDur) {
+            // 撞击溅散：水冠 + 重力反弹水滴
+            val age = local
+            val fade = (1f - age / splashDur).coerceIn(0f, 1f)
+            val crownW = s.size * (if (isHail) 3.0f else 2.4f)
+            val crownPath = Path().apply {
+                moveTo((hitX - crownW) * u, gy)
+                quadraticTo(
+                    hitX * u,
+                    (ground - s.size * 1.1f) * u,
+                    (hitX + crownW) * u,
+                    gy,
+                )
+            }
+            drawPath(
+                crownPath,
+                color = Color(220, 236, 255).copy(alpha = 0.45f * fade),
+                style = Stroke(width = max(0.8f * u, s.size * 0.18f)),
+            )
+            // 反弹小水滴（左右交替）
+            val drops = 5
+            for (j in 0 until drops) {
+                val jDir = if (j % 2 == 0) -1f else 1f
+                val ratio = j.toFloat() / drops
+                val vx = s.dir * jDir * s.vx * (0.55f + ratio * 0.75f)
+                val vy = s.vy * (0.7f + 0.3f * ((j * 7) % 5) / 4f)
+                val px = (hitX + vx * age) * u
+                var py = (ground - vy * age + 0.5f * gravity * age * age) * u
+                if (py > gy) py = gy
+                val rad = s.size * u * (0.55f - 0.18f * ratio)
+                drawCircle(
+                    color = Color(225, 240, 255).copy(alpha = 0.55f * fade),
+                    radius = rad,
+                    center = Offset(px, py),
+                )
+            }
+            // 撞击点水膜亮点
+            drawCircle(
+                color = Color(235, 247, 255).copy(alpha = 0.5f * fade),
+                radius = s.size * u * 0.7f,
+                center = Offset(hitX * u, gy - 0.5f * u),
+            )
+        } else {
+            // 落地后的扩散涟漪（椭圆）
+            val rp = (local - splashDur) / (period - splashDur)
+            val ringR = s.size * (2.2f + rp * (if (isHail) 9f else 7f))
+            drawOval(
+                color = Color(210, 230, 255).copy(alpha = (1f - rp) * 0.16f),
+                topLeft = Offset((hitX - ringR) * u, gy - ringR * 0.32f),
+                size = Size(ringR * 2f * u, ringR * 0.64f * u),
+                style = Stroke(width = 0.8f * u),
+            )
+        }
     }
 }
 

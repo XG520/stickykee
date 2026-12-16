@@ -78,9 +78,14 @@ fun Modifier.appBackground(palette: Palette): Modifier {
     val weatherTransition = if (weatherTheme != null) rememberWeatherThemeTransition(weatherTheme) else null
     // 仅在启用天气背景时才解码开源云层/烟雾纹理，关闭时不占用额外内存
     val weatherAssets = if (weatherTheme != null) rememberWeatherSceneAssets() else null
-    // 可读性蒙层随当前 UI 底色自适应：浅色界面用浅色洗底，深色界面用轻压暗，
-    // 即使主题包显式指定了浅色配色，文字在任意天气场景上依然清晰。
-    val weatherScrim = if (palette.textHi.luminance() < 0.5f) {
+    // 可读性蒙层随当前天气场景亮度自适应：晴天/多云/雪地等亮天空压得更深（白字、浅色图标依然清晰），
+    // 雨夜/深夜等本身够暗的场景只做轻压暗，保留天气氛围。天气主题启用时界面固定为深色玻璃配色。
+    val weatherScrim = if (weatherTheme != null) {
+        val topLum = androidx.compose.ui.graphics.Color(weatherTheme.skyTop).luminance()
+        val bottomLum = androidx.compose.ui.graphics.Color(weatherTheme.skyBottom).luminance()
+        val skyLum = (topLum * 0.4f + bottomLum * 0.6f).coerceIn(0f, 1f)
+        Color.Black.copy(alpha = (0.16f + 0.34f * skyLum).coerceIn(0.16f, 0.48f))
+    } else if (palette.textHi.luminance() < 0.5f) {
         palette.flatBackground.copy(alpha = 0.62f)
     } else {
         Color.Black.copy(alpha = 0.18f)
