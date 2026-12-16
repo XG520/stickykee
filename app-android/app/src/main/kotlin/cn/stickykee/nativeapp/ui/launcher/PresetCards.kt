@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AcUnit
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.Thunderstorm
@@ -334,6 +336,91 @@ private fun OverviewCell(value: String, valueColor: Color, modifier: Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Text(value, style = DesignTokens.fontMD.copy(fontWeight = FontWeight.SemiBold, color = valueColor), maxLines = 1)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 用户状态卡（user_status）：头像 + 姓名 + 状态胶囊 + 信息槽位
+// 槽位先留占位，后续按槽位分别配置实体（位置 / 状态 / 最近活动等）填数据。
+// ---------------------------------------------------------------------------
+
+@Composable
+internal fun PresetUserStatusCard(now: Long, entities: Map<String, DisplayEntity>, modifier: Modifier) {
+    val c = shellColors()
+
+    PresetCardShell(modifier) {
+        // 头部：圆形头像 + 姓名 / 副标 + 状态胶囊
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(c.plate),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Person,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .padding(start = 10.dp)
+                    .weight(1f),
+            ) {
+                Text(
+                    "家庭成员",
+                    style = DesignTokens.fontMD.copy(fontWeight = FontWeight.SemiBold, color = c.text),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "待绑定实体",
+                    style = DesignTokens.fontXS.copy(color = c.sub),
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.glass2.copy(alpha = 0.6f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    "待配置",
+                    style = DesignTokens.fontXS.copy(color = c.sub),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // 信息槽位：左标签右值，后续按实体配置替换占位值
+        Column(
+            modifier = Modifier.padding(top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            UserStatusRow("位置", "—", c)
+            UserStatusRow("状态", "—", c)
+            UserStatusRow("最近活动", "—", c)
+        }
+    }
+}
+
+@Composable
+private fun UserStatusRow(label: String, value: String, c: ShellColors) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1)
+        Text(
+            value,
+            style = DesignTokens.fontSM.copy(fontWeight = FontWeight.Medium, color = c.text),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 10.dp),
+            textAlign = TextAlign.End,
+        )
     }
 }
 

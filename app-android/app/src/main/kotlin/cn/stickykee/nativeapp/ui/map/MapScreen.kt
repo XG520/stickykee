@@ -159,6 +159,7 @@ fun MapScreen(
     apiClient: ApiClient? = null,
     instanceId: Long = 0L,
     onOpenTracks: (() -> Unit)? = null,
+    sharedMapView: MapView? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -174,17 +175,36 @@ fun MapScreen(
     // 直接 moveCamera 会被忽略，需等 onMapLoaded 回调再归位。
     var focusTarget by remember { mutableStateOf<LatLng?>(null) }
 
-    // 记忆 MapView 实例（Compose 重组不重建）
-    val mapView = remember { MapView(context).apply { onCreate(null) } }
+    // 复用外部持有的 MapView（跨页面保活）；未传入时本页自建，退出即销毁。
+    // 保活实例保留已加载瓦片与镜头位置，避免每次进地图重建、重拉瓦片卡顿。
+    val mapView = sharedMapView ?: remember { MapView(context).apply { onCreate(null) } }
+    val shared = sharedMapView != null
+
+    // 冷启动持久化镜头：上次退出时浏览的位置（内存实例已随进程销毁，从本地恢复）
+    val savedCam = remember { MapCameraPrefs.load(context) }
 
     // AMap 对象 + 蓝点定位（保持原逻辑）
-    val amap = remember {
+    val amap = remember(mapView) {
         mapView.map.apply {
+            // 复用保活实例：清掉上一次遗留的标记 / 覆盖物，下面的 LaunchedEffect 按当前实体重建
+            if (shared) runCatching { clear() }
             setOnMapLoadedListener {
-                focusTarget?.let { t ->
+                // 优先恢复上次镜头位置；无历史镜头时再用待定位落点归位
+                savedCam?.let { cam ->
+                    runCatching {
+                        moveCamera(CameraUpdateFactory.newCameraPosition(cam))
+                    }
+                } ?: focusTarget?.let { t ->
                     runCatching { moveCamera(CameraUpdateFactory.newLatLngZoom(t, 15f)) }
                 }
             }
+            // 手势 / 缩放停稳后落盘镜头位置；只更新这一份状态，不重建地图
+            setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
+                override fun onCameraChange(position: CameraPosition) {}
+                override fun onCameraChangeFinish(position: CameraPosition) {
+                    runCatching { MapCameraPrefs.save(context, position) }
+                }
+            })
             myLocationStyle = MyLocationStyle().apply {
                 // 只定位一次并居中，之后不再跟随蓝点抢占镜头：
                 // LOCATION_TYPE_LOCATION_ROTATE / FOLLOW 会在每次定位回调把镜头锁回我的位置，
@@ -241,11 +261,14 @@ fun MapScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(mapView) {
         mapView.onResume()
         onDispose {
+            // 退出前落盘当前镜头，冷启动可直接恢复；叠加层随标记增量重建
+            runCatching { MapCameraPrefs.save(context, amap.cameraPosition) }
             mapView.onPause()
-            mapView.onDestroy()
+            // 保活实例不在这里销毁，由持有方统一释放；仅本页自建的回退视图随页面销毁。
+            if (!shared) runCatching { mapView.onDestroy() }
         }
     }
 
@@ -300,9 +323,11 @@ fun MapScreen(
     val effectiveEndLabel = endName.ifBlank { homeZoneMark?.name ?: "家" }
     // 首次拿到有效落点时归位一次：系统 GPS 当前位置 → HA 人员/传感器位置 → 家；
     // 否则会一直停在高德默认的北京。只自动归位一次，之后用户手动平移 / 点标记不被抢镜头。
-    var focused by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(savedCam != null) }
     LaunchedEffect(myGcj, firstPersonGcj, homeGcj) {
         if (focused) return@LaunchedEffect
+        // 有历史镜头位置时不自动跳当前位置，保留上次浏览视野
+        if (savedCam != null) { focused = true; return@LaunchedEffect }
         val target = myGcj ?: firstPersonGcj ?: homeGcj ?: return@LaunchedEffect
         if (!isValidGeo(target.latitude, target.longitude)) return@LaunchedEffect
         focused = true

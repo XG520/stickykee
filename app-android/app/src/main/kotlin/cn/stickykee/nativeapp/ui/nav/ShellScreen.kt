@@ -91,6 +91,7 @@ import cn.stickykee.nativeapp.ui.im.ChatScreen
 import cn.stickykee.nativeapp.ui.im.ConversationsScreen
 import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
 import cn.stickykee.nativeapp.ui.map.MapScreen
+import cn.stickykee.nativeapp.ui.map.MapViewHolder
 import cn.stickykee.nativeapp.ui.map.TrackReplayScreen
 import cn.stickykee.nativeapp.ui.notification.NotificationsScreen
 import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
@@ -138,6 +139,12 @@ fun ShellScreen(
 ) {
     val context = LocalContext.current
     val baseUrl = config.activeAddr()?.url.orEmpty()
+
+    // 地图 MapView 跨详情页保活：退出地图只暂停不销毁，再次进入复用已加载瓦片与镜头
+    val mapHolder = remember { MapViewHolder(context) }
+    DisposableEffect(mapHolder) {
+        onDispose { mapHolder.destroy() }
+    }
 
     val apiClient = remember(baseUrl) {
         ApiClient(baseUrl).also { it.configureAuth(session.token) }
@@ -563,6 +570,7 @@ fun ShellScreen(
                 apiClient = apiClient,
                 instanceId = instanceId,
                 onOpenTracks = { push(Detail.TrackReplay) },
+                sharedMapView = mapHolder.mapView,
             )
             Detail.TrackReplay -> TrackReplayScreen(
                 onBack = ::pop,
