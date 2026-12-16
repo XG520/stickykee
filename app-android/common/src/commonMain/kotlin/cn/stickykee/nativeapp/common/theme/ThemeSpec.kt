@@ -141,7 +141,7 @@ data class WallpaperSpec(
          * 主题的 motion.scale = 0 时自动降级为首帧静态画面，不做动画。
          */
         val ANIMATED_PRESETS = listOf(
-            "starlight", "sakura", "neon", "ink", "sunrise", "bamboo", "bokeh", "aurora-flow",
+            "starlight", "sakura", "neon", "ink", "sunrise", "bamboo", "bokeh", "aurora-flow", "sky",
         )
         val ALL_PRESETS = PRESETS + ANIMATED_PRESETS
     }
