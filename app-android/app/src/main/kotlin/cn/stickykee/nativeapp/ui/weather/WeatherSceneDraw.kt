@@ -452,7 +452,7 @@ private fun DrawScope.drawRainScene(
     logicalH: Float,
     isHail: Boolean,
 ) {
-    val ground = logicalH - 4f
+    val ground = logicalH - 10f
 
     // 雷暴：全屏闪光 + 分叉闪电（随机但可重现的周期脉冲）
     if (cfg.thunder) {
@@ -656,10 +656,10 @@ private val GROUND_SPLASH_SEEDS: List<GroundSplashSeed> by lazy {
         GroundSplashSeed(
             x = rnd.nextFloat(),
             phase = rnd.nextFloat() * 3f,
-            size = 0.8f + rnd.nextFloat() * 1.3f,
+            size = 1.0f + rnd.nextFloat() * 1.6f,
             dir = if (rnd.nextBoolean()) 1f else -1f,
-            vx = 6f + rnd.nextFloat() * 15f,
-            vy = 14f + rnd.nextFloat() * 18f,
+            vx = 12f + rnd.nextFloat() * 18f,
+            vy = 24f + rnd.nextFloat() * 24f,
             ripple = rnd.nextFloat(),
         )
     }
@@ -675,10 +675,10 @@ private fun DrawScope.drawGroundImpact(
     isHail: Boolean,
 ) {
     val intensity = cfg.intensity.coerceIn(0.15f, 1f)
-    val count = (if (isHail) 14 else 16 + 18 * intensity).toInt()
+    val count = (if (isHail) 16 else 18 + 20 * intensity).toInt()
         .coerceIn(10, GROUND_SPLASH_SEEDS.size)
-    val splashDur = if (isHail) 0.46f else 0.36f
-    val gravity = 115f
+    val splashDur = if (isHail) 0.50f else 0.42f
+    val gravity = 140f
     val gy = ground * u
 
     // 底部水洼：湿痕渐变层
@@ -704,48 +704,48 @@ private fun DrawScope.drawGroundImpact(
             // 撞击溅散：水冠 + 重力反弹水滴
             val age = local
             val fade = (1f - age / splashDur).coerceIn(0f, 1f)
-            val crownW = s.size * (if (isHail) 3.0f else 2.4f)
+            val crownW = s.size * (if (isHail) 3.8f else 3.2f)
             val crownPath = Path().apply {
                 moveTo((hitX - crownW) * u, gy)
                 quadraticTo(
                     hitX * u,
-                    (ground - s.size * 1.1f) * u,
+                    (ground - s.size * 1.5f) * u,
                     (hitX + crownW) * u,
                     gy,
                 )
             }
             drawPath(
                 crownPath,
-                color = Color(220, 236, 255).copy(alpha = 0.45f * fade),
-                style = Stroke(width = max(0.8f * u, s.size * 0.18f)),
+                color = Color(220, 236, 255).copy(alpha = 0.50f * fade),
+                style = Stroke(width = max(0.8f * u, s.size * 0.20f)),
             )
             // 反弹小水滴（左右交替）
-            val drops = 5
+            val drops = 6
             for (j in 0 until drops) {
                 val jDir = if (j % 2 == 0) -1f else 1f
                 val ratio = j.toFloat() / drops
-                val vx = s.dir * jDir * s.vx * (0.55f + ratio * 0.75f)
-                val vy = s.vy * (0.7f + 0.3f * ((j * 7) % 5) / 4f)
+                val vx = s.dir * jDir * s.vx * (0.45f + ratio * 0.95f)
+                val vy = s.vy * (0.75f + 0.25f * ((j * 7) % 5) / 4f)
                 val px = (hitX + vx * age) * u
                 var py = (ground - vy * age + 0.5f * gravity * age * age) * u
                 if (py > gy) py = gy
-                val rad = s.size * u * (0.55f - 0.18f * ratio)
+                val rad = (s.size * (0.62f - 0.20f * ratio)).coerceAtLeast(0.3f) * u
                 drawCircle(
-                    color = Color(225, 240, 255).copy(alpha = 0.55f * fade),
+                    color = Color(225, 240, 255).copy(alpha = 0.60f * fade),
                     radius = rad,
                     center = Offset(px, py),
                 )
             }
             // 撞击点水膜亮点
             drawCircle(
-                color = Color(235, 247, 255).copy(alpha = 0.5f * fade),
-                radius = s.size * u * 0.7f,
+                color = Color(235, 247, 255).copy(alpha = 0.35f * fade),
+                radius = s.size * u * 0.55f,
                 center = Offset(hitX * u, gy - 0.5f * u),
             )
         } else {
             // 落地后的扩散涟漪（椭圆）
             val rp = (local - splashDur) / (period - splashDur)
-            val ringR = s.size * (2.2f + rp * (if (isHail) 9f else 7f))
+            val ringR = s.size * (2.6f + rp * (if (isHail) 10f else 8f))
             drawOval(
                 color = Color(210, 230, 255).copy(alpha = (1f - rp) * 0.16f),
                 topLeft = Offset((hitX - ringR) * u, gy - ringR * 0.32f),
