@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,8 +30,6 @@ object Sk {
     val pageTop: Dp = 10.dp
     val listBottom: Dp = 32.dp
     val gap: Dp = 12.dp
-    val gapLg: Dp = 18.dp
-    val cardPad: Dp = 16.dp
     val rowH: Dp = 64.dp
     val controlH: Dp = 54.dp
     val topBarH: Dp = 56.dp
@@ -86,8 +83,6 @@ object Sk {
     }
 
     /** 强调柔光底：用于徽章与选中态 */    @Composable
-    fun tintOf(color: Color, alpha: Float = 0.16f): Color = color.copy(alpha = alpha)
-
     /** 页面顶部的柔光（径向渐隐），让每页第一眼不是一块纯色 */
     @Composable
     fun glowColor(alpha: Float = 0.18f): Color = LocalPalette.current.accent.copy(alpha = alpha)
@@ -141,6 +136,3 @@ object SkType {
     val button: TextStyle
         @Composable get() = ThemeRuntime.view.type.fontMD.x(1.05f).copy(fontWeight = FontWeight.SemiBold)
 }
-
-/** 行内文字统一一行截断，避免长实体名把开关挤出屏幕 */
-internal val SkOneLine = TextOverflow.Ellipsis

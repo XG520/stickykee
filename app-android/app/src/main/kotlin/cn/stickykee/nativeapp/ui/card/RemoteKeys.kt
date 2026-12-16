@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.VolumeMute
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.ui.graphics.vector.ImageVector
-import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.RemoteKey
 
 /**
@@ -102,17 +101,6 @@ fun defaultHeaterKeys(): List<RemoteKey> = HEATER_KEY_DEFS.map { def ->
     )
 }
 
-/** 新建一张遥控器卡片模板。 */
-fun remoteTemplateCard(id: String): NativeCard = NativeCard(
-    id = id,
-    type = "remote",
-    title = "电视遥控器",
-    icon = "remote",
-    w = 2,
-    h = 3,
-    color = "primary",
-    keys = defaultRemoteKeys(),
-)
 
 /** 遥控器常用服务（编辑器下拉；可写全限定 domain.service）。 */
 val REMOTE_SERVICE_OPTIONS = listOf(

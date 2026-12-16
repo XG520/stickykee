@@ -89,10 +89,6 @@ class UserApi(private val api: ApiClient) {
         })
     }
 
-    /** 写某用户的 HA 个人 Token（空串清除并禁用）。 */
-    suspend fun setHaToken(username: String, token: String) {
-        api.putJson("users/$username/ha", buildJsonObject { put("token", token) })
-    }
 
     /** 全部用户的公开资料（头像 + 关联实体），供聊天/会话头像与地图标记使用。 */
     suspend fun profiles(): List<UserProfile> {

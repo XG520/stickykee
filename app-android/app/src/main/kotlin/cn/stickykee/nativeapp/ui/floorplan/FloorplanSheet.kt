@@ -493,9 +493,6 @@ fun FpSheetHandle(modifier: Modifier = Modifier) {
     }
 }
 
-/** 极简条自身的自然高度：8+4+6 的横条区 + 44dp 状态行（不含系统手势条留白）。 */
-val FpSheetMiniHeight = 62.dp
-
 /** 面板容器：顶部 28dp 圆弧 + 玻璃底（跟随深浅主题）。 */
 @Composable
 fun FpSheetSurface(

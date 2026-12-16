@@ -149,7 +149,5 @@ object MetricKeys {
             put(CORNER_SMOOTHNESS, 0.5f..0.72f)
         }
     }
-
-    /** 供规范文档/测试使用的分组顺序 */
-    val ORDERED: List<String> = DEFAULTS.keys.toList()
 }
+

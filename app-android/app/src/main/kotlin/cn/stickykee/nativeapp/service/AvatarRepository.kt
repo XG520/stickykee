@@ -30,8 +30,6 @@ object AvatarRepository {
 
     fun attach(api: ApiClient) { this.api = api }
 
-    fun avatarOf(username: String): String = _avatars.value[username].orEmpty()
-
     /** 拉取全量资料并刷新缓存；失败静默保留旧值。 */
     suspend fun load() {
         val a = api ?: return

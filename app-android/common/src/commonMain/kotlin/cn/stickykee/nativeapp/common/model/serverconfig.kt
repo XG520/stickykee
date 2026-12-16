@@ -33,8 +33,3 @@ fun String.normalizedServerUrl(): String {
     return withScheme.trimEnd('/')
 }
 
-/** 规范化为根地址：补协议 + 末尾补斜杠（保证后续拼路径用）。 */
-fun String.rootUrl(): String {
-    val base = normalizedServerUrl()
-    return if (base.isEmpty()) "" else base + "/"
-}

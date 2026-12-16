@@ -156,9 +156,6 @@ fun presetItem(presetId: String): LauncherItem? =
     PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
         ?.let { LauncherItem(kind = "preset", presetId = it.presetId, w = it.w, h = it.h) }
 
-/** 条目按渲染器归并。 */
-internal fun presetRenderer(entry: PresetEntry): String = entry.renderer
-
 /** 按 presetId 取注册表条目（未知 id 返回 null）。 */
 internal fun presetEntry(presetId: String): PresetEntry? =
     PRESET_ENTRIES.firstOrNull { it.presetId == presetId }

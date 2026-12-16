@@ -9,18 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.api.ApiException
@@ -138,44 +131,6 @@ fun WeChatAvatar(name: String, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * 微信气泡形状：圆角矩形 + 头像侧的小尖角。
- * 用单个 Path 组合，避免额外 Box 旋转造成拼接缝隙。
- */
-class ChatBubbleShape(
-    private val mine: Boolean,
-    private val corner: Dp = 6.dp,
-    private val tail: Dp = 8.dp,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val c = with(density) { corner.toPx() }
-        val t = with(density) { tail.toPx() }
-        val left = if (mine) 0f else t
-        val right = if (mine) size.width - t else size.width
-        val y = (size.height * 0.30f).coerceAtLeast(c + t * 0.6f)
-        // 本体与尖角分别成路径再求并集：直接在同一 Path 里 append 时两个子路径绕向相反，
-        // NonZero 填充规则会在重叠处相互抵消，气泡根部露出一块背景色缺口（视觉上的「白斑」）。
-        val body = Path().apply {
-            addRoundRect(
-                RoundRect(left = left, top = 0f, right = right, bottom = size.height, radiusX = c, radiusY = c)
-            )
-        }
-        val baseX = if (mine) right - c else left + c
-        val tipX = if (mine) size.width else 0f
-        val arrow = Path().apply {
-            moveTo(baseX, y - t * 0.55f)
-            lineTo(tipX, y - t * 0.15f)
-            lineTo(baseX, y + t * 0.75f)
-            close()
-        }
-        val path = Path().apply { op(body, arrow, PathOperation.Union) }
-        return Outline.Generic(path)
-    }
-}
 
 /** 会话列表的消息摘要：把非文本类型转成微信风格的方括号占位。 */
 fun conversationPreview(type: String, content: String, status: String): String = when {

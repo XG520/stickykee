@@ -4,14 +4,11 @@ import cn.stickykee.nativeapp.common.model.FinCategory
 import cn.stickykee.nativeapp.common.model.InventoryBatch
 import cn.stickykee.nativeapp.common.model.InventoryItem
 import cn.stickykee.nativeapp.common.model.InventoryLocation
-import cn.stickykee.nativeapp.common.model.InventoryLog
 import cn.stickykee.nativeapp.common.model.ShoppingItem
 import cn.stickykee.nativeapp.common.model.StockExportFile
 import cn.stickykee.nativeapp.common.model.stickyJson
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonArray
@@ -48,8 +45,6 @@ class InventoryApi(private val api: ApiClient) {
     suspend fun createLocation(input: InventoryLocation): InventoryLocation =
         api.post("inventory/locations", input)
 
-    suspend fun updateLocation(id: Long, input: InventoryLocation): InventoryLocation =
-        api.put("inventory/locations/$id", input)
 
     suspend fun deleteLocation(id: Long) {
         api.delete<JsonElement>("inventory/locations/$id")
@@ -112,9 +107,6 @@ class InventoryApi(private val api: ApiClient) {
         api.delete<JsonElement>("inventory/items/$id")
     }
 
-    /** 按 FEFO 消耗物品（服务端自动拆分批次）。 */
-    suspend fun consumeItem(id: Long, qty: Double): JsonElement =
-        api.postJson("inventory/items/$id/consume", buildJsonObject { put("qty", qty) })
 
     /** 物品加入购物清单。 */
     suspend fun itemToShopping(id: Long, quantity: Double = 1.0): JsonElement =
@@ -141,8 +133,6 @@ class InventoryApi(private val api: ApiClient) {
 
     // ==================== 流水 / 统计 ====================
 
-    suspend fun getLogs(limit: Int = 100): List<InventoryLog> =
-        listOrEmpty("inventory/logs", mapOf("limit" to limit.toString()))
 
     suspend fun stats(expiringDays: Int = 3): JsonElement =
         api.getJson("inventory/stats", mapOf("expiring_days" to expiringDays.toString()))
@@ -175,8 +165,6 @@ class InventoryApi(private val api: ApiClient) {
     suspend fun createShoppingItem(input: ShoppingItem): ShoppingItem =
         api.post("inventory/shopping-list", input)
 
-    suspend fun updateShoppingItem(id: Long, input: ShoppingItem): ShoppingItem =
-        api.put("inventory/shopping-list/$id", input)
 
     /** 勾选/取消勾选购物项（服务端要求显式 done）。 */
     suspend fun checkShoppingItem(id: Long, done: Boolean) {

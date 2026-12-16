@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -647,6 +646,3 @@ fun SkCategoryField(
         emptyHint = "还没有定义分类，先在记账/库存里建一个分类",
     )
 }
-
-/** 日期字段的图标（供调用方在自定义行里复用时使用） */
-val SkCalendarIcon = Icons.Outlined.CalendarMonth

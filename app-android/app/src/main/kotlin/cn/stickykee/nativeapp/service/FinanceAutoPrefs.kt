@@ -25,6 +25,4 @@ object FinanceAutoPrefs {
         NativePrefs.reset(context)
     }
 
-    fun isConfigured(context: Context): Boolean =
-        NativePrefs.baseUrl(context).isNotBlank() && NativePrefs.token(context).isNotBlank()
 }

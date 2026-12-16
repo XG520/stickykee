@@ -73,7 +73,5 @@ object ThemeGlyphs {
 
     fun of(name: String?): ImageVector? = name?.let { byKey[it]?.icon }
 
-    fun has(name: String?): Boolean = name != null && byKey.containsKey(name)
-
     fun label(name: String): String = byKey[name]?.label ?: name
 }

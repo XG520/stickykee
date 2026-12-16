@@ -51,8 +51,6 @@ val ICON_OPTIONS = listOf(
     "remote" to "遥控器",
 )
 val ACTION_ON_OPTIONS = listOf("click" to "点击", "longpress" to "长按", "double" to "双击")
-val SIZE_OPTIONS = listOf("1" to "1 格", "2" to "2 格", "3" to "3 格", "4" to "4 格")
-
 /** 元素抽屉分组（原型 .component-list：常用内容 / 文字与信息 / 进阶显示）。 */
 data class ComponentItem(val type: String, val label: String, val glyph: String, val hint: String)
 data class ComponentGroup(val title: String, val collapsible: Boolean, val items: List<ComponentItem>)
@@ -234,7 +232,6 @@ class CardEditorState(startCard: NativeCard) {
 
     val currentNode: CardNode? get() = card.nodes.getOrNull(selectedIndex)
 
-    fun inspectorKind(): String = currentNode?.let { CARD_LABELS[it.t] ?: it.t } ?: "卡片"
 
     /** 元素摘要（原型 node-summary），并把 {{变量}} 替换成实体名称。 */
     fun summaryFor(node: CardNode, entities: Map<String, DisplayEntity>): String {
@@ -298,17 +295,6 @@ class CardEditorState(startCard: NativeCard) {
         syncJson()
     }
 
-    /** 拖拽落点（保持原型 splice 语义：插入到目标位置）。 */
-    fun moveNodeTo(from: Int, target: Int) {
-        if (from !in card.nodes.indices || target == from) return
-        pushHistory()
-        val list = card.nodes.toMutableList()
-        val moved = list.removeAt(from)
-        list.add(target.coerceIn(0, list.size), moved)
-        card = card.copy(nodes = list)
-        selectedIndex = target.coerceIn(0, maxOf(0, list.size - 1))
-        syncJson()
-    }
 
     fun duplicateNode() {
         val node = currentNode ?: return

@@ -2,7 +2,6 @@ package cn.stickykee.nativeapp.common.api
 
 import cn.stickykee.nativeapp.common.model.stickyJson
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -32,10 +31,6 @@ class PrefsApi(private val api: ApiClient) {
         api.putJson("prefs", JsonObject(pairs.toMap()))
     }
 
-    /** PUT 前自由组装（多个键一次提交）。 */
-    suspend fun putRaw(body: JsonObjectBuilder.() -> Unit) {
-        api.putJson("prefs", buildJsonObject(body))
-    }
 
     /** 服务端约定键名：与 Go health_prefs.go 保持一致，避免散落魔法字符串。 */
     object Keys {

@@ -165,9 +165,6 @@ object SensorContextStore {
         return next
     }
 
-    /** 当前里程（只读，不推进基准点）。 */
-    fun tripKm(context: Context): Double = prefs(context).getFloat(KEY_TRIP_KM, 0f).toDouble()
-
     fun anchor(context: Context): Point? =
         Point(
             prefs(context).getFloat(KEY_ANCHOR_LAT, 0f).toDouble(),

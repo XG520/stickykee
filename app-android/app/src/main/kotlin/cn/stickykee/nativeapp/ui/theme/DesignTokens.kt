@@ -146,10 +146,6 @@ object DesignTokens {
 
     // 材质与尺寸（统一变量：ELEV_*/STATE_*/各尺寸 key）
     val cardElevation: Dp get() = dp(MetricKeys.ELEV_CARD)
-    val listElevation: Dp get() = dp(MetricKeys.ELEV_LIST)
-    val sheetElevation: Dp get() = dp(MetricKeys.ELEV_SHEET)
-    val accentElevation: Dp = 0.dp
-    /** 状态层（MD3 口径）：按压 / 悬停 / 聚焦，取值由主题变量表声明 */
     val statePressed: Float get() = unit(MetricKeys.STATE_PRESSED)
     val stateHover: Float get() = unit(MetricKeys.STATE_HOVER)
     val stateFocus: Float get() = unit(MetricKeys.STATE_FOCUS)
@@ -221,10 +217,6 @@ object IconSpec {
 
 object PagePadding {
     val horizontal: Dp get() = dp(MetricKeys.SPACE_3)   // 飞牛页 padding 16dp
-    val cardGap: Dp get() = dp(MetricKeys.SPACE_2)      // 卡片间 12dp
-    val titleHeight: Dp get() = dp(MetricKeys.TITLE_HEIGHT)
-    val titleFont: TextStyle get() = DesignTokens.fontLG
-}
 
 // HyperOS 动效时长（短、干脆，无 spring、无 overshoot）；主题可整体缩放（缩放为 0 即关闭动效）
 object Motion {

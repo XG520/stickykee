@@ -132,15 +132,6 @@ class EntityStateStore {
         return true
     }
 
-    /** 当前期望值（未过期），UI 可据此显示「执行中」。过期后自动解除。 */
-    fun optimisticFor(entityId: String): String? {
-        val exp = optimistic[entityId] ?: return null
-        if (exp.mark.elapsedNow().inWholeMilliseconds > optimisticTtlMs) {
-            optimistic.remove(entityId)
-            return null
-        }
-        return exp.state
-    }
 
     /** 执行失败：立即解除期望值，UI 回落到权威状态。 */
     fun dropOptimistic(entityId: String) {

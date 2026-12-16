@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.itemKey
 import java.io.File
 
@@ -79,8 +78,6 @@ object ItemStyleStore {
         bitmaps[path] = bmp
         return bmp
     }
-
-    fun styleOf(item: LauncherItem): ItemStyle? = style(itemKey(item))
 
     fun setLabel(context: Context, key: String, value: String) {
         put(context, key, P_LABEL, value.trim())

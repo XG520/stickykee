@@ -108,9 +108,6 @@ fun financePick(tree: List<FinCategory>, type: String): FinanceCategoryPick {
     )
 }
 
-/** 分类在记账里被使用过多少次（服务端统计，用于把常用分类排到前面） */
-fun FinCategory.usageLabel(): String = if (usage > 0) "$usage 次" else "未使用"
-
 /** 模块徽标：一行小胶囊，直接看出这条分类属于哪些功能 */
 @Composable
 fun CatModuleBadges(

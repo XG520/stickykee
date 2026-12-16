@@ -1,9 +1,7 @@
 package cn.stickykee.nativeapp.ui.floorplan
 
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tan
 
@@ -169,7 +167,3 @@ object FloorplanCamera {
     /** 平面模式：俯视 88°、固定 1×（避免压平后仍带透视拖影）。 */
     const val FLAT_PITCH = 1.535f
 
-    fun clampPitch(v: Float) = min(PITCH_MAX, max(PITCH_MIN, v))
-
-    fun isNearlyTop(v: Float) = abs(v - FLAT_PITCH) < 0.06f
-}

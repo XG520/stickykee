@@ -68,7 +68,5 @@ fun ProvideWindowLayout(content: @Composable () -> Unit) {
     }
 }
 
-/** 便捷读取 */
-val windowLayout: WindowLayout
     @Composable @ReadOnlyComposable
     get() = LocalWindowLayout.current

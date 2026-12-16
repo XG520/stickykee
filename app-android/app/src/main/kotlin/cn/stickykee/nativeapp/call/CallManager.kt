@@ -1,7 +1,6 @@
 package cn.stickykee.nativeapp.call
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -9,7 +8,6 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Vibrator
-import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.api.CallApi
 import cn.stickykee.nativeapp.common.realtime.CallState
 import cn.stickykee.nativeapp.common.realtime.CallStateHolder
@@ -175,19 +173,6 @@ object CallManager {
         }
     }
 
-    /** 切换静音，返回新状态。 */
-    fun toggleMute(): Boolean {
-        val newMuted = !OpusAudioPipe.isMuted
-        OpusAudioPipe.setMuted(newMuted)
-        return newMuted
-    }
-
-    /** 是否已有录音权限（供 ShellScreen 决定是否先请求权限）。 */
-    fun hasMicPermission(): Boolean {
-        val ctx = appContext ?: return false
-        return ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-    }
 
     // ---------- 信令分发 ----------
 

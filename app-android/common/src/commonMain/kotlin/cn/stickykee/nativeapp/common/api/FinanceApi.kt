@@ -119,9 +119,6 @@ class FinanceApi(private val api: ApiClient) {
         api.delete<JsonElement>("finance/transactions/$id")
     }
 
-    suspend fun restoreTransaction(id: Long) {
-        api.postUnit("finance/transactions/$id/restore")
-    }
 
     /** 账户间转账（服务端生成一对流水）。 */
     suspend fun transfer(body: JsonElement): JsonElement =
@@ -185,9 +182,6 @@ class FinanceApi(private val api: ApiClient) {
     suspend fun notification(body: JsonElement): JsonElement =
         api.postJson("finance/notification", body)
 
-    /** 将 JsonElement 按原始 JSON 发送（供自动记账队列透传）。 */
-    suspend fun postRaw(path: String, body: JsonElement): JsonElement =
-        api.postJson(path, body)
 
     @Serializable
     private data class BudgetPayload(val items: List<FinBudgetInput>)

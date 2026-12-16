@@ -26,9 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /** 全应用统一的日期格式（与后端 / Web 端一致）：只存日期，不带时刻 */
@@ -120,8 +118,3 @@ fun SkDateField(
 internal fun parseIsoDate(raw: String): LocalDate? =
     runCatching { LocalDate.parse(raw.trim().take(10), ISO_DATE) }.getOrNull()
 
-internal fun dateToUtcMillis(date: LocalDate): Long =
-    date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-
-internal fun fromUtcMillis(millis: Long): String =
-    Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().format(ISO_DATE)

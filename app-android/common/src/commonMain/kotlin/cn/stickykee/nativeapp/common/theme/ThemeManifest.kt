@@ -25,13 +25,6 @@ object ThemeManifest {
     const val DIR_PREVIEW = "preview/"
     const val DIR_FONTS = "fonts/"
 
-    /** 各目录允许的资源扩展名（小写），防止把可执行文件塞进主题包 */
-    val RESOURCE_EXTS = listOf("webp", "png", "jpg", "jpeg", "svg", "json", "ttf", "otf")
-
-    /** 壁纸固定槽位名（对齐小米主题 home/lock 双壁纸；本应用只用 home） */
-    const val WALLPAPER_HOME = "home"
-    const val COVER_NAME = "cover"
-
     /** 主题包文件后缀：`.theme.json` / `.theme.zip` / 通用 `.json` / `.zip` */
     val PACKAGE_SUFFIXES = listOf(".theme.json", ".theme.zip", ".json", ".zip")
 

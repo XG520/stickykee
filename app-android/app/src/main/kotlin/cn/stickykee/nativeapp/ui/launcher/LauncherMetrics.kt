@@ -57,8 +57,6 @@ object LauncherMetrics {
     val pressScale: Float = 0.90f
     val entryScale: Float = 0.62f
 
-    val pressMs: Int get() = Motion.pressIn
-    val popMs: Int get() = ThemeRuntime.view.motion.ms(220)
     val dismissMs: Int get() = ThemeRuntime.view.motion.ms(180)
     /**
      * 编辑态进出时长（配对但不等长，符合操作直觉）：进入 260ms 用 emphasized 展开、看清布局让位；
@@ -99,14 +97,9 @@ object LauncherMetrics {
     /** dock 行高：与网格单元同一套度量（图标块 + 名称行 + 状态行），dock 就是最后一行图标 */
     val dockHeight: Dp
         get() = preset.tile + 26.dp
-    /** dock 未满时图标间固定间距 */
-    val dockGap: Dp = 12.dp
-    /** dock 上拉带：从 dock 行向上多算一段，拖出 dock 时不会立刻掉回网格 */
     val dockBandUp: Dp = 22.dp
 
     val wobbleDeg: Float = 2.2f
-    val wobbleMs: Int get() = ThemeRuntime.view.motion.ms(900)
-
 }
 
 /**
