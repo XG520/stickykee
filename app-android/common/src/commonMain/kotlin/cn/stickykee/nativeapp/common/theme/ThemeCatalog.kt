@@ -326,35 +326,6 @@ object ThemeCatalog {
             iconPack = IconPackSpec(id = "aurora-flow-pack", glyphStyle = IconPackSpec.GLYPH_ROUNDED, tint = "#9C82E8"),
             motion = MotionStyleSpec(scale = 1.25, easing = "decelerate"),
         ),
-        // ===================== 天气主题包（v3 新增）=====================
-        // 和天气卡共用一片天：通透蓝天渐变壁纸 + 太阳柔光 + 三层云带缓慢漂移（纯 Canvas 绘制，无素材/网络依赖）；
-        // 卡片纯白、强调色取晴空蓝，与天气卡的白云/暖阳/蓝底自然衔接。
-        ThemeSpec(
-            id = "builtin-sky", name = "晴空云境", author = "系统内置", version = 1,
-            category = "动效", hot = true, mode = "light", accent = "blue",
-            summary = "通透蓝天渐变，太阳柔光与三层云带缓慢漂移，和天气卡共用同一片天空",
-            tags = listOf("天气", "晴空", "动态壁纸", "浅色", "蓝"),
-            downloads = 128600, rating = 4.9, updatedAt = "2026-12-16",
-            colors = mapOf(
-                "bgBase" to "#EAF5FF", "bgGlass1" to "#FFFFFF", "bgGlass2" to "#F4FAFF",
-                "cardBg" to "#FFFFFF", "flatBackground" to "#EAF5FF",
-                "textHi" to "#12283F", "textMid" to "#4B6684", "textLow" to "#7D97B3",
-                "hairline" to "#D6E6F7", "hairlineHi" to "#C2DAF1",
-                "accent" to "#2E8BFF", "accentInk" to "#1A6BD3", "accentPale" to "#E0F0FF",
-                "onAccent" to "#FFFFFF",
-                "washTop" to "#C9E4FF", "washBottom" to "#EEF7FF",
-                "divider" to "#E2EEFA", "segmentTrack" to "#E8F3FF",
-                "pressOverlay" to "#DCEBFA", "toggleKnob" to "#FFFFFF", "rowIcon" to "#4B6684",
-            ),
-            wallpaper = WallpaperSpec(mode = WallpaperSpec.MODE_PRESET, preset = "sky", overlay = 6),
-            widget = WidgetStyleSpec(
-                bg = "#FFFFFF", text = "#12283F", accent = "#2E8BFF",
-                radiusScale = 1.25, density = WidgetStyleSpec.DENSITY_RELAXED,
-                layout = WidgetStyleSpec.LAYOUT_STACK,
-            ),
-            iconPack = IconPackSpec(id = "sky-pack", glyphStyle = IconPackSpec.GLYPH_ROUNDED, tint = "#2E8BFF"),
-            motion = MotionStyleSpec(scale = 1.10, easing = "decelerate"),
-        ),
     )
 
     /** 分类清单：内置 + 自定义主题合并后去重排序 */

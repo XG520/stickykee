@@ -216,7 +216,7 @@ object GpsTracker {
                 if (!isFreshFix(loc, 120_000L)) return
                 if (loc.hasAccuracy() && loc.accuracy > 100f) return
                 if (best == null || loc.accuracy < best!!.accuracy) best = loc
-                if (best != null && best!!.accuracy <= 100f && finishRef != null) {
+                if (best!!.accuracy <= 100f && finishRef != null) {
                     finishRef!!.run()
                 }
             }

@@ -496,7 +496,6 @@ private fun wallpaperThumb(
         wp.preset == "bamboo" -> listOf(Color(0xFFEFF5EA), Color(0xFF8FBC84))
         wp.preset == "bokeh" -> listOf(Color(0xFF07130F), Color(0xFF2E8C77))
         wp.preset == "aurora-flow" -> listOf(Color(0xFF080B1A), Color(0xFF6B4EF5))
-        wp.preset == "sky" -> listOf(Color(0xFF6FB1EE), Color(0xFFEFF8FF))
         else -> return Modifier
     }
     return Modifier.background(Brush.linearGradient(colors))
@@ -627,9 +626,6 @@ private fun CustomThemeSection(
                 val key = listOf("sunrise", "bamboo", "bokeh", "aurora-flow")[index]
                 SkChip(text = label, selected = wallpaper == key, onClick = { wallpaper = key })
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(t.space1), modifier = Modifier.padding(top = t.space1)) {
-            SkChip(text = "晴空", selected = wallpaper == "sky", onClick = { wallpaper = "sky" })
         }
 
         HyperSlider(

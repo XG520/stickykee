@@ -306,7 +306,7 @@ object TtsService {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (text != null && text.contains("Path:turn.end")) {
+                if (text.contains("Path:turn.end")) {
                     webSocket.close(1000, "done")
                     latch.countDown()
                 }
