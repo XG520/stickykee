@@ -40,14 +40,32 @@ val REMOTE_BIND_DOMAINS = setOf(
 fun domainLabel(domain: String): String = when (domain) {
     "light" -> "灯光"
     "switch" -> "开关"
+    "plug" -> "插座"
     "fan" -> "风扇"
     "humidifier" -> "加湿器"
     "climate" -> "空调"
+    "water_heater" -> "热水器"
     "cover" -> "窗帘"
     "lock" -> "门锁"
+    "vacuum" -> "扫地机"
+    "siren" -> "警笛"
+    "valve" -> "阀门"
+    "camera" -> "摄像头"
+    "remote" -> "遥控器"
+    "media_player" -> "影音"
     "binary_sensor" -> "状态传感器"
     "sensor" -> "传感器"
+    "number", "input_number" -> "数值"
+    "counter" -> "计数"
     "weather" -> "天气"
+    "person" -> "人员"
+    "device_tracker" -> "定位"
+    "group" -> "分组"
+    "scene" -> "场景"
+    "script" -> "脚本"
+    "automation" -> "自动化"
+    "button", "input_button" -> "按钮"
+    "input_boolean" -> "开关组"
     else -> domain
 }
 
@@ -55,12 +73,17 @@ val OFF_STATES = setOf("off", "closed", "locked", "idle", "unavailable", "unknow
 
 /** 域可用服务（抽屉里的控制入口）；无控制能力的只读域返回空表。 */
 fun actionsFor(domain: String): List<String> = when (domain) {
-    "light", "switch", "fan", "humidifier", "plug", "valve", "siren", "group", "remote" ->
-        listOf("turn_on", "turn_off")
+    "light", "switch", "plug", "valve", "siren", "group", "remote" ->
+        listOf("toggle", "turn_on", "turn_off")
+    "fan", "humidifier" -> listOf("turn_on", "turn_off")
     "lock" -> listOf("lock", "unlock")
     "cover" -> listOf("open_cover", "close_cover", "stop_cover")
     "climate", "water_heater" -> listOf("turn_on", "turn_off", "set_temperature")
-    "media_player" -> listOf("media_play_pause", "media_next_track", "media_previous_track")
+    "media_player" -> listOf(
+        "media_play_pause", "media_next_track", "media_previous_track",
+        "volume_up", "volume_down",
+    )
+    "vacuum" -> listOf("start", "stop", "pause", "return_to_base")
     "scene", "script" -> listOf("turn_on")
     "automation" -> listOf("trigger")
     "button", "input_button" -> listOf("press")
@@ -86,10 +109,19 @@ fun serviceLabel(svc: String): String = when (svc) {
     "close_cover" -> "关闭"
     "stop_cover" -> "停止"
     "set_temperature" -> "调温度"
+    "set_cover_position" -> "定位"
+    "set_hvac_mode" -> "模式"
     "media_play_pause" -> "播放/暂停"
+    "media_stop" -> "停止"
     "media_next_track" -> "下一首"
     "media_previous_track" -> "上一首"
-    "media_stop" -> "停止"
+    "volume_up" -> "音量+"
+    "volume_down" -> "音量-"
+    "start" -> "开始清扫"
+    "stop" -> "停止"
+    "pause" -> "暂停"
+    "return_to_base" -> "回充"
+    "locate" -> "找设备"
     "trigger" -> "执行"
     "press" -> "按下"
     else -> svc
@@ -97,7 +129,7 @@ fun serviceLabel(svc: String): String = when (svc) {
 
 /** 抽屉里作为主按钮（强调色底）的服务。 */
 fun isPrimaryService(svc: String): Boolean = svc in setOf(
-    "turn_on", "lock", "open_cover", "media_play_pause", "trigger", "press",
+    "turn_on", "lock", "open_cover", "media_play_pause", "trigger", "press", "start",
 )
 
 fun isOn(e: DisplayEntity): Boolean = !OFF_STATES.contains(e.state)
@@ -139,6 +171,44 @@ fun attrString(e: DisplayEntity, key: String): String? {
     val obj = e.attributes as? JsonObject ?: return null
     val v = obj[key] ?: return null
     return runCatching { v.jsonPrimitive.content }.getOrNull()
+}
+
+/** 从 attributes 取字符串数组（如 hvac_modes / preset_modes）。 */
+fun attrStringList(e: DisplayEntity, key: String): List<String> {
+    val obj = e.attributes as? JsonObject ?: return emptyList()
+    val arr = obj[key] as? JsonArray ?: return emptyList()
+    return arr.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }
+}
+
+/** 空调 HVAC 模式中文标签。 */
+fun hvacModeLabel(mode: String): String = when (mode) {
+    "off" -> "关机"
+    "heat" -> "制热"
+    "cool" -> "制冷"
+    "heat_cool", "auto" -> "自动"
+    "dry" -> "除湿"
+    "fan_only", "fan" -> "送风"
+    "eco" -> "节能"
+    "idle" -> "空闲"
+    else -> mode
+}
+
+/** 风扇预设档位中文标签。 */
+fun fanPresetLabel(mode: String): String = when (mode) {
+    "auto" -> "自动"
+    "standard" -> "标准"
+    "comfortable" -> "舒适"
+    "eco" -> "节能"
+    "silent" -> "静音"
+    "turbo" -> "强劲"
+    "light" -> "轻柔"
+    "medium" -> "中档"
+    "high" -> "高速"
+    "low" -> "低速"
+    "focus" -> "专注"
+    "window" -> "换气"
+    "breeze" -> "微风"
+    else -> mode
 }
 
 /** attributes.entity_id 可能是单值或数组；取出引用列表。 */

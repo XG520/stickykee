@@ -107,6 +107,14 @@ internal fun AddSheet(
     var compactToggle by remember { mutableStateOf(true) }
     var addedKeys by remember { mutableStateOf(emptySet<String>()) }
     val existingKeys = remember(existingItems) { existingItems.map(::itemKey).toSet() }
+    // 已绑定实体的预设卡（presetId, entityId）对：跨副本去重时忽略实例 uid，
+    // 同一实体不允许再绑到同类型的另一张副本上。
+    val existingBound = remember(existingItems) {
+        existingItems
+            .filter { it.kind == "preset" && it.entityId.isNotBlank() }
+            .map { it.presetId to it.entityId }
+            .toSet()
+    }
     val now = remember { System.currentTimeMillis() }
     val query = q.trim().lowercase()
     // 搜索时跨分类直出，自动退出「分类 → 实体」二级页
@@ -116,7 +124,8 @@ internal fun AddSheet(
         itemKey(item) in existingKeys || itemKey(item) in addedKeys
 
     fun commit(item: LauncherItem) {
-        addedKeys = addedKeys + itemKey(item)
+        // 预设卡片支持同页多副本：不记入本会话去重集，可再次添加；图标 / 应用仍按原键去重。
+        if (item.kind != "preset") addedKeys = addedKeys + itemKey(item)
         onAdd(item)
     }
 
@@ -132,9 +141,9 @@ internal fun AddSheet(
         .filterNot { gone(LauncherItem(kind = "icon", entityId = it.entityId)) }
     val deviceEntities = if (activeDomain.isEmpty()) allDevice else allDevice.filter { it.domain == activeDomain }
 
+    // 预设卡片可放多个副本：不按类型隐藏，已在桌面的同类卡片仍可再次添加。
     val presetEntries = presetEntriesFor(themeId)
         .filter { query.isBlank() || it.label.lowercase().contains(query) }
-        .filterNot { gone(LauncherItem(kind = "preset", presetId = it.presetId)) }
 
     val appEntries = APP_ENTRIES
         .filter { query.isBlank() || it.label.lowercase().contains(query) }
@@ -146,7 +155,7 @@ internal fun AddSheet(
             .filter { matchName(it) }
             .sortedBy { displayName(it) }
             .filterNot {
-                gone(LauncherItem(kind = "preset", presetId = pe.presetId, entityId = it.entityId, w = pe.w, h = pe.h))
+                pe.presetId to it.entityId in existingBound
             }
     } ?: emptyList()
 
@@ -674,8 +683,9 @@ private fun BindingBody(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    val w = if (compact) 1 else entry.w
-    val h = if (compact) 1 else if (entry.renderer == "toggle") 2 else entry.h
+    val compactToggle = entry.renderer == "toggle"
+    val w = if (compactToggle && compact) 1 else entry.w
+    val h = if (compactToggle && compact) 1 else if (entry.renderer == "toggle") 2 else entry.h
     var q by remember { mutableStateOf("") }
     val query = q.trim().lowercase()
     val shown = entities.filter {

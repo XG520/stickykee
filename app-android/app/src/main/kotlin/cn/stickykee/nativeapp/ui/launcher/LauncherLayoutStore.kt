@@ -296,9 +296,16 @@ private fun settle(items: List<LauncherItem>, columns: Int, rows: Int = Launcher
      * 否则插到该位置（对应长按的空白格）。返回错误信息，null 表示成功。
      */
     suspend fun addItem(pageId: String, item: LauncherItem, index: Int = -1): String? {
-        val normalized = normalizeLauncherItem(item, LauncherMetrics.columns)
+        // 预设卡片允许同页放多个副本：补实例 uid 让各副本按键可区分；
+        // 实体图标 / 应用 / 旧 widget 仍按原键去重，不允许重复落盘。
+        val stamped = if (item.kind == "preset" && item.uid.isBlank()) {
+            item.copy(uid = "u" + System.currentTimeMillis().toString(36) +
+                java.util.Random().nextInt(1_000_000).toString(36))
+        } else item
+        val normalized = normalizeLauncherItem(stamped, LauncherMetrics.columns)
         val targetId = pageId.ifBlank { layout?.pages?.firstOrNull()?.id.orEmpty() }
-        if (layout?.pages?.firstOrNull { it.id == targetId }
+        if (item.kind != "preset" &&
+            layout?.pages?.firstOrNull { it.id == targetId }
                 ?.items?.any { itemKey(it) == itemKey(normalized) } == true
         ) return null
         return mutate(pageId) { page ->

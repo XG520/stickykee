@@ -78,7 +78,13 @@ android {
             if (unified != null) signingConfig = unified
         }
         release {
-            isMinifyEnabled = false
+            // R8 代码收缩 + 资源压缩：剥离未引用的类 / 图标 / 资源，同步缩小 dex 与安装体积
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             if (keystoreProps.getProperty("storeFile") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -107,6 +113,14 @@ android {
             // 与下面解包出来的 assets 源同名冲突（assets/AZURE.png）。
             // 只保留解包目录这一份产物；.so 仍靠 extractAmapNative 走 jniLibs。
             excludes += listOf("assets/**")
+            // 裁剪签名 / 元信息冗余：许可证、依赖清单、Kotlin 模块描述符不进包
+            excludes += listOf(
+                "META-INF/*.kotlin_module",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/*.version",
+            )
         }
         jniLibs {
             // 16 KB 页对齐（Android 15+ 设备 / Play 要求）：.so 保持未压缩存储，
@@ -170,7 +184,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.core.ktx)
 
-    // 高德导航组合包（地图+定位+搜索+导航引擎；自编译时用户在 local.properties 填自己的 Key）
+    // 高德地图+定位+搜索组合包（不含内置导航引擎；一键导航走系统地图 App）
     implementation(libs.amap.navi.bundle)
 
 

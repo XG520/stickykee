@@ -85,13 +85,6 @@
             </intent-filter>
         </activity>
 
-        <!-- 高德导航组件页面（AmapNaviPage 拉起；横竖屏切换不重建） -->
-        <activity
-            android:name="com.amap.api.navi.AmapRouteActivity"
-            android:exported="false"
-            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
-            android:theme="@android:style/Theme.NoTitleBar" />
-
         <!-- WS 保活前台服务 -->
         <service
             android:name=".service.WsForegroundService"

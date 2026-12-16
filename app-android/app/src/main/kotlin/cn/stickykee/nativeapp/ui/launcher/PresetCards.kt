@@ -344,9 +344,44 @@ private fun OverviewCell(value: String, valueColor: Color, modifier: Modifier) {
 // 槽位先留占位，后续按槽位分别配置实体（位置 / 状态 / 最近活动等）填数据。
 // ---------------------------------------------------------------------------
 
+/**
+ * 用户状态卡（user_status）：头像 + 姓名 + 状态胶囊 + 信息槽位。
+ * 绑定人员 / 定位 / 在家状态实体后，头部姓名、状态胶囊与三行槽位读取实体数据；
+ * 未绑定（entity 为空）时保持占位。
+ */
 @Composable
-internal fun PresetUserStatusCard(now: Long, entities: Map<String, DisplayEntity>, modifier: Modifier) {
+internal fun PresetUserStatusCard(
+    entity: DisplayEntity?,
+    entities: Map<String, DisplayEntity>,
+    modifier: Modifier,
+) {
     val c = shellColors()
+    val bound = entity != null
+    val name = entity?.let(::displayName) ?: "家庭成员"
+    val sub = entity?.entityId ?: "待绑定实体"
+    val stateShort = when (entity?.state) {
+        "home", "on" -> "在家"
+        "not_home", "away", "off" -> "外出"
+        "unknown", "unavailable", "" -> "—"
+        null -> "待配置"
+        else -> stateText(entity)
+    }
+    // 位置：人员实体带经纬度视为已定位；在家状态直接按状态显示。
+    val location = when {
+        entity == null -> "—"
+        numAttr(entity, "latitude") != null -> "已定位"
+        entity.state == "home" || entity.state == "on" -> "家中"
+        else -> "外出中"
+    }
+    val lastActive = remember(entity?.lastUpdated) {
+        val raw = entity?.lastUpdated.orEmpty()
+        if (raw.isBlank()) return@remember "—"
+        runCatching {
+            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault())
+            val t = parser.parse(raw.substringBefore('.')) ?: return@remember "—"
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(t)
+        }.getOrDefault("—")
+    }
 
     PresetCardShell(modifier) {
         // 头部：圆形头像 + 姓名 / 副标 + 状态胶囊
@@ -371,14 +406,14 @@ internal fun PresetUserStatusCard(now: Long, entities: Map<String, DisplayEntity
                     .weight(1f),
             ) {
                 Text(
-                    "家庭成员",
+                    name,
                     style = DesignTokens.fontMD.copy(fontWeight = FontWeight.SemiBold, color = c.text),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "待绑定实体",
+                    sub,
                     style = DesignTokens.fontXS.copy(color = c.sub),
-                    maxLines = 1,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             Box(
@@ -388,21 +423,21 @@ internal fun PresetUserStatusCard(now: Long, entities: Map<String, DisplayEntity
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
-                    "待配置",
-                    style = DesignTokens.fontXS.copy(color = c.sub),
+                    stateShort,
+                    style = DesignTokens.fontXS.copy(color = if (bound) c.text else c.sub),
                     maxLines = 1,
                 )
             }
         }
 
-        // 信息槽位：左标签右值，后续按实体配置替换占位值
+        // 信息槽位：左标签右值，随绑定实体填充
         Column(
             modifier = Modifier.padding(top = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            UserStatusRow("位置", "—", c)
-            UserStatusRow("状态", "—", c)
-            UserStatusRow("最近活动", "—", c)
+            UserStatusRow("位置", location, c)
+            UserStatusRow("状态", if (bound) stateShort else "—", c)
+            UserStatusRow("最近活动", lastActive, c)
         }
     }
 }

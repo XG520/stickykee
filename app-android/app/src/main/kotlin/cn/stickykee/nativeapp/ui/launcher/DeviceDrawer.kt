@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -174,6 +176,7 @@ fun DeviceDrawer(
                 }
 
                 val svcList = actions
+                val offline = isOffline(entity)
                 if (svcList.isEmpty()) {
                     Text(
                         text = "只读实体，无可执行服务",
@@ -181,6 +184,7 @@ fun DeviceDrawer(
                         modifier = Modifier.padding(top = 12.dp),
                     )
                 } else {
+                    val enabled = !offline && !busy
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -193,17 +197,18 @@ fun DeviceDrawer(
                                     .weight(1f)
                                     .height(40.dp)
                                     .clip(btnShape)
-                                    .background(if (primary) p.accent else p.bgGlass1, btnShape)
+                                    .background(if (enabled && primary) p.accent else p.bgGlass1, btnShape)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
+                                        enabled = enabled,
                                         onClick = { onAction(svc, emptyMap()) },
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = serviceLabel(svc),
-                                    style = t.fontSM.copy(color = if (primary) p.onAccent else p.textHi),
+                                    style = t.fontSM.copy(color = if (enabled && primary) p.onAccent else p.textLow),
                                     maxLines = 1,
                                 )
                             }
@@ -256,6 +261,197 @@ fun DeviceDrawer(
                     }
                 }
 
+                // 精细控制：色温滑条（仅 light 且带 color_temp 属性，mireds 越大越暖）
+                val colorTemp = attrDouble(entity, "color_temp")
+                val minMired = attrDouble(entity, "min_mireds") ?: 153.0
+                val maxMired = attrDouble(entity, "max_mireds") ?: 500.0
+                if (entity.domain == "light" && !offline && colorTemp != null) {
+                    val wfrac = ((maxMired - colorTemp) / (maxMired - minMired)).coerceIn(0.0, 1.0).toFloat()
+                    val kelvin = (1_000_000 / colorTemp).toInt()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(24.dp)
+                                .clip(RoundedCornerShape(DesignTokens.radiusChip))
+                                .background(p.bgGlass1)
+                                .pointerInput(offline || busy) {
+                                    detectTapGestures(onPress = {
+                                        if (!offline && !busy) emitColorTemp(size, it.x, minMired, maxMired, onAction)
+                                    })
+                                }
+                                .pointerInput(offline || busy) {
+                                    detectDragGestures(
+                                        onDragStart = { start ->
+                                            if (!offline && !busy) emitColorTemp(size, start.x, minMired, maxMired, onAction)
+                                        },
+                                        onDrag = { change, _ ->
+                                            if (!offline && !busy) emitColorTemp(size, change.position.x, minMired, maxMired, onAction)
+                                        },
+                                    )
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(wfrac)
+                                    .height(24.dp)
+                                    .background(p.accentSoft),
+                            )
+                        }
+                        Text(
+                            text = "色温 ${kelvin}K",
+                            style = t.fontXS.copy(color = p.textLow),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                // 精细控制：温度滑条（空调 / 热水器，带目标温度属性）
+                val tempTarget = attrDouble(entity, "temperature")
+                val minT = attrDouble(entity, "min_temp") ?: 16.0
+                val maxT = attrDouble(entity, "max_temp") ?: 30.0
+                val isClimate = entity.domain == "climate" || entity.domain == "water_heater"
+                if (isClimate && !offline && tempTarget != null) {
+                    val tfrac = ((tempTarget - minT) / (maxT - minT)).coerceIn(0.0, 1.0).toFloat()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(24.dp)
+                                .clip(RoundedCornerShape(DesignTokens.radiusChip))
+                                .background(p.bgGlass1)
+                                .pointerInput(offline || busy) {
+                                    detectTapGestures(onPress = {
+                                        if (!offline && !busy) emitTemperature(size, it.x, minT, maxT, onAction)
+                                    })
+                                }
+                                .pointerInput(offline || busy) {
+                                    detectDragGestures(
+                                        onDragStart = { start ->
+                                            if (!offline && !busy) emitTemperature(size, start.x, minT, maxT, onAction)
+                                        },
+                                        onDrag = { change, _ ->
+                                            if (!offline && !busy) emitTemperature(size, change.position.x, minT, maxT, onAction)
+                                        },
+                                    )
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(tfrac)
+                                    .height(24.dp)
+                                    .background(p.accentSoft),
+                            )
+                        }
+                        Text(
+                            text = "目标 ${tempTarget.toInt()}°",
+                            style = t.fontXS.copy(color = p.textLow),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                // 模式选择：空调 HVAC 模式（hvac_modes 列表 + 当前 hvac_mode）
+                val hvacModes = attrStringList(entity, "hvac_modes")
+                val hvacCurrent = attrString(entity, "hvac_mode")
+                if (entity.domain == "climate" && hvacModes.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        hvacModes.forEach { mode ->
+                            ModeChip(
+                                label = hvacModeLabel(mode),
+                                active = mode == hvacCurrent,
+                                enabled = !offline && !busy,
+                                onClick = {
+                                    onAction("set_hvac_mode", mapOf("hvac_mode" to JsonPrimitive(mode)))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // 档位选择：风扇预设档位（preset_modes 列表 + 当前 preset_mode）
+                val fanModes = attrStringList(entity, "preset_modes")
+                val fanCurrent = attrString(entity, "preset_mode")
+                if (entity.domain == "fan" && fanModes.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        fanModes.forEach { mode ->
+                            ModeChip(
+                                label = fanPresetLabel(mode),
+                                active = mode == fanCurrent,
+                                enabled = !offline && !busy,
+                                onClick = {
+                                    onAction("set_preset_mode", mapOf("preset_mode" to JsonPrimitive(mode)))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // 精细控制：窗帘位置滑条（带 position 属性）
+                val coverPos = attrDouble(entity, "position")
+                if (entity.domain == "cover" && !offline && coverPos != null) {
+                    val cfrac = (coverPos / 100.0).coerceIn(0.0, 1.0).toFloat()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(24.dp)
+                                .clip(RoundedCornerShape(DesignTokens.radiusChip))
+                                .background(p.bgGlass1)
+                                .pointerInput(offline || busy) {
+                                    detectTapGestures(onPress = {
+                                        if (!offline && !busy) emitPosition(size, it.x, onAction)
+                                    })
+                                }
+                                .pointerInput(offline || busy) {
+                                    detectDragGestures(
+                                        onDragStart = { start ->
+                                            if (!offline && !busy) emitPosition(size, start.x, onAction)
+                                        },
+                                        onDrag = { change, _ ->
+                                            if (!offline && !busy) emitPosition(size, change.position.x, onAction)
+                                        },
+                                    )
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(cfrac)
+                                    .height(24.dp)
+                                    .background(p.accentSoft),
+                            )
+                        }
+                        Text(
+                            text = "位置 ${coverPos.toInt()}%",
+                            style = t.fontXS.copy(color = p.textLow),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -285,6 +481,72 @@ private fun emitBrightness(
 ) {
     val ratio = (x / area.width.toFloat()).coerceIn(0f, 1f)
     onAction("turn_on", mapOf("brightness" to JsonPrimitive(brightnessValue(ratio))))
+}
+
+private fun attrDouble(e: DisplayEntity, key: String): Double? =
+    attrString(e, key)?.toDoubleOrNull()
+
+private fun emitTemperature(
+    area: IntSize,
+    x: Float,
+    minT: Double,
+    maxT: Double,
+    onAction: (String, Map<String, JsonElement>) -> Unit,
+) {
+    val ratio = (x / area.width.toFloat()).coerceIn(0f, 1f)
+    val value = minT + ratio * (maxT - minT)
+    val rounded = Math.round(value * 10) / 10.0
+    onAction("set_temperature", mapOf("temperature" to JsonPrimitive(rounded)))
+}
+
+private fun emitPosition(
+    area: IntSize,
+    x: Float,
+    onAction: (String, Map<String, JsonElement>) -> Unit,
+) {
+    val ratio = (x / area.width.toFloat()).coerceIn(0f, 1f)
+    onAction("set_cover_position", mapOf("position" to JsonPrimitive((ratio * 100).toInt())))
+}
+
+private fun emitColorTemp(
+    area: IntSize,
+    x: Float,
+    minMired: Double,
+    maxMired: Double,
+    onAction: (String, Map<String, JsonElement>) -> Unit,
+) {
+    val ratio = (x / area.width.toFloat()).coerceIn(0f, 1f)
+    val mired = maxMired - ratio * (maxMired - minMired)
+    onAction("turn_on", mapOf("color_temp" to JsonPrimitive(mired.toInt())))
+}
+
+@Composable
+private fun ModeChip(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(DesignTokens.radiusChip))
+            .background(if (active) p.accent else p.bgGlass1)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = label,
+            style = t.fontSM.copy(color = if (active) p.onAccent else p.textHi),
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable

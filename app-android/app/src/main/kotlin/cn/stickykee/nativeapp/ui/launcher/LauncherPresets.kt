@@ -74,9 +74,9 @@ val PRESET_ENTRIES = listOf(
     PresetEntry("overview", "设备概览", 4, 1, group = "基础仪表盘"),
     PresetEntry("flipclock", "翻页时钟", 2, 1, group = "基础仪表盘"),
     PresetEntry("weather", "天气", 2, 2, group = "基础仪表盘"),
-    // ---- 用户状态（信息槽位先占位，后续按槽位配置实体填数据）----
-    PresetEntry("user_status", "用户状态", 2, 2, renderer = "user_status", needEntity = false,
-        group = "用户状态"),
+    // ---- 用户状态（绑定人员 / 定位 / 在家状态实体；槽位随实体数据填充）----
+    PresetEntry("user_status", "用户状态", 2, 2, renderer = "user_status", needEntity = true,
+        domains = listOf("person", "device_tracker", "binary_sensor"), group = "用户状态"),
     // ---- 开关设备（1×1 图标按钮，单击直控）----
     PresetEntry("ent_light", "灯光", 1, 1, renderer = "toggle", needEntity = true,
         domains = listOf("light"), group = "开关设备"),
@@ -206,7 +206,7 @@ fun PresetWidgetView(
         "greeting" -> PresetGreetingView(now, entities, modifier)
         "date" -> PresetDateView(now, modifier)
         "overview" -> PresetOverviewView(entities, modifier)
-        "user_status" -> PresetUserStatusCard(now, entities, modifier)
+        "user_status" -> PresetUserStatusCard(entity, entities, modifier)
         "flipclock" -> PresetFlipClockView(now, modifier)
         "weather" -> PresetWeatherView(entities, modifier)
         "toggle" -> PresetEntityToggleCard(entity, modifier, onAction, compact = compact,

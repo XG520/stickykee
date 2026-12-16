@@ -24,8 +24,8 @@ androidCompileSdk = "35"
 androidMinSdk = "26"
 androidTargetSdk = "35"
 
-# 导航组合构件：地图+定位+搜索+导航引擎（Maven Central 发布）
-amapNavi = "11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1"
+# 导航组合构件：地图+定位+搜索（已去掉内置导航引擎，一键导航走系统地图 App 跳转；Maven Central 发布）
+amapNavi = "11.3.100_loc11.3.101_sea9.8.1"
 
 
 # 扫码（库存）：CameraX 预览 + ML Kit bundled 条码识别
@@ -59,8 +59,8 @@ androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-ru
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastorePreferences" }
 
-# 高德导航组合包（地图+定位+搜索+导航引擎，避免 .so/assets 重复打包）
-amap-navi-bundle = { module = "com.amap.api:navi-3dmap-location-search", version.ref = "amapNavi" }
+# 高德地图+定位+搜索组合包（不含导航引擎；.so/assets 由 build 脚本解包进 APK）
+amap-navi-bundle = { module = "com.amap.api:3dmap-location-search", version.ref = "amapNavi" }
 
 
 

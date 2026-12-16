@@ -91,13 +91,8 @@ import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.Marker
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.MyLocationStyle
-import com.amap.api.maps.model.Poi
 import com.amap.api.maps.model.Polyline
 import com.amap.api.maps.model.PolylineOptions
-import com.amap.api.navi.AmapNaviPage
-import com.amap.api.navi.AmapNaviParams
-import com.amap.api.navi.AmapNaviType
-import com.amap.api.navi.AmapPageType
 import com.amap.api.services.core.ServiceSettings
 import com.amap.api.services.core.LatLonPoint
 import com.amap.api.services.core.PoiItem
@@ -499,35 +494,13 @@ fun MapScreen(
         }
     }
 
-    // 拉起导航：已配置有效高德 Key 走原生导航组件；否则兜底调起已装地图 App。
+    // 拉起导航：本包不含内置导航引擎，统一调起系统已装地图 App 完成导航（外部跳转兜底）。
     fun startNavi() {
         val end = endPt ?: homeGcj ?: run {
             routeError = "没有可用的终点（请地图选点或配置家 zone.home）"
             return
         }
-        val key = readAmapKey(context)
-        val keyValid = !key.isNullOrBlank() && key != "placeholder-for-local-compile"
-        if (!keyValid) {
-            launchExternalNavi(end, effectiveEndLabel)
-            return
-        }
-        val naviType = when (routeMode) {
-            RouteMode.WALK -> AmapNaviType.WALK
-            RouteMode.RIDE -> AmapNaviType.RIDE
-            else -> AmapNaviType.DRIVER
-        }
-        runCatching {
-            ServiceSettings.updatePrivacyShow(context, true, true)
-            ServiceSettings.updatePrivacyAgree(context, true)
-            val startPoi = myGcj?.let { Poi("我的位置", it, "") }
-            val endPoi = Poi(effectiveEndLabel, end, "")
-            val params = AmapNaviParams(startPoi, null, endPoi, naviType, AmapPageType.ROUTE)
-            params.setUseInnerVoice(true)
-            params.setShowCrossImage(true)
-            AmapNaviPage.getInstance().showRouteActivity(context, params, null)
-        }.onFailure {
-            routeError = "导航拉起失败：${it.message ?: it.javaClass.simpleName}"
-        }
+        launchExternalNavi(end, effectiveEndLabel)
     }
 
     // ---- 家 / 区域 / 人员标记（实时实体推送时增量同步，不重建 MapView） ----

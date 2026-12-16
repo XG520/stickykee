@@ -16,6 +16,8 @@ data class LauncherItem(
     val w: Int = 1,
     val h: Int = 1,
     val slot: Int = -1,                         // 指定格（row * 64 + col），-1 表示按顺序自动排布
+    /** 预设卡片实例唯一 id：同一张预设可放多个副本，按键定位时区分实例；旧数据为空串 */
+    val uid: String = "",
     /** 遥控器预设卡的逐键绑定（key → 实体 / 服务 / 命令）；旧布局无此字段时默认为空 */
     val remoteKeys: List<RemoteKey> = emptyList(),
 )
@@ -34,10 +36,15 @@ data class LauncherLayout(
 /**
  * 元素唯一键带类型前缀，避免实体 ID 与卡片 ID 偶然相同造成拖拽/删除串项。
  * preset 键形如 `preset:clock`；绑定实体的预设卡再带实体 id：`preset:ent_toggle:light.bedroom`。
+ * 同一张预设的多个副本带实例 uid：`preset:clock:-:u…`，保证删除/拖拽只定位到具体实例。
  */
 fun itemKey(item: LauncherItem): String = when (item.kind) {
     "widget" -> "widget:${item.cardId.ifBlank { item.entityId }}"
-    "preset" -> "preset:${item.presetId}:${item.entityId.ifBlank { "-" }}"
+    "preset" -> buildString {
+        append("preset:").append(item.presetId).append(':')
+            .append(item.entityId.ifBlank { "-" })
+        if (item.uid.isNotBlank()) append(':').append(item.uid)
+    }
     "app" -> "app:${item.appId}"
     else -> "icon:${item.entityId.ifBlank { item.cardId }}"
 }

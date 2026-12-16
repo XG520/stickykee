@@ -30,10 +30,18 @@ class LauncherActions(
     var lastLatencyMs by mutableStateOf(0L)
         private set
 
-    /** 期望状态：按服务名推断，无法推断时取反当前状态。 */
-    private fun expected(entityId: String, service: String): String = when (service) {
-        "turn_on", "lock", "open_cover" -> "on"
-        "turn_off", "unlock", "close_cover" -> "off"
+    /** 期望状态：按服务名推断，无法推断时取反当前状态；纯参数类服务返回 null 不预写。 */
+    private fun expected(entityId: String, service: String): String? = when (service) {
+        "turn_on", "lock", "open_cover", "start" -> "on"
+        "turn_off", "unlock", "close_cover", "stop", "return_to_base" -> "off"
+        "media_play_pause" -> {
+            val cur = store.states.value[entityId]?.state.orEmpty()
+            if (cur == "playing") "paused" else "playing"
+        }
+        // 音量 / 温度 / 位置 / 模式 / 档位 / 色温 / 找设备：不改双态，不做乐观翻转
+        "volume_up", "volume_down", "set_temperature", "set_cover_position",
+        "set_hvac_mode", "set_fan_mode", "set_preset_mode", "color_temp", "locate", "pause",
+        -> null
         else -> {
             val cur = store.states.value[entityId]?.state.orEmpty()
             if (OFF_STATES.contains(cur)) "on" else "off"
@@ -47,7 +55,8 @@ class LauncherActions(
         serviceData: Map<String, JsonElement> = emptyMap(),
     ): String? {
         val domain = DomainOf(entityId)
-        store.applyOptimistic(entityId, expected(entityId, service))
+        val expected = expected(entityId, service)
+        if (expected != null) store.applyOptimistic(entityId, expected)
 
         val start = TimeSource.Monotonic.markNow()
         busyEntity = entityId
@@ -59,7 +68,7 @@ class LauncherActions(
 
         lastLatencyMs = start.elapsedNow().inWholeMilliseconds
         busyEntity = null
-        if (error != null) store.dropOptimistic(entityId)
+        if (error != null && expected != null) store.dropOptimistic(entityId)
         return error
     }
 }
