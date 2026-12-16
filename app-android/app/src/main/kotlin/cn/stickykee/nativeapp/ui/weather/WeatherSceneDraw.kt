@@ -296,9 +296,11 @@ fun DrawScope.drawWeatherScene(theme: WeatherTheme, t: Float, assets: WeatherSce
     // 2.5) 夜空：星点 + 月亮（按当前时间与月相计算弧线轨迹；云/雨/雾等天气会自然遮挡或减淡）
     drawNightSky(theme, time, u, w, h)
 
-    // 3) 视差云层（cloudy / rainy / hail）
-    if (theme.kind == WeatherKind.CLOUDY || theme.kind == WeatherKind.RAINY || theme.kind == WeatherKind.HAIL) {
-        drawCloudOverlay(cfg, time, u, w, assets)
+    // 3) 视差云层（多云 / 雨 / 冰雹 / 雪）
+    if (theme.kind == WeatherKind.CLOUDY || theme.kind == WeatherKind.RAINY ||
+        theme.kind == WeatherKind.HAIL || theme.kind == WeatherKind.SNOWY
+    ) {
+        drawCloudOverlay(theme.kind, cfg, time, u, w, assets)
     }
 
     // 4) 各天气类型的 Canvas 粒子系统
@@ -322,14 +324,38 @@ fun DrawScope.drawWeatherScene(theme: WeatherTheme, t: Float, assets: WeatherSce
 // 云层视差（CloudOverlay：3 层 PNG 水平循环，速度 20s/15s/17s）
 // ---------------------------------------------------------------------------
 
-private fun DrawScope.drawCloudOverlay(cfg: WeatherSimConfig, t: Float, u: Float, w: Float, assets: WeatherSceneAssets) {
+private fun DrawScope.drawCloudOverlay(
+    kind: WeatherKind,
+    cfg: WeatherSimConfig,
+    t: Float,
+    u: Float,
+    w: Float,
+    assets: WeatherSceneAssets,
+) {
     val cc = cfg.cloudCover.coerceIn(0f, 1f)
     if (cc <= 0.001f) return
-    val speed = max(0.2f, cfg.speed)
+
+    // 不同天气的云层漂移节奏：多云慢飘，雨云中速，冰雹/雷暴偏快，雪天缓沉
+    val durations = when (kind) {
+        WeatherKind.CLOUDY -> floatArrayOf(48f, 38f, 30f)
+        WeatherKind.RAINY -> floatArrayOf(32f, 25f, 21f)
+        WeatherKind.HAIL -> floatArrayOf(24f, 19f, 16f)
+        WeatherKind.SNOWY -> floatArrayOf(42f, 33f, 27f)
+        else -> floatArrayOf(38f, 30f, 25f)
+    }
+    val driftMult = when (kind) {
+        WeatherKind.CLOUDY -> 0.55f
+        WeatherKind.RAINY -> 1.0f
+        WeatherKind.HAIL -> 1.25f
+        WeatherKind.SNOWY -> 0.7f
+        else -> 0.8f
+    }
+    val speed = max(0.15f, cfg.speed * driftMult)
+
     val layers = listOf(
-        CloudLayerSpec(assets.clouds2, 1000f, 20f, 0.04f, 0.18f), // clouds-1 → clouds_2.png
-        CloudLayerSpec(assets.clouds1, 1000f, 15f, 0.05f, 0.20f), // clouds-2 → clouds_1.png
-        CloudLayerSpec(assets.clouds3, 1579f, 17f, 0.04f, 0.15f), // clouds-3 → clouds_3.png
+        CloudLayerSpec(assets.clouds2, 1000f, durations[0], 0.04f, 0.18f),
+        CloudLayerSpec(assets.clouds1, 1000f, durations[1], 0.05f, 0.20f),
+        CloudLayerSpec(assets.clouds3, 1579f, durations[2], 0.04f, 0.15f),
     )
     for (layer in layers) {
         val alpha = (layer.baseOpacity + cc * layer.coverFactor).coerceIn(0f, 0.5f)
@@ -503,7 +529,7 @@ private val STAR_SEEDS: List<StarSeed> by lazy {
         StarSeed(
             x = rnd.nextFloat(),
             y = rnd.nextFloat() * 0.58f,
-            size = rnd.nextFloat() * 1.1f + 0.55f,
+            size = rnd.nextFloat() * 0.7f + 0.35f,
             phase = rnd.nextFloat() * (PI.toFloat() * 2f),
             speed = rnd.nextFloat() * 1.6f + 0.9f,
         )
@@ -522,6 +548,9 @@ private fun DrawScope.drawNightSky(theme: WeatherTheme, t: Float, u: Float, w: F
 
     // 各天气对月亮的可见度：晴/冰冻最清晰，云/雨/雪逐渐被云层遮淡，雾/沙尘几乎看不见
     val kind = theme.kind
+    // 云量遮挡：云层越厚，月亮与星星被遮得越暗（与上方视差云层同步）
+    val cc = theme.config.cloudCover.coerceIn(0f, 1f)
+    val occlude = (1f - cc * 0.68f).coerceIn(0f, 1f)
     val visibility = when (kind) {
         WeatherKind.SUNNY -> 1f
         WeatherKind.ICY -> 0.95f
@@ -531,9 +560,9 @@ private fun DrawScope.drawNightSky(theme: WeatherTheme, t: Float, u: Float, w: F
         WeatherKind.FOGGY -> 0.16f
         WeatherKind.HAIL -> 0.18f
         WeatherKind.SANDSTORM -> 0.06f
-    } * night
+    } * night * occlude
 
-    // 星点（晴天/冰冻多，阴雨雪少；随夜深逐渐显现并闪烁）
+    // 星点（晴天/冰冻多，阴雨雪少；随夜深逐渐显现并柔和闪烁）
     val starAmount = when (kind) {
         WeatherKind.SUNNY -> 1f
         WeatherKind.ICY -> 1f
@@ -544,13 +573,16 @@ private fun DrawScope.drawNightSky(theme: WeatherTheme, t: Float, u: Float, w: F
         WeatherKind.HAIL -> 0.08f
         WeatherKind.SANDSTORM -> 0f
     }
-    val starCount = (STAR_SEEDS.size * starAmount * night).toInt().coerceIn(0, STAR_SEEDS.size)
+    val starCount = (STAR_SEEDS.size * starAmount * night * occlude).toInt().coerceIn(0, STAR_SEEDS.size)
     for (i in 0 until starCount) {
         val s = STAR_SEEDS[i]
-        val twinkle = 0.45f + 0.55f * abs(sin(t * s.speed + s.phase))
+        val twinkle = 0.5f + 0.5f * abs(sin(t * s.speed + s.phase))
+        val starAlpha = (twinkle * 0.6f * night * occlude).coerceIn(0f, 0.55f)
+        // 多数星星偏冷白，少量带暖黄，避免清一色发光点
+        val starColor = if ((i % 7) == 0) Color(255, 246, 224) else Color(228, 236, 255)
         drawCircle(
-            color = Color(0xE8F1FF).copy(alpha = (twinkle * 0.75f * night).coerceIn(0f, 0.8f)),
-            radius = s.size * u * (0.75f + 0.25f * twinkle),
+            color = starColor.copy(alpha = starAlpha),
+            radius = s.size * u * (0.7f + 0.3f * twinkle),
             center = Offset(s.x * w, s.y * h),
         )
     }
@@ -567,14 +599,14 @@ private fun DrawScope.drawNightSky(theme: WeatherTheme, t: Float, u: Float, w: F
     val center = Offset(mx, my)
     val alpha = visibility.coerceIn(0f, 1f)
 
-    // 月晕（外层柔光 + 内层亮晕）
-    val haloR = moonRadius * 4.2f
+    // 月晕：大范围柔光，边缘自然衰减，不画硬轮廓
+    val haloR = moonRadius * 4.6f
     drawCircle(
         brush = Brush.radialGradient(
-            0f to Color(215, 228, 255).copy(alpha = 0.34f * alpha),
-            0.25f to Color(200, 218, 255).copy(alpha = 0.16f * alpha),
-            0.6f to Color(180, 205, 255).copy(alpha = 0.05f * alpha),
-            1f to Color(180, 205, 255).copy(alpha = 0f),
+            0f to Color(220, 230, 250).copy(alpha = 0.26f * alpha),
+            0.25f to Color(205, 218, 245).copy(alpha = 0.12f * alpha),
+            0.6f to Color(185, 205, 240).copy(alpha = 0.04f * alpha),
+            1f to Color(185, 205, 240).copy(alpha = 0f),
             center = center,
             radius = haloR,
         ),
@@ -600,40 +632,33 @@ private fun DrawScope.drawNightSky(theme: WeatherTheme, t: Float, u: Float, w: F
         Path().apply { op(disc, shadow, androidx.compose.ui.graphics.PathOperation.Difference) }
     } else disc
 
-    // 月盘：暖白月面（固定色，不随主题强调色变化）
+    // 月盘：暖象牙白，中心略亮、边缘柔和压暗（固定色，不随主题强调色变化）
     drawPath(
         path = litPath,
         brush = Brush.radialGradient(
-            0f to Color(255, 253, 244).copy(alpha = 0.98f * alpha),
-            0.55f to Color(244, 242, 228).copy(alpha = 0.94f * alpha),
-            1f to Color(214, 220, 232).copy(alpha = 0.88f * alpha),
-            center = Offset(center.x - moonRadius * 0.28f, center.y - moonRadius * 0.30f),
+            0f to Color(252, 250, 240).copy(alpha = 0.92f * alpha),
+            0.55f to Color(238, 237, 226).copy(alpha = 0.86f * alpha),
+            1f to Color(208, 214, 228).copy(alpha = 0.70f * alpha),
+            center = Offset(center.x - moonRadius * 0.24f, center.y - moonRadius * 0.26f),
             radius = moonRadius * 1.55f,
         ),
     )
 
-    // 月面暗斑/环形山（低对比，只做质感）
+    // 月面暗斑/环形山：低对比、小尺寸，仅做质感层次
     val craters = listOf(
-        Triple(-0.32f, -0.18f, 0.20f),
-        Triple(0.22f, 0.12f, 0.16f),
-        Triple(-0.05f, 0.36f, 0.13f),
-        Triple(0.34f, -0.30f, 0.10f),
-        Triple(-0.42f, 0.24f, 0.09f),
+        Triple(-0.32f, -0.18f, 0.18f),
+        Triple(0.22f, 0.12f, 0.14f),
+        Triple(-0.05f, 0.36f, 0.11f),
+        Triple(0.34f, -0.30f, 0.09f),
+        Triple(-0.42f, 0.24f, 0.08f),
     )
     for ((cx, cy, cr) in craters) {
         drawCircle(
-            color = Color(150, 160, 180).copy(alpha = 0.20f * alpha),
+            color = Color(158, 166, 182).copy(alpha = 0.13f * alpha),
             radius = moonRadius * cr,
             center = Offset(center.x + moonRadius * cx, center.y + moonRadius * cy),
         )
     }
-    // 月缘亮边
-    drawCircle(
-        color = Color(255, 255, 248).copy(alpha = 0.35f * alpha),
-        radius = moonRadius * 0.99f,
-        center = center,
-        style = Stroke(width = max(1f * u, moonRadius * 0.035f)),
-    )
 }
 
 // ---------------------------------------------------------------------------
@@ -757,26 +782,26 @@ private fun DrawScope.drawGroundImpact(
 }
 
 private fun DrawScope.drawLightning(cfg: WeatherSimConfig, t: Float, u: Float, logicalW: Float, logicalH: Float) {
-    val cycleLen = 7f
+    val cycleLen = 5.5f
     val cycleIndex = floor(t / cycleLen).toInt()
     val local = t - cycleIndex * cycleLen
-    if (local > 0.6f) return
+    if (local > 0.8f) return
     val rnd = Random(cycleIndex * 7919 + 17)
-    val flashBase = 0.6f + rnd.nextFloat() * 0.4f
+    val flashBase = 0.65f + rnd.nextFloat() * 0.35f
     // 两次快速闪烁（对齐开源项目 lightning 的强烈闪烁感）
     val flash = when {
-        local < 0.12f -> flashBase * (1f - local / 0.12f)
-        local in 0.2f..0.32f -> flashBase * 0.7f * (1f - (local - 0.2f) / 0.12f)
+        local < 0.14f -> flashBase * (1f - local / 0.14f)
+        local in 0.22f..0.38f -> flashBase * 0.75f * (1f - (local - 0.22f) / 0.16f)
         else -> 0f
     }
     if (flash > 0.01f) {
-        drawRect(color = Color.White.copy(alpha = flash.coerceIn(0f, 0.85f)), size = size)
+        drawRect(color = Color.White.copy(alpha = flash.coerceIn(0f, 0.9f)), size = size)
     }
-    if (local > 0.45f) return
-    val drawAlpha = (1f - local / 0.45f).coerceIn(0f, 1f)
-    if (rnd.nextFloat() > 0.82f) return // 偶尔暗帧，模拟闪烁
+    if (local > 0.6f) return
+    val drawAlpha = (1f - local / 0.6f).coerceIn(0f, 1f)
+    if (rnd.nextFloat() > 0.7f) return // 偶尔暗帧，模拟闪烁
 
-    // 主闪电 + 最多 2 条分支（对齐 Lightning.createBolt）
+    // 主闪电 + 最多 3 条分支（对齐 Lightning.createBolt）
     val mainPath = Path()
     val branchPaths = mutableListOf<Path>()
     var cx = logicalW * (0.15f + rnd.nextFloat() * 0.7f)
@@ -789,7 +814,7 @@ private fun DrawScope.drawLightning(cfg: WeatherSimConfig, t: Float, u: Float, l
         cy += stepY
         cx += (rnd.nextFloat() - 0.5f) * maxOffset
         mainPath.lineTo(cx * u, cy * u)
-        if (branches < 2 && rnd.nextFloat() < 0.18f && logicalH - cy > 140f) {
+        if (branches < 3 && rnd.nextFloat() < 0.30f && logicalH - cy > 140f) {
             val bp = Path()
             var bx = cx
             var by = cy
@@ -805,12 +830,12 @@ private fun DrawScope.drawLightning(cfg: WeatherSimConfig, t: Float, u: Float, l
         }
     }
 
-    val glowColor = Color(180, 210, 255).copy(alpha = drawAlpha * 0.3f)
-    val coreColor = Color(230, 245, 255).copy(alpha = drawAlpha)
-    drawPath(mainPath, glowColor, style = Stroke(width = 8f * u, cap = StrokeCap.Round))
-    for (p in branchPaths) drawPath(p, glowColor, style = Stroke(width = 4f * u, cap = StrokeCap.Round))
-    drawPath(mainPath, coreColor, style = Stroke(width = 2.5f * u, cap = StrokeCap.Round))
-    for (p in branchPaths) drawPath(p, coreColor, style = Stroke(width = 1f * u, cap = StrokeCap.Round))
+    val glowColor = Color(180, 210, 255).copy(alpha = drawAlpha * 0.38f)
+    val coreColor = Color(235, 248, 255).copy(alpha = drawAlpha)
+    drawPath(mainPath, glowColor, style = Stroke(width = 10f * u, cap = StrokeCap.Round))
+    for (p in branchPaths) drawPath(p, glowColor, style = Stroke(width = 5f * u, cap = StrokeCap.Round))
+    drawPath(mainPath, coreColor, style = Stroke(width = 2.6f * u, cap = StrokeCap.Round))
+    for (p in branchPaths) drawPath(p, coreColor, style = Stroke(width = 1.1f * u, cap = StrokeCap.Round))
 }
 
 private fun DrawScope.drawHail(

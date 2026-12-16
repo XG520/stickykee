@@ -320,12 +320,12 @@ object WeatherSimulation {
         val base = WeatherSimConfig(temperature = temperature, timeHours = timeHours)
         val cfg = when (kind) {
             WeatherKind.SUNNY -> base.copy(intensity = 1.2f, cloudCover = 0.12f)
-            WeatherKind.RAINY -> base.copy(particleCount = 180, speed = 1.4f, cloudCover = 0.65f, intensity = 0.7f)
+            WeatherKind.RAINY -> base.copy(particleCount = 180, speed = 1.4f, cloudCover = 0.65f, intensity = 0.7f, thunder = true)
             WeatherKind.SNOWY -> base.copy(particleCount = 140, speed = 0.8f, cloudCover = 0.45f, intensity = 0.8f)
             WeatherKind.CLOUDY -> base.copy(cloudCover = 0.8f)
             WeatherKind.FOGGY -> base.copy(fogDensity = 0.75f)
             WeatherKind.ICY -> base.copy(temperature = if (temperature < 0f) temperature else -4f, cloudCover = 0.2f)
-            WeatherKind.HAIL -> base.copy(particleCount = 10, speed = 2f, cloudCover = 0.8f, hailCount = 40, intensity = 0.8f)
+            WeatherKind.HAIL -> base.copy(particleCount = 10, speed = 2f, cloudCover = 0.8f, hailCount = 40, intensity = 0.8f, thunder = true)
             WeatherKind.SANDSTORM -> base.copy(particleCount = 160, speed = 1.2f, wind = 1.2f, sandDensity = 0.75f)
         }
         if (!lowEnd) return cfg

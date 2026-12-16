@@ -34,7 +34,7 @@ object WeatherThemeStore {
         prefs(context).edit().putString(KEY_MANUAL, encoded).apply()
     }
 
-    fun isThunder(context: Context): Boolean = prefs(context).getBoolean(KEY_THUNDER, false)
+    fun isThunder(context: Context): Boolean = prefs(context).getBoolean(KEY_THUNDER, true)
 
     fun setThunder(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_THUNDER, on).apply()

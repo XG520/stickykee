@@ -82,7 +82,11 @@ object WeatherThemeRuntime {
                 minute = cal.get(Calendar.MINUTE),
                 manual = if (auto) null else override,
                 lowEnd = lowEnd,
-                thunderOverride = if (auto) null else thunder,
+                thunderOverride = when {
+                    auto -> null
+                    thunder -> true
+                    else -> false
+                },
             )
         }
 

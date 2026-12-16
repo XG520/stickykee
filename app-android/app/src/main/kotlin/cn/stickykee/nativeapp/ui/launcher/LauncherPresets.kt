@@ -215,7 +215,7 @@ fun PresetWidgetView(
         "remote" -> PresetRemotePad(remoteKeys, entryKey, onKey, registerRect, modifier)
         "heater_remote" -> PresetHeaterPad(remoteKeys, entryKey, onKey, registerRect, modifier)
         "signature" -> PresetThemeCard(presetId, now, entities, modifier)
-        else -> {}
+        else -> PresetFallbackCard(entry?.label, modifier)
     }
 }
 

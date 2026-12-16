@@ -1460,8 +1460,49 @@ private fun EntityShell(
 private fun EmptyEntityCard(modifier: Modifier) {
     val c = shellColors()
     EntityShell(active = false, modifier) {
-        Icon(Icons.Outlined.Devices, contentDescription = null, tint = c.sub)
-        Text("未绑定设备", style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1)
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(c.accent.copy(alpha = 0.14f))
+                .border(1.dp, c.accent.copy(alpha = 0.20f), RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.Devices, contentDescription = null, tint = c.sub,
+                modifier = Modifier.size(18.dp))
+        }
+        Text("未绑定设备", style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+        Text("长按绑定设备", style = DesignTokens.fontXS.copy(color = c.sub.copy(alpha = 0.6f)),
+            maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 1.dp))
+    }
+}
+
+/**
+ * 未知 / 遗留 presetId 的主题兜底壳：占格不塌陷、不渲染空白透明盒。
+ * 旧版本残留的卡片类型找不到新渲染器时，至少显示主题一致的占位外观。
+ */
+@Composable
+internal fun PresetFallbackCard(label: String?, modifier: Modifier) {
+    val c = shellColors()
+    EntityShell(active = false, modifier) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(c.accent.copy(alpha = 0.14f))
+                .border(1.dp, c.accent.copy(alpha = 0.20f), RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.Devices, contentDescription = null, tint = c.sub,
+                modifier = Modifier.size(18.dp))
+        }
+        Text(
+            label?.takeIf { it.isNotBlank() } ?: "小组件",
+            style = DesignTokens.fontXS.copy(color = c.sub),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
