@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -35,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Search
@@ -103,13 +102,15 @@ internal fun AddSheet(
 
     var which by remember { mutableStateOf(initialTab.coerceIn(0, 2)) }
     var q by remember { mutableStateOf("") }
-    var domain by remember { mutableStateOf("") }
+    var activeDomain by remember { mutableStateOf("") }
     var pendingPreset by remember { mutableStateOf<PresetEntry?>(null) }
     var compactToggle by remember { mutableStateOf(false) }
     var addedKeys by remember { mutableStateOf(emptySet<String>()) }
     val existingKeys = remember(existingItems) { existingItems.map(::itemKey).toSet() }
     val now = remember { System.currentTimeMillis() }
     val query = q.trim().lowercase()
+    // 搜索时跨分类直出，自动退出「分类 → 实体」二级页
+    LaunchedEffect(query) { if (query.isNotBlank()) activeDomain = "" }
 
     fun gone(item: LauncherItem) =
         itemKey(item) in existingKeys || itemKey(item) in addedKeys
@@ -124,12 +125,12 @@ internal fun AddSheet(
             displayName(e).lowercase().contains(query) ||
             e.entityId.lowercase().contains(query)
 
-    val deviceEntities = entities.values
+    val allDevice = entities.values
         .filter { LAUNCHER_DOMAINS.contains(it.domain) }
-        .filter { domain.isEmpty() || it.domain == domain }
         .filter { matchName(it) }
         .sortedBy { displayName(it) }
         .filterNot { gone(LauncherItem(kind = "icon", entityId = it.entityId)) }
+    val deviceEntities = if (activeDomain.isEmpty()) allDevice else allDevice.filter { it.domain == activeDomain }
 
     val presetEntries = presetEntriesFor(themeId)
         .filter { query.isBlank() || it.label.lowercase().contains(query) }
@@ -161,6 +162,7 @@ internal fun AddSheet(
                 if (index != which) {
                     which = index
                     pendingPreset = null
+                    activeDomain = ""
                 }
             },
             modifier = Modifier.padding(top = t.space2),
@@ -172,23 +174,7 @@ internal fun AddSheet(
             modifier = Modifier.padding(top = t.space2),
         )
 
-        if (which == 0 && pendingPreset == null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(top = t.space2, bottom = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(t.space1),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DomainPill("全部", domain.isEmpty()) { domain = "" }
-                LAUNCHER_DOMAINS.forEach { d ->
-                    DomainPill(domainLabel(d), domain == d) { domain = d }
-                }
-            }
-        }
-
-        KeyedFadeIn(key = "${which}_${pendingPreset?.presetId}") {
+        KeyedFadeIn(key = "${which}_${pendingPreset?.presetId}_$activeDomain") {
             when {
                 pendingPreset != null -> BindingBody(
                     entry = pendingPreset!!,
@@ -199,7 +185,15 @@ internal fun AddSheet(
                     onPick = ::commit,
                 )
 
-                which == 0 -> DeviceBody(deviceEntities, ::commit)
+                which == 0 -> DeviceBody(
+                    allEntities = allDevice,
+                    shownEntities = deviceEntities,
+                    activeDomain = activeDomain,
+                    searching = query.isNotBlank(),
+                    onOpenDomain = { activeDomain = it },
+                    onBack = { activeDomain = "" },
+                    onPick = ::commit,
+                )
 
                 which == 1 -> WidgetBody(
                     presetEntries = presetEntries,
@@ -434,83 +428,146 @@ internal fun AddSearch(value: String, onValueChange: (String) -> Unit, modifier:
     }
 }
 
-/** 域筛选胶囊：固定 34dp 高，宽度包裹文字，选中态实心强调色。 */
+/** 设备：分类两级导航 —— 首屏列分类，点入查看该分类实体；搜索时跨分类直出。 */
 @Composable
-private fun DomainPill(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun DeviceBody(
+    allEntities: List<DisplayEntity>,
+    shownEntities: List<DisplayEntity>,
+    activeDomain: String,
+    searching: Boolean,
+    onOpenDomain: (String) -> Unit,
+    onBack: () -> Unit,
+    onPick: (LauncherItem) -> Unit,
+) {
+    val t = DesignTokens
     val p = LocalPalette.current
-    val t = DesignTokens
-    val interaction = remember { MutableInteractionSource() }
-    val scale = rememberPressScale(interaction, 0.94f)
-    val shape = RoundedCornerShape(t.radiusPill)
-
-    Row(
-        modifier = Modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .height(34.dp)
-            .clip(shape)
-            .background(if (selected) p.accent else p.bgGlass1)
-            .border(1.dp, if (selected) p.accent else p.hairline, shape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = t.fontXS.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) p.onAccent else p.textMid,
-            ),
-            maxLines = 1,
-        )
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 设备
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun DeviceBody(entities: List<DisplayEntity>, onPick: (LauncherItem) -> Unit) {
-    val t = DesignTokens
-    if (entities.isEmpty()) {
+    if (allEntities.isEmpty()) {
         EmptyGraphic(Icons.Outlined.Devices, "这里还没有可添加的设备", "换个分类，或直接搜索设备名称")
         return
     }
-    val grouped = entities.groupBy { it.domain }
+    val grouped = allEntities.groupBy { it.domain }
+    // 首屏只进分类；搜索时跨分类直出匹配结果
+    val showCategory = activeDomain.isEmpty() && !searching
+
+    if (showCategory) {
+        Column(verticalArrangement = Arrangement.spacedBy(t.space2), modifier = Modifier.padding(top = t.space3)) {
+            LAUNCHER_DOMAINS.forEach { d ->
+                val items = grouped[d].orEmpty()
+                if (items.isEmpty()) return@forEach
+                CategoryRow(
+                    label = domainLabel(d),
+                    count = items.size,
+                    icon = launcherImage(d),
+                    onClick = { onOpenDomain(d) },
+                )
+            }
+        }
+        return
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(t.space3), modifier = Modifier.padding(top = t.space3)) {
-        LAUNCHER_DOMAINS.forEach { d ->
-            val items = grouped[d].orEmpty()
-            if (items.isEmpty()) return@forEach
-            GroupHeader(domainLabel(d), items.size, launcherImage(d))
-            Column(
+        // 二级页返回分类（搜索直出时不显示返回条）
+        if (!searching) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(t.radiusCard))
-                    .background(LocalPalette.current.bgGlass1)
-                    .sheen().cornerGlow(LocalPalette.current.accent)
-                    .border(1.dp, LocalPalette.current.hairline, RoundedCornerShape(t.radiusCard)),
+                    .background(p.accentPale)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onBack)
+                    .padding(horizontal = t.space2, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items.forEachIndexed { i, e ->
-                    if (i > 0) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(start = 56.dp, end = t.space2)
-                                .height(1.dp)
-                                .background(LocalPalette.current.divider),
-                        )
-                    }
-                    val item = LauncherItem(kind = "icon", entityId = e.entityId)
-                    EntityRow(
-                        item = item,
-                        title = displayName(e),
-                        subtitle = e.entityId,
-                        state = stateText(e),
-                        entity = e,
-                    ) { onPick(item) }
-                }
+                Icon(Icons.Outlined.ChevronLeft, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(16.dp))
+                Text(
+                    "返回分类",
+                    style = t.fontSM.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                )
             }
         }
+
+        if (!searching) {
+            GroupHeader(domainLabel(activeDomain), shownEntities.size, launcherImage(activeDomain))
+        } else {
+            GroupHeader("搜索结果", shownEntities.size, Icons.Outlined.Search)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(t.radiusCard))
+                .background(p.bgGlass1)
+                .sheen().cornerGlow(p.accent)
+                .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+        ) {
+            shownEntities.forEachIndexed { i, e ->
+                if (i > 0) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 56.dp, end = t.space2)
+                            .height(1.dp)
+                            .background(p.divider),
+                    )
+                }
+                val item = LauncherItem(kind = "icon", entityId = e.entityId)
+                EntityRow(
+                    item = item,
+                    title = displayName(e),
+                    subtitle = e.entityId,
+                    state = stateText(e),
+                    entity = e,
+                ) { onPick(item) }
+            }
+        }
+    }
+}
+
+/** 分类入口行：图标块 + 名称 + 数量 + 右侧箭头。 */
+@Composable
+private fun CategoryRow(
+    label: String,
+    count: Int,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(t.radiusCard))
+            .background(if (pressed) p.accent.copy(alpha = 0.12f) else p.bgGlass1)
+            .sheen().cornerGlow(p.accent)
+            .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = t.space2, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(t.space2),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.accent.copy(alpha = 0.14f))
+                .border(1.dp, p.accent.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(19.dp))
+        }
+        Text(label, style = t.fontMD.copy(color = p.textHi, fontWeight = FontWeight.SemiBold), maxLines = 1, modifier = Modifier.weight(1f))
+        Text(
+            "$count",
+            style = t.fontXS.copy(color = p.accentInk, fontWeight = FontWeight.Medium),
+            modifier = Modifier
+                .clip(RoundedCornerShape(t.radiusPill))
+                .background(p.accent.copy(alpha = 0.14f))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = p.textMid, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -926,7 +983,7 @@ private fun WidgetTile(
     val scale = rememberPressScale(interaction, 0.965f)
     val shape = RoundedCornerShape(t.radiusCard)
     val innerShape = RoundedCornerShape(t.radiusCard * 0.7f)
-    val cell = 112.dp      // 卡片设计基准：与 CardView 的 CARD_CELL_HEIGHT 对齐
+    val cell = 112.dp      // 预览格基准高度
     val previewUnit = 88.dp // 预览区每格视觉高度
 
     Column(

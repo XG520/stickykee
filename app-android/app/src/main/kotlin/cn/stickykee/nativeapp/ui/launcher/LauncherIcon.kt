@@ -55,10 +55,7 @@ import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.itemKey
-import cn.stickykee.nativeapp.common.model.normalizeCard
 import cn.stickykee.nativeapp.ui.card.CardCanvas
-import cn.stickykee.nativeapp.ui.card.CardView
-import cn.stickykee.nativeapp.ui.card.cardValues
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Palette
@@ -306,47 +303,30 @@ internal fun IconVisual(
     val tint = iconTint(item, entity, p)
 
     if (item.kind == "widget") {
-        val card = item.cardId.takeIf { it.isNotBlank() }?.let(cardOf)
-        // 内部按原始尺寸布局，再整体等比缩放进压缩框（renderScale<1 仅编辑态），避免卡内文字被挤扁
+        // 旧自定义卡片子系统已下线：历史遗留条目统一渲染为占格占位，避免空引用塌陷。
         val scaleMod = Modifier.graphicsLayer {
             scaleX = renderScale
             scaleY = renderScale
             transformOrigin = TransformOrigin(0.5f, 0.5f)
         }
-        if (card == null) {
-            // 悬挂引用（cardId 找不到对应卡片）：中性空态占位，占格不塌陷；文案允许两行、
-            // 字号按较小边长折算，避免窄卡里被裁成半截字（此前“无数据”被挤成“无数”）。
-            val fallback = "卡片缺失"
-            val fontSize = minOf(blockW, blockH).toFloat() * 0.16f
-            Box(
-                modifier = scaleMod.size(blockWp, blockHp)
-                    .clip(shape)
-                    .background(p.bgGlass1, shape)
-                    .border(1.dp, p.hairline, shape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = fallback,
-                    style = TextStyle(
-                        fontSize = fontSize.sp,
-                        color = p.textMid,
-                        lineHeight = (fontSize * 1.2).sp,
-                    ),
-                    maxLines = 2,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            return
-        }
-        Box(modifier = scaleMod.size(blockWp, blockHp).clip(shape), contentAlignment = Alignment.Center) {
-            CardView(
-                card = normalizeCard(card),
-                canvas = canvas,
-                values = cardValues(normalizeCard(card), entities),
-                modifier = Modifier.fillMaxSize(),
-                emptyMessage = "—",
-                compactEmpty = true,
-                onRemoteKey = onRemoteKey,
+        val fallback = "旧卡片"
+        val fontSize = minOf(blockW, blockH).toFloat() * 0.16f
+        Box(
+            modifier = scaleMod.size(blockWp, blockHp)
+                .clip(shape)
+                .background(p.bgGlass1, shape)
+                .border(1.dp, p.hairline, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = fallback,
+                style = TextStyle(
+                    fontSize = fontSize.sp,
+                    color = p.textMid,
+                    lineHeight = (fontSize * 1.2).sp,
+                ),
+                maxLines = 2,
+                textAlign = TextAlign.Center,
             )
         }
         return

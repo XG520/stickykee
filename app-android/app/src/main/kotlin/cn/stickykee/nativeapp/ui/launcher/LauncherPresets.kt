@@ -73,40 +73,40 @@ val PRESET_ENTRIES = listOf(
     PresetEntry("overview", "设备概览", 4, 1, group = "基础仪表盘"),
     PresetEntry("flipclock", "翻页时钟", 2, 1, group = "基础仪表盘"),
     PresetEntry("weather", "天气", 2, 2, group = "基础仪表盘"),
-    // ---- 开关设备 ----
-    PresetEntry("ent_light", "灯光", 1, 2, renderer = "toggle", needEntity = true,
+    // ---- 开关设备（1×1 图标按钮，单击直控）----
+    PresetEntry("ent_light", "灯光", 1, 1, renderer = "toggle", needEntity = true,
         domains = listOf("light"), group = "开关设备"),
-    PresetEntry("ent_switch", "开关", 1, 2, renderer = "toggle", needEntity = true,
+    PresetEntry("ent_switch", "开关", 1, 1, renderer = "toggle", needEntity = true,
         domains = listOf("switch", "plug", "valve", "remote", "siren", "group"), group = "开关设备"),
-    PresetEntry("ent_fan", "风扇", 1, 2, renderer = "toggle", needEntity = true,
+    PresetEntry("ent_fan", "风扇", 1, 1, renderer = "toggle", needEntity = true,
         domains = listOf("fan", "humidifier"), group = "开关设备"),
-    // ---- 传感器 ----
-    PresetEntry("ent_sensor", "传感器", 1, 2, renderer = "sensor", needEntity = true,
+    // ---- 传感器（1×1 数值块，点击弹折线图）----
+    PresetEntry("ent_sensor", "传感器", 1, 1, renderer = "sensor", needEntity = true,
         domains = listOf("sensor", "number", "input_number", "counter"), group = "传感器"),
-    PresetEntry("ent_binary", "二值传感器", 1, 2, renderer = "binary", needEntity = true,
+    PresetEntry("ent_binary", "二值传感器", 1, 1, renderer = "binary", needEntity = true,
         domains = listOf("binary_sensor"), group = "传感器"),
-    // ---- 环境气候 ----
+    // ---- 环境气候（1×2 保留温度/目标/状态多行信息）----
     PresetEntry("ent_climate", "空调/恒温", 1, 2, renderer = "climate", needEntity = true,
         domains = listOf("climate", "water_heater"), group = "环境气候"),
     PresetEntry("ent_cover", "窗帘", 1, 2, renderer = "cover", needEntity = true,
         domains = listOf("cover"), group = "门窗窗帘"),
-    // ---- 影音媒体 ----
+    // ---- 影音媒体（1×2 保留标题两行）----
     PresetEntry("ent_media", "媒体播放", 1, 2, renderer = "media", needEntity = true,
         domains = listOf("media_player"), group = "影音媒体"),
-    // ---- 安防 ----
-    PresetEntry("ent_lock", "门锁", 1, 2, renderer = "lock", needEntity = true,
+    // ---- 安防（1×1 状态按钮）----
+    PresetEntry("ent_lock", "门锁", 1, 1, renderer = "lock", needEntity = true,
         domains = listOf("lock"), group = "安防"),
-    // ---- 场景动作 ----
-    PresetEntry("ent_action", "场景/脚本", 1, 2, renderer = "action", needEntity = true,
+    // ---- 场景动作（1×1 触发按钮）----
+    PresetEntry("ent_action", "场景/脚本", 1, 1, renderer = "action", needEntity = true,
         domains = listOf("scene", "script", "automation", "button", "input_button"), group = "场景"),
+    // ---- 通用兜底（1×1）----
+    PresetEntry("ent_generic", "通用卡片", 1, 1, renderer = "generic", needEntity = true,
+        domains = emptyList(), group = "通用"),
     // ---- 遥控器 ----
     PresetEntry("ent_remote", "电视遥控器", 4, 4, renderer = "remote", needEntity = false,
         domains = listOf("remote"), group = "遥控器"),
     PresetEntry("ent_heater", "浴霸遥控", 2, 3, renderer = "heater_remote", needEntity = false,
         group = "遥控器"),
-    // ---- 通用兜底 ----
-    PresetEntry("ent_generic", "通用卡片", 1, 2, renderer = "generic", needEntity = true,
-        domains = emptyList(), group = "通用"),
     // ---- 主题专属（每套内置主题一张，见 ThemeCards.kt）----
 ) + THEME_CARDS.map {
     PresetEntry(it.presetId, it.label, THEME_CARD_W, THEME_CARD_H, renderer = "signature", group = THEME_CARD_GROUP)
@@ -203,15 +203,16 @@ fun PresetWidgetView(
         "overview" -> PresetOverviewView(entities, modifier)
         "flipclock" -> PresetFlipClockView(now, modifier)
         "weather" -> PresetWeatherView(entities, modifier)
-        "toggle" -> PresetEntityToggleCard(entity, modifier, onAction, compact = compact)
-        "sensor" -> PresetEntitySensorCard(entity, modifier, compact = compact)
-        "binary" -> PresetEntityBinaryCard(entity, modifier)
-        "climate" -> PresetEntityClimateCard(entity, modifier)
-        "cover" -> PresetEntityCoverCard(entity, modifier)
-        "media" -> PresetEntityMediaCard(entity, modifier)
-        "lock" -> PresetEntityLockCard(entity, modifier)
-        "action" -> PresetEntityActionCard(entity, modifier, onAction)
-        "generic" -> PresetEntityGenericCard(entity, modifier)
+        "toggle" -> PresetEntityToggleCard(entity, modifier, onAction, compact = compact,
+            placeholderDomain = when (presetId) { "ent_light" -> "light"; "ent_fan" -> "fan"; else -> "switch" })
+        "sensor" -> PresetEntitySensorCard(entity, modifier, compact = compact, placeholderDomain = "sensor")
+        "binary" -> PresetEntityBinaryCard(entity, modifier, compact = compact, placeholderDomain = "binary_sensor")
+        "climate" -> PresetEntityClimateCard(entity, modifier, placeholderDomain = "climate")
+        "cover" -> PresetEntityCoverCard(entity, modifier, placeholderDomain = "cover")
+        "media" -> PresetEntityMediaCard(entity, modifier, placeholderDomain = "media_player")
+        "lock" -> PresetEntityLockCard(entity, modifier, compact = compact, placeholderDomain = "lock")
+        "action" -> PresetEntityActionCard(entity, modifier, onAction, compact = compact, placeholderDomain = "scene")
+        "generic" -> PresetEntityGenericCard(entity, modifier, compact = compact)
         "remote" -> PresetRemotePad(remoteKeys, entryKey, onKey, registerRect, modifier)
         "heater_remote" -> PresetHeaterPad(remoteKeys, entryKey, onKey, registerRect, modifier)
         "signature" -> PresetThemeCard(presetId, now, entities, modifier)

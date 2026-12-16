@@ -1457,8 +1457,19 @@ private fun EntityShell(
 }
 
 @Composable
-private fun EmptyEntityCard(modifier: Modifier) {
+private fun EmptyEntityCard(modifier: Modifier, placeholderDomain: String = "") {
     val c = shellColors()
+    val sample = when (placeholderDomain) {
+        "light", "switch", "fan", "humidifier", "plug", "valve" -> "关"
+        "sensor", "number", "input_number", "counter" -> "23"
+        "binary_sensor" -> "正常"
+        "climate", "water_heater" -> "24°"
+        "cover" -> "开"
+        "media_player" -> "未播放"
+        "lock" -> "上锁"
+        "scene", "script", "automation", "button", "input_button" -> "点击执行"
+        else -> "未绑定"
+    }
     EntityShell(active = false, modifier) {
         Box(
             modifier = Modifier
@@ -1468,11 +1479,11 @@ private fun EmptyEntityCard(modifier: Modifier) {
                 .border(1.dp, c.accent.copy(alpha = 0.20f), RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Outlined.Devices, contentDescription = null, tint = c.sub,
+            Icon(domainIcon(placeholderDomain), contentDescription = null, tint = c.sub,
                 modifier = Modifier.size(18.dp))
         }
-        Text("未绑定设备", style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+        Text(sample, style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = c.text),
+            maxLines = 1, modifier = Modifier.padding(top = 4.dp))
         Text("长按绑定设备", style = DesignTokens.fontXS.copy(color = c.sub.copy(alpha = 0.6f)),
             maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 1.dp))
     }
@@ -1511,6 +1522,7 @@ internal fun PresetFallbackCard(label: String?, modifier: Modifier) {
 private fun EntityCompactBody(
     e: DisplayEntity, c: ShellColors, active: Boolean,
     value: String, valueColor: Color,
+    compact: Boolean = false,
 ) {
     val wv = ThemeRuntime.view.resources.widget
     val name = displayName(e).ifBlank { e.entityId.substringAfter('.') }
@@ -1527,26 +1539,28 @@ private fun EntityCompactBody(
             Column(horizontalAlignment = Alignment.Start) {
                 Text(value, style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = valueColor),
                     maxLines = 1)
-                Text(name, style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1,
+                if (!compact) Text(name, style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
         }
         return
     }
     Icon(domainIcon(e.domain), contentDescription = null, tint = if (active) c.accent else c.sub,
-        modifier = Modifier.size(18.dp))
+        modifier = Modifier.size(if (compact) 20.dp else 18.dp))
     Text(
         value,
         style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = valueColor),
         maxLines = 1, modifier = Modifier.padding(top = 2.dp),
     )
-    Text(
-        name,
-        style = DesignTokens.fontXS.copy(color = c.sub),
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(top = 1.dp),
-    )
+    if (!compact) {
+        Text(
+            name,
+            style = DesignTokens.fontXS.copy(color = c.sub),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 1.dp),
+        )
+    }
 }
 
 /** 开关类：灯光 / 开关 / 风扇 / 加湿器，点击 toggle。compact=1×1 时只留图标按钮。 */
@@ -1556,8 +1570,9 @@ internal fun PresetEntityToggleCard(
     modifier: Modifier,
     onAction: (String) -> Unit,
     compact: Boolean = false,
+    placeholderDomain: String = "",
 ) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     val offline = isOffline(e)
     val on = isOn(e) && !offline
@@ -1582,8 +1597,8 @@ internal fun PresetEntityToggleCard(
 
 /** 数值传感器：大数值 + 单位。compact=1×1 时压缩为小字号数值 + 名称。 */
 @Composable
-internal fun PresetEntitySensorCard(e: DisplayEntity?, modifier: Modifier, compact: Boolean = false) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+internal fun PresetEntitySensorCard(e: DisplayEntity?, modifier: Modifier, compact: Boolean = false, placeholderDomain: String = "") {
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     val offline = isOffline(e)
     val value = if (offline) "—" else e.state + e.unit.orEmpty()
@@ -1612,21 +1627,21 @@ internal fun PresetEntitySensorCard(e: DisplayEntity?, modifier: Modifier, compa
 
 /** 二值传感器：探测 / 正常 状态。 */
 @Composable
-internal fun PresetEntityBinaryCard(e: DisplayEntity?, modifier: Modifier) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+internal fun PresetEntityBinaryCard(e: DisplayEntity?, modifier: Modifier, compact: Boolean = false, placeholderDomain: String = "") {
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     val offline = isOffline(e)
     val on = isOn(e)
     val stateColor = when { offline -> c.sub; on -> c.warn; else -> c.text }
     EntityShell(active = on && !offline, modifier) {
-        EntityCompactBody(e, c, on, stateText(e), stateColor)
+        EntityCompactBody(e, c, on, stateText(e), stateColor, compact = compact)
     }
 }
 
 /** 空调 / 恒温：当前温度 + 目标温度 + 运行状态。 */
 @Composable
-internal fun PresetEntityClimateCard(e: DisplayEntity?, modifier: Modifier) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+internal fun PresetEntityClimateCard(e: DisplayEntity?, modifier: Modifier, placeholderDomain: String = "") {
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     val offline = isOffline(e)
     val current = numAttr(e, "current_temperature") ?: e.state.toDoubleOrNull()
@@ -1659,8 +1674,8 @@ internal fun PresetEntityClimateCard(e: DisplayEntity?, modifier: Modifier) {
 
 /** 窗帘：开合状态 + 位置进度。 */
 @Composable
-internal fun PresetEntityCoverCard(e: DisplayEntity?, modifier: Modifier) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+internal fun PresetEntityCoverCard(e: DisplayEntity?, modifier: Modifier, placeholderDomain: String = "") {
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     val offline = isOffline(e)
     val position = if (offline) null else numAttr(e, "position")
@@ -1689,8 +1704,8 @@ internal fun PresetEntityCoverCard(e: DisplayEntity?, modifier: Modifier) {
 
 /** 媒体播放：状态 + 曲目标题。 */
 @Composable
-internal fun PresetEntityMediaCard(e: DisplayEntity?, modifier: Modifier) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+internal fun PresetEntityMediaCard(e: DisplayEntity?, modifier: Modifier, placeholderDomain: String = "") {
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     val offline = isOffline(e)
     val playing = e.state == "playing"
@@ -1724,14 +1739,14 @@ internal fun PresetEntityMediaCard(e: DisplayEntity?, modifier: Modifier) {
 
 /** 门锁：上锁 / 解锁。 */
 @Composable
-internal fun PresetEntityLockCard(e: DisplayEntity?, modifier: Modifier) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+internal fun PresetEntityLockCard(e: DisplayEntity?, modifier: Modifier, compact: Boolean = false, placeholderDomain: String = "") {
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     val locked = e.state == "locked"
     val jammed = e.state == "jammed"
     val stateColor = when { jammed -> c.warn; locked -> c.ok; else -> c.text }
     EntityShell(active = locked, modifier) {
-        EntityCompactBody(e, c, locked, stateText(e), stateColor)
+        EntityCompactBody(e, c, locked, stateText(e), stateColor, compact = compact)
     }
 }
 
@@ -1741,23 +1756,25 @@ internal fun PresetEntityActionCard(
     e: DisplayEntity?,
     modifier: Modifier,
     onAction: (String) -> Unit,
+    compact: Boolean = false,
+    placeholderDomain: String = "",
 ) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     EntityShell(active = true, modifier, onClick = { onAction("turn_on") }) {
-        EntityCompactBody(e, c, true, "点击执行", c.accent)
+        EntityCompactBody(e, c, true, "点击执行", c.accent, compact = compact)
     }
 }
 
 /** 通用兜底：名称 + 状态文本。 */
 @Composable
-internal fun PresetEntityGenericCard(e: DisplayEntity?, modifier: Modifier) {
-    if (e == null) { EmptyEntityCard(modifier); return }
+internal fun PresetEntityGenericCard(e: DisplayEntity?, modifier: Modifier, compact: Boolean = false, placeholderDomain: String = "") {
+    if (e == null) { EmptyEntityCard(modifier, placeholderDomain); return }
     val c = shellColors()
     val offline = isOffline(e)
     val on = isOn(e) && !offline
     EntityShell(active = on, modifier) {
-        EntityCompactBody(e, c, on, stateText(e), if (offline) c.sub else c.text)
+        EntityCompactBody(e, c, on, stateText(e), if (offline) c.sub else c.text, compact = compact)
     }
 }
 
