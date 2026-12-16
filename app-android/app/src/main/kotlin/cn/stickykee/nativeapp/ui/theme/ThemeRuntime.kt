@@ -53,7 +53,10 @@ object ThemeRuntime {
 
     /** 应用主题：同值不重复赋值，避免无谓重组 */
     fun apply(config: ThemeConfig) {
-        val next = resolveTheme(config)
+        // 天气主题启用时，主题包写死的浅色小组件底色/文字色不再适用（会与天气深色玻璃界面打架），
+        // 这里置空让所有卡片回退到天气融合调色板，由各卡片统一走 LocalPalette。
+        val weatherEnabled = cn.stickykee.nativeapp.ui.weather.WeatherThemeRuntime.enabled
+        val next = resolveTheme(config, weatherEnabled)
         if (next != view) view = next
     }
 
@@ -384,8 +387,8 @@ data class BgfxView(
     }
 }
 
-/** ThemeConfig → ThemeView（纯映射，可单测） */
-fun resolveTheme(config: ThemeConfig): ThemeView {
+/** ThemeConfig → ThemeView（纯映射，可单测）；weatherEnabled = 天气主题融合模式（丢弃主题包写死的小组件配色） */
+fun resolveTheme(config: ThemeConfig, weatherEnabled: Boolean = false): ThemeView {
     val type = TypeView.DEFAULT
         .withFamily(TypeView.familyOf(config.fontFamily))
         .withWeight(config.fontWeight)
@@ -417,9 +420,9 @@ fun resolveTheme(config: ThemeConfig): ThemeView {
             blur = config.wallpaperBlur,
         ),
         widget = WidgetView(
-            bg = hexColor(config.widgetBg),
-            text = hexColor(config.widgetText),
-            accent = hexColor(config.widgetAccent),
+            bg = if (weatherEnabled) null else hexColor(config.widgetBg),
+            text = if (weatherEnabled) null else hexColor(config.widgetText),
+            accent = if (weatherEnabled) null else hexColor(config.widgetAccent),
             radiusScale = config.widgetRadiusScale,
             density = config.widgetDensity,
             layout = config.widgetLayout,

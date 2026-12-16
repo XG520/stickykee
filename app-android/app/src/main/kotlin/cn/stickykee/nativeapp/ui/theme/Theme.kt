@@ -107,12 +107,16 @@ fun StickyKeeTheme(
     // 天气动态主题的底色偏深（夜晚/雨雪），启用全局背景时强制深色配色保证文字可读；
     // 关闭后立即恢复用户原本的明暗模式，不影响任何既有主题逻辑。
     val weatherBackground = cn.stickykee.nativeapp.ui.weather.WeatherThemeRuntime.enabled
+    // 读取 theme 即订阅天气类型 / 时段 / 分钟刻度：场景切换时调色板会跟着天气重新推导
+    val weatherTheme = if (weatherBackground) cn.stickykee.nativeapp.ui.weather.WeatherThemeRuntime.theme else null
     val dark = weatherBackground || config.mode == "dark" ||
         (config.mode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
     // 主题四个维度写入运行时视图（DesignTokens / Motion 从这里取值），切换后读取即生效
-    remember(config) { ThemeRuntime.apply(config) }
+    remember(config, weatherBackground) { ThemeRuntime.apply(config) }
     val base = if (dark) DesignTokens.dark else DesignTokens.light
-    val targetPalette = ThemeRuntime.palette(config, base, dark)
+    // 天气主题启用时走「天气 × 当前主题」融合调色板：不会再把浅色主题包写死的白卡/深字叠在天气背景上
+    val targetPalette = if (weatherTheme != null) weatherPalette(config, weatherTheme)
+        else ThemeRuntime.palette(config, base, dark)
 
     // reduced-motion：系统「动画时长缩放」为 0 时所有动效时长置 0
     val context = androidx.compose.ui.platform.LocalContext.current

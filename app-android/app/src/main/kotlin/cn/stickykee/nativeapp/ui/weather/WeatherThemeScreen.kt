@@ -228,7 +228,7 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     SkRow(
                         title = "设为全局动态背景",
-                        sub = if (runtime.enabled) "已启用：替换当前壁纸，全应用页面共用（自动使用深色配色保证可读）" else "开启后替换当前壁纸；关闭则完全恢复原有背景",
+                        sub = if (runtime.enabled) "已启用：全应用共用动态天气背景，界面配色 / 卡片 / 文字自动随天气场景与当前主题强调色融合" else "开启后替换当前壁纸；关闭则完全恢复原有背景",
                         trailing = {
                             SkSwitch(
                                 checked = runtime.enabled,
@@ -236,7 +236,7 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                                     runtime.setEnabled(context, on)
                                     Toast.makeText(
                                         context,
-                                        if (on) "已启用天气动态背景" else "已恢复原有背景",
+                                        if (on) "已启用天气主题，界面配色已随天气与当前主题融合" else "已恢复原有背景与主题配色",
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 },
