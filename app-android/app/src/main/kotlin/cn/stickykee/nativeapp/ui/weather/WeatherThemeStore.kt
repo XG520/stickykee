@@ -10,6 +10,7 @@ object WeatherThemeStore {
     private const val KEY_ENABLED = "weather_bg_enabled"
     private const val KEY_AUTO = "weather_auto"
     private const val KEY_MANUAL = "weather_manual"
+    private const val KEY_THUNDER = "weather_thunder"
     private const val KEY_SNAPSHOT = "weather_snapshot"
 
     fun prefs(context: Context): SharedPreferences =
@@ -31,6 +32,12 @@ object WeatherThemeStore {
 
     fun saveManual(context: Context, encoded: String?) {
         prefs(context).edit().putString(KEY_MANUAL, encoded).apply()
+    }
+
+    fun isThunder(context: Context): Boolean = prefs(context).getBoolean(KEY_THUNDER, false)
+
+    fun setThunder(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_THUNDER, on).apply()
     }
 
     fun loadSnapshot(context: Context): WeatherSnapshot? =

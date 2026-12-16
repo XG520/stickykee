@@ -1,115 +1,107 @@
 package cn.stickykee.nativeapp.ui.weather
 
+import android.content.res.Resources
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import cn.stickykee.nativeapp.common.weather.WeatherOrb
-import cn.stickykee.nativeapp.common.weather.WeatherPrecipitation
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import cn.stickykee.nativeapp.R
+import cn.stickykee.nativeapp.common.weather.WeatherKind
+import cn.stickykee.nativeapp.common.weather.WeatherSimConfig
+import cn.stickykee.nativeapp.common.weather.WeatherSimulation
 import cn.stickykee.nativeapp.common.weather.WeatherTheme
-import cn.stickykee.nativeapp.common.weather.WeatherThemeResolver
 import cn.stickykee.nativeapp.common.weather.lerpWeatherTheme
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
-private data class StarSeed(val x: Float, val y: Float, val radius: Float, val phase: Float, val speed: Float)
-private data class CloudPuff(val dx: Float, val dy: Float, val r: Float)
-private data class CloudSeed(
-    val x: Float,
-    val y: Float,
-    val scale: Float,
-    val speed: Float,
-    val alpha: Float,
-    val puffs: List<CloudPuff>,
-)
-private data class RainSeed(val x: Float, val y: Float, val speed: Float, val length: Float, val width: Float, val alpha: Float)
-private data class SnowSeed(val x: Float, val y: Float, val speed: Float, val size: Float, val sway: Float, val phase: Float, val alpha: Float)
+/**
+ * 天气场景绘制引擎：移植自开源项目 greywen/web-weather（MIT）的 Canvas 2D 粒子系统与 CSS 叠加层。
+ * 素材：clouds_1/2/3.png（云层视差）、smoke_1.jpg / smoke_2.png（雾层与漂浮烟雾）。
+ *
+ * 实现要点：
+ *  - 全部效果为时间的纯函数（无状态、零每帧分配），同一帧多处绘制结果一致；
+ *  - 1 CSS px 当作 1dp 换算，保证不同分辨率/密度下视觉比例与 Web 端一致；
+ *  - 粒子数量由 WeatherSimConfig 控制，低端机已在配置层减半；
+ *  - 天气切换使用 450ms 交叉淡入淡出（对应开源项目 transition 交叉过渡）。
+ */
 
-private class WeatherParticles(budget: cn.stickykee.nativeapp.common.weather.WeatherParticleBudget) {
-    val stars: List<StarSeed> = List(budget.stars) {
-        val rnd = Random(20261216 + it)
-        StarSeed(
-            x = rnd.nextFloat(),
-            y = rnd.nextFloat() * 0.72f,
-            radius = 0.7f + rnd.nextFloat() * 1.5f,
-            phase = rnd.nextFloat() * 6.283f,
-            speed = 0.5f + rnd.nextFloat() * 1.8f,
-        )
-    }
-    val clouds: List<CloudSeed> = List(budget.clouds) { index ->
-        val rnd = Random(8817 + index)
-        val puffs = List(6) { k ->
-            CloudPuff(
-                dx = -0.9f + k * 0.36f + rnd.nextFloat() * 0.18f,
-                dy = if (k % 2 == 0) 0.10f + rnd.nextFloat() * 0.14f else -0.06f + rnd.nextFloat() * 0.10f,
-                r = 0.42f + rnd.nextFloat() * 0.34f,
-            )
-        }
-        CloudSeed(
-            x = index.toFloat() / budget.clouds + rnd.nextFloat() * 0.16f,
-            y = 0.12f + rnd.nextFloat() * 0.30f,
-            scale = 0.55f + rnd.nextFloat() * 0.55f,
-            speed = 0.004f + rnd.nextFloat() * 0.007f,
-            alpha = 0.55f + rnd.nextFloat() * 0.35f,
-            puffs = puffs,
-        )
-    }
-    val rain: List<RainSeed> = List(budget.rain) {
-        val rnd = Random(4102 + it)
-        RainSeed(
-            x = rnd.nextFloat(),
-            y = rnd.nextFloat(),
-            speed = 0.9f + rnd.nextFloat() * 0.65f,
-            length = 12f + rnd.nextFloat() * 16f,
-            width = 0.8f + rnd.nextFloat() * 0.9f,
-            alpha = 0.35f + rnd.nextFloat() * 0.45f,
-        )
-    }
-    val snow: List<SnowSeed> = List(budget.snow) {
-        val rnd = Random(7301 + it)
-        SnowSeed(
-            x = rnd.nextFloat(),
-            y = rnd.nextFloat(),
-            speed = 0.10f + rnd.nextFloat() * 0.12f,
-            size = 1.4f + rnd.nextFloat() * 2.2f,
-            sway = 0.45f + rnd.nextFloat() * 0.8f,
-            phase = rnd.nextFloat() * 6.283f,
-            alpha = 0.45f + rnd.nextFloat() * 0.45f,
-        )
-    }
-    val fogBands: Int = budget.fogBands
+class WeatherSceneAssets(
+    val clouds1: ImageBitmap,
+    val clouds2: ImageBitmap,
+    val clouds3: ImageBitmap,
+    val smoke1: ImageBitmap,
+    val smoke2: ImageBitmap,
+)
+
+@Composable
+fun rememberWeatherSceneAssets(): WeatherSceneAssets {
+    val resources = LocalContext.current.resources
+    return remember(resources) { loadWeatherSceneAssets(resources) }
 }
 
-private val standardParticles: WeatherParticles by lazy { WeatherParticles(WeatherThemeResolver.budgetFor(false)) }
-private val lowEndParticles: WeatherParticles by lazy { WeatherParticles(WeatherThemeResolver.budgetFor(true)) }
+private fun loadWeatherSceneAssets(resources: Resources): WeatherSceneAssets {
+    val opts = android.graphics.BitmapFactory.Options().apply { inScaled = false }
+    fun load(id: Int): ImageBitmap =
+        android.graphics.BitmapFactory.decodeResource(resources, id, opts).asImageBitmap()
+    return WeatherSceneAssets(
+        clouds1 = load(R.drawable.weather_clouds_1),
+        clouds2 = load(R.drawable.weather_clouds_2),
+        clouds3 = load(R.drawable.weather_clouds_3),
+        smoke1 = load(R.drawable.weather_smoke_1),
+        smoke2 = load(R.drawable.weather_smoke_2),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 过渡状态
+// ---------------------------------------------------------------------------
 
 /**
- * 天气主题切换过渡：450ms 内对整套配色与场景参数做插值，避免闪烁。
- * 阅读时在绘制阶段读取 [progress]，只触发重绘不触发重组。
+ * 天气主题切换过渡：450ms 内对整套主题参数插值，并对天气类型变化做交叉淡入淡出。
+ * 阅读进度只在绘制阶段进行，只触发重绘不触发重组。
  */
 class WeatherThemeTransitionState internal constructor(
     private val from: State<WeatherTheme>,
     private val to: State<WeatherTheme>,
     private val progress: () -> Float,
 ) {
-    /** 当前插值主题（在 DrawScope 中调用，读取进度只注册绘制阶段订阅） */
+    fun fromTheme(): WeatherTheme = from.value
+    fun toTheme(): WeatherTheme = to.value
+    fun progressValue(): Float = progress()
     fun current(): WeatherTheme = lerpWeatherTheme(from.value, to.value, progress())
 }
 
@@ -126,7 +118,7 @@ fun rememberWeatherThemeTransition(target: WeatherTheme): WeatherThemeTransition
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = WeatherThemeResolver.TRANSITION_MS,
+                    durationMillis = WeatherSimulation.TRANSITION_MS,
                     easing = FastOutSlowInEasing,
                 ),
             )
@@ -137,219 +129,789 @@ fun rememberWeatherThemeTransition(target: WeatherTheme): WeatherThemeTransition
     }
 }
 
-/** 绘制一帧天气场景（纯矢量、零图片资源、零分配粒子位置由时间实时计算）。 */
-fun DrawScope.drawWeatherTheme(theme: WeatherTheme, t: Float) {
-    val particles = if (theme.lowEnd) lowEndParticles else standardParticles
-    val p = theme.palette
+/** 绘制带交叉淡入淡出过渡的天气场景，末尾叠加可读性蒙层。 */
+fun DrawScope.drawWeatherThemeTransition(
+    state: WeatherThemeTransitionState,
+    timeSeconds: Float,
+    assets: WeatherSceneAssets,
+    scrim: Color = Color.Transparent,
+) {
+    val p = state.progressValue().coerceIn(0f, 1f)
+    val from = state.fromTheme()
+    val to = state.toTheme()
+    if (p >= 1f || from == to) {
+        drawWeatherScene(to, timeSeconds, assets)
+    } else {
+        drawWeatherScene(from, timeSeconds, assets)
+        val paint = Paint().apply { alpha = p }
+        val bounds = Rect(0f, 0f, size.width, size.height)
+        drawContext.canvas.saveLayer(bounds, paint)
+        drawWeatherScene(to, timeSeconds, assets)
+        drawContext.canvas.restore()
+    }
+    if (scrim.alpha > 0f) drawRect(color = scrim)
+}
 
-    // 1) 天空渐变
+// ---------------------------------------------------------------------------
+// 确定性粒子种子（只生成一次）
+// ---------------------------------------------------------------------------
+
+private data class RainSeed(val x: Float, val y: Float, val speed: Float, val length: Float, val opacity: Float)
+private data class SnowSeed(val x: Float, val y: Float, val speed: Float, val radius: Float, val offset: Float, val opacity: Float)
+private data class HailSeed(val x: Float, val y: Float, val speed: Float, val size: Float, val shape: Int)
+private data class PuffSeed(val x: Float, val y: Float, val z: Float, val opacity: Float, val phase: Float, val drift: Float)
+private data class SandSeed(val x: Float, val y: Float, val speed: Float, val size: Float, val opacity: Float, val phase: Float, val amp: Float, val color: Int, val shape: Int, val rotSpeed: Float)
+private data class DebrisSeed(val x: Float, val y: Float, val speed: Float, val size: Float, val phase: Float, val amp: Float, val type: Int, val rotSpeed: Float, val opacity: Float)
+private data class CloudLayerSpec(val image: ImageBitmap, val distanceDp: Float, val durationSec: Float, val baseOpacity: Float, val coverFactor: Float)
+
+private val RAIN_SEEDS: List<RainSeed> by lazy {
+    val rnd = Random(4102)
+    List(600) {
+        RainSeed(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat(),
+            speed = rnd.nextFloat() * 15f + 15f,
+            length = rnd.nextFloat() * 20f + 20f,
+            opacity = rnd.nextFloat() * 0.4f + 0.1f,
+        )
+    }
+}
+
+private val SNOW_SEEDS: List<SnowSeed> by lazy {
+    val rnd = Random(7301)
+    List(400) {
+        SnowSeed(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat(),
+            speed = rnd.nextFloat() * 1.5f + 0.5f,
+            radius = rnd.nextFloat() * 3f + 1f,
+            offset = rnd.nextFloat() * (PI.toFloat() * 2f),
+            opacity = rnd.nextFloat() * 0.6f + 0.2f,
+        )
+    }
+}
+
+private val HAIL_SEEDS: List<HailSeed> by lazy {
+    val rnd = Random(9127)
+    List(150) {
+        HailSeed(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat(),
+            speed = rnd.nextFloat() * 6f + 14f,
+            size = rnd.nextFloat() * 5f + 4f,
+            shape = rnd.nextInt(6),
+        )
+    }
+}
+
+private val PUFF_SEEDS: List<PuffSeed> by lazy {
+    val rnd = Random(5531)
+    List(10) {
+        PuffSeed(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat(),
+            z = rnd.nextFloat(),
+            opacity = rnd.nextFloat() * 0.12f + 0.05f,
+            phase = rnd.nextFloat() * (PI.toFloat() * 2f),
+            drift = if (rnd.nextFloat() > 0.5f) 1f else -1f,
+        )
+    }
+}
+
+private val SAND_SEEDS: List<SandSeed> by lazy {
+    val rnd = Random(3311)
+    List(350) {
+        SandSeed(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat(),
+            speed = rnd.nextFloat() * 5f + 2f,
+            size = rnd.nextFloat() * 2.5f + 1f,
+            opacity = rnd.nextFloat() * 0.4f + 0.15f,
+            phase = rnd.nextFloat() * (PI.toFloat() * 2f),
+            amp = rnd.nextFloat() * 0.8f + 0.2f,
+            color = rnd.nextInt(3),
+            shape = rnd.nextInt(12),
+            rotSpeed = (rnd.nextFloat() - 0.5f) * 0.08f,
+        )
+    }
+}
+
+private val DEBRIS_SEEDS: List<DebrisSeed> by lazy {
+    val rnd = Random(8821)
+    List(25) {
+        DebrisSeed(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat(),
+            speed = rnd.nextFloat() * 3f + 3f,
+            size = rnd.nextFloat() * 8f + 4f,
+            phase = rnd.nextFloat() * (PI.toFloat() * 2f),
+            amp = rnd.nextFloat() * 2f + 1f,
+            type = rnd.nextInt(5),
+            rotSpeed = (rnd.nextFloat() - 0.5f) * 0.15f,
+            opacity = rnd.nextFloat() * 0.3f + 0.2f,
+        )
+    }
+}
+
+private val GRAIN_SHAPES: List<FloatArray> by lazy {
+    val rnd = Random(6677)
+    List(12) {
+        val sides = 3 + rnd.nextInt(4)
+        FloatArray(sides * 2) { idx ->
+            val v = idx / 2
+            val angle = (v.toFloat() / sides) * PI.toFloat() * 2f + (rnd.nextFloat() - 0.5f) * 0.6f
+            val dist = 0.5f + rnd.nextFloat() * 0.5f
+            if (idx % 2 == 0) cos(angle) * dist else sin(angle) * dist
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 主绘制入口
+// ---------------------------------------------------------------------------
+
+/** 绘制一帧天气场景（纯矢量 + 开源纹理素材，时间纯函数驱动）。 */
+fun DrawScope.drawWeatherScene(theme: WeatherTheme, t: Float, assets: WeatherSceneAssets) {
+    val u = density
+    val w = size.width
+    val h = size.height
+    val logicalW = w / u
+    val logicalH = h / u
+    val cfg = theme.config
+    val time = t.coerceAtLeast(0f)
+
+    // 1) 天空渐变（开源项目各天气类型的 Tailwind 渐变）
     drawRect(
         brush = Brush.verticalGradient(
-            colors = listOf(Color(p.skyTop), Color(p.skyMid), Color(p.skyBottom)),
+            colors = listOf(Color(theme.skyTop), Color(theme.skyBottom)),
             startY = 0f,
-            endY = size.height,
+            endY = h,
         ),
         size = size,
     )
 
-    // 2) 星空
-    if (theme.starAmount > 0.02f) drawStars(particles.stars, theme, t)
-    // 3) 日 / 月
-    if (theme.orbAlpha > 0.02f) drawOrb(theme)
-    // 4) 云层
-    if (theme.cloudAmount > 0.02f) drawClouds(particles.clouds, theme, t)
-    // 5) 降水
-    when (theme.precipitation) {
-        WeatherPrecipitation.RAIN -> if (theme.precipAmount > 0.02f) drawRain(particles.rain, theme, t)
-        WeatherPrecipitation.SNOW -> if (theme.precipAmount > 0.02f) drawSnow(particles.snow, theme, t)
-        WeatherPrecipitation.NONE -> Unit
+    // 2) 夜晚压暗层（对齐 WeatherCanvas darkness）
+    if (theme.darkness > 0.01f) {
+        drawRect(color = Color(5, 5, 20).copy(alpha = theme.darkness.coerceIn(0f, 1f)), size = size)
     }
-    // 6) 雾带
-    if (theme.fogAmount > 0.02f) drawFog(theme, t, particles.fogBands)
-    // 7) 雷暴闪电
-    if (theme.lightning) drawLightning(theme, t)
-}
 
-private fun DrawScope.drawStars(stars: List<StarSeed>, theme: WeatherTheme, t: Float) {
-    if (stars.isEmpty()) return
-    val w = size.width
-    val h = size.height
-    val visible = ceil(stars.size * theme.starAmount.coerceIn(0f, 1f)).toInt().coerceIn(0, stars.size)
-    val base = Color(theme.palette.star)
-    for (i in 0 until visible) {
-        val s = stars[i]
-        val twinkle = 0.35f + 0.65f * abs(sin(t * s.speed + s.phase))
-        drawCircle(
-            color = base.copy(alpha = twinkle * theme.starAmount * 0.85f),
-            radius = s.radius * density,
-            center = Offset(s.x * w, s.y * h),
-        )
+    // 3) 视差云层（cloudy / rainy / hail）
+    if (theme.kind == WeatherKind.CLOUDY || theme.kind == WeatherKind.RAINY || theme.kind == WeatherKind.HAIL) {
+        drawCloudOverlay(cfg, time, u, w, assets)
+    }
+
+    // 4) 各天气类型的 Canvas 粒子系统
+    when (theme.kind) {
+        WeatherKind.SUNNY -> drawSunny(cfg, time, u, w, h, logicalW, logicalH)
+        WeatherKind.RAINY -> drawRainScene(cfg, time, u, logicalW, logicalH, isHail = false)
+        WeatherKind.SNOWY -> drawSnowScene(cfg, time, u, logicalW, logicalH)
+        WeatherKind.FOGGY -> drawFoggy(cfg, time, u, w, h, logicalW, logicalH, assets)
+        WeatherKind.HAIL -> drawRainScene(cfg, time, u, logicalW, logicalH, isHail = true)
+        WeatherKind.SANDSTORM -> drawSandstorm(cfg, time, u, w, h, logicalW, logicalH)
+        WeatherKind.CLOUDY, WeatherKind.ICY -> Unit
+    }
+
+    // 5) 雾天叠加层（FogOverlay：渐变洗底 + smoke_1 / smoke_2 漂浮）
+    if (theme.kind == WeatherKind.FOGGY) {
+        drawFogTextures(cfg, time, u, w, h, assets)
     }
 }
 
-private fun DrawScope.drawOrb(theme: WeatherTheme) {
-    val w = size.width
-    val h = size.height
-    val p = theme.orbProgress.coerceIn(0f, 1f)
-    val minDim = min(w, h)
-    val radius = minDim * 0.055f
-    val center = Offset(
-        x = w * (0.10f + 0.80f * p),
-        y = h * (0.62f - 0.40f * sin(PI.toFloat() * p)),
+// ---------------------------------------------------------------------------
+// 云层视差（CloudOverlay：3 层 PNG 水平循环，速度 20s/15s/17s）
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawCloudOverlay(cfg: WeatherSimConfig, t: Float, u: Float, w: Float, assets: WeatherSceneAssets) {
+    val cc = cfg.cloudCover.coerceIn(0f, 1f)
+    if (cc <= 0.001f) return
+    val speed = max(0.2f, cfg.speed)
+    val layers = listOf(
+        CloudLayerSpec(assets.clouds2, 1000f, 20f, 0.04f, 0.18f), // clouds-1 → clouds_2.png
+        CloudLayerSpec(assets.clouds1, 1000f, 15f, 0.05f, 0.20f), // clouds-2 → clouds_1.png
+        CloudLayerSpec(assets.clouds3, 1579f, 17f, 0.04f, 0.15f), // clouds-3 → clouds_3.png
     )
-    val alpha = theme.orbAlpha
-    val glow = Color(theme.palette.orbGlow)
+    for (layer in layers) {
+        val alpha = (layer.baseOpacity + cc * layer.coverFactor).coerceIn(0f, 0.5f)
+        if (alpha <= 0.005f) continue
+        val img = layer.image
+        // 1 CSS px 按 1dp 换算，保证高密度屏幕下云层比例与 Web 端一致
+        val tileW = img.width * u
+        val tileH = img.height * u
+        val phase = ((t * speed / layer.durationSec) % 1f + 1f) % 1f
+        val offset = phase * layer.distanceDp * u
+        val dstW = tileW.roundToInt().coerceAtLeast(1)
+        val dstH = tileH.roundToInt().coerceAtLeast(1)
+        var x = -offset
+        while (x < w) {
+            if (x + tileW > 0f) {
+                drawImage(
+                    image = img,
+                    dstOffset = IntOffset(x.roundToInt(), 0),
+                    dstSize = IntSize(dstW, dstH),
+                    alpha = alpha,
+                    filterQuality = FilterQuality.Low,
+                )
+            }
+            x += tileW
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 晴天：太阳光晕 + 镜头光斑 + 地面反光（SunEffect）
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawSunny(cfg: WeatherSimConfig, t: Float, u: Float, w: Float, h: Float, logicalW: Float, logicalH: Float) {
+    val time = cfg.timeHours
+    val progress = (time - 6f) / 12f
+    val sunX = w * (0.1f + progress * 0.8f)
+    val sunY = h * 0.15f + abs(progress - 0.5f).times(2f).pow(2f) * (h * 0.3f)
+    val clamped = progress.coerceIn(0f, 1f)
+    val sunCycle = sin(clamped * PI.toFloat()) * 0.7f + 0.3f
+    val intensity = (sunCycle * cfg.intensity).coerceIn(0f, 3f)
+    if (intensity <= 0.01f) return
+
+    // 1. 太阳大光晕（screen 混合）
+    val glowRadius = max(w, h) * (0.4f + intensity * 0.4f)
+    val baseOpacity = (0.6f * intensity).coerceAtMost(0.85f)
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(glow.copy(alpha = 0.50f * alpha), glow.copy(alpha = 0.16f * alpha), Color.Transparent),
-            center = center,
-            radius = radius * 3.6f,
+            0f to Color.White.copy(alpha = baseOpacity),
+            0.1f to Color.White.copy(alpha = baseOpacity * 0.3f),
+            0.5f to Color.White.copy(alpha = baseOpacity * 0.08f),
+            1f to Color.White.copy(alpha = 0f),
+            center = Offset(sunX, sunY),
+            radius = glowRadius,
         ),
-        radius = radius * 3.6f,
-        center = center,
+        radius = glowRadius,
+        center = Offset(sunX, sunY),
+        blendMode = BlendMode.Screen,
     )
-    val orbColor = Color(theme.palette.orb)
-    drawCircle(color = orbColor.copy(alpha = alpha), radius = radius, center = center)
-    if (theme.orb == WeatherOrb.MOON) {
-        val shade = Color(0xFF9AA6C4)
-        drawCircle(shade.copy(alpha = 0.28f * alpha), radius, Offset(center.x + radius * 0.32f, center.y - radius * 0.16f))
-        drawCircle(shade.copy(alpha = 0.20f * alpha), radius * 0.20f, Offset(center.x - radius * 0.28f, center.y + radius * 0.22f))
-        drawCircle(shade.copy(alpha = 0.16f * alpha), radius * 0.14f, Offset(center.x - radius * 0.05f, center.y - radius * 0.32f))
-    } else {
-        drawCircle(Color(0xFFFFFDE7).copy(alpha = 0.55f * alpha), radius * 0.55f, center)
+
+    // 2. 镜头光斑（SunEffect.drawFlares）
+    val flares = listOf(
+        Flare(-0.2f, 60f, 0.06f, 255, 255, 255),
+        Flare(0.4f, 30f, 0.035f, 200, 240, 255),
+        Flare(1.0f, 80f, 0.08f, 255, 245, 220),
+        Flare(1.5f, 50f, 0.08f, 255, 250, 230),
+        Flare(2.0f, 100f, 0.1f, 255, 240, 200),
+    )
+    val cx = w / 2f
+    val cy = h / 2f
+    val intensityScale = 0.7f + intensity * 0.3f
+    for (f in flares) {
+        val realX = cx + (cx - sunX) * f.distRatio
+        val realY = cy + (cy - sunY) * f.distRatio
+        val alpha = min(f.opacity * intensityScale, 0.12f)
+        val radius = f.size * u * (0.9f + intensity * 0.1f)
+        drawCircle(
+            color = Color(f.r, f.g, f.b, 255).copy(alpha = alpha),
+            radius = radius,
+            center = Offset(realX, realY),
+            blendMode = BlendMode.Screen,
+        )
+    }
+
+    // 3. 底部地面反光（SunEffect.drawBottomGlow）
+    val sunRatio = (sunX / w).coerceIn(0f, 1f)
+    val glowX = sunRatio * w
+    val baseRadius = max(60f * u, w * 0.15f)
+    val bottomRadius = baseRadius * (0.6f + intensity * 0.4f)
+    val glowY = h - 30f * u
+    withTransform({
+        translate(glowX, glowY)
+        scale(2.5f, 0.3f, pivot = Offset.Zero)
+    }) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color.White.copy(alpha = 0.35f * intensity),
+                0.35f to Color(255, 250, 230, 255).copy(alpha = 0.12f * intensity),
+                1f to Color.White.copy(alpha = 0f),
+                center = Offset.Zero,
+                radius = bottomRadius,
+            ),
+            radius = bottomRadius,
+            center = Offset.Zero,
+            blendMode = BlendMode.Screen,
+        )
     }
 }
 
-private fun DrawScope.drawClouds(clouds: List<CloudSeed>, theme: WeatherTheme, t: Float) {
-    if (clouds.isEmpty()) return
-    val w = size.width
-    val h = size.height
-    val dense = theme.cloudAmount.coerceIn(0f, 1f)
-    val total = clouds.size
-    val baseCloud = Color(theme.palette.cloud)
-    val minDim = min(w, h)
+private data class Flare(val distRatio: Float, val size: Float, val opacity: Float, val r: Int, val g: Int, val b: Int)
 
-    for (i in 0 until total) {
-        val visible = (dense * total - i).coerceIn(0f, 1f)
-        if (visible <= 0.01f) continue
-        val c = clouds[i]
-        val span = 1.45f
-        val cx = (((c.x - t * c.speed) % span) + span) % span * w - 0.20f * w
-        val cy = c.y * h
-        val scale = c.scale * minDim * 0.20f
-        val topLight = Color.White.copy(alpha = 0.10f * visible * dense)
-        val bodyAlpha = 0.22f * c.alpha * visible * dense
-        for (puff in c.puffs) {
-            val px = cx + puff.dx * scale * 1.9f
-            val py = cy + puff.dy * scale
-            val pr = puff.r * scale
-            drawCircle(baseCloud.copy(alpha = bodyAlpha), pr, Offset(px, py))
-            drawCircle(topLight, pr * 0.62f, Offset(px - pr * 0.08f, py - pr * 0.28f))
+// ---------------------------------------------------------------------------
+// 雨天 / 冰雹：雨丝 + 地面水花 + 分叉闪电 + 冰雹与地面积冰
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawRainScene(
+    cfg: WeatherSimConfig,
+    t: Float,
+    u: Float,
+    logicalW: Float,
+    logicalH: Float,
+    isHail: Boolean,
+) {
+    val ground = logicalH - 4f
+
+    // 雷暴：全屏闪光 + 分叉闪电（随机但可重现的周期脉冲）
+    if (cfg.thunder) {
+        drawLightning(cfg, t, u, logicalW, logicalH)
+    }
+
+    // 雨丝数量：雨天 = particleCount（上限 260，低端机已在配置层减半）；冰雹 = 背景雨 min(particleCount, 30)
+    val rawCount = if (isHail) min(cfg.particleCount, 30) else cfg.particleCount
+    val rainCount = min(rawCount, 260).coerceAtLeast(0)
+    val rainSpeedMult = if (isHail) cfg.speed * 0.6f else cfg.speed
+    val wind = cfg.wind
+    if (rainCount > 0) {
+        val logicalSpan = logicalH + 40f
+        for (i in 0 until min(rainCount, RAIN_SEEDS.size)) {
+            val s = RAIN_SEEDS[i]
+            val y = ((s.y * logicalH + t * s.speed * rainSpeedMult * 60f) % logicalSpan) - 30f
+            val x = (((s.x * (logicalW + 200f) + t * wind * 60f) % (logicalW + 200f)) + (logicalW + 200f)) % (logicalW + 200f) - 100f
+            val dropLen = s.length
+            val endY = y + dropLen
+            // 雨丝（细线，带风向偏移）
+            drawLine(
+                color = Color(180, 200, 235).copy(alpha = s.opacity),
+                start = Offset(x * u, y * u),
+                end = Offset((x + wind * 2f) * u, endY * u),
+                strokeWidth = 1.15f * u,
+                cap = StrokeCap.Round,
+            )
+            // 触地水花
+            if (endY >= ground && endY < ground + 12f) {
+                val splashAlpha = (1f - (endY - ground) / 12f).coerceIn(0f, 1f) * 0.6f
+                val bx = (x + wind * 2f) * u
+                val by = ground * u
+                drawCircle(Color(200, 220, 255).copy(alpha = splashAlpha), 0.9f * u, Offset(bx - 1.5f * u, by - 1f * u))
+                drawCircle(Color(200, 220, 255).copy(alpha = splashAlpha * 0.8f), 0.9f * u, Offset(bx + 1.8f * u, by - 1.6f * u))
+            }
         }
     }
-}
 
-private fun DrawScope.drawRain(rain: List<RainSeed>, theme: WeatherTheme, t: Float) {
-    if (rain.isEmpty()) return
-    val w = size.width
-    val h = size.height
-    val amount = theme.precipAmount.coerceIn(0f, 1f)
-    val active = ceil(rain.size * amount).toInt().coerceIn(0, rain.size)
-    val base = Color(theme.palette.precip)
-    val minDim = min(w, h)
-    for (i in 0 until active) {
-        val r = rain[i]
-        val fade = ((rain.size * amount) - i).coerceIn(0f, 1f)
-        val yNorm = ((r.y + t * r.speed * 1.15f) % 1.12f) - 0.06f
-        val xNorm = (r.x + yNorm * 0.06f) % 1.02f
-        val x = xNorm * w
-        val y = yNorm * h
-        val len = r.length * minDim / 360f
-        drawLine(
-            color = base.copy(alpha = r.alpha * fade * 0.78f),
-            start = Offset(x, y),
-            end = Offset(x - len * 0.22f, y + len),
-            strokeWidth = r.width * density,
-            cap = StrokeCap.Round,
-        )
+    if (isHail) {
+        drawHail(cfg, t, u, logicalW, logicalH, ground)
     }
 }
 
-private fun DrawScope.drawSnow(snow: List<SnowSeed>, theme: WeatherTheme, t: Float) {
-    if (snow.isEmpty()) return
-    val w = size.width
-    val h = size.height
-    val amount = theme.precipAmount.coerceIn(0f, 1f)
-    val active = ceil(snow.size * amount).toInt().coerceIn(0, snow.size)
-    val base = Color(theme.palette.precip)
-    for (i in 0 until active) {
-        val s = snow[i]
-        val fade = ((snow.size * amount) - i).coerceIn(0f, 1f)
-        val yNorm = ((s.y + t * s.speed * 0.16f) % 1.06f) - 0.03f
-        val xNorm = (((s.x + sin(t * s.sway + s.phase) * 0.028f + t * 0.006f) % 1.02f) + 1.02f) % 1.02f
-        drawCircle(
-            color = base.copy(alpha = s.alpha * fade * 0.9f),
-            radius = s.size * density,
-            center = Offset(xNorm * w, yNorm * h),
-        )
-    }
-}
-
-private fun DrawScope.drawFog(theme: WeatherTheme, t: Float, bands: Int) {
-    val w = size.width
-    val h = size.height
-    val fog = theme.fogAmount.coerceIn(0f, 1f)
-    val color = Color(theme.palette.cloud)
-    for (i in 0 until bands) {
-        val yBase = 0.34f + i * (0.56f / bands)
-        val y = yBase * h + sin(t * 0.08f + i * 1.3f) * h * 0.018f
-        val bandHeight = h * 0.19f
-        val shift = ((t * (0.015f + i * 0.004f) + i * 0.27f) % 1f) * w
-        val alpha = fog * (0.15f - i * 0.012f).coerceAtLeast(0.07f)
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    color.copy(alpha = alpha),
-                    color.copy(alpha = alpha * 0.85f),
-                    Color.Transparent,
-                ),
-                start = Offset(shift - w * 0.7f, y),
-                end = Offset(shift + w * 0.7f, y + bandHeight * 0.4f),
-            ),
-            topLeft = Offset(0f, y),
-            size = Size(w, bandHeight),
-        )
-    }
-}
-
-private fun DrawScope.drawLightning(theme: WeatherTheme, t: Float) {
-    val cycle = 6.5f
-    val seed = floor(t / cycle).toInt()
-    val local = t - seed * cycle
+private fun DrawScope.drawLightning(cfg: WeatherSimConfig, t: Float, u: Float, logicalW: Float, logicalH: Float) {
+    val cycleLen = 7f
+    val cycleIndex = floor(t / cycleLen).toInt()
+    val local = t - cycleIndex * cycleLen
+    if (local > 0.6f) return
+    val rnd = Random(cycleIndex * 7919 + 17)
+    val flashBase = 0.6f + rnd.nextFloat() * 0.4f
+    // 两次快速闪烁（对齐开源项目 lightning 的强烈闪烁感）
     val flash = when {
-        local < 0.09f -> 1f - local / 0.09f
-        local in 0.16f..0.24f -> (0.24f - local) / 0.08f * 0.65f
+        local < 0.12f -> flashBase * (1f - local / 0.12f)
+        local in 0.2f..0.32f -> flashBase * 0.7f * (1f - (local - 0.2f) / 0.12f)
         else -> 0f
     }
-    if (flash <= 0.01f) return
+    if (flash > 0.01f) {
+        drawRect(color = Color.White.copy(alpha = flash.coerceIn(0f, 0.85f)), size = size)
+    }
+    if (local > 0.45f) return
+    val drawAlpha = (1f - local / 0.45f).coerceIn(0f, 1f)
+    if (rnd.nextFloat() > 0.82f) return // 偶尔暗帧，模拟闪烁
 
-    val w = size.width
-    val h = size.height
-    drawRect(color = Color.White.copy(alpha = 0.26f * flash), size = size)
-
-    val rnd = Random(seed * 7919 + 17)
-    val startX = w * (0.18f + rnd.nextFloat() * 0.64f)
-    val path = Path().apply {
-        moveTo(startX, 0f)
-        var x = startX
-        var y = 0f
-        for (k in 1..6) {
-            x += (rnd.nextFloat() - 0.5f) * w * 0.09f
-            y = h * 0.06f * k + rnd.nextFloat() * h * 0.02f
-            lineTo(x, y)
+    // 主闪电 + 最多 2 条分支（对齐 Lightning.createBolt）
+    val mainPath = Path()
+    val branchPaths = mutableListOf<Path>()
+    var cx = logicalW * (0.15f + rnd.nextFloat() * 0.7f)
+    var cy = 0f
+    mainPath.moveTo(cx * u, 0f)
+    val maxOffset = 100f * (logicalW / 390f).coerceIn(0.6f, 2.2f)
+    var branches = 0
+    while (cy < logicalH) {
+        val stepY = rnd.nextFloat() * 40f + 20f
+        cy += stepY
+        cx += (rnd.nextFloat() - 0.5f) * maxOffset
+        mainPath.lineTo(cx * u, cy * u)
+        if (branches < 2 && rnd.nextFloat() < 0.18f && logicalH - cy > 140f) {
+            val bp = Path()
+            var bx = cx
+            var by = cy
+            bp.moveTo(bx * u, by * u)
+            val branchEnd = min(logicalH, cy + rnd.nextFloat() * 220f + 90f)
+            while (by < branchEnd) {
+                by += rnd.nextFloat() * 35f + 15f
+                bx += (rnd.nextFloat() - 0.5f) * maxOffset * 0.6f
+                bp.lineTo(bx * u, min(by, branchEnd) * u)
+            }
+            branchPaths.add(bp)
+            branches++
         }
     }
-    drawPath(path, Color(0xFFEAF4FF).copy(alpha = 0.95f * flash), style = Stroke(width = 2.4f * density, cap = StrokeCap.Round))
-    drawPath(path, Color(0xFFBFE0FF).copy(alpha = 0.28f * flash), style = Stroke(width = 9f * density, cap = StrokeCap.Round))
+
+    val glowColor = Color(180, 210, 255).copy(alpha = drawAlpha * 0.3f)
+    val coreColor = Color(230, 245, 255).copy(alpha = drawAlpha)
+    drawPath(mainPath, glowColor, style = Stroke(width = 8f * u, cap = StrokeCap.Round))
+    for (p in branchPaths) drawPath(p, glowColor, style = Stroke(width = 4f * u, cap = StrokeCap.Round))
+    drawPath(mainPath, coreColor, style = Stroke(width = 2.5f * u, cap = StrokeCap.Round))
+    for (p in branchPaths) drawPath(p, coreColor, style = Stroke(width = 1f * u, cap = StrokeCap.Round))
+}
+
+private fun DrawScope.drawHail(
+    cfg: WeatherSimConfig,
+    t: Float,
+    u: Float,
+    logicalW: Float,
+    logicalH: Float,
+    ground: Float,
+) {
+    val count = cfg.hailCount.coerceIn(0, 150)
+    // 地面积冰（GroundIce：随冰雹积累，缓慢融化）
+    if (count > 0) {
+        val iceCount = min(120, count * 2)
+        val rnd = Random(4466)
+        for (i in 0 until iceCount) {
+            val x = rnd.nextFloat() * logicalW
+            val size = rnd.nextFloat() * 5f + 3f
+            val life = 0.55f + 0.45f * abs(sin(t * 0.12f + i * 0.7f))
+            drawOval(
+                color = Color(225, 242, 255).copy(alpha = (life * 0.65f).coerceIn(0f, 0.65f)),
+                topLeft = Offset((x - size) * u, ground * u - size * 0.4f * u),
+                size = Size(size * 2f * u, size * 0.9f * u),
+            )
+        }
+    }
+    // 冰雹颗粒（预渲染纹理的矢量近似：渐变冰球 + 高光）
+    for (i in 0 until count) {
+        val s = HAIL_SEEDS[i]
+        val span = logicalH + 300f
+        val y = ((s.y * span + t * s.speed * cfg.speed * 60f * 1.1f) % span) - 40f
+        val x = (((s.x * (logicalW + 200f) + t * cfg.wind * 18f) % (logicalW + 200f)) + (logicalW + 200f)) % (logicalW + 200f) - 100f
+        val radius = s.size * u
+        val center = Offset(x * u, y * u)
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color(240, 248, 255).copy(alpha = 0.85f),
+                0.45f to Color(200, 220, 245).copy(alpha = 0.65f),
+                1f to Color(160, 190, 220).copy(alpha = 0.35f),
+                center = center,
+                radius = radius,
+            ),
+            radius = radius,
+            center = center,
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.5f),
+            radius = radius * 0.28f,
+            center = Offset(center.x - radius * 0.28f, center.y - radius * 0.3f),
+        )
+        // 触地弹跳碎屑
+        if (y > ground - 14f && y < ground + 8f) {
+            val k = 1f - abs(y - (ground - 3f)) / 11f
+            val alpha = (k.coerceIn(0f, 1f) * 0.45f)
+            drawCircle(Color(210, 230, 255).copy(alpha = alpha), radius * 0.35f, Offset(center.x + radius * 0.9f, center.y - radius * 0.7f))
+            drawCircle(Color(210, 230, 255).copy(alpha = alpha * 0.8f), radius * 0.28f, Offset(center.x - radius * 0.8f, center.y - radius * 1.1f))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 雪天：飘雪 + 积雪（温度决定融化速度 / 冰蓝色）
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawSnowScene(cfg: WeatherSimConfig, t: Float, u: Float, logicalW: Float, logicalH: Float) {
+    val count = min(cfg.particleCount, if (cfg.particleCount > 0) 180 else 0).coerceAtLeast(0)
+    val ground = logicalH - 4f
+    val temp = cfg.temperature
+
+    // 飘雪
+    for (i in 0 until min(count, SNOW_SEEDS.size)) {
+        val s = SNOW_SEEDS[i]
+        val span = logicalH + 30f
+        val fall = (s.y * logicalH + t * s.speed * cfg.speed * 60f * 1.1f) % span
+        val y = fall - 12f
+        val x = (((s.x * logicalW + sin(s.offset + t * 2.6f) * 14f + t * cfg.wind * 12f) % logicalW) + logicalW) % logicalW
+        drawCircle(
+            color = Color.White.copy(alpha = s.opacity),
+            radius = s.radius * u,
+            center = Offset(x * u, y * u),
+        )
+    }
+
+    // 积雪（SnowPile）：高温加速融化，≤ -5℃ 变冰蓝并出现更厚覆盖
+    val freeze = if (temp > 0f) (1f - temp / 12f).coerceIn(0.12f, 1f) else 1f
+    val pileTotal = 260
+    val pileVisible = (pileTotal * freeze).toInt()
+    val deepFreeze = temp <= -5f
+    val pileColor = if (deepFreeze) Color(200, 235, 255) else Color.White
+    val rnd = Random(2255)
+    for (i in 0 until pileTotal) {
+        val x = rnd.nextFloat() * logicalW
+        val size = rnd.nextFloat() * 4f + 3f
+        // 积雪随时间轻微起伏，模拟融化/冻结
+        val wobble = 0.85f + 0.15f * sin(t * 0.5f + i * 0.3f)
+        if (i < pileVisible) {
+            val alpha = if (deepFreeze) 0.9f else 0.9f * freeze + 0.1f
+            drawOval(
+                color = pileColor.copy(alpha = alpha.coerceIn(0f, 0.95f)),
+                topLeft = Offset((x - size) * u, (ground - size * 0.5f) * u),
+                size = Size(size * 2f * u, size * wobble * 1.6f * u),
+            )
+        }
+    }
+    if (deepFreeze && pileVisible > 150) {
+        val coverage = ((pileVisible - 150) / 110f).coerceIn(0f, 1f)
+        drawRect(
+            color = Color.White.copy(alpha = 0.15f + coverage * 0.45f),
+            topLeft = Offset(0f, (logicalH - 6f - coverage * 24f) * u),
+            size = Size(size.width, (6f + coverage * 24f) * u),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 雾天：基础雾 + 雾团 + FogOverlay 纹理层
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawFoggy(
+    cfg: WeatherSimConfig,
+    t: Float,
+    u: Float,
+    w: Float,
+    h: Float,
+    logicalW: Float,
+    logicalH: Float,
+    assets: WeatherSceneAssets,
+) {
+    val density = cfg.fogDensity.coerceIn(0f, 1f)
+    if (density > 0.05f) {
+        drawRect(color = Color(180, 195, 210).copy(alpha = density * 0.5f), size = size)
+    }
+    val minDim = min(logicalW, logicalH)
+    for (i in PUFF_SEEDS.indices) {
+        val p = PUFF_SEEDS[i]
+        val baseRadius = min(minDim * (0.2f + p.z * 0.5f), 400f)
+        val span = logicalW + 400f + baseRadius * 2f
+        val x = (((p.x * logicalW + t * (0.2f + p.z * 0.5f) * p.drift * 60f * 0.2f + t * cfg.wind * 180f) % span) + span) % span - 200f - baseRadius
+        val y = (p.y * (logicalH + 200f) - 100f) + sin(t * 0.8f + p.phase) * 15f
+        val alpha = p.opacity * (0.6f + density * 0.8f)
+        if (alpha <= 0.01f) continue
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color(225, 235, 240).copy(alpha = alpha),
+                0.4f to Color(215, 225, 235).copy(alpha = alpha * 0.8f),
+                0.7f to Color(205, 220, 235).copy(alpha = alpha * 0.3f),
+                1f to Color(205, 220, 235).copy(alpha = 0f),
+                center = Offset(x * u, y * u),
+                radius = baseRadius * u,
+            ),
+            radius = baseRadius * u,
+            center = Offset(x * u, y * u),
+        )
+    }
+    @Suppress("UNUSED_VARIABLE") val unused = assets
+}
+
+private fun DrawScope.drawFogTextures(
+    cfg: WeatherSimConfig,
+    t: Float,
+    u: Float,
+    w: Float,
+    h: Float,
+    assets: WeatherSceneAssets,
+) {
+    val density = cfg.fogDensity.coerceIn(0f, 1f)
+    // fog-tint：径向渐变洗底
+    val tintAlpha = (0.55f + density * 0.4f).coerceIn(0f, 1f)
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(220, 225, 230).copy(alpha = 0.95f),
+                Color(200, 208, 216).copy(alpha = 0.7f),
+                Color(180, 190, 200).copy(alpha = 0.5f),
+            ),
+            center = Offset(w * 0.5f, h * 0.6f),
+            radius = max(w, h) * 0.75f,
+        ),
+        size = size,
+        alpha = tintAlpha,
+    )
+    // fog-depth：底部更浓
+    val depthAlpha = (0.3f + density * 0.5f).coerceIn(0f, 1f)
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.15f to Color(215, 222, 228).copy(alpha = 0.2f),
+            0.7f to Color(225, 230, 235).copy(alpha = 0.5f),
+            1f to Color(230, 235, 240).copy(alpha = 0.9f),
+            startY = 0f,
+            endY = h,
+        ),
+        size = size,
+        alpha = depthAlpha,
+    )
+
+    // smoke_1.jpg：静态纹理底
+    drawCover(assets.smoke1, w, h, alpha = (0.06f + density * 0.1f).coerceIn(0f, 0.3f))
+    // smoke_2.png：缓慢漂浮的两层
+    val driftX1 = sin(t * (2f * PI.toFloat() / 60f)) * 36f * u
+    val driftY1 = cos(t * (2f * PI.toFloat() / 60f)) * 10f * u
+    drawCover(assets.smoke2, w, h, alpha = (0.04f + density * 0.08f).coerceIn(0f, 0.3f), dx = driftX1, dy = driftY1)
+    val driftX2 = -sin(t * (2f * PI.toFloat() / 90f)) * 28f * u
+    val driftY2 = -cos(t * (2f * PI.toFloat() / 90f)) * 8f * u
+    drawCover(assets.smoke2, w, h, alpha = (0.03f + density * 0.07f).coerceIn(0f, 0.3f), dx = driftX2, dy = driftY2)
+}
+
+/** 等价 CSS background-size: cover + overscan，用于烟雾纹理铺满全屏并漂移。 */
+private fun DrawScope.drawCover(image: ImageBitmap, w: Float, h: Float, alpha: Float, dx: Float = 0f, dy: Float = 0f) {
+    if (alpha <= 0.003f) return
+    val overscan = 140f * density
+    val targetW = w + overscan * 2f
+    val targetH = h + overscan * 2f
+    val iw = image.width.toFloat().coerceAtLeast(1f)
+    val ih = image.height.toFloat().coerceAtLeast(1f)
+    val scale = max(targetW / iw, targetH / ih)
+    val dw = (iw * scale).roundToInt().coerceAtLeast(1)
+    val dh = (ih * scale).roundToInt().coerceAtLeast(1)
+    val left = ((targetW - dw) / 2f - overscan + dx).roundToInt()
+    val top = ((targetH - dh) / 2f - overscan + dy).roundToInt()
+    drawImage(
+        image = image,
+        dstOffset = IntOffset(left, top),
+        dstSize = IntSize(dw, dh),
+        alpha = alpha,
+        filterQuality = FilterQuality.Low,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 沙尘暴：沙粒 + 旋转碎屑 + 地面扬沙 + 上下沙尘带
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawSandstorm(
+    cfg: WeatherSimConfig,
+    t: Float,
+    u: Float,
+    w: Float,
+    h: Float,
+    logicalW: Float,
+    logicalH: Float,
+) {
+    val density = cfg.sandDensity.coerceIn(0f, 1f)
+    // 沙尘色调覆盖
+    val tintAlpha = density * 0.25f
+    if (tintAlpha > 0.01f) {
+        drawRect(color = Color(180, 140, 70).copy(alpha = tintAlpha), size = size)
+    }
+
+    val dir = if (cfg.wind >= 0f) 1f else -1f
+    val absWind = abs(cfg.wind)
+    val grainCount = min(350, (cfg.particleCount * 1.5f).toInt()).coerceAtLeast(0)
+    val toneColors = listOf(Color(180, 155, 100), Color(160, 135, 85), Color(195, 170, 120))
+    val grainPath = Path()
+    for (i in 0 until min(grainCount, SAND_SEEDS.size)) {
+        val s = SAND_SEEDS[i]
+        val span = logicalW + 300f
+        val x = (((s.x * span + t * (s.speed + absWind * 2f) * 60f * dir) % span) + span) % span - 150f
+        val y = s.y * logicalH + sin(t * 2.4f + s.phase) * s.amp * 4f
+        val color = toneColors[s.color].copy(alpha = s.opacity)
+        val sz = s.size
+        val verts = GRAIN_SHAPES[s.shape]
+        grainPath.reset()
+        for (v in 0 until verts.size / 2) {
+            val vx = x * u + verts[v * 2] * sz * u
+            val vy = y * u + verts[v * 2 + 1] * sz * u
+            if (v == 0) grainPath.moveTo(vx, vy) else grainPath.lineTo(vx, vy)
+        }
+        grainPath.close()
+        drawPath(grainPath, color)
+    }
+
+    // 飞散碎屑（树枝/叶子/石块/碎片/土块）
+    val debrisCount = min(25, (cfg.particleCount * 0.12f).toInt()).coerceAtLeast(0)
+    for (i in 0 until min(debrisCount, DEBRIS_SEEDS.size)) {
+        val d = DEBRIS_SEEDS[i]
+        val span = logicalW + 500f
+        val x = (((d.x * span + t * (d.speed + absWind * 1.5f) * 60f * dir) % span) + span) % span - 250f
+        val y = d.y * logicalH + sin(t * 1.6f + d.phase) * d.amp * 4f
+        val sz = d.size
+        val color = when (d.type) {
+            0 -> Color(100, 75, 40)
+            1 -> Color(130, 110, 60)
+            2 -> Color(120, 100, 75)
+            3 -> Color(170, 160, 140).copy(alpha = 0.6f)
+            else -> Color(140, 115, 75)
+        }.copy(alpha = d.opacity)
+        withTransform({
+            translate(x * u, y * u)
+            rotate((t * d.rotSpeed * 60f) % 360f, pivot = Offset.Zero)
+        }) {
+            when (d.type) {
+                0 -> {
+                    drawLine(color, Offset(-sz * 1.5f * u, 0f), Offset(sz * 1.5f * u, 0f), strokeWidth = 1.2f * u)
+                    drawLine(color, Offset(sz * 0.3f * u, 0f), Offset(sz * 0.8f * u, -sz * 0.5f * u), strokeWidth = 1.2f * u)
+                }
+                1 -> drawOval(color, Offset(-sz * 0.5f * u, -sz * 0.7f * u), Size(sz * u, sz * 1.4f * u))
+                2 -> {
+                    val p = Path().apply {
+                        moveTo(-sz * 0.3f * u, -sz * 0.4f * u)
+                        lineTo(sz * 0.4f * u, -sz * 0.3f * u)
+                        lineTo(sz * 0.5f * u, sz * 0.2f * u)
+                        lineTo(sz * 0.1f * u, sz * 0.4f * u)
+                        lineTo(-sz * 0.4f * u, sz * 0.3f * u)
+                        close()
+                    }
+                    drawPath(p, color)
+                }
+                3 -> drawRect(color, Offset(-sz * 0.6f * u, -sz * 0.35f * u), Size(sz * 1.1f * u, sz * 0.7f * u))
+                else -> {
+                    drawCircle(color, sz * 0.3f * u, Offset.Zero)
+                    drawCircle(color, sz * 0.2f * u, Offset(sz * 0.25f * u, sz * 0.15f * u))
+                    drawCircle(color, sz * 0.18f * u, Offset(-sz * 0.2f * u, -sz * 0.1f * u))
+                }
+            }
+        }
+    }
+
+    // 地面滚动扬沙
+    val groundSandColor = Color(160, 130, 80)
+    for (i in 0 until 18) {
+        val phase = ((i * 0.11f + t * 0.03f) % 1f)
+        val x = (((i * 0.37f * logicalW + t * (3f + absWind * 2f) * 60f * dir) % logicalW) + logicalW) % logicalW
+        val radius = (4f + i % 4 * 2f) * u
+        val y = (logicalH - 4f - 6f - (i % 3) * 5f) * u
+        drawOval(
+            color = groundSandColor.copy(alpha = 0.12f * (1f - phase)),
+            topLeft = Offset(x * u - radius, y),
+            size = Size(radius * 2f, radius * 0.6f),
+        )
+    }
+
+    // 顶部/底部沙尘带（sandDensity ≥ 0.3 时出现）
+    if (density >= 0.3f) {
+        val bandStrength = (density - 0.3f) / 0.7f
+        val bandAlpha = 0.12f + bandStrength * 0.35f
+        val bandH = (80f + bandStrength * 120f) * u
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color(120, 90, 40).copy(alpha = bandAlpha),
+                0.2f to Color(130, 100, 48).copy(alpha = bandAlpha * 0.7f),
+                0.5f to Color(140, 110, 55).copy(alpha = bandAlpha * 0.3f),
+                0.8f to Color(145, 115, 60).copy(alpha = bandAlpha * 0.08f),
+                1f to Color(145, 115, 60).copy(alpha = 0f),
+                startY = 0f,
+                endY = bandH,
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, bandH),
+        )
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color(155, 120, 55).copy(alpha = 0f),
+                0.2f to Color(155, 120, 55).copy(alpha = bandAlpha * 0.08f),
+                0.5f to Color(150, 115, 50).copy(alpha = bandAlpha * 0.3f),
+                0.8f to Color(145, 108, 42).copy(alpha = bandAlpha * 0.7f),
+                1f to Color(140, 100, 35).copy(alpha = bandAlpha),
+                startY = h - bandH,
+                endY = h,
+            ),
+            topLeft = Offset(0f, h - bandH),
+            size = Size(w, bandH),
+        )
+    }
 }

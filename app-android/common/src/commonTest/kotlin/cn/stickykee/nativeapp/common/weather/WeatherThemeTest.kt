@@ -8,134 +8,180 @@ import kotlin.test.assertTrue
 class WeatherThemeTest {
 
     @Test
-    fun wmoCodesMapToExpectedConditions() {
-        assertEquals(WeatherCondition.CLEAR, WeatherCondition.fromWmo(0))
-        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherCondition.fromWmo(1))
-        assertEquals(WeatherCondition.CLOUDY, WeatherCondition.fromWmo(3))
-        assertEquals(WeatherCondition.FOG, WeatherCondition.fromWmo(45))
-        assertEquals(WeatherCondition.RAIN, WeatherCondition.fromWmo(61))
-        assertEquals(WeatherCondition.RAIN, WeatherCondition.fromWmo(82))
-        assertEquals(WeatherCondition.SNOW, WeatherCondition.fromWmo(71))
-        assertEquals(WeatherCondition.SNOW, WeatherCondition.fromWmo(86))
-        assertEquals(WeatherCondition.THUNDERSTORM, WeatherCondition.fromWmo(95))
-        assertEquals(WeatherCondition.CLEAR, WeatherCondition.fromWmo(12345))
+    fun wmoCodesMapToOpenSourceWeatherKinds() {
+        assertEquals(WeatherKind.SUNNY, WeatherKind.fromWmo(0, 10.0))
+        assertEquals(WeatherKind.SUNNY, WeatherKind.fromWmo(1, 10.0))
+        assertEquals(WeatherKind.CLOUDY, WeatherKind.fromWmo(2, 10.0))
+        assertEquals(WeatherKind.CLOUDY, WeatherKind.fromWmo(3, 10.0))
+        assertEquals(WeatherKind.FOGGY, WeatherKind.fromWmo(45, 10.0))
+        assertEquals(WeatherKind.FOGGY, WeatherKind.fromWmo(48, 10.0))
+        assertEquals(WeatherKind.RAINY, WeatherKind.fromWmo(61, 10.0))
+        assertEquals(WeatherKind.RAINY, WeatherKind.fromWmo(82, 10.0))
+        assertEquals(WeatherKind.RAINY, WeatherKind.fromWmo(95, 10.0))
+        assertEquals(WeatherKind.SNOWY, WeatherKind.fromWmo(71, -2.0))
+        assertEquals(WeatherKind.SNOWY, WeatherKind.fromWmo(86, -2.0))
+        assertEquals(WeatherKind.HAIL, WeatherKind.fromWmo(96, 10.0))
+        assertEquals(WeatherKind.HAIL, WeatherKind.fromWmo(99, 10.0))
+        assertEquals(WeatherKind.ICY, WeatherKind.fromWmo(0, -5.0))
+        assertEquals(WeatherKind.SANDSTORM, WeatherKind.fromWmo(0, 10.0, visibility = 1500.0, windSpeed = 50.0, precipitation = 0.0))
+        // 有降水时不判为沙尘暴
+        assertEquals(WeatherKind.RAINY, WeatherKind.fromWmo(61, 10.0, visibility = 1500.0, windSpeed = 50.0, precipitation = 2.0))
     }
 
     @Test
-    fun timePeriodBoundariesMatchSpec() {
-        assertEquals(WeatherPeriod.NIGHT, WeatherPeriod.fromHour(0))
-        assertEquals(WeatherPeriod.NIGHT, WeatherPeriod.fromHour(4))
+    fun eightKindsAndSixPeriodsMatchOpenSource() {
+        assertEquals(8, WeatherKind.entries.size)
+        assertEquals(6, WeatherPeriod.entries.size)
         assertEquals(WeatherPeriod.DAWN, WeatherPeriod.fromHour(5))
         assertEquals(WeatherPeriod.MORNING, WeatherPeriod.fromHour(7))
-        assertEquals(WeatherPeriod.NOON, WeatherPeriod.fromHour(11))
-        assertEquals(WeatherPeriod.AFTERNOON, WeatherPeriod.fromHour(14))
-        assertEquals(WeatherPeriod.DUSK, WeatherPeriod.fromHour(17))
-        assertEquals(WeatherPeriod.NIGHT, WeatherPeriod.fromHour(20))
+        assertEquals(WeatherPeriod.NOON, WeatherPeriod.fromHour(12))
+        assertEquals(WeatherPeriod.AFTERNOON, WeatherPeriod.fromHour(15))
+        assertEquals(WeatherPeriod.DUSK, WeatherPeriod.fromHour(18))
         assertEquals(WeatherPeriod.NIGHT, WeatherPeriod.fromHour(23))
+        assertEquals(WeatherPeriod.NIGHT, WeatherPeriod.fromHour(2))
     }
 
     @Test
-    fun autoModeFollowsWeatherAndTime() {
-        val theme = WeatherThemeResolver.resolve(weatherCode = 63, hour = 18, minute = 30)
-        assertEquals(WeatherCondition.RAIN, theme.condition)
-        assertEquals(WeatherPeriod.DUSK, theme.period)
-        assertEquals(WeatherPrecipitation.RAIN, theme.precipitation)
-        assertTrue(theme.precipAmount > 0.5f)
-        assertEquals(WeatherOrb.SUN, theme.orb)
-        assertEquals(WeatherPeriod.DUSK.progressAt(18, 30), theme.orbProgress, 0.0001f)
+    fun skyColorsMatchTailwindGradients() {
+        assertEquals(0xFF38BDF8.toInt(), WeatherSimulation.skyColors(WeatherKind.SUNNY).first)
+        assertEquals(0xFFBAE6FD.toInt(), WeatherSimulation.skyColors(WeatherKind.SUNNY).second)
+        assertEquals(0xFF0F172A.toInt(), WeatherSimulation.skyColors(WeatherKind.RAINY).first)
+        assertEquals(0xFFA16207.toInt(), WeatherSimulation.skyColors(WeatherKind.SANDSTORM).second)
+        for (kind in WeatherKind.entries) {
+            val (top, bottom) = WeatherSimulation.skyColors(kind)
+            assertNotEquals(top, bottom)
+        }
     }
 
     @Test
-    fun nightUsesMoonAndStars() {
-        val clear = WeatherThemeResolver.resolve(weatherCode = 0, hour = 23, minute = 0)
-        assertEquals(WeatherPeriod.NIGHT, clear.period)
-        assertEquals(WeatherOrb.MOON, clear.orb)
-        assertEquals(1f, clear.starAmount, 0.001f)
-        val overcast = WeatherThemeResolver.resolve(weatherCode = 3, hour = 23, minute = 0)
-        assertEquals(0f, overcast.starAmount, 0.001f)
+    fun darknessFollowsSunCycle() {
+        assertEquals(0f, WeatherSimulation.darknessAt(12f, WeatherKind.SUNNY), 0.001f)
+        assertEquals(0.85f, WeatherSimulation.darknessAt(0f, WeatherKind.SUNNY), 0.001f)
+        assertEquals(0.85f, WeatherSimulation.darknessAt(24f, WeatherKind.SUNNY), 0.001f)
+        // 非晴天夜晚压暗系数 × 0.6
+        assertEquals(0.85f * 0.6f, WeatherSimulation.darknessAt(0f, WeatherKind.RAINY), 0.001f)
+        assertEquals(0.425f, WeatherSimulation.darknessAt(3f, WeatherKind.SUNNY), 0.001f)
+    }
+
+    @Test
+    fun autoModeDerivesConfigFromLiveMetrics() {
+        val m = WeatherMetrics(
+            temperature = 8.0,
+            rain = 2.0,
+            showers = 1.0,
+            precipitation = 3.0,
+            cloudCover = 90.0,
+            windSpeed = 20.0,
+            windDirection = 180.0,
+            weatherCode = 63,
+        )
+        val theme = WeatherThemeResolver.resolve(metrics = m, hour = 15, minute = 30)
+        assertEquals(WeatherKind.RAINY, theme.kind)
+        assertEquals(WeatherPeriod.AFTERNOON, theme.period)
+        assertEquals(15.5f, theme.hour, 0.001f)
+        assertEquals((3.0 * 60).toInt(), theme.config.particleCount)
+        assertEquals(1.9f, theme.config.speed, 0.001f)
+        assertEquals(0.9f, theme.config.cloudCover, 0.001f)
+        assertTrue(theme.config.wind > 0f)
+        assertTrue(!theme.config.thunder)
+        assertTrue(!theme.manual)
+    }
+
+    @Test
+    fun thunderAndHailAndSandstormConfigs() {
+        val storm = WeatherMetrics(weatherCode = 95, rain = 5.0, precipitation = 5.0)
+        val stormTheme = WeatherThemeResolver.resolve(storm, hour = 18, minute = 0)
+        assertEquals(WeatherKind.RAINY, stormTheme.kind)
+        assertTrue(stormTheme.config.thunder)
+
+        val hail = WeatherThemeResolver.resolve(WeatherMetrics(weatherCode = 96, precipitation = 4.0, rain = 1.0), hour = 12, minute = 0)
+        assertEquals(WeatherKind.HAIL, hail.kind)
+        assertEquals(60, hail.config.hailCount)
+        assertTrue(hail.config.thunder)
+
+        val sand = WeatherThemeResolver.resolve(
+            WeatherMetrics(weatherCode = 0, visibility = 1200.0, windSpeed = 48.0, precipitation = 0.0),
+            hour = 12, minute = 0,
+        )
+        assertEquals(WeatherKind.SANDSTORM, sand.kind)
+        assertEquals(192, sand.config.particleCount)
+        assertTrue(sand.config.sandDensity > 0.7f)
     }
 
     @Test
     fun manualOverrideIgnoresLiveWeather() {
-        val manual = WeatherOverride(WeatherCondition.SNOW, WeatherPeriod.NIGHT)
-        val theme = WeatherThemeResolver.resolve(weatherCode = 95, hour = 12, minute = 15, manual = manual)
-        assertEquals(WeatherCondition.SNOW, theme.condition)
+        val manual = WeatherOverride(WeatherKind.SNOWY, WeatherPeriod.NIGHT)
+        val theme = WeatherThemeResolver.resolve(
+            metrics = WeatherMetrics(weatherCode = 95, temperature = 12.0),
+            hour = 12,
+            minute = 0,
+            manual = manual,
+        )
+        assertEquals(WeatherKind.SNOWY, theme.kind)
         assertEquals(WeatherPeriod.NIGHT, theme.period)
-        assertEquals(WeatherPrecipitation.SNOW, theme.precipitation)
-        assertEquals(WeatherOrb.MOON, theme.orb)
-        assertEquals(0.5f, theme.orbProgress, 0.0001f)
+        assertEquals(23f, theme.hour, 0.001f)
+        assertTrue(theme.manual)
+        assertTrue(theme.config.particleCount > 0)
+        assertTrue(theme.darkness > 0.4f)
     }
 
     @Test
-    fun allFortyTwoThemesAreGenerated() {
-        assertEquals(42, WeatherCondition.entries.size * WeatherPeriod.entries.size)
-        val seen = mutableSetOf<Triple<Int, Int, WeatherPrecipitation>>()
-        for (condition in WeatherCondition.entries) {
+    fun allFortyEightThemesResolve() {
+        assertEquals(48, WeatherKind.entries.size * WeatherPeriod.entries.size)
+        val seen = mutableSetOf<Pair<Int, Int>>()
+        for (kind in WeatherKind.entries) {
             for (period in WeatherPeriod.entries) {
-                val theme = WeatherThemeCatalog.themeFor(condition, period)
-                assertEquals(condition, theme.condition)
+                val theme = WeatherThemeResolver.resolve(
+                    hour = period.hour.toInt(),
+                    minute = 0,
+                    manual = WeatherOverride(kind, period),
+                )
+                assertEquals(kind, theme.kind)
                 assertEquals(period, theme.period)
-                assertNotEquals(theme.palette.skyTop, theme.palette.skyBottom)
-                seen.add(Triple(theme.palette.skyTop, theme.palette.skyBottom, theme.precipitation))
+                seen.add(theme.skyTop to theme.skyBottom)
             }
         }
-        assertEquals(42, seen.size)
+        assertEquals(8, seen.size)
     }
 
     @Test
-    fun weatherConditionChangesRenderingParameters() {
-        val clear = WeatherThemeCatalog.themeFor(WeatherCondition.CLEAR, WeatherPeriod.NOON)
-        val thunder = WeatherThemeCatalog.themeFor(WeatherCondition.THUNDERSTORM, WeatherPeriod.NOON)
-        assertTrue(clear.cloudAmount < 0.2f)
-        assertTrue(thunder.cloudAmount >= 0.99f)
-        assertTrue(thunder.lightning)
-        assertTrue(thunder.precipAmount >= 0.99f)
-        assertNotEquals(clear.palette.skyTop, thunder.palette.skyTop)
+    fun lowEndBudgetHalvesParticles() {
+        val m = WeatherMetrics(weatherCode = 63, rain = 6.0, precipitation = 6.0)
+        val normal = WeatherThemeResolver.resolve(m, 12, 0, lowEnd = false)
+        val low = WeatherThemeResolver.resolve(m, 12, 0, lowEnd = true)
+        assertEquals((normal.config.particleCount / 2), low.config.particleCount)
+        assertTrue(low.config.particleCount < normal.config.particleCount)
+        assertEquals(450, WeatherSimulation.TRANSITION_MS)
+        assertTrue(WeatherSimulation.TRANSITION_MS < 500)
     }
 
     @Test
-    fun lowEndBudgetIsSmallerAndTransitionUnder500ms() {
-        val standard = WeatherThemeResolver.budgetFor(false)
-        val lowEnd = WeatherThemeResolver.budgetFor(true)
-        assertTrue(lowEnd.rain < standard.rain)
-        assertTrue(lowEnd.snow < standard.snow)
-        assertTrue(lowEnd.stars < standard.stars)
-        assertTrue(lowEnd.clouds < standard.clouds)
-        assertTrue(lowEnd.fogBands < standard.fogBands)
-        assertEquals(450, WeatherThemeResolver.TRANSITION_MS)
-        assertTrue(WeatherThemeResolver.TRANSITION_MS < 500)
+    fun themeInterpolatesSmoothlyOnSwitch() {
+        val a = WeatherThemeResolver.resolve(WeatherMetrics(weatherCode = 0), 12, 0)
+        val b = WeatherThemeResolver.resolve(WeatherMetrics(weatherCode = 75, snowfall = 1.0), 23, 0)
+        assertEquals(a.skyTop, lerpWeatherTheme(a, b, 0f).skyTop)
+        assertEquals(b.skyTop, lerpWeatherTheme(a, b, 1f).skyTop)
+        val mid = lerpWeatherTheme(a, b, 0.5f)
+        assertNotEquals(a.skyTop, mid.skyTop)
+        assertNotEquals(b.skyTop, mid.skyTop)
+        assertTrue(mid.darkness > a.darkness && mid.darkness < b.darkness)
     }
 
     @Test
-    fun paletteAndThemeInterpolateSmoothly() {
-        assertEquals(0x11223344, lerpArgb(0x11223344, 0xAABBCCDD.toInt(), 0f))
-        assertEquals(0xAABBCCDD.toInt(), lerpArgb(0x11223344, 0xAABBCCDD.toInt(), 1f))
-        assertEquals(0x7F7F7F7F, lerpArgb(0x00000000, 0xFFFFFFFF.toInt(), 0.5f))
-
-        val a = WeatherThemeCatalog.themeFor(WeatherCondition.CLEAR, WeatherPeriod.NOON)
-        val b = WeatherThemeCatalog.themeFor(WeatherCondition.THUNDERSTORM, WeatherPeriod.NIGHT)
-        val half = lerpWeatherTheme(a, b, 0.5f)
-        assertEquals(b.condition, half.condition)
-        assertEquals(a.palette.skyTop, lerpWeatherTheme(a, b, 0f).palette.skyTop)
-        assertTrue(half.cloudAmount > a.cloudAmount && half.cloudAmount < b.cloudAmount)
-    }
-
-    @Test
-    fun periodProgressSpansZeroMidnightCorrectly() {
-        assertEquals(0f, WeatherPeriod.NIGHT.progressAt(20, 0), 0.001f)
-        assertEquals(0.6667f, WeatherPeriod.NIGHT.progressAt(2, 0), 0.01f)
-        assertEquals(0.5f, WeatherPeriod.NOON.progressAt(12, 30), 0.001f)
-        assertEquals(1f, WeatherPeriod.DAWN.progressAt(7, 0), 0.001f)
+    fun backgroundColorInterpolation() {
+        assertEquals(0x11223344, lerpArgb(0x11223344, 0x55667788, 0f))
+        assertEquals(0x55667788, lerpArgb(0x11223344, 0x55667788, 1f))
+        assertEquals(0x22334466, lerpArgb(0x11223344, 0x33445588, 0.5f))
     }
 
     @Test
     fun overrideEncodingRoundTrips() {
-        val override = WeatherOverride(WeatherCondition.THUNDERSTORM, WeatherPeriod.DAWN)
-        assertEquals("THUNDERSTORM:DAWN", override.encode())
-        assertEquals(override, decodeWeatherOverride("THUNDERSTORM:DAWN"))
+        val override = WeatherOverride(WeatherKind.SANDSTORM, WeatherPeriod.DAWN)
+        assertEquals("sandstorm:DAWN", override.encode())
+        assertEquals(override, decodeWeatherOverride("sandstorm:DAWN"))
         assertEquals(null, decodeWeatherOverride("BAD"))
         assertEquals(null, decodeWeatherOverride(null))
-        assertEquals(null, decodeWeatherOverride("UNKNOWN:NOON"))
+        assertEquals(null, decodeWeatherOverride("unknown:NOON"))
     }
 
     @Test
@@ -145,7 +191,6 @@ class WeatherThemeTest {
         assertTrue(WeatherRefreshPolicy.isStale(0L, base))
         assertEquals(false, WeatherRefreshPolicy.isStale(base, base + WeatherRefreshPolicy.INTERVAL_MS - 1))
         assertTrue(WeatherRefreshPolicy.isStale(base, base + WeatherRefreshPolicy.INTERVAL_MS))
-        assertEquals(0L, WeatherRefreshPolicy.nextRefreshAt(0L))
         assertEquals(base + WeatherRefreshPolicy.INTERVAL_MS, WeatherRefreshPolicy.nextRefreshAt(base))
     }
 }

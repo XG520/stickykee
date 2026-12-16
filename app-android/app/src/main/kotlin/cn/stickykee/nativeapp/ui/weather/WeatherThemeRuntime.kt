@@ -27,8 +27,9 @@ import java.util.Locale
 /**
  * 天气主题运行时（对齐 ThemeRuntime 的单例状态风格）：
  *  - 天气主题默认关闭，开启后作为全局动态背景替换现有壁纸层；
- *  - 默认自动跟随实时天气与当前时段，可切换为手动主题；
- *  - 天气每 30 分钟刷新（前台惰性检查 + 后台 AlarmManager 闹钟）。
+ *  - 默认自动跟随实时天气与当前时刻（0–24h），可切换为手动主题（天气类型 + 时间段）；
+ *  - 天气每 30 分钟刷新（前台惰性检查 + 后台 AlarmManager 闹钟）；
+ *  - 视觉与动画移植自开源项目 greywen/web-weather（MIT）。
  *
  * 所有可观察状态都是 Compose snapshot state，读取即订阅，切换即时生效。
  */
@@ -44,6 +45,10 @@ object WeatherThemeRuntime {
 
     /** 手动主题（auto=false 时生效）。 */
     var override by mutableStateOf<WeatherOverride?>(null)
+        private set
+
+    /** 手动模式下是否开启雷暴（仅雨天/冰雹有效）。 */
+    var thunder by mutableStateOf(false)
         private set
 
     var snapshot by mutableStateOf<WeatherSnapshot?>(null)
@@ -68,15 +73,16 @@ object WeatherThemeRuntime {
     /** 当前生效主题（读取即订阅天气、模式、时间与低端机标记）。 */
     val theme: WeatherTheme
         get() {
-            // 订阅分钟刻度：时段/日月进度随时间自动变化
+            // 订阅分钟刻度：时刻/昼夜压暗/太阳位置随时间自动推进
             @Suppress("UNUSED_VARIABLE") val tick = minuteTick
             val cal = Calendar.getInstance()
             return WeatherThemeResolver.resolve(
-                weatherCode = snapshot?.weatherCode,
+                metrics = snapshot?.toMetrics(),
                 hour = cal.get(Calendar.HOUR_OF_DAY),
                 minute = cal.get(Calendar.MINUTE),
                 manual = if (auto) null else override,
                 lowEnd = lowEnd,
+                thunderOverride = if (auto) null else thunder,
             )
         }
 
@@ -94,6 +100,7 @@ object WeatherThemeRuntime {
         enabled = WeatherThemeStore.isEnabled(app)
         auto = WeatherThemeStore.isAuto(app)
         override = decodeWeatherOverride(WeatherThemeStore.loadManual(app))
+        thunder = WeatherThemeStore.isThunder(app)
         snapshot = WeatherThemeStore.loadSnapshot(app)
         lowEnd = detectLowEnd(app)
 
@@ -135,6 +142,11 @@ object WeatherThemeRuntime {
         val app = context.applicationContext
         WeatherThemeStore.saveManual(app, next.encode())
         WeatherThemeStore.setAuto(app, false)
+    }
+
+    fun setThunder(context: Context, on: Boolean) {
+        thunder = on
+        WeatherThemeStore.setThunder(context.applicationContext, on)
     }
 
     fun refresh(context: Context, userTriggered: Boolean = false) {
