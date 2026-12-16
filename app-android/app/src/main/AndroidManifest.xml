@@ -157,6 +157,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- 天气主题：每 30 分钟后台刷新天气 + 开机恢复闹钟 -->
+        <receiver
+            android:name=".receiver.WeatherThemeRefreshReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="cn.stickykee.nativeapp.WEATHER_THEME_REFRESH" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 账单到期 / 预算提醒：同一套 AlarmManager 机制，两个独立 requestCode -->
         <receiver
             android:name=".receiver.BillReminderReceiver"

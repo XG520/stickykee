@@ -141,7 +141,6 @@ fun RemoteKeysSheet(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
-    val byKey = keys.associateBy { it.key }
 
     GlassSheet(title = "配置遥控器按键", onDismissRequest = onDismiss, scrollableContent = true) {
         Column(
@@ -151,14 +150,15 @@ fun RemoteKeysSheet(
                 .background(p.bgGlass1)
                 .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
         ) {
-            REMOTE_KEY_DEFS.forEach { def ->
-                val bound = byKey[def.key]?.entity.orEmpty()
+            keys.forEach { key ->
+                val def = remoteKeyDef(key.key)
+                val bound = key.entity
                 val boundName = if (bound.isNotBlank()) entities[bound]?.let(::displayName) ?: bound else ""
                 KeyRow(
                     def = def,
                     subtitle = boundName.ifBlank { "未绑定实体" },
                     bound = bound.isNotBlank(),
-                    onClick = { onPick(def.key) },
+                    onClick = { onPick(key.key) },
                 )
             }
         }

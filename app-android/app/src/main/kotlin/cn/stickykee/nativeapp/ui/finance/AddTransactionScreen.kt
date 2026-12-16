@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.finance
 
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -807,6 +808,8 @@ private fun MoreInfoSheet(
     onTags: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // 弹层打开期间接管系统返回：先关闭补充信息 Sheet，不穿透退栈。
+    BackHandler { onDismiss() }
     Box(
         modifier = Modifier
             .fillMaxSize()

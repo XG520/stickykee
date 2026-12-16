@@ -62,10 +62,10 @@ private fun attr(e: DisplayEntity, key: String): String? {
     return runCatching { v.jsonPrimitive.content }.getOrNull()?.takeIf { it.isNotBlank() }
 }
 
-private fun notifTitle(e: DisplayEntity): String =
+internal fun notifTitle(e: DisplayEntity): String =
     attr(e, "title") ?: e.friendlyName.ifBlank { e.entityId.substringAfter('.') }
 
-private fun notifBody(e: DisplayEntity): String =
+internal fun notifBody(e: DisplayEntity): String =
     e.state.ifBlank { attr(e, "message").orEmpty() }
 
 /**

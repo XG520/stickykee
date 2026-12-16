@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +39,8 @@ fun GlassSheet(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
+    // 弹层打开期间接管系统返回：先关闭弹层，不穿透到外层页面退栈。
+    BackHandler { onDismissRequest() }
     // 横屏/平板：底部抽屉贴底会让内容被压成一条窄带，改为居中的浮动面板（更接近平板应用的弹窗）
     val wide = LocalWindowLayout.current.isLandscape
 

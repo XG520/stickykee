@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
@@ -21,6 +22,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import android.app.Activity
 import cn.stickykee.nativeapp.common.theme.WallpaperSpec
+import cn.stickykee.nativeapp.ui.weather.WeatherThemeRuntime
+import cn.stickykee.nativeapp.ui.weather.WeatherThemeTransitionState
+import cn.stickykee.nativeapp.ui.weather.drawWeatherTheme
+import cn.stickykee.nativeapp.ui.weather.rememberWeatherThemeTransition
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -65,13 +70,26 @@ fun Modifier.appBackground(palette: Palette): Modifier {
     val wallpaper = ThemeRuntime.view.resources.wallpaper
     val bitmap = ThemeRuntime.wallpaperBitmap
     val bgfx = ThemeRuntime.view.bgfx
+    // 天气动态背景（默认关闭）：启用时替换壁纸层，读取运行时主题并做 450ms 平滑切换。
+    val weatherEnabled = WeatherThemeRuntime.enabled
+    val weatherTheme = if (weatherEnabled) WeatherThemeRuntime.theme else null
+    val weatherTransition = if (weatherTheme != null) rememberWeatherThemeTransition(weatherTheme) else null
+    // 可读性蒙层随当前 UI 底色自适应：浅色界面用浅色洗底，深色界面用轻压暗，
+    // 即使主题包显式指定了浅色配色，文字在任意天气场景上依然清晰。
+    val weatherScrim = if (palette.textHi.luminance() < 0.5f) {
+        palette.flatBackground.copy(alpha = 0.62f)
+    } else {
+        Color.Black.copy(alpha = 0.18f)
+    }
     // 动态壁纸时钟：只在「主题选了动态图案 + 主题动效未被关掉」时运转。
     // 时钟写进 MutableState 后仅由绘制阶段读取（drawBehind 内），因此每秒 60 帧
     // 只重绘背景这一层，不触发任何 Composable 重组 —— 滚动列表时不会重复测量布局。
-    val animateWallpaper = wallpaper.active &&
+    val animateWallpaper = !weatherEnabled &&
+        wallpaper.active &&
         wallpaper.mode == WallpaperSpec.MODE_PRESET &&
         wallpaper.preset in WallpaperSpec.ANIMATED_PRESETS &&
         ThemeRuntime.view.motion.scale > 0.0
+    val animateWeather = weatherEnabled && ThemeRuntime.view.motion.scale > 0.0
     // 主题的「动效强度」同时充当速度系数：0.5 = 慢一半，1 = 标准，1.5 = 更快
     val motionScale = ThemeRuntime.view.motion.scale.toFloat().coerceIn(0.2f, 2f)
     // 动态 preset 的素材底图（assets 内置）；缺图/解码失败时绘制层回退纯程序绘制
@@ -82,8 +100,8 @@ fun Modifier.appBackground(palette: Palette): Modifier {
         ) WallpaperAssets.get(context, wallpaper.preset) else null
     }
     val clock = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(animateWallpaper) {
-        if (!animateWallpaper) return@LaunchedEffect
+    LaunchedEffect(animateWallpaper, animateWeather) {
+        if (!animateWallpaper && !animateWeather) return@LaunchedEffect
         val start = withFrameNanos { it }
         var lastTick = 0L
         while (true) {
@@ -106,9 +124,14 @@ fun Modifier.appBackground(palette: Palette): Modifier {
             )
         )
         .then(
-            if (!wallpaper.active) Modifier
-            else Modifier.wallpaperLayer(wallpaper, bitmap, palette, assetBitmap) {
-                if (animateWallpaper) clock.floatValue * motionScale else -1f
+            when {
+                weatherTransition != null -> Modifier.weatherLayer(weatherTransition, weatherScrim) {
+                    if (animateWeather) clock.floatValue else -1f
+                }
+                !wallpaper.active -> Modifier
+                else -> Modifier.wallpaperLayer(wallpaper, bitmap, palette, assetBitmap) {
+                    if (animateWallpaper) clock.floatValue * motionScale else -1f
+                }
             }
         )
         .then(if (bgfx.active) Modifier.bgfxLayer(bgfx, palette) else Modifier)
@@ -143,6 +166,20 @@ private fun Modifier.bgfxLayer(bgfx: BgfxView, palette: Palette): Modifier = Mod
             )
         }
     }
+}
+
+/**
+ * 天气主题背景层：纯 Canvas 绘制（与预览页同一套绘制函数），逐帧重绘不触发重组。
+ * 叠一层 18% 压暗，与动态壁纸 overlay 同口径，保证前景卡片和文字可读。
+ */
+private fun Modifier.weatherLayer(
+    transition: WeatherThemeTransitionState,
+    scrim: Color,
+    animSeconds: () -> Float,
+): Modifier = Modifier.drawBehind {
+    val t = animSeconds()
+    drawWeatherTheme(transition.current(), if (t < 0f) 0f else t)
+    drawRect(color = scrim)
 }
 
 /** 壁纸绘制层：DrawScope 内不读 state（值已在上层组合期捕获），保证只在主题变化时重组一次 */

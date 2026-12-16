@@ -21,6 +21,12 @@ val CONTROL_DOMAINS = setOf("light", "switch", "fan", "humidifier", "lock")
 val SENSOR_NUMERIC_DOMAINS = setOf("sensor", "number", "input_number", "counter")
 
 /**
+ * 点按直接执行的动作域：场景 / 脚本 / 自动化 / 按钮 —— 单击即触发，不开设备抽屉。
+ * 与可控域（可在「直切 / 抽屉」间切换偏好）不同，这类实体没有可切换的双态，执行即终点。
+ */
+val EXECUTE_DOMAINS = setOf("scene", "script", "automation", "button", "input_button", "input_boolean")
+
+/**
  * 遥控器按键可绑定的实体域：开关 / 按钮 / 可控设备 / 场景 / 媒体等能接收命令的对象；
  * 纯传感器、状态传感器、天气等不可控对象不进候选。
  */
@@ -49,12 +55,50 @@ val OFF_STATES = setOf("off", "closed", "locked", "idle", "unavailable", "unknow
 
 /** 域可用服务（抽屉里的控制入口）；无控制能力的只读域返回空表。 */
 fun actionsFor(domain: String): List<String> = when (domain) {
-    "light", "switch", "fan", "humidifier" -> listOf("turn_on", "turn_off")
+    "light", "switch", "fan", "humidifier", "plug", "valve", "siren", "group", "remote" ->
+        listOf("turn_on", "turn_off")
     "lock" -> listOf("lock", "unlock")
-    "cover" -> listOf("open_cover", "close_cover")
-    "climate" -> listOf("turn_on", "turn_off", "set_temperature")
+    "cover" -> listOf("open_cover", "close_cover", "stop_cover")
+    "climate", "water_heater" -> listOf("turn_on", "turn_off", "set_temperature")
+    "media_player" -> listOf("media_play_pause", "media_next_track", "media_previous_track")
+    "scene", "script" -> listOf("turn_on")
+    "automation" -> listOf("trigger")
+    "button", "input_button" -> listOf("press")
+    "input_boolean" -> listOf("toggle")
     else -> emptyList()
 }
+
+/** 动作域单击直接调用的默认服务（EXECUTE_DOMAINS 用）。 */
+fun executeService(domain: String): String = when (domain) {
+    "automation" -> "trigger"
+    "button", "input_button" -> "press"
+    else -> "turn_on"
+}
+
+/** 抽屉动作按钮的中文标签；未收录的服务回退原服务名。 */
+fun serviceLabel(svc: String): String = when (svc) {
+    "turn_on" -> "开"
+    "turn_off" -> "关"
+    "toggle" -> "切换"
+    "lock" -> "上锁"
+    "unlock" -> "解锁"
+    "open_cover" -> "打开"
+    "close_cover" -> "关闭"
+    "stop_cover" -> "停止"
+    "set_temperature" -> "调温度"
+    "media_play_pause" -> "播放/暂停"
+    "media_next_track" -> "下一首"
+    "media_previous_track" -> "上一首"
+    "media_stop" -> "停止"
+    "trigger" -> "执行"
+    "press" -> "按下"
+    else -> svc
+}
+
+/** 抽屉里作为主按钮（强调色底）的服务。 */
+fun isPrimaryService(svc: String): Boolean = svc in setOf(
+    "turn_on", "lock", "open_cover", "media_play_pause", "trigger", "press",
+)
 
 fun isOn(e: DisplayEntity): Boolean = !OFF_STATES.contains(e.state)
 
@@ -66,14 +110,26 @@ fun stateText(e: DisplayEntity): String {
         "on" -> "开"
         "off" -> "关"
         "open" -> "开"
+        "opening" -> "开启中"
         "closed" -> "合"
+        "closing" -> "关闭中"
         "locked" -> "上锁"
         "unlocked" -> "解锁"
+        "locking" -> "上锁中"
+        "unlocking" -> "解锁中"
+        "jammed" -> "故障"
+        "playing" -> "播放中"
+        "paused" -> "已暂停"
+        "idle" -> "空闲"
+        "standby" -> "待机"
         "unavailable" -> "离线"
         "unknown" -> "未知"
         else -> s + e.unit.orEmpty()
     }
 }
+
+/** 实体是否离线 / 状态未知（卡片应置灰、不把状态当数值展示）。 */
+fun isOffline(e: DisplayEntity): Boolean = e.state in setOf("unavailable", "unknown", "")
 
 fun displayName(e: DisplayEntity): String =
     e.friendlyName.ifBlank { e.entityId.substringAfter('.') }

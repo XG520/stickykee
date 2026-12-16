@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,6 +36,8 @@ fun GlassConfirm(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
+    // 确认框打开期间接管系统返回：按驳回处理，不穿透到外层页面退栈。
+    BackHandler { onDismiss() }
 
     Box(
         modifier = modifier

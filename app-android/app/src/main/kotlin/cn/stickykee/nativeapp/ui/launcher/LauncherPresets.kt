@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
@@ -103,6 +104,8 @@ val PRESET_ENTRIES = listOf(
     // ---- 遥控器 ----
     PresetEntry("ent_remote", "电视遥控器", 4, 4, renderer = "remote", needEntity = false,
         domains = listOf("remote"), group = "遥控器"),
+    PresetEntry("ent_heater", "浴霸遥控", 2, 3, renderer = "heater_remote", needEntity = false,
+        group = "遥控器"),
     // ---- 通用兜底 ----
     PresetEntry("ent_generic", "通用卡片", 1, 2, renderer = "generic", needEntity = true,
         domains = emptyList(), group = "通用"),
@@ -147,6 +150,7 @@ val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "ent_action" to Icons.Outlined.PlayCircle,
     "ent_generic" to Icons.Outlined.Widgets,
     "ent_remote" to Icons.Outlined.Tv,
+    "ent_heater" to Icons.Outlined.WaterDrop,
 ) + (THEME_CARDS.map { it.presetId } + GENERIC_THEME_CARD.presetId)
     .associateWith { Icons.Outlined.Widgets }
 
@@ -214,6 +218,7 @@ fun PresetWidgetView(
         "action" -> PresetEntityActionCard(entity, modifier, onAction)
         "generic" -> PresetEntityGenericCard(entity, modifier)
         "remote" -> PresetRemotePad(remoteKeys, entryKey, onKey, registerRect, modifier)
+        "heater_remote" -> PresetHeaterPad(remoteKeys, entryKey, onKey, registerRect, modifier)
         "signature" -> PresetThemeCard(presetId, now, entities, modifier)
         else -> {}
     }

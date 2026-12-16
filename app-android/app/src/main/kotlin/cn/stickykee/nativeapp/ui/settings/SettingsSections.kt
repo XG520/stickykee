@@ -174,6 +174,8 @@ fun SettingsSectionScreen(
         // Detail.ThemeStore；SettingsSectionScreen 拿不到 bus，故此处不重复实现。
         // 若误走到这里（例如外部直接 push SettingsSection("theme_store")），安全回退。
         SettingIds.THEME_STORE -> onBack()
+        // 天气主题是独立详情页（Detail.WeatherTheme），由 ShellScreen 的 onOpenSection 路由。
+        SettingIds.WEATHER_THEME -> onBack()
         else -> onBack()
     }
 }

@@ -1,8 +1,10 @@
 package cn.stickykee.nativeapp.ui.card
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.BrightnessLow
 import androidx.compose.material.icons.outlined.Done
@@ -11,13 +13,17 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Power
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeDown
 import androidx.compose.material.icons.outlined.VolumeMute
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.ui.graphics.vector.ImageVector
 import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.RemoteKey
@@ -58,12 +64,35 @@ val REMOTE_KEY_DEFS: List<RemoteKeyDef> = listOf(
 
 val REMOTE_KEY_DEF_MAP: Map<String, RemoteKeyDef> = REMOTE_KEY_DEFS.associateBy { it.key }
 
-/** 键位元数据兜底：未知键回退到确定键。 */
+/** 浴霸出厂默认键位（6 键，均为点按触发）。实体留空，逐键绑定。 */
+val HEATER_KEY_DEFS: List<RemoteKeyDef> = listOf(
+    RemoteKeyDef("fan", "吹风", Icons.Outlined.Air, "press"),
+    RemoteKeyDef("light", "灯光", Icons.Outlined.Lightbulb, "press"),
+    RemoteKeyDef("vent", "换气", Icons.Outlined.Refresh, "press"),
+    RemoteKeyDef("shower", "沐浴", Icons.Outlined.WaterDrop, "press"),
+    RemoteKeyDef("warm_high", "强暖", Icons.Outlined.Bolt, "press"),
+    RemoteKeyDef("warm_low", "弱暖", Icons.Outlined.Thermostat, "press"),
+)
+
+val HEATER_KEY_DEF_MAP: Map<String, RemoteKeyDef> = HEATER_KEY_DEFS.associateBy { it.key }
+
+/** 键位元数据兜底：先查电视遥控，再查浴霸，未知键回退确定键。 */
 fun remoteKeyDef(key: String): RemoteKeyDef =
-    REMOTE_KEY_DEF_MAP[key] ?: REMOTE_KEY_DEFS.first { it.key == "ok" }
+    REMOTE_KEY_DEF_MAP[key] ?: HEATER_KEY_DEF_MAP[key] ?: REMOTE_KEY_DEFS.first { it.key == "ok" }
 
 /** 生成出厂默认按键列表（实体未绑定）。 */
 fun defaultRemoteKeys(): List<RemoteKey> = REMOTE_KEY_DEFS.map { def ->
+    RemoteKey(
+        key = def.key,
+        label = def.label,
+        entity = "",
+        service = def.defaultService,
+        command = def.defaultCommand,
+    )
+}
+
+/** 浴霸出厂默认按键列表（实体未绑定）。 */
+fun defaultHeaterKeys(): List<RemoteKey> = HEATER_KEY_DEFS.map { def ->
     RemoteKey(
         key = def.key,
         label = def.label,

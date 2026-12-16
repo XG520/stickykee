@@ -1,5 +1,6 @@
 ﻿package cn.stickykee.nativeapp.ui.im
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,19 @@ fun CallOverlay(
     onHangup: () -> Unit,       // 挂断（Outgoing/InCall 状态时）
 ) {
     val state by CallStateHolder.state.collectAsState()
+
+    // 通话覆盖层显示期间接管系统返回：来电按拒绝，呼出/通话中按挂断；
+    // 空闲/已结束不拦截，返回手势交回外壳栈正常退一级。
+    BackHandler(
+        enabled = state is CallState.Outgoing ||
+            state is CallState.Incoming ||
+            state is CallState.InCall,
+    ) {
+        when (state) {
+            is CallState.Incoming -> onReject()
+            else -> onHangup()
+        }
+    }
 
     when (val s = state) {
         is CallState.Idle, is CallState.Ended -> {

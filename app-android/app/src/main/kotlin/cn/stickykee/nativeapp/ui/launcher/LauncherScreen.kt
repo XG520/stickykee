@@ -94,6 +94,8 @@ import cn.stickykee.nativeapp.ui.card.CardView
 import cn.stickykee.nativeapp.ui.card.cardCanvas
 import cn.stickykee.nativeapp.ui.card.cardValues
 import cn.stickykee.nativeapp.ui.card.remoteKeyDef
+import cn.stickykee.nativeapp.ui.card.defaultRemoteKeys
+import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
 import cn.stickykee.nativeapp.ui.components.Chip
 import cn.stickykee.nativeapp.ui.components.ChipTone
 import cn.stickykee.nativeapp.ui.components.EmptyState
@@ -326,7 +328,8 @@ fun LauncherScreen(
     BackHandler(enabled = menuEntry != null && itemDialog.isBlank()) { menuEntry = null }
     BackHandler(enabled = drawerKey != null) { closeDrawer() }
     BackHandler(enabled = bindTarget != null) { bindTarget = null; bindKeyId = null }
-    BackHandler(enabled = remoteConfigTarget != null) { remoteConfigTarget = null }
+    // 单键绑定页打开时，列表页返回 handler 让位：返回先关单键页、回到列表
+    BackHandler(enabled = remoteConfigTarget != null && bindTarget == null) { remoteConfigTarget = null }
     BackHandler(enabled = chartEntityId != null) { chartEntityId = null }
 
     // 同一故障只提示一次：断网时重复操作不再刷屏，状态由常驻引导条说明
@@ -402,6 +405,10 @@ fun LauncherScreen(
         val domain = ent?.domain ?: DomainOf(eid)
         when {
             domain in SENSOR_NUMERIC_DOMAINS -> chartEntityId = eid
+            domain in EXECUTE_DOMAINS -> {
+                // 场景 / 脚本 / 自动化 / 按钮：单击即触发，不开抽屉
+                scope.launch { actions.invoke(eid, executeService(domain))?.let { report(it, "执行失败") } }
+            }
             domain in CONTROL_DOMAINS -> {
                 if (LauncherPrefs.tapOpensDrawer(context)) {
                     drawerKey = "icon:$eid"
@@ -1389,10 +1396,14 @@ fun LauncherScreen(
                         rebindTarget = menu
                     }
                 } else null,
-                onRemoteConfig = if (mItem.kind == "preset" && presetEntry(mItem.presetId)?.renderer == "remote") {
+                onRemoteConfig = if (mItem.kind == "preset" && presetEntry(mItem.presetId)?.renderer in setOf("remote", "heater_remote")) {
                     {
                         menuEntry = null
-                        remoteConfigTarget = menu
+                        // 与二级弹窗一致：等菜单 Dialog 销毁、抬手事件走完后再建面板，避免 UP 被当成点到遮罩误关
+                        scope.launch {
+                            delay(160)
+                            remoteConfigTarget = menu
+                        }
                     }
                 } else null,
                 onTapMode = if ((mEntity?.domain ?: DomainOf(mItem.entityId)) in CONTROL_DOMAINS) {
@@ -1475,12 +1486,18 @@ fun LauncherScreen(
 
         // 遥控器按键列表：卡片级「配置遥控器按键」入口，点行进单键绑定
         val cfgEntry = remoteConfigTarget
-        if (cfgEntry != null) {
+        if (cfgEntry != null && bindTarget == null) {
+            // 旧布局恢复时 remoteKeys 可能为空：按渲染器回退出厂默认键，避免配置列表空白
+            val fallbackKeys = when (presetEntry(cfgEntry.item.presetId)?.renderer) {
+                "heater_remote" -> defaultHeaterKeys()
+                "remote" -> defaultRemoteKeys()
+                else -> emptyList()
+            }
             RemoteKeysSheet(
-                keys = cfgEntry.item.remoteKeys,
+                keys = cfgEntry.item.remoteKeys.ifEmpty { fallbackKeys },
                 entities = entities,
                 onPick = { keyId ->
-                    remoteConfigTarget = null
+                    // 保留列表状态：进单键绑定页后，返回先回列表，而不是直接退回桌面
                     bindTarget = cfgEntry
                     bindKeyId = keyId
                 },

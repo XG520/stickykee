@@ -71,6 +71,7 @@ import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
 import cn.stickykee.nativeapp.ui.card.defaultRemoteKeys
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -211,7 +212,11 @@ internal fun AddSheet(
                             pendingPreset = pe
                         } else commit(LauncherItem(
                             kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h,
-                            remoteKeys = if (pe.renderer == "remote") defaultRemoteKeys() else emptyList(),
+                            remoteKeys = when (pe.renderer) {
+                                "remote" -> defaultRemoteKeys()
+                                "heater_remote" -> defaultHeaterKeys()
+                                else -> emptyList()
+                            },
                         ))
                     },
                 )

@@ -82,6 +82,7 @@ fun SettingsScreen(
         },
         layoutValue = ctx.theme.config.gridPreset.replace("x", "×"),
         themeStoreValue = friendlyThemeName(ctx.theme.store.state.appliedId),
+        weatherThemeValue = cn.stickykee.nativeapp.ui.weather.WeatherThemeRuntime.summary,
         autoValue = "支付通知入账",
         notifyValue = if (NativePrefs.isImDnd(LocalContext.current)) "免打扰开" else "免打扰关",
         assistantValue = friendlyAgentName(agentPref),

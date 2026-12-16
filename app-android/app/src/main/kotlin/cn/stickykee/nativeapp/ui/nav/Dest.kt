@@ -36,6 +36,8 @@ sealed interface Detail {
     data object ThemeStore : Detail
     /** 主题定制：纯原生细粒度美化（字体/字重/图标/单图标字形/动效/背景/形状密度），实时预览 */
     data object ThemeStudio : Detail
+    /** 天气主题：7 种天气 × 6 个时段动态主题，可设为全局动态背景 */
+    data object WeatherTheme : Detail
     data object Transactions : Detail
     data object AddTransaction : Detail
     /** 明细里「编辑这笔」：带着这笔账目进入记一笔表单（预填 + PUT 保存） */

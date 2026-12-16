@@ -103,6 +103,7 @@ import cn.stickykee.nativeapp.ui.settings.SettingsContext
 import cn.stickykee.nativeapp.ui.settings.SettingsSectionScreen
 import cn.stickykee.nativeapp.ui.settings.SettingIds
 import cn.stickykee.nativeapp.ui.settings.ThemeStoreScreen
+import cn.stickykee.nativeapp.ui.weather.WeatherThemeScreen
 import cn.stickykee.nativeapp.ui.settings.ThemeStudioScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
@@ -425,7 +426,14 @@ fun ShellScreen(
         }
     }
 
-    fun push(detail: Detail) = stack.add(detail)
+    fun push(detail: Detail) {
+        // 栈顶已是同一页时不再重复入栈：重复点击 / 回调重入不会把同一页堆进栈，
+        // 避免返回手势要退多次才回到真正的上一级（层级错乱 / 跨级观感）。
+        if (stack.lastOrNull() == detail) return
+        stack.add(detail)
+    }
+
+    // 单次返回只退一级：仅移除栈顶一项，绝不连退多级；栈为空时不动作（停留在桌面）。
     fun pop() {
         if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
     }
@@ -580,7 +588,13 @@ fun ShellScreen(
                 snackbar = snackbar,
                 onBack = ::pop,
             )
-            Detail.Conversations -> ConversationsScreen(api = imApi, onOpenChat = { push(Detail.Chat(it)) }, onBack = ::pop)
+            Detail.Conversations -> ConversationsScreen(
+                api = imApi,
+                store = store,
+                onOpenNotifications = { push(Detail.Notifications) },
+                onOpenChat = { push(Detail.Chat(it)) },
+                onBack = ::pop,
+            )
             Detail.Life -> LifeHomeScreen(
                 financeVisible = canViewFinance,
                 canOperateFinance = canOperateFinance,
@@ -605,8 +619,11 @@ fun ShellScreen(
                 // 主题商店是独立详情页，不进 SettingsSectionScreen 的 when 分发，
                 // 否则会命中 else -> onBack() 立刻弹回设置主页，表现为点击无反应。
                 onOpenSection = { id ->
-                    if (id == SettingIds.THEME_STORE) push(Detail.ThemeStore)
-                    else push(Detail.SettingsSection(id))
+                    when (id) {
+                        SettingIds.THEME_STORE -> push(Detail.ThemeStore)
+                        SettingIds.WEATHER_THEME -> push(Detail.WeatherTheme)
+                        else -> push(Detail.SettingsSection(id))
+                    }
                 },
                 scrollState = settingsScroll,
             )
@@ -627,6 +644,7 @@ fun ShellScreen(
                 theme = theme,
                 onBack = ::pop,
             )
+            Detail.WeatherTheme -> WeatherThemeScreen(onBack = ::pop)
             Detail.FinanceShell -> FinanceShellScreen(
                 api = financeApi,
                 recurringApi = recurringApi,

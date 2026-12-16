@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.AlertDialog
@@ -46,18 +47,23 @@ import cn.stickykee.nativeapp.common.api.AssistantName
 import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Conversation
+import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkEmpty
 import cn.stickykee.nativeapp.ui.design.SkHero
+import cn.stickykee.nativeapp.ui.design.SkIconBadge
 import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkPage
 import cn.stickykee.nativeapp.ui.design.SkSearchField
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skPressable
+import cn.stickykee.nativeapp.ui.notification.NOTIFICATION_DOMAIN
+import cn.stickykee.nativeapp.ui.notification.notifBody
+import cn.stickykee.nativeapp.ui.notification.notifTitle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 
@@ -76,6 +82,8 @@ private data class ConvState(
 @Composable
 fun ConversationsScreen(
     api: ImApi,
+    store: EntityStateStore,
+    onOpenNotifications: () -> Unit,
     onOpenChat: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -84,6 +92,16 @@ fun ConversationsScreen(
     val avatars by AvatarRepository.avatars.collectAsState()
     val assistantName by AssistantPrefs.name.collectAsState()
     val assistantAvatar by AssistantPrefs.avatar.collectAsState()
+
+    // HA 持久通知：与会话同级置顶展示（对齐 web 套壳「系统通知」伪会话），
+    // 数据来自实体缓存中的 persistent_notification 域，点击进入独立通知页。
+    val states by store.states.collectAsState()
+    val notices = states.values
+        .filter { it.domain == NOTIFICATION_DOMAIN }
+        .sortedByDescending { it.lastUpdated }
+    val latestNotice = notices.firstOrNull()
+    val noticePreview = latestNotice?.let { notifBody(it).ifBlank { notifTitle(it) } } ?: "暂无通知"
+    val noticeTime = latestNotice?.let { ChatTime.divider(it.lastUpdated) }.orEmpty()
 
     fun displayName(user: String) =
         if (user == AssistantUser) assistantName.ifBlank { AssistantName } else user
@@ -158,6 +176,14 @@ fun ConversationsScreen(
                 onValueChange = { query = it },
                 placeholder = "搜索会话或消息内容",
                 modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 14.dp),
+            )
+
+            NotifyEntryRow(
+                count = notices.size,
+                preview = noticePreview,
+                time = noticeTime,
+                onClick = onOpenNotifications,
+                modifier = Modifier.padding(horizontal = Sk.pageH),
             )
 
             when {
@@ -333,6 +359,75 @@ private fun ConversationRow(
             }
             if (conv.pending > 0) {
                 Text("待处理 ${conv.pending}", style = SkType.sub, color = p.textLow)
+            }
+        }
+    }
+}
+
+/** 「系统通知」入口行：与会话同级置顶，点击进入 HA 持久通知列表。 */
+@Composable
+private fun NotifyEntryRow(
+    count: Int,
+    preview: String,
+    time: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .clip(Sk.shape(Sk.radiusInner))
+            .skPressable(scaleTo = 0.985f, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SkIconBadge(
+            icon = Icons.Outlined.Notifications,
+            tone = p.accent,
+            size = Sk.badge,
+            glyphSize = Sk.glyph,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "系统通知",
+                    style = SkType.rowTitle,
+                    color = p.textHi,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(8.dp))
+                if (time.isNotBlank()) {
+                    Text(time, style = SkType.sub, color = p.textLow)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = preview,
+                style = SkType.sub,
+                color = p.textMid,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        if (count > 0) {
+            Box(
+                modifier = Modifier
+                    .height(20.dp)
+                    .background(p.accent, CircleShape)
+                    .padding(horizontal = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (count > 99) "99+" else count.toString(),
+                    style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.onAccent,
+                )
             }
         }
     }

@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import cn.stickykee.nativeapp.ui.weather.WeatherThemeRuntime
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.AuthApi
 import cn.stickykee.nativeapp.common.model.ServerConfig
@@ -45,6 +47,9 @@ fun NavGraph(
     modifier: Modifier = Modifier,
 ) {
     val theme = rememberThemeState(kv)
+    val appContext = LocalContext.current
+    // 天气主题运行时：读取本地开关/手动主题/天气缓存，并排程 30 分钟后台刷新
+    LaunchedEffect(Unit) { WeatherThemeRuntime.load(appContext) }
 
     StickyKeeTheme(config = theme.config) {
         var route by remember { mutableStateOf(Dest.ServerConfig.route) }

@@ -187,7 +187,7 @@ fun DeviceDrawer(
                     ) {
                         svcList.forEach { svc ->
                             val btnShape = RoundedCornerShape(DesignTokens.radiusChip)
-                            val primary = svc == "turn_on" || svc == "lock" || svc == "open_cover"
+                            val primary = isPrimaryService(svc)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -202,8 +202,9 @@ fun DeviceDrawer(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = svc,
+                                    text = serviceLabel(svc),
                                     style = t.fontSM.copy(color = if (primary) p.onAccent else p.textHi),
+                                    maxLines = 1,
                                 )
                             }
                         }

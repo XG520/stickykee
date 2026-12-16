@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.design
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -861,6 +862,8 @@ fun SkSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
+    // 弹层打开期间接管系统返回：先关闭弹层，不把返回手势穿透到外层页面退栈。
+    BackHandler { onDismiss() }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()

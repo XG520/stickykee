@@ -1,0 +1,392 @@
+package cn.stickykee.nativeapp.ui.weather
+
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.common.weather.WeatherCondition
+import cn.stickykee.nativeapp.common.weather.WeatherOverride
+import cn.stickykee.nativeapp.common.weather.WeatherPeriod
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkButtonStyle
+import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkRow
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkSwitch
+import cn.stickykee.nativeapp.ui.design.SkTopBar
+import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.design.skGlow
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.TextStyle as JavaTextStyle
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * 天气主题（设置二级页）：7 种天气 × 6 个时段动态主题。
+ *  - 顶部实时预览：Canvas 逐帧渲染与全局背景完全一致的天气场景；
+ *  - 默认自动跟随实时天气与当前时间；可手动挑选任意组合；
+ *  - 可选「设为全局动态背景」，开启后全应用页面共用此动态背景；
+ *  - 天气数据来自 Open-Meteo（免费、免 Key），每 30 分钟自动刷新。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WeatherThemeScreen(onBack: () -> Unit) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val runtime = WeatherThemeRuntime
+    val density = LocalDensity.current
+
+    LaunchedEffect(Unit) { runtime.load(context) }
+
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+
+    // 预览动画逐帧驱动（页面销毁即停止，不占用后台资源）
+    val timeNanos = remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos { timeNanos.value = it }
+        }
+    }
+
+    var hasLocationPermission by remember { mutableStateOf(WeatherLocation.hasPermission(context)) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        if (result.values.any { it }) {
+            hasLocationPermission = true
+            runtime.refresh(context, userTriggered = true)
+        } else {
+            Toast.makeText(context, "未授权定位，使用默认位置（上海）", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val theme = runtime.theme
+    val transition = rememberWeatherThemeTransition(theme)
+    val snapshot = runtime.snapshot
+
+    val dateTime = remember(nowMillis / 1000) {
+        LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), ZoneId.systemDefault())
+    }
+    val timeText = String.format(Locale.US, "%02d:%02d", dateTime.hour, dateTime.minute)
+    val dateText = "${dateTime.monthValue}月${dateTime.dayOfMonth}日 ${
+        dateTime.dayOfWeek.getDisplayName(JavaTextStyle.FULL, Locale.CHINA)
+    }"
+    val shadow = Shadow(color = Color(0x66000000), offset = Offset(0f, 2f), blurRadius = 8f)
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        topBar = { SkTopBar(title = "天气主题", onBack = onBack) },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().skGlow(p.accentInk)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = Sk.pageH)
+                    .padding(top = 6.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // ---------- 实时预览 ----------
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp)
+                        .clip(Sk.shape())
+                        .background(Color.Black),
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val spec = transition.current()
+                        val t = (timeNanos.value % 86_400_000_000_000L) / 1_000_000_000f
+                        drawWeatherTheme(spec, t)
+                    }
+                    // 上下压暗，保证预览文字可读
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0x44000000),
+                                        Color.Transparent,
+                                        Color.Transparent,
+                                        Color(0x88000000),
+                                    ),
+                                ),
+                            ),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = snapshot?.placeName?.takeIf { it.isNotBlank() } ?: "正在定位…",
+                                style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, shadow = shadow),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = theme.title,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = timeText,
+                                style = TextStyle(color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Light, shadow = shadow),
+                            )
+                            Text(
+                                text = dateText,
+                                style = TextStyle(color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, shadow = shadow),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = snapshot?.let {
+                                    "${it.temperature.roundToInt()}°  ${WeatherCondition.detailLabel(it.weatherCode)}" +
+                                        "  ·  最高 ${it.tempMax.roundToInt()}° / 最低 ${it.tempMin.roundToInt()}°"
+                                } ?: "天气加载中…",
+                                style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, shadow = shadow),
+                            )
+                        }
+                    }
+                }
+
+                // ---------- 模式与全局开关 ----------
+                SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)) {
+                    SkRow(
+                        title = "自动跟随天气与时间",
+                        sub = "按实时天气与当前时段自动匹配主题（默认）",
+                        trailing = {
+                            SkSwitch(
+                                checked = runtime.auto,
+                                onCheckedChange = { runtime.setAuto(context, it) },
+                            )
+                        },
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    SkRow(
+                        title = "设为全局动态背景",
+                        sub = if (runtime.enabled) "已启用：替换当前壁纸，全应用页面共用（自动使用深色配色保证可读）" else "开启后替换当前壁纸；关闭则完全恢复原有背景",
+                        trailing = {
+                            SkSwitch(
+                                checked = runtime.enabled,
+                                onCheckedChange = { on ->
+                                    runtime.setEnabled(context, on)
+                                    Toast.makeText(
+                                        context,
+                                        if (on) "已启用天气动态背景" else "已恢复原有背景",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        },
+                    )
+                }
+
+                // ---------- 手动主题 ----------
+                SkSurface(modifier = Modifier.fillMaxWidth()) {
+                    SkSectionLabel(text = "手动主题 · 天气类型", count = "${WeatherCondition.entries.size}")
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val active = runtime.override ?: WeatherOverride(theme.condition, theme.period)
+                        WeatherCondition.entries.forEach { condition ->
+                            SkChip(
+                                text = condition.label,
+                                selected = !runtime.auto && active.condition == condition,
+                                onClick = {
+                                    runtime.setOverride(context, WeatherOverride(condition, active.period))
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    SkSectionLabel(text = "手动主题 · 时间段", count = "${WeatherPeriod.entries.size}")
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val active = runtime.override ?: WeatherOverride(theme.condition, theme.period)
+                        WeatherPeriod.entries.forEach { period ->
+                            SkChip(
+                                text = period.label,
+                                selected = !runtime.auto && active.period == period,
+                                onClick = {
+                                    runtime.setOverride(context, WeatherOverride(active.condition, period))
+                                },
+                            )
+                        }
+                    }
+                    if (!runtime.auto) {
+                        Spacer(Modifier.height(12.dp))
+                        SkButton(
+                            text = "恢复自动跟随",
+                            onClick = { runtime.setAuto(context, true) },
+                            style = SkButtonStyle.Secondary,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = buildString {
+                            append("当前：")
+                            append(if (runtime.auto) "自动" else "手动")
+                            append(" · ${theme.title}")
+                            append("  |  元素：")
+                            val elements = buildList {
+                                if (theme.cloudAmount > 0.4f) add("云层")
+                                if (theme.precipitation.name != "NONE") add(if (theme.precipitation.name == "SNOW") "飘雪" else "降雨")
+                                if (theme.fogAmount > 0.3f) add("雾带")
+                                if (theme.starAmount > 0.05f) add("星空")
+                                if (theme.lightning) add("闪电")
+                                add(if (theme.orb.name == "MOON") "月亮" else "太阳")
+                            }
+                            append(elements.joinToString(" / "))
+                            append(if (theme.lowEnd) "  |  低端机粒子减半" else "")
+                        },
+                        style = SkType.sub,
+                        color = p.textMid,
+                    )
+                }
+
+                // ---------- 实时天气 ----------
+                SkSurface(modifier = Modifier.fillMaxWidth()) {
+                    SkSectionLabel(text = "实时天气", count = if (runtime.refreshing) "刷新中" else null)
+                    Spacer(Modifier.height(8.dp))
+                    val snap = snapshot
+                    if (snap != null) {
+                        Text(
+                            text = "${snap.placeName.ifBlank { "当前位置" }} · ${snap.temperature.roundToInt()}° ${WeatherCondition.detailLabel(snap.weatherCode)}",
+                            style = SkType.rowTitle,
+                            color = p.textHi,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                "坐标 %.4f, %.4f · 更新时间 %s",
+                                snap.latitude,
+                                snap.longitude,
+                                formatUpdatedAt(snap.updatedAtMillis),
+                            ),
+                            style = SkType.sub,
+                            color = p.textMid,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "刷新周期：每 30 分钟自动刷新（前台 + 后台闹钟）",
+                            style = SkType.sub,
+                            color = p.textLow,
+                        )
+                    } else {
+                        Text(
+                            text = "暂无天气数据，点击下方按钮获取",
+                            style = SkType.sub,
+                            color = p.textMid,
+                        )
+                    }
+                    if (runtime.message.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(text = runtime.message, style = SkType.sub, color = p.accentInk)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SkButton(
+                            text = if (runtime.refreshing) "刷新中…" else "立即刷新天气",
+                            onClick = { runtime.refresh(context, userTriggered = true) },
+                            enabled = !runtime.refreshing,
+                            loading = runtime.refreshing,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!hasLocationPermission) {
+                            SkButton(
+                                text = "授权定位",
+                                onClick = {
+                                    permissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                        ),
+                                    )
+                                },
+                                style = SkButtonStyle.Secondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatUpdatedAt(millis: Long): String =
+    LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
+        .let { String.format(Locale.US, "%02d-%02d %02d:%02d", it.monthValue, it.dayOfMonth, it.hour, it.minute) }

@@ -275,7 +275,7 @@ class LauncherLayoutTest {
         val reg = SlotRegistry()
         reg.dockOrigin = Offset(36f, 2010f)
         reg.dockEntries = dockSlotXs(3, 1200f, t, g).mapIndexed { i, x ->
-            SlotEntry("dock$i", LauncherItem(kind = "app", appId = "dock$i"), x, 0f, cw, 318f, t, t, i, -1, SlotZone.DOCK)
+            SlotEntry("dock$i", LauncherItem(kind = "app", appId = "dock$i"), x, 0f, cw, 318f, t, t, index = i, slot = -1, zone = SlotZone.DOCK)
         }
         // dock1 的 × 中心：这一点同时落在 dock1 与 dock2 的命中区里，按中心最近会取 dock2
         val drawn = reg.visualPoint(reg.dockOrigin, Offset(reg.dockEntries[1].x + cw - r, r))
