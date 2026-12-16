@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,12 +39,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cn.stickykee.nativeapp.common.weather.WeatherCondition
+import cn.stickykee.nativeapp.common.weather.WeatherKind
 import cn.stickykee.nativeapp.common.weather.WeatherOverride
 import cn.stickykee.nativeapp.common.weather.WeatherPeriod
 import cn.stickykee.nativeapp.ui.design.Sk
@@ -67,10 +67,11 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * 天气主题（设置二级页）：7 种天气 × 6 个时段动态主题。
+ * 天气主题（设置二级页）：8 种天气 × 6 个时段动态主题。
+ * 视觉与动画移植自开源项目 greywen/web-weather（MIT），素材使用其云层与烟雾纹理。
  *  - 顶部实时预览：Canvas 逐帧渲染与全局背景完全一致的天气场景；
- *  - 默认自动跟随实时天气与当前时间；可手动挑选任意组合；
- *  - 可选「设为全局动态背景」，开启后全应用页面共用此动态背景；
+ *  - 默认自动跟随实时天气与当前时间；可手动挑选任意组合（含雨天/冰雹的雷暴开关）；
+ *  - 可选「设为全局动态背景」，开启后全应用页面共用此动态背景（默认关闭，不影响原有界面）；
  *  - 天气数据来自 Open-Meteo（免费、免 Key），每 30 分钟自动刷新。
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -79,7 +80,6 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val runtime = WeatherThemeRuntime
-    val density = LocalDensity.current
 
     LaunchedEffect(Unit) { runtime.load(context) }
 
@@ -113,6 +113,7 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
 
     val theme = runtime.theme
     val transition = rememberWeatherThemeTransition(theme)
+    val assets = rememberWeatherSceneAssets()
     val snapshot = runtime.snapshot
 
     val dateTime = remember(nowMillis / 1000) {
@@ -148,9 +149,8 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                         .background(Color.Black),
                 ) {
                     Canvas(Modifier.fillMaxSize()) {
-                        val spec = transition.current()
                         val t = (timeNanos.value % 86_400_000_000_000L) / 1_000_000_000f
-                        drawWeatherTheme(spec, t)
+                        drawWeatherThemeTransition(transition, t, assets)
                     }
                     // 上下压暗，保证预览文字可读
                     Box(
@@ -204,7 +204,7 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = snapshot?.let {
-                                    "${it.temperature.roundToInt()}°  ${WeatherCondition.detailLabel(it.weatherCode)}" +
+                                    "${it.temperature.roundToInt()}°  ${WeatherKind.detailLabel(it.weatherCode)}" +
                                         "  ·  最高 ${it.tempMax.roundToInt()}° / 最低 ${it.tempMin.roundToInt()}°"
                                 } ?: "天气加载中…",
                                 style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, shadow = shadow),
@@ -214,10 +214,10 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                 }
 
                 // ---------- 模式与全局开关 ----------
-                SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)) {
+                SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
                     SkRow(
                         title = "自动跟随天气与时间",
-                        sub = "按实时天气与当前时段自动匹配主题（默认）",
+                        sub = "按实时天气代码与当前时刻自动匹配（默认）",
                         trailing = {
                             SkSwitch(
                                 checked = runtime.auto,
@@ -247,19 +247,19 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
 
                 // ---------- 手动主题 ----------
                 SkSurface(modifier = Modifier.fillMaxWidth()) {
-                    SkSectionLabel(text = "手动主题 · 天气类型", count = "${WeatherCondition.entries.size}")
+                    val active = runtime.override ?: WeatherOverride(theme.kind, theme.period)
+                    SkSectionLabel(text = "手动主题 · 天气类型", count = "${WeatherKind.entries.size}")
                     Spacer(Modifier.height(8.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val active = runtime.override ?: WeatherOverride(theme.condition, theme.period)
-                        WeatherCondition.entries.forEach { condition ->
+                        WeatherKind.entries.forEach { kind ->
                             SkChip(
-                                text = condition.label,
-                                selected = !runtime.auto && active.condition == condition,
+                                text = kind.label,
+                                selected = !runtime.auto && active.kind == kind,
                                 onClick = {
-                                    runtime.setOverride(context, WeatherOverride(condition, active.period))
+                                    runtime.setOverride(context, WeatherOverride(kind, active.period))
                                 },
                             )
                         }
@@ -271,19 +271,31 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val active = runtime.override ?: WeatherOverride(theme.condition, theme.period)
                         WeatherPeriod.entries.forEach { period ->
                             SkChip(
                                 text = period.label,
                                 selected = !runtime.auto && active.period == period,
                                 onClick = {
-                                    runtime.setOverride(context, WeatherOverride(active.condition, period))
+                                    runtime.setOverride(context, WeatherOverride(active.kind, period))
                                 },
                             )
                         }
                     }
+                    if (!runtime.auto && (active.kind == WeatherKind.RAINY || active.kind == WeatherKind.HAIL)) {
+                        Spacer(Modifier.height(10.dp))
+                        SkRow(
+                            title = "雷暴闪电",
+                            sub = "叠加全屏闪光、分叉闪电与双闪烁效果",
+                            trailing = {
+                                SkSwitch(
+                                    checked = runtime.thunder,
+                                    onCheckedChange = { runtime.setThunder(context, it) },
+                                )
+                            },
+                        )
+                    }
                     if (!runtime.auto) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         SkButton(
                             text = "恢复自动跟随",
                             onClick = { runtime.setAuto(context, true) },
@@ -296,16 +308,8 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                             append("当前：")
                             append(if (runtime.auto) "自动" else "手动")
                             append(" · ${theme.title}")
-                            append("  |  元素：")
-                            val elements = buildList {
-                                if (theme.cloudAmount > 0.4f) add("云层")
-                                if (theme.precipitation.name != "NONE") add(if (theme.precipitation.name == "SNOW") "飘雪" else "降雨")
-                                if (theme.fogAmount > 0.3f) add("雾带")
-                                if (theme.starAmount > 0.05f) add("星空")
-                                if (theme.lightning) add("闪电")
-                                add(if (theme.orb.name == "MOON") "月亮" else "太阳")
-                            }
-                            append(elements.joinToString(" / "))
+                            append("  |  动画：")
+                            append(sceneElements(theme.kind, theme.config.thunder))
                             append(if (theme.lowEnd) "  |  低端机粒子减半" else "")
                         },
                         style = SkType.sub,
@@ -320,7 +324,7 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                     val snap = snapshot
                     if (snap != null) {
                         Text(
-                            text = "${snap.placeName.ifBlank { "当前位置" }} · ${snap.temperature.roundToInt()}° ${WeatherCondition.detailLabel(snap.weatherCode)}",
+                            text = "${snap.placeName.ifBlank { "当前位置" }} · ${snap.temperature.roundToInt()}° ${WeatherKind.detailLabel(snap.weatherCode)}",
                             style = SkType.rowTitle,
                             color = p.textHi,
                         )
@@ -385,6 +389,18 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** 各天气类型对应的动画元素说明（对齐开源项目 WeatherCanvas 实现的动效）。 */
+private fun sceneElements(kind: WeatherKind, thunder: Boolean): String = when (kind) {
+    WeatherKind.SUNNY -> "太阳光晕 / 镜头光斑 / 地面反光"
+    WeatherKind.RAINY -> "雨丝 / 地面水花" + if (thunder) " / 分叉闪电" else ""
+    WeatherKind.SNOWY -> "飘雪 / 积雪（随温度融化）"
+    WeatherKind.CLOUDY -> "三层视差云层"
+    WeatherKind.FOGGY -> "雾团 / 烟雾纹理 / 渐变洗底"
+    WeatherKind.ICY -> "冰蓝天空 / 夜晚压暗"
+    WeatherKind.HAIL -> "冰雹 / 弹跳碎屑 / 地面积冰 / 背景雨" + if (thunder) " / 闪电" else ""
+    WeatherKind.SANDSTORM -> "沙粒 / 飞散碎屑 / 地面扬沙 / 沙尘带"
 }
 
 private fun formatUpdatedAt(millis: Long): String =

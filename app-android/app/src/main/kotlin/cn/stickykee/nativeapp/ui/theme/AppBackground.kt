@@ -22,9 +22,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import android.app.Activity
 import cn.stickykee.nativeapp.common.theme.WallpaperSpec
+import cn.stickykee.nativeapp.ui.weather.WeatherSceneAssets
 import cn.stickykee.nativeapp.ui.weather.WeatherThemeRuntime
 import cn.stickykee.nativeapp.ui.weather.WeatherThemeTransitionState
-import cn.stickykee.nativeapp.ui.weather.drawWeatherTheme
+import cn.stickykee.nativeapp.ui.weather.drawWeatherThemeTransition
+import cn.stickykee.nativeapp.ui.weather.rememberWeatherSceneAssets
 import cn.stickykee.nativeapp.ui.weather.rememberWeatherThemeTransition
 import kotlin.math.PI
 import kotlin.math.sin
@@ -74,6 +76,8 @@ fun Modifier.appBackground(palette: Palette): Modifier {
     val weatherEnabled = WeatherThemeRuntime.enabled
     val weatherTheme = if (weatherEnabled) WeatherThemeRuntime.theme else null
     val weatherTransition = if (weatherTheme != null) rememberWeatherThemeTransition(weatherTheme) else null
+    // 仅在启用天气背景时才解码开源云层/烟雾纹理，关闭时不占用额外内存
+    val weatherAssets = if (weatherTheme != null) rememberWeatherSceneAssets() else null
     // 可读性蒙层随当前 UI 底色自适应：浅色界面用浅色洗底，深色界面用轻压暗，
     // 即使主题包显式指定了浅色配色，文字在任意天气场景上依然清晰。
     val weatherScrim = if (palette.textHi.luminance() < 0.5f) {
@@ -125,7 +129,7 @@ fun Modifier.appBackground(palette: Palette): Modifier {
         )
         .then(
             when {
-                weatherTransition != null -> Modifier.weatherLayer(weatherTransition, weatherScrim) {
+                weatherTransition != null && weatherAssets != null -> Modifier.weatherLayer(weatherTransition, weatherAssets, weatherScrim) {
                     if (animateWeather) clock.floatValue else -1f
                 }
                 !wallpaper.active -> Modifier
@@ -174,12 +178,12 @@ private fun Modifier.bgfxLayer(bgfx: BgfxView, palette: Palette): Modifier = Mod
  */
 private fun Modifier.weatherLayer(
     transition: WeatherThemeTransitionState,
+    assets: WeatherSceneAssets,
     scrim: Color,
     animSeconds: () -> Float,
 ): Modifier = Modifier.drawBehind {
     val t = animSeconds()
-    drawWeatherTheme(transition.current(), if (t < 0f) 0f else t)
-    drawRect(color = scrim)
+    drawWeatherThemeTransition(transition, if (t < 0f) 0f else t, assets, scrim)
 }
 
 /** 壁纸绘制层：DrawScope 内不读 state（值已在上层组合期捕获），保证只在主题变化时重组一次 */
