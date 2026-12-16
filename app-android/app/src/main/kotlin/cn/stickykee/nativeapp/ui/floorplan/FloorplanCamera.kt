@@ -166,4 +166,5 @@ object FloorplanCamera {
 
     /** 平面模式：俯视 88°、固定 1×（避免压平后仍带透视拖影）。 */
     const val FLAT_PITCH = 1.535f
+}
 

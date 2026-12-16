@@ -30,6 +30,7 @@ object Sk {
     val pageTop: Dp = 10.dp
     val listBottom: Dp = 32.dp
     val gap: Dp = 12.dp
+    val cardPad: Dp = 16.dp
     val rowH: Dp = 64.dp
     val controlH: Dp = 54.dp
     val topBarH: Dp = 56.dp
@@ -82,7 +83,6 @@ object Sk {
         return mix(surfaceHigh(), p.textHi, 0.05f)
     }
 
-    /** 强调柔光底：用于徽章与选中态 */    @Composable
     /** 页面顶部的柔光（径向渐隐），让每页第一眼不是一块纯色 */
     @Composable
     fun glowColor(alpha: Float = 0.18f): Color = LocalPalette.current.accent.copy(alpha = alpha)

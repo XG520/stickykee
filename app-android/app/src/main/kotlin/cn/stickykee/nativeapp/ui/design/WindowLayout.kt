@@ -67,6 +67,3 @@ fun ProvideWindowLayout(content: @Composable () -> Unit) {
         )
     }
 }
-
-    @Composable @ReadOnlyComposable
-    get() = LocalWindowLayout.current
