@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.ViewInAr
+import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -101,6 +102,7 @@ fun LifeHomeScreen(
     onFloorplanClick: () -> Unit,
     onAutomationClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onBandClick: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -242,6 +244,7 @@ fun LifeHomeScreen(
                     onFloorplanClick = onFloorplanClick,
                     onAutomationClick = onAutomationClick,
                     onSettingsClick = onSettingsClick,
+                    onBandClick = onBandClick,
                 )
             }
 
@@ -703,6 +706,7 @@ private fun MoreEntriesCard(
     onFloorplanClick: () -> Unit,
     onAutomationClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onBandClick: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -719,6 +723,10 @@ private fun MoreEntriesCard(
             MoreEntry(Icons.Outlined.ViewInAr, "户型图", onFloorplanClick, Modifier.weight(1f))
             MoreEntry(Icons.Outlined.SmartToy, "自动化", onAutomationClick, Modifier.weight(1f))
             MoreEntry(Icons.Outlined.Settings, "设置", onSettingsClick, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(t.space2))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            MoreEntry(Icons.Outlined.Watch, "手环", onBandClick, Modifier.weight(1f))
         }
     }
 }

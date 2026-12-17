@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothSocket
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
@@ -24,16 +25,26 @@ import cn.stickykee.nativeapp.band.protocol.BandBattery
 import cn.stickykee.nativeapp.band.protocol.BandChannelKind
 import cn.stickykee.nativeapp.band.protocol.BandDeviceInfo
 import cn.stickykee.nativeapp.band.protocol.BandLiveStats
+import cn.stickykee.nativeapp.band.protocol.BandWatchface
+import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
+import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
 import cn.stickykee.nativeapp.band.protocol.BandRawTransport
 import cn.stickykee.nativeapp.band.protocol.BandV1Channel
 import cn.stickykee.nativeapp.band.protocol.MiBandSession
 import cn.stickykee.nativeapp.service.MiBandService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import android.net.Uri
+import android.media.AudioManager
+import android.media.RingtoneManager
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.LinkedBlockingQueue
 
 /**
  * 小米手环直连运行时（模拟「小米运动健康」的 BLE 客户端角色）：
@@ -55,6 +66,7 @@ object MiBandRuntime {
     private val UUID_V2_RX = UUID.fromString("0000005e-0000-1000-8000-00805f9b34fb")
     private val UUID_V2_TX = UUID.fromString("0000005f-0000-1000-8000-00805f9b34fb")
     private val UUID_CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    private val SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
 
     private const val CONNECT_TIMEOUT_MS = 15_000L
     private const val SCAN_TIMEOUT_MS = 20_000L
@@ -71,6 +83,12 @@ object MiBandRuntime {
         val connectedName: String = "",
         val connectedAddress: String = "",
         val cache: MiBandCache = MiBandCache(),
+        val watchfaces: List<BandWatchface> = emptyList(),
+        val workoutTypes: List<BandWorkoutType> = emptyList(),
+        val workoutStatus: BandWorkoutStatus? = null,
+        val watchfaceInstalling: Boolean = false,
+        val watchfaceInstallProgress: Int = 0,
+        val watchfaceInstallMessage: String = "",
         val logs: List<String> = emptyList(),
     )
 
@@ -80,17 +98,32 @@ object MiBandRuntime {
 
     private var appContext: Context? = null
     private var gatt: BluetoothGatt? = null
+    private var socket: BluetoothSocket? = null
+    private var socketIn: InputStream? = null
+    private var socketOut: OutputStream? = null
+    private var sppReaderThread: Thread? = null
+    private var sppWriterThread: Thread? = null
+    private val sppWriteQueue = LinkedBlockingQueue<ByteArray>()
+    private var sppBuffer = ByteArray(0)
+    private var sppConnecting = false
+    private var sppUseV2 = false
+    private var sppSessionStarted = false
     private var session: MiBandSession? = null
     private var transport: GattTransport? = null
+    private var sppTransport: SppTransport? = null
     private var scanned = LinkedHashMap<String, FoundDevice>()
     @Volatile private var scanCallback: ScanCallback? = null
     private var connectingAddress = ""
     @Volatile private var mtu = 23
     @Volatile private var authenticated = false
     private var manualDisconnect = false
+    @Volatile private var closed = false
     private var reconnectAttempts = 0
     private var autoSyncRunnable: Runnable? = null
     private var connectTimeout: Runnable? = null
+    private var reconnectRunnable: Runnable? = null
+    private var phoneRingtone: android.media.Ringtone? = null
+    private var phoneRingStopRunnable: Runnable? = null
 
     // ---------- 写队列（GATT 一次只允许一个未完成操作） ----------
     private class PendingWrite(val characteristic: BluetoothGattCharacteristic, val data: ByteArray)
@@ -151,6 +184,12 @@ object MiBandRuntime {
         refreshFromStore()
     }
 
+    /** 当前是否已有存活连接或正在建连，避免服务回调、手动点击、失败重连同时抢建 RFCOMM 通道。 */
+    private fun hasLiveConnection(): Boolean = gatt != null || socket != null || session != null
+
+    private fun isConnecting(): Boolean = sppConnecting ||
+        _state.value.phase == Phase.CONNECTING || _state.value.phase == Phase.AUTHENTICATING
+
     /** 自动重连入口（服务启动/开机时调用，无权限或未配置则静默跳过）。 */
     fun autoConnectIfEnabled(context: Context) {
         appContext = context.applicationContext
@@ -163,7 +202,7 @@ object MiBandRuntime {
         val address = MiBandStore.deviceAddress(context)
         val key = MiBandStore.parseAuthKey(MiBandStore.authKeyHex(context))
         if (address.isBlank() || key == null) return
-        if (gatt != null) return
+        if (hasLiveConnection() || isConnecting()) return
         connectSaved(context, userInitiated = false)
     }
 
@@ -218,7 +257,20 @@ object MiBandRuntime {
         }
         stopScan()
         scanned = LinkedHashMap()
-        _state.value = _state.value.copy(scanResults = emptyList())
+        // 已与手机系统蓝牙配过对的小米手环在断连时往往发定向广播，普通 BLE 扫描扫不到；
+        // 直接把系统已配对手环加入候选列表，选中后仍走 GATT LE 连接 + auth key 认证。
+        runCatching {
+            bluetoothAdapter(ctx)?.bondedDevices?.forEach { d ->
+                val n = runCatching { d.name }.getOrNull().orEmpty()
+                val lower = n.lowercase()
+                if (lower.contains("band") || lower.contains("xiaomi") || lower.contains("mi ") ||
+                    n.contains("手环") || n.contains("小米")
+                ) {
+                    scanned[d.address] = FoundDevice(d.address, n, 0)
+                }
+            }
+        }
+        _state.value = _state.value.copy(scanResults = scanned.values.sortedByDescending { it.rssi })
         updatePhase(Phase.SCANNING, "正在扫描附近的小米手环…")
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -262,12 +314,18 @@ object MiBandRuntime {
     private fun onScanFound(result: ScanResult) {
         val ctx = appContext ?: return
         val device = result.device ?: return
-        val name = runCatching { device.name }.getOrNull().orEmpty()
         val record = result.scanRecord
-        val serviceHit = record?.serviceUuids?.any { it.uuid == UUID_SERVICE } == true
+        val name = record?.deviceName?.takeIf { it.isNotBlank() }
+            ?: runCatching { device.name }.getOrNull().orEmpty()
+        // 小米手环有两种广播：普通广播带 FE95 服务 UUID，新版广播常见于 serviceData（0xFE95）。
+        // 只查 serviceUuids 会漏掉只有 serviceData 的手环，导致扫描列表始终为空。
+        val serviceHit = record?.serviceUuids?.any { it.uuid == UUID_SERVICE } == true ||
+            record?.serviceData?.keys?.any { it.uuid == UUID_SERVICE } == true
         val saved = MiBandStore.deviceAddress(ctx)
-        val looksBand = name.contains("Xiaomi", ignoreCase = true) || name.contains("Mi Band", ignoreCase = true) ||
-            name.contains("Smart Band", ignoreCase = true) || name.contains("Band", ignoreCase = true)
+        val lower = name.lowercase()
+        val looksBand = lower.contains("xiaomi") || lower.contains("mi band") ||
+            lower.contains("miband") || lower.contains("smart band") || lower.contains("band") ||
+            name.contains("小米") || name.contains("手环")
         if (!looksBand && !serviceHit && device.address != saved) return
         val display = name.ifBlank { "Xiaomi 设备" }
         scanned[device.address] = FoundDevice(device.address, display, result.rssi)
@@ -292,6 +350,14 @@ object MiBandRuntime {
             if (userInitiated) log(ctx, "缺少蓝牙权限")
             return
         }
+        if (isConnecting()) {
+            log(ctx, "已在连接中，忽略重复连接请求")
+            return
+        }
+        if (hasLiveConnection() && address == connectingAddress) {
+            log(ctx, "手环已处于连接状态，忽略重复连接请求")
+            return
+        }
         connect(ctx, address, userInitiated)
     }
 
@@ -309,42 +375,255 @@ object MiBandRuntime {
             log(ctx, "蓝牙未开启")
             return
         }
-        val key = MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx))
-        if (key == null) {
+        if (MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx)) == null) {
             log(ctx, "auth key 格式不正确（需 32 位 hex）")
             return
         }
         stopScan()
-        closeGatt()
+        clearPendingReconnect()
+        if (hasLiveConnection()) {
+            closeGatt()
+        }
         manualDisconnect = false
+        closed = false
         connectingAddress = address
         authenticated = false
+        reconnectAttempts = 0
+        val name = MiBandStore.deviceName(ctx)
+        if (isClassicSppBand(name, address)) {
+            connectSpp(ctx, address, name)
+        } else {
+            connectGatt(ctx, address)
+        }
+    }
+
+    /** 8 Pro / 9 Pro 走经典蓝牙 SPP 通道；普通 Band 仍走 BLE GATT。 */
+    private fun isClassicSppBand(name: String, address: String): Boolean {
+        val n = name.lowercase()
+        return n.contains("8 pro") || n.contains("9 pro") || n.contains("band 8 pro") || n.contains("band 9 pro")
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectGatt(context: Context, address: String) {
+        appContext = context.applicationContext
+        val ctx = context.applicationContext
+        val adapter = bluetoothAdapter(ctx) ?: run {
+            updatePhase(Phase.ERROR, "蓝牙不可用")
+            return
+        }
         mtu = 23
-        updatePhase(Phase.CONNECTING, "正在连接手环…")
+        updatePhase(Phase.CONNECTING, "正在连接手环（BLE）…")
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
         if (device == null) {
             updatePhase(Phase.ERROR, "设备地址无效")
             log(ctx, "设备地址无效：$address")
             return
         }
-        log(ctx, "连接 ${MiBandStore.deviceName(ctx).ifBlank { address }} ($address)")
+        log(ctx, "BLE 连接 ${MiBandStore.deviceName(ctx).ifBlank { address }} ($address)")
         val g = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             device.connectGatt(ctx, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         } else {
             device.connectGatt(ctx, false, gattCallback)
         }
         if (g == null) {
-            updatePhase(Phase.ERROR, "发起连接失败")
+            updatePhase(Phase.ERROR, "发起 BLE 连接失败")
             return
         }
         gatt = g
         scheduleConnectTimeout()
     }
 
+    // ---------- 经典蓝牙 SPP（8 Pro / 9 Pro） ----------
+
+    @SuppressLint("MissingPermission")
+    private fun connectSpp(ctx: Context, address: String, name: String) {
+        // RFCOMM 同一时刻只能有一个连接请求，否则两次 RFCOMM 互抢通道全部失败
+        if (sppConnecting || hasLiveConnection()) {
+            log(ctx, "SPP 已在连接或已连接，忽略重复建连")
+            return
+        }
+        val adapter = bluetoothAdapter(ctx) ?: run {
+            updatePhase(Phase.ERROR, "蓝牙不可用")
+            return
+        }
+        runCatching { adapter.cancelDiscovery() }
+        val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
+        if (device == null) {
+            updatePhase(Phase.ERROR, "设备地址无效")
+            log(ctx, "设备地址无效：$address")
+            return
+        }
+        sppConnecting = true
+        updatePhase(Phase.CONNECTING, "正在连接经典蓝牙 SPP…")
+        log(ctx, "SPP 连接 ${name.ifBlank { address }} ($address)")
+        Thread {
+            val sock = runCatching {
+                try {
+                    device.createRfcommSocketToServiceRecord(SPP_UUID)
+                } catch (_: Throwable) {
+                    device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                }
+            }.getOrNull()
+            if (sock == null) {
+                main.post { sppFail("无法创建 RFCOMM 通道") }
+                return@Thread
+            }
+            val connected = runCatching { sock.connect() }.isSuccess
+            if (!connected) {
+                main.post {
+                    runCatching { sock.close() }
+                    sppFail("RFCOMM 连接失败（可能需要在系统蓝牙中配对手环）")
+                }
+                return@Thread
+            }
+            main.post { onSppConnected(ctx, sock) }
+        }.start()
+        scheduleConnectTimeout()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun onSppConnected(ctx: Context, sock: BluetoothSocket) {
+        sppConnecting = false
+        if (manualDisconnect || !sock.isConnected) {
+            runCatching { sock.close() }
+            return
+        }
+        socket = sock
+        socketIn = sock.inputStream
+        socketOut = sock.outputStream
+        sppBuffer = ByteArray(0)
+        sppSessionStarted = false
+        sppWriteQueue.clear()
+        updatePhase(Phase.AUTHENTICATING, "SPP 已建立，协商协议版本…")
+        log(ctx, "SPP 通道已建立，发送版本查询")
+        sppWriterThread = Thread {
+            while (true) {
+                val data = runCatching { sppWriteQueue.take() }.getOrNull() ?: break
+                runCatching {
+                    socketOut?.write(data)
+                    socketOut?.flush()
+                }.onFailure {
+                    log(ctx, "SPP 写入失败：${it.message}")
+                    break
+                }
+            }
+        }.also { it.start() }
+        sppReaderThread = Thread {
+            val buf = ByteArray(1024)
+            while (!manualDisconnect && !closed) {
+                val n = runCatching { socketIn?.read(buf) }.getOrNull() ?: break
+                if (n < 0) break
+                val chunk = buf.copyOfRange(0, n)
+                main.post { onSppBytes(ctx, chunk) }
+            }
+            main.post {
+                if (!closed && !authenticated) log(ctx, "SPP 连接已断开")
+                closeSpp()
+            }
+        }.also { it.start() }
+        // 诊断：先静默 3 秒，观察手环是否在 SPP 建立后主动下发帧
+        main.postDelayed({ if (socket === sock) sppWriteQueue.offer(versionRequestPacket()) }, 3_000L)
+    }
+
+    private fun onSppBytes(ctx: Context, chunk: ByteArray) {
+        if (session != null) {
+            session?.onBytes(chunk, BandV1Channel.CMD_READ)
+            return
+        }
+        // 诊断：记录 SPP 上收到的原始字节，用于比对官方 App 的帧格式
+        log(ctx, "SPP 收到 ${chunk.size}B：" + chunk.take(48).joinToString("") { "%02x".format(it) })
+        sppBuffer = sppBuffer + chunk
+        val parsed = parseSppV1Version(sppBuffer) ?: return
+        val (payload, total) = parsed
+        sppBuffer = sppBuffer.copyOfRange(total, sppBuffer.size)
+        log(ctx, "SPP 版本应答：" + payload.joinToString("") { "%02x".format(it) })
+        sppUseV2 = payload.isNotEmpty() && (payload[0].toInt() and 0xFF) >= 2
+        startSppSession(ctx)
+    }
+
+    private fun startSppSession(ctx: Context) {
+        if (session != null) return
+        val key = MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx)) ?: return
+        val transport = SppTransport(if (sppUseV2) BandChannelKind.SPP_V2 else BandChannelKind.SPP_V1)
+        sppTransport = transport
+        val s = MiBandSession(key, transport, sessionListener)
+        session = s
+        sppSessionStarted = true
+        log(ctx, "SPP 会话启动，等待认证（协议 ${if (sppUseV2) "V2" else "V1"}）")
+        s.start()
+    }
+
+    private fun versionRequestPacket(): ByteArray {
+        // BA DC FE | channel=0 | flags=0xC0(flag+needsResponse) | payloadSize=3 | opcode=0 READ | seq=0 | dataType=0 PLAIN | EF
+        return byteArrayOf(
+            0xBA.toByte(), 0xDC.toByte(), 0xFE.toByte(),
+            0x00, 0xC0.toByte(), 0x03, 0x00,
+            0x00, 0x00, 0x00,
+            0xEF.toByte(),
+        )
+    }
+
+    private fun parseSppV1Version(buffer: ByteArray): Pair<ByteArray, Int>? {
+        if (buffer.size < 11) return null
+        if (buffer[0] != 0xBA.toByte() || buffer[1] != 0xDC.toByte() || buffer[2] != 0xFE.toByte()) return null
+        val payloadSize = (buffer[5].toInt() and 0xFF) or ((buffer[6].toInt() and 0xFF) shl 8)
+        val total = payloadSize + 8
+        if (buffer.size < total) return null
+        val payloadLength = payloadSize - 3
+        if (payloadLength < 0 || buffer[total - 1] != 0xEF.toByte()) return null
+        val payload = buffer.copyOfRange(10, 10 + payloadLength)
+        return payload to total
+    }
+
+    private fun sppFail(message: String) {
+        val ctx = appContext ?: return
+        log(ctx, message)
+        updatePhase(Phase.ERROR, message)
+        clearPendingReconnect()
+        closeSpp()
+        if (MiBandStore.isEnabled(ctx) && !manualDisconnect) {
+            val runnable = Runnable {
+                reconnectRunnable = null
+                connectSaved(ctx, userInitiated = false)
+            }
+            reconnectRunnable = runnable
+            main.postDelayed(runnable, 5_000L)
+        }
+    }
+
+    private fun clearPendingReconnect() {
+        reconnectRunnable?.let { main.removeCallbacks(it) }
+        reconnectRunnable = null
+        connectTimeout?.let { main.removeCallbacks(it) }
+        connectTimeout = null
+    }
+
+    private fun closeSpp() {
+        sppConnecting = false
+        sppReaderThread?.interrupt()
+        sppWriterThread?.interrupt()
+        sppReaderThread = null
+        sppWriterThread = null
+        sppWriteQueue.clear()
+        runCatching { session?.close() }
+        session = null
+        runCatching { socket?.close() }
+        socket = null
+        socketIn = null
+        socketOut = null
+        sppBuffer = ByteArray(0)
+        sppUseV2 = false
+        sppSessionStarted = false
+        sppTransport = null
+    }
+
     /** 前台服务销毁时调用：释放 GATT 资源，不触发重连。 */
     fun hostDestroyed() {
         main.removeCallbacksAndMessages(null)
         manualDisconnect = true
+        closed = true
+        reconnectRunnable = null
+        connectTimeout = null
         closeGatt()
         _state.value = _state.value.copy(phase = Phase.IDLE, statusText = "未连接")
     }
@@ -352,6 +631,8 @@ object MiBandRuntime {
     fun disconnect(context: Context, userInitiated: Boolean = true) {
         appContext = context.applicationContext
         if (userInitiated) manualDisconnect = true
+        stopPhoneRing()
+        clearPendingReconnect()
         main.removeCallbacksAndMessages(null)
         closeGatt()
         authenticated = false
@@ -377,6 +658,119 @@ object MiBandRuntime {
         }, 20_000L)
     }
 
+    fun refreshWatchfaces() {
+        val s = session ?: return
+        if (!authenticated) return
+        runCatching { s.requestWatchfaceList() }
+    }
+
+    fun applyWatchface(id: String) {
+        val s = session ?: return
+        if (!authenticated || id.isBlank()) return
+        runCatching { s.setWatchface(id) }
+            .onFailure { log("切换表盘失败：${it.message}") }
+    }
+
+    fun removeWatchface(id: String) {
+        val s = session ?: return
+        if (!authenticated || id.isBlank()) return
+        runCatching { s.deleteWatchface(id) }
+            .onFailure { log("删除表盘失败：${it.message}") }
+    }
+
+    fun installWatchfaceFromUri(context: Context, uri: Uri) {
+        appContext = context.applicationContext
+        val s = session
+        if (s == null || !authenticated) {
+            log(context, "未连接手环，无法安装表盘")
+            return
+        }
+        val bytes = runCatching { readUriBytes(context, uri) }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            log(context, "读取表盘文件失败")
+            return
+        }
+        val displayName = runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) c.getString(idx) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment ?: "watchface"
+        val numericId = displayName.replace(Regex("\\D"), "").padStart(13, '0').take(13)
+        _state.value = _state.value.copy(
+            watchfaceInstalling = true,
+            watchfaceInstallProgress = 0,
+            watchfaceInstallMessage = "正在上传 $displayName",
+        )
+        runCatching { s.installWatchface(numericId, bytes) }
+            .onFailure {
+                log(context, "安装表盘失败：${it.message}")
+                _state.value = _state.value.copy(watchfaceInstalling = false, watchfaceInstallMessage = "安装失败")
+            }
+    }
+
+    fun findWatch(start: Boolean) {
+        val s = session ?: return
+        if (!authenticated) {
+            log("未连接手环，无法查找手环")
+            return
+        }
+        runCatching { s.findWatch(start) }.onFailure { log("查找手环失败：${it.message}") }
+    }
+
+    fun ringPhoneNow() {
+        startPhoneRing()
+    }
+
+    fun stopPhoneRingNow() {
+        stopPhoneRing()
+    }
+
+    private fun readUriBytes(context: Context, uri: Uri): ByteArray {
+        val resolver = context.contentResolver
+        resolver.openInputStream(uri).use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = input?.read(buffer) ?: break
+                if (read <= 0) break
+                output.write(buffer, 0, read)
+            }
+            return output.toByteArray()
+        }
+    }
+
+    private fun startPhoneRing() {
+        stopPhoneRing()
+        val ctx = appContext ?: return
+        runCatching {
+            val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audioManager.mode = AudioManager.MODE_RINGTONE
+            val ringUri = RingtoneManager.getActualDefaultRingtoneUri(ctx, RingtoneManager.TYPE_RINGTONE)
+            phoneRingtone = RingtoneManager.getRingtone(ctx, ringUri)
+            phoneRingtone?.play()
+            phoneRingStopRunnable = Runnable { stopPhoneRing() }
+            main.postDelayed(phoneRingStopRunnable!!, 20_000L)
+        }.onFailure { log("手机响铃失败：${it.message}") }
+    }
+
+    private fun stopPhoneRing() {
+        phoneRingStopRunnable?.let { main.removeCallbacks(it) }
+        phoneRingStopRunnable = null
+        runCatching { phoneRingtone?.stop() }
+        phoneRingtone = null
+        runCatching {
+            val audioManager = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            audioManager?.mode = AudioManager.MODE_NORMAL
+        }
+    }
+
+    fun refreshWorkoutTypes() {
+        val s = session ?: return
+        if (!authenticated) return
+        runCatching { s.requestWorkoutTypes() }
+    }
+
     // ---------- GATT 回调 ----------
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -394,6 +788,8 @@ object MiBandRuntime {
                     val wasAuthenticated = authenticated
                     authenticated = false
                     closeGatt()
+                    // 诊断：连接失败（如 status=133）也走这个分支，记录 status 以区分「连不上」与「连上后断开」
+                    if (!wasAuthenticated) log("连接未建立 status=$status")
                     if (wasAuthenticated) log("手环连接已断开")
                     if (MiBandStore.isEnabled(appContext!!) && !manualDisconnect) {
                         val delay = minOf(30_000L, 3_000L * (reconnectAttempts + 1))
@@ -423,6 +819,7 @@ object MiBandRuntime {
                     closeGatt()
                     return@post
                 }
+                log("发现服务：" + g.services.joinToString(" ") { shortUuid(it.uuid) })
                 setupChannel(g)
             }
         }
@@ -454,7 +851,8 @@ object MiBandRuntime {
 
     // ---------- 通道建立 ----------
 
-    private var pendingCccd = 0
+    private val cccdQueue = ArrayDeque<BluetoothGattCharacteristic>()
+    private var cccdInFlight = false
     private var v1CmdRead: BluetoothGattCharacteristic? = null
     private var v1CmdWrite: BluetoothGattCharacteristic? = null
     private var v1Activity: BluetoothGattCharacteristic? = null
@@ -474,6 +872,8 @@ object MiBandRuntime {
         }
         val chars = service.characteristics
         fun find(u: UUID) = chars.firstOrNull { it.uuid == u }
+        // 诊断：记录固件实际暴露的特征，便于判断该型号走哪条通道
+        log("FE95 特征：" + chars.joinToString(" ") { shortUuid(it.uuid) + propTag(it) })
         v1CmdRead = find(UUID_V1_CMD_READ)
         v1CmdWrite = find(UUID_V1_CMD_WRITE)
         v1Activity = find(UUID_V1_ACTIVITY)
@@ -490,36 +890,79 @@ object MiBandRuntime {
             toNotify = listOfNotNull(v1CmdRead, v1CmdWrite, v1Activity)
             log("使用 BLE V1 通道（0051/0052/0053）")
         } else {
-            log("未找到可用的手环数据通道")
+            log("未找到可用的手环数据通道：需要 005E/005F（V2）或 0051/0052/0053（V1）")
             updatePhase(Phase.ERROR, "设备不支持直连协议")
             closeGatt()
             return
         }
-        pendingCccd = toNotify.size
         updatePhase(Phase.AUTHENTICATING, "正在认证…")
+        cccdQueue.clear()
+        cccdInFlight = false
         for (c in toNotify) {
-            g.setCharacteristicNotification(c, true)
-            val cccd = c.getDescriptor(UUID_CCCD)
-            if (cccd == null) {
-                pendingCccd -= 1
-                continue
-            }
+            runCatching { g.setCharacteristicNotification(c, true) }
+            if (c.getDescriptor(UUID_CCCD) != null) cccdQueue.addLast(c)
+        }
+        if (cccdQueue.isEmpty()) startSession(g) else writeNextCccd(g)
+    }
+
+    /** 标准蓝牙 base UUID 缩短显示（0000005e → 005e），非标准形式保留完整 UUID。 */
+    private fun shortUuid(u: UUID): String {
+        val s = u.toString()
+        val base = "-0000-1000-8000-00805f9b34fb"
+        return if (s.length == 8 + base.length && s.startsWith("0000") && s.endsWith(base)) s.substring(4, 8) else s
+    }
+
+    /** 特征能力简写：r=可读、w=可写、n=可通知，用于日志判断通道是否可用。 */
+    private fun propTag(c: BluetoothGattCharacteristic): String {
+        val p = c.properties
+        val tags = buildString {
+            if (p and BluetoothGattCharacteristic.PROPERTY_READ != 0) append('r')
+            if (p and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) append('w')
+            if (p and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0) append('n')
+        }
+        return if (tags.isEmpty()) "" else "($tags)"
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun writeNextCccd(g: BluetoothGatt) {
+        if (cccdInFlight) return
+        val c = cccdQueue.removeFirstOrNull()
+        if (c == null) {
+            startSession(g)
+            return
+        }
+        val cccd = c.getDescriptor(UUID_CCCD) ?: run {
+            writeNextCccd(g)
+            return
+        }
+        cccdInFlight = true
+        // Android GATT 同一时刻只能有一个未完成的描述符写操作，必须串行写，否则会丢回调卡死
+        val ok = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                    BluetoothGatt.GATT_SUCCESS
             } else {
                 @Suppress("DEPRECATION")
                 cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                 @Suppress("DEPRECATION")
                 g.writeDescriptor(cccd)
             }
+        } catch (e: Exception) {
+            log("开启通知异常：${e.message}")
+            false
         }
-        if (pendingCccd <= 0) startSession(g)
+        if (!ok) {
+            cccdInFlight = false
+            log("开启通知失败，重试 ${c.uuid}")
+            main.postDelayed({ if (gatt === g) writeNextCccd(g) }, 80L)
+        }
     }
 
     private fun onCccdWritten(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-        pendingCccd -= 1
-        if (status != BluetoothGatt.GATT_SUCCESS) log("开启通知失败 status=$status")
-        if (pendingCccd <= 0) startSession(g)
+        cccdInFlight = false
+        if (status != BluetoothGatt.GATT_SUCCESS) log("开启通知失败 status=$status (${descriptor.uuid})")
+        // 不论成功失败都继续下一个 CCCD，避免单个特征异常导致整个认证流程卡死
+        writeNextCccd(g)
     }
 
     private fun startSession(g: BluetoothGatt) {
@@ -547,6 +990,9 @@ object MiBandRuntime {
                     val s = session ?: return@post
                     runCatching { s.requestBattery() }
                     runCatching { s.requestDeviceInfo() }
+                    runCatching { s.requestDeviceState() }
+                    runCatching { s.requestWatchfaceList() }
+                    runCatching { s.requestWorkoutTypes() }
                     runCatching { s.startRealtimeStats() }
                     scheduleAutoSync()
                 } else {
@@ -579,9 +1025,43 @@ object MiBandRuntime {
             _state.value = _state.value.copy(cache = MiBandStore.cache(ctx))
         }
 
+        override fun onWatchfaces(watchfaces: List<BandWatchface>) {
+            _state.value = _state.value.copy(watchfaces = watchfaces)
+        }
+
+        override fun onWorkoutTypes(types: List<BandWorkoutType>) {
+            _state.value = _state.value.copy(workoutTypes = types)
+        }
+
+        override fun onWorkoutStatus(status: BandWorkoutStatus) {
+            log("运动状态：类型=${status.sport} 状态=${status.state}")
+            _state.value = _state.value.copy(workoutStatus = status)
+        }
+
         override fun onActivityData(data: BandActivityData) {
             val ctx = appContext ?: return
             applyActivityData(ctx, data)
+        }
+
+        override fun onWatchfaceInstallProgress(percent: Int) {
+            _state.value = _state.value.copy(
+                watchfaceInstalling = true,
+                watchfaceInstallProgress = percent,
+                watchfaceInstallMessage = "表盘上传中 $percent%",
+            )
+        }
+
+        override fun onWatchfaceInstallFinished(success: Boolean, message: String) {
+            _state.value = _state.value.copy(
+                watchfaceInstalling = !success,
+                watchfaceInstallProgress = if (success) 100 else _state.value.watchfaceInstallProgress,
+                watchfaceInstallMessage = message,
+            )
+            log(message)
+        }
+
+        override fun onFindPhone(start: Boolean) {
+            if (start) startPhoneRing() else stopPhoneRing()
         }
     }
 
@@ -667,6 +1147,14 @@ object MiBandRuntime {
         }
     }
 
+    private class SppTransport(override val kind: BandChannelKind) : BandRawTransport {
+        override val maxWriteSize: Int = 990
+
+        override fun sendBytes(data: ByteArray, channel: BandV1Channel) {
+            sppWriteQueue.offer(data)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun drainWrite() {
         if (writeInFlight) return
@@ -714,12 +1202,19 @@ object MiBandRuntime {
     private fun scheduleConnectTimeout() {
         connectTimeout?.let { main.removeCallbacks(it) }
         val r = Runnable {
-            if (!authenticated && (gatt != null)) {
-                log("连接/认证超时")
+            connectTimeout = null
+            val ctx = appContext ?: return@Runnable
+            if (!authenticated && hasLiveConnection()) {
+                log(ctx, "连接/认证超时，关闭当前通道后重试")
                 updatePhase(Phase.ERROR, "连接超时")
                 closeGatt()
-                if (MiBandStore.isEnabled(appContext!!) && !manualDisconnect) {
-                    main.postDelayed({ connectSaved(appContext!!, userInitiated = false) }, 5000L)
+                if (MiBandStore.isEnabled(ctx) && !manualDisconnect) {
+                    val retry = Runnable {
+                        reconnectRunnable = null
+                        connectSaved(ctx, userInitiated = false)
+                    }
+                    reconnectRunnable = retry
+                    main.postDelayed(retry, 5_000L)
                 }
             }
         }
@@ -737,6 +1232,7 @@ object MiBandRuntime {
         writeWatchdog = null
         writeQueue.clear()
         writeInFlight = false
+        closeSpp()
         runCatching { session?.close() }
         session = null
         transport = null
@@ -752,7 +1248,8 @@ object MiBandRuntime {
         v1Upload = null
         v2Rx = null
         v2Tx = null
-        pendingCccd = 0
+        cccdQueue.clear()
+        cccdInFlight = false
         authenticated = false
     }
 

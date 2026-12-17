@@ -50,3 +50,6 @@ app-android/keystore/
 # 发版二进制与版本 sidecar（APK / 服务端可执行文件）：用 Releases 分发，不入版本库
 release/*
 
+
+# 旧 Web 套壳打包目录，不入版本库
+apk/

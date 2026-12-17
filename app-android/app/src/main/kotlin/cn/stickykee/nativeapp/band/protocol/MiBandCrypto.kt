@@ -45,6 +45,35 @@ object MiBandCrypto {
     }
 
     /**
+     * Xiaomi protobuf 认证第三步派生：
+     * 先用 phone+watch nonce 作为 key 对 secretKey 做 HMAC，再用该结果作为 key，
+     * 按 `miwear-auth` 标签做 64 字节嵌套 HMAC 扩展（与 Gadgetbridge `computeAuthStep3Hmac` 对齐）。
+     */
+    fun authStep3Hmac(secretKey: ByteArray, phoneNonce: ByteArray, watchNonce: ByteArray): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(phoneNonce + watchNonce, "HmacSHA256"))
+        val hmacKey = mac.doFinal(secretKey)
+        mac.init(SecretKeySpec(hmacKey, "HmacSHA256"))
+
+        val label = "miwear-auth".toByteArray(Charsets.UTF_8)
+        val output = ByteArray(64)
+        var tmp = ByteArray(0)
+        var counter = 1
+        var pos = 0
+        while (pos < output.size) {
+            mac.update(tmp)
+            mac.update(label)
+            mac.update(counter.toByte())
+            tmp = mac.doFinal()
+            val n = minOf(tmp.size, output.size - pos)
+            System.arraycopy(tmp, 0, output, pos, n)
+            pos += n
+            counter++
+        }
+        return output
+    }
+
+    /**
      * AES-CCM（RFC 3610），返回 ciphertext || tag。
      * 参考实现固定 12 字节 nonce、4 字节 tag、无 AAD；这里额外支持其他合法 tagLen 与可选 AAD。
      */

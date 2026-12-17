@@ -409,15 +409,15 @@ internal fun PresetUserStatusCard(
         relativeUpdated(entity?.lastUpdated.orEmpty(), now)
     }
 
-    PresetCardShell(modifier) {
+    PresetCardShell(modifier, padH = 14.dp, padV = 10.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            UserStatusAvatar(entity, name, home, available, c, size = 60.dp)
+            UserStatusAvatar(entity, name, home, available, c, size = 46.dp)
             Column(
                 modifier = Modifier
-                    .padding(start = 12.dp)
+                    .padding(start = 10.dp)
                     .weight(1f),
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -428,21 +428,21 @@ internal fun PresetUserStatusCard(
                 )
                 Row(
                     modifier = Modifier
-                        .padding(top = 6.dp)
+                        .padding(top = 5.dp)
                         .clip(RoundedCornerShape(50))
                         .background(pillBg)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(5.dp)
                             .clip(CircleShape)
                             .background(pillFg),
                     )
                     Text(
                         stateShort,
-                        modifier = Modifier.padding(start = 5.dp),
+                        modifier = Modifier.padding(start = 4.dp),
                         style = DesignTokens.fontXS.copy(fontWeight = FontWeight.Medium, color = pillFg),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -451,8 +451,8 @@ internal fun PresetUserStatusCard(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             UserStatusInfoTile("位置", location, c, Modifier.weight(1f))
             UserStatusInfoTile("最近更新", lastActive, c, Modifier.weight(1f))
@@ -601,7 +601,7 @@ private fun UserStatusInfoTile(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(c.glass2.copy(alpha = 0.50f))
-            .padding(horizontal = 9.dp, vertical = 7.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         Text(
             label,
@@ -610,9 +610,9 @@ private fun UserStatusInfoTile(
         )
         Text(
             value,
-            modifier = Modifier.padding(top = 2.dp),
-            style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = c.text),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 1.dp),
+            style = DesignTokens.fontXS.copy(fontWeight = FontWeight.Medium, color = c.text),
+            maxLines = 1,
         )
     }
 }
@@ -2219,7 +2219,8 @@ private fun RemoteRoundBtn(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .clickable(interactionSource = interaction, indication = null, onClick = { onKey(key) })
+            // 点击实际触发由根层手势按命中区统一执行；这里只保留按压缩放/配色反馈
+            .clickable(interactionSource = interaction, indication = null, onClick = {})
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(bg)
@@ -2252,7 +2253,7 @@ private fun RemoteStrip(
                 val def = remoteKeyDef(id)
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight()
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onKey(key) }
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                         .onGloballyPositioned { registerRect(entryKey, id, it.boundsInRoot()) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2310,7 +2311,7 @@ private fun ArrowBtn(
     Box(
         modifier = modifier
             .size(30.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onKey(key) }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .clip(CircleShape)
             .onGloballyPositioned { registerRect(entryKey, id, it.boundsInRoot()) },
         contentAlignment = Alignment.Center,

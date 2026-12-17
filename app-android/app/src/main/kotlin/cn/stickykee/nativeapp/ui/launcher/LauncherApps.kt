@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /** [quick] = 细分快捷功能（如记一笔），只在「功能」面板列出，不随首次默认布局自动铺到桌面。 */
@@ -30,6 +31,7 @@ val APP_ENTRIES = listOf(
     AppEntry("messages", "消息", Icons.Outlined.Sms),
     AppEntry("life", "生活", Icons.Outlined.Home),
     AppEntry("data_mining", "数据挖掘", Icons.Outlined.ShowChart),
+    AppEntry("mi_band", "手环", Icons.Outlined.Watch, quick = true),
     AppEntry("settings", "设置", Icons.Outlined.Settings),
 )
 

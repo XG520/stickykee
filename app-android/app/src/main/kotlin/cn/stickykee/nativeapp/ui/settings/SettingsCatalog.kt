@@ -153,9 +153,9 @@ fun settingGroups(
             glyph = GlyphWeatherTheme, keywords = "天气 主题 动态背景 雨 雪 雷暴 时钟",
         ),
         SettingEntry(
-            SettingIds.MI_BAND, "小米手环直连", sub = "auth key · 步数 · 心率 · 睡眠",
+            SettingIds.MI_BAND, "手环连接", sub = "auth key · 蓝牙 · 配对连接",
             value = miBandValue,
-            glyph = GlyphMiBand, keywords = "小米手环 手环 蓝牙 BLE 步数 心率 睡眠 auth key",
+            glyph = GlyphMiBand, keywords = "小米手环 手环 蓝牙 配对连接 auth key",
         ),
     )),
     SettingGroup("应用", listOf(

@@ -103,6 +103,7 @@ import cn.stickykee.nativeapp.ui.settings.SettingsSectionScreen
 import cn.stickykee.nativeapp.ui.settings.SettingIds
 import cn.stickykee.nativeapp.ui.settings.ThemeStoreScreen
 import cn.stickykee.nativeapp.ui.weather.WeatherThemeScreen
+import cn.stickykee.nativeapp.ui.band.MiBandManageScreen
 import cn.stickykee.nativeapp.ui.band.MiBandScreen
 import cn.stickykee.nativeapp.ui.settings.ThemeStudioScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
@@ -540,6 +541,7 @@ fun ShellScreen(
                                 "messages" -> push(Detail.Conversations)
                                 "life" -> push(Detail.Life)
                                 "data_mining" -> push(Detail.DataMining)
+                                "mi_band" -> push(Detail.MiBandManage)
                                 "settings" -> push(Detail.Settings)
                                 // 桌面快捷功能：点击直达对应页面
                                 "add_tx" -> {
@@ -621,6 +623,7 @@ fun ShellScreen(
                 onFloorplanClick = { push(Detail.Floorplan) },
                 onAutomationClick = { push(Detail.AutomationEditor) },
                 onSettingsClick = { push(Detail.Settings) },
+                onBandClick = { push(Detail.MiBandManage) },
             )
             Detail.Settings -> SettingsScreen(
                 ctx = buildSettingsCtx(
@@ -658,6 +661,10 @@ fun ShellScreen(
             )
             Detail.WeatherTheme -> WeatherThemeScreen(onBack = ::pop)
             Detail.MiBand -> MiBandScreen(onBack = ::pop)
+            Detail.MiBandManage -> MiBandManageScreen(
+                onBack = ::pop,
+                onOpenConnection = { push(Detail.MiBand) },
+            )
             Detail.FinanceShell -> FinanceShellScreen(
                 api = financeApi,
                 recurringApi = recurringApi,

@@ -103,17 +103,21 @@ class PbWriter {
 class PbReader private constructor(
     val varints: Map<Int, Long>,
     val blobs: Map<Int, ByteArray>,
+    val blobLists: Map<Int, List<ByteArray>>,
     val fieldNumbers: List<Int>,
 ) {
     fun varint(field: Int): Long? = varints[field]
     fun bytes(field: Int): ByteArray? = blobs[field]
     fun string(field: Int): String? = blobs[field]?.toString(Charsets.UTF_8)
     fun message(field: Int): PbReader? = blobs[field]?.let { parse(it) }
+    fun messages(field: Int): List<PbReader> =
+        blobLists[field].orEmpty().mapNotNull { parse(it) }
 
     companion object {
         fun parse(data: ByteArray): PbReader? {
             val varints = LinkedHashMap<Int, Long>()
             val blobs = LinkedHashMap<Int, ByteArray>()
+            val blobLists = LinkedHashMap<Int, MutableList<ByteArray>>()
             val numbers = ArrayList<Int>()
             var i = 0
 
@@ -147,7 +151,9 @@ class PbReader private constructor(
                         val n = readVarint() ?: return null
                         if (n < 0 || n > (data.size - i).toLong()) return null
                         val count = n.toInt()
-                        blobs[field] = data.copyOfRange(i, i + count)
+                        val value = data.copyOfRange(i, i + count)
+                        blobs[field] = value
+                        blobLists.getOrPut(field) { mutableListOf() }.add(value)
                         i += count
                     }
                     5 -> {
@@ -158,7 +164,7 @@ class PbReader private constructor(
                 }
                 numbers.add(field)
             }
-            return PbReader(varints, blobs, numbers)
+            return PbReader(varints, blobs, blobLists.mapValues { it.value.toList() }, numbers)
         }
     }
 }
@@ -323,6 +329,131 @@ object MiBandSppV2 {
             i = start + len
         }
         return SessionConfig(opcode, tlvs)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SPP V1 帧（经典蓝牙 BA DC FE … EF）
+// ---------------------------------------------------------------------------
+
+object MiBandSppV1 {
+    const val OPCODE_READ = 0
+    const val OPCODE_SEND = 2
+
+    const val CHANNEL_VERSION = 0
+    const val CHANNEL_PROTO_RX = 1
+    const val CHANNEL_PROTO_TX = 2
+    const val CHANNEL_FITNESS = 3
+    const val CHANNEL_VOICE = 4
+    const val CHANNEL_MASS = 5
+    const val CHANNEL_OTA = 7
+
+    const val DATA_TYPE_PLAIN = 0
+    const val DATA_TYPE_ENCRYPTED = 1
+    const val DATA_TYPE_AUTH = 2
+
+    private const val PREAMBLE0 = 0xBA.toByte()
+    private const val PREAMBLE1 = 0xDC.toByte()
+    private const val PREAMBLE2 = 0xFE.toByte()
+    private const val EPILOGUE = 0xEF.toByte()
+
+    fun encode(
+        channel: Int,
+        opCode: Int,
+        serial: Int,
+        dataType: Int,
+        payload: ByteArray,
+    ): ByteArray {
+        val out = ByteArray(11 + payload.size)
+        out[0] = PREAMBLE0
+        out[1] = PREAMBLE1
+        out[2] = PREAMBLE2
+        out[3] = (channel and 0x0F).toByte()
+        out[4] = 0x80.toByte()
+        out[5] = ((payload.size + 3) and 0xFF).toByte()
+        out[6] = (((payload.size + 3) ushr 8) and 0xFF).toByte()
+        out[7] = (opCode and 0xFF).toByte()
+        out[8] = (serial and 0xFF).toByte()
+        out[9] = (dataType and 0xFF).toByte()
+        System.arraycopy(payload, 0, out, 10, payload.size)
+        out[out.size - 1] = EPILOGUE
+        return out
+    }
+
+    fun parse(buffer: ByteArray): Pair<SppV1Packet, Int>? {
+        if (buffer.size < 11) return null
+        var start = -1
+        for (i in buffer.indices) {
+            if ((buffer[i].toInt() and 0xFF) == 0xBA) {
+                start = i
+                break
+            }
+        }
+        if (start < 0) return null
+        if (buffer.size - start < 11) return null
+        if (buffer[start + 1] != PREAMBLE1 || buffer[start + 2] != PREAMBLE2) return null
+
+        val flags = buffer[start + 4].toInt() and 0xFF
+        val payloadLength = (buffer[start + 5].toInt() and 0xFF) or
+            ((buffer[start + 6].toInt() and 0xFF) shl 8)
+        val bodyLength = payloadLength - 3
+        val total = start + 10 + bodyLength + 1
+        if (bodyLength < 0 || buffer.size < total) return null
+        if (buffer[total - 1] != EPILOGUE) return null
+
+        val packet = SppV1Packet(
+            channel = buffer[start + 3].toInt() and 0x0F,
+            flags = flags,
+            opcode = buffer[start + 7].toInt() and 0xFF,
+            serial = buffer[start + 8].toInt() and 0xFF,
+            dataType = buffer[start + 9].toInt() and 0xFF,
+            payload = buffer.copyOfRange(start + 10, total - 1),
+        )
+        return packet to total
+    }
+}
+
+data class SppV1Packet(
+    val channel: Int,
+    val flags: Int,
+    val opcode: Int,
+    val serial: Int,
+    val dataType: Int,
+    val payload: ByteArray,
+)
+
+/** 从流式 RFCOMM 字节流中拆出完整 SPP V1 帧。 */
+class SppV1Drain {
+    private var buf = ByteArray(0)
+    private var size = 0
+
+    fun reset() {
+        size = 0
+    }
+
+    fun feed(chunk: ByteArray): List<SppV1Packet> {
+        append(chunk)
+        val packets = ArrayList<SppV1Packet>()
+        while (true) {
+            val parsed = MiBandSppV1.parse(buf.copyOfRange(0, size)) ?: break
+            val (packet, total) = parsed
+            packets.add(packet)
+            if (total <= 0) break
+            val remaining = size - total
+            if (remaining > 0) System.arraycopy(buf, total, buf, 0, remaining)
+            size = remaining
+        }
+        return packets
+    }
+
+    private fun append(chunk: ByteArray) {
+        if (size + chunk.size > buf.size) {
+            var cap = maxOf(buf.size * 2, 256)
+            while (cap < size + chunk.size) cap *= 2
+            buf = buf.copyOf(cap)
+        }
+        System.arraycopy(chunk, 0, buf, size, chunk.size)
+        size += chunk.size
     }
 }
 

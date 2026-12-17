@@ -1,9 +1,14 @@
 // 协议逻辑参考自 https://github.com/cobanov/freeband (MIT License, Copyright (c) 2026 Mert Cobanov)，按其许可使用
 package cn.stickykee.nativeapp.band.protocol
 
+import android.os.Build
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
-enum class BandChannelKind { V1, V2 }
+enum class BandChannelKind { V1, V2, SPP_V1, SPP_V2 }
 
 /** BLE V1 的四个特征通道（0051/0052/0053/0055）。 */
 enum class BandV1Channel { CMD_WRITE, CMD_READ, ACTIVITY, UPLOAD }
@@ -27,6 +32,22 @@ data class BandBattery(val level: Int, val charging: Boolean?)
 data class BandDeviceInfo(val serialNumber: String, val firmware: String, val model: String)
 
 data class BandLiveStats(val steps: Int, val calories: Int, val heartRate: Int, val standingHours: Int)
+
+data class BandWatchface(
+    val id: String,
+    val name: String,
+    val active: Boolean,
+    val canDelete: Boolean,
+)
+
+data class BandWorkoutType(val type: Int, val unknown2: Int?)
+
+data class BandWorkoutStatus(
+    val sport: Int,
+    val state: Int,
+    val timestampSec: Long,
+    val fileIds: ByteArray,
+)
 
 data class ActivityFileId(
     val raw: ByteArray,
@@ -112,7 +133,13 @@ class MiBandSession(
         fun onBattery(battery: BandBattery)
         fun onDeviceInfo(info: BandDeviceInfo)
         fun onLiveStats(stats: BandLiveStats)
+        fun onWatchfaces(watchfaces: List<BandWatchface>)
+        fun onWorkoutTypes(types: List<BandWorkoutType>)
+        fun onWorkoutStatus(status: BandWorkoutStatus)
         fun onActivityData(data: BandActivityData)
+        fun onWatchfaceInstallProgress(percent: Int)
+        fun onWatchfaceInstallFinished(success: Boolean, message: String)
+        fun onFindPhone(start: Boolean)
     }
 
     private val lock = Any()
@@ -125,6 +152,7 @@ class MiBandSession(
     }
 
     private val drain = SppFrameDrain()
+    private val sppV1Drain = SppV1Drain()
     private val v1Channels = LinkedHashMap<BandV1Channel, MiV1Channel>()
 
     private var started = false
@@ -136,6 +164,8 @@ class MiBandSession(
     private val sentFrames = HashMap<Int, ByteArray>()
     private var phoneNonce: ByteArray? = null
     private var keys: SessionKeys? = null
+    private var sppV1Serial = 0
+    private var sppV1EncCounter = 0
 
     // 认证前请求的排队命令（认证成功后按顺序加密发送）
     private val pendingCommands = ArrayList<ByteArray>()
@@ -152,6 +182,10 @@ class MiBandSession(
     private val dailySummaries = ArrayList<BandDailySummary>()
     private val sleepSummaries = ArrayList<BandSleepSummary>()
     private val manualHeartRates = ArrayList<Pair<Long, Int>>()
+
+    private data class PendingInstall(val id: String, val bytes: ByteArray)
+    private var pendingInstall: PendingInstall? = null
+    private var uploadChunkSize = 2048
 
     private class Batch {
         val writes = ArrayList<Pair<ByteArray, BandV1Channel>>()
@@ -192,6 +226,10 @@ class MiBandSession(
         batch.event { listener.onLog(line) }
     }
 
+    /** 诊断用十六进制预览，超过 max 字节时截断。 */
+    private fun hexPreview(data: ByteArray, max: Int = 32): String =
+        if (data.size <= max) data.toHex() else data.copyOfRange(0, max).toHex() + "…(${data.size}B)"
+
     // ------------------------------------------------------------------
     // 公开 API
     // ------------------------------------------------------------------
@@ -206,12 +244,21 @@ class MiBandSession(
             }
             started = true
             resetConnectionLocked()
-            if (transport.kind == BandChannelKind.V1) {
-                initV1Channels()
-                startAuth(batch)
-            } else {
-                log(batch, "→ SessionConfig")
-                batch.write(MiBandSppV2.encodeStartSessionFrame(0), BandV1Channel.CMD_WRITE)
+            log(batch, "通道：${transport.kind}")
+            when (transport.kind) {
+                BandChannelKind.V1 -> {
+                    initV1Channels()
+                    startAuth(batch)
+                }
+                BandChannelKind.SPP_V1 -> startAuth(batch)
+                BandChannelKind.SPP_V2 -> {
+                    log(batch, "→ SessionConfig")
+                    batch.write(MiBandSppV2.encodeStartSessionFrame(0), BandV1Channel.CMD_WRITE)
+                }
+                BandChannelKind.V2 -> {
+                    log(batch, "→ SessionConfig")
+                    batch.write(MiBandSppV2.encodeStartSessionFrame(0), BandV1Channel.CMD_WRITE)
+                }
             }
         }
     }
@@ -225,10 +272,11 @@ class MiBandSession(
         if (chunk.isEmpty()) return
         runBatch { batch ->
             if (closed || !started) return@runBatch
-            if (transport.kind == BandChannelKind.V1) {
-                v1Step(channel, { it.receive(chunk) }, batch)
-            } else {
-                for (frame in drain.feed(chunk)) handleV2Frame(frame, batch)
+            when (transport.kind) {
+                BandChannelKind.V1 -> v1Step(channel, { it.receive(chunk) }, batch)
+                BandChannelKind.SPP_V1 -> for (packet in sppV1Drain.feed(chunk)) handleSppV1Packet(packet, batch)
+                BandChannelKind.SPP_V2, BandChannelKind.V2 ->
+                    for (frame in drain.feed(chunk)) handleV2Frame(frame, batch)
             }
         }
     }
@@ -239,6 +287,74 @@ class MiBandSession(
 
     fun requestDeviceInfo() {
         runBatch { batch -> enqueueOrSend(simpleCommand(2, 2), batch) }
+    }
+
+    fun requestDeviceState() {
+        runBatch { batch -> enqueueOrSend(simpleCommand(2, 78), batch) }
+    }
+
+    fun requestWatchfaceList() {
+        runBatch { batch -> enqueueOrSend(simpleCommand(4, 0), batch) }
+    }
+
+    fun setWatchface(watchfaceId: String) {
+        runBatch { batch ->
+            val watchface = PbWriter().string(2, watchfaceId)
+            val command = PbWriter()
+                .varint(1, 4)
+                .varint(2, 1)
+                .message(6, watchface)
+            enqueueOrSend(command.toByteArray(), batch)
+        }
+    }
+
+    fun deleteWatchface(watchfaceId: String) {
+        runBatch { batch ->
+            val watchface = PbWriter().string(2, watchfaceId)
+            val command = PbWriter()
+                .varint(1, 4)
+                .varint(2, 2)
+                .message(6, watchface)
+            enqueueOrSend(command.toByteArray(), batch)
+        }
+    }
+
+    /** 向手环请求安装本地表盘文件；等待设备安装回执后进入分块上传。 */
+    fun installWatchface(id: String, bytes: ByteArray) {
+        runBatch { batch ->
+            if (closed || id.isBlank() || bytes.isEmpty()) {
+                log(batch, "安装表盘参数无效")
+                return@runBatch
+            }
+            pendingInstall = PendingInstall(id, bytes)
+            val installStart = PbWriter()
+                .string(1, id)
+                .varint(2, bytes.size)
+            val watchface = PbWriter().message(6, installStart)
+            val command = PbWriter()
+                .varint(1, 4)
+                .varint(2, 4)
+                .message(6, watchface)
+            log(batch, "→ 请求安装表盘 $id（${bytes.size}B）")
+            enqueueOrSend(command.toByteArray(), batch)
+        }
+    }
+
+    /** 命令手环响铃查找手环；start=false 表示停止响铃。 */
+    fun findWatch(start: Boolean) {
+        runBatch { batch ->
+            val system = PbWriter().varint(5, if (start) 0L else 1L)
+            val command = PbWriter()
+                .varint(1, 2)
+                .varint(2, 18)
+                .message(4, system)
+            log(batch, "→ 查找手环 ${if (start) "开始" else "停止"}")
+            enqueueOrSend(command.toByteArray(), batch)
+        }
+    }
+
+    fun requestWorkoutTypes() {
+        runBatch { batch -> enqueueOrSend(simpleCommand(2, 39), batch) }
     }
 
     fun startRealtimeStats() {
@@ -281,9 +397,12 @@ class MiBandSession(
             started = false
             authed = false
             drain.reset()
+            sppV1Drain.reset()
             sentFrames.clear()
             keys = null
             phoneNonce = null
+            sppV1Serial = 0
+            sppV1EncCounter = 0
             v1Channels.clear()
             pendingCommands.clear()
             fileQueue.clear()
@@ -294,6 +413,7 @@ class MiBandSession(
             dailySummaries.clear()
             sleepSummaries.clear()
             manualHeartRates.clear()
+            pendingInstall = null
             syncStage = SyncStage.IDLE
             seq = 0
             log(batch, "session closed")
@@ -381,6 +501,33 @@ class MiBandSession(
             v1Step(BandV1Channel.CMD_WRITE, { it.send(protobuf) }, batch)
             return
         }
+        if (transport.kind == BandChannelKind.SPP_V1) {
+            val parsed = PbReader.parse(protobuf)
+            val type = parsed?.varint(1)?.toInt() ?: 0
+            val subtype = parsed?.varint(2)?.toInt() ?: 0
+            val isAuth = type == 1 && subtype >= 17
+            val dataType = when {
+                isAuth -> MiBandSppV1.DATA_TYPE_AUTH
+                encrypted -> MiBandSppV1.DATA_TYPE_ENCRYPTED
+                else -> MiBandSppV1.DATA_TYPE_PLAIN
+            }
+            val body = if (dataType == MiBandSppV1.DATA_TYPE_ENCRYPTED) {
+                encryptSppV1(protobuf) ?: return
+            } else {
+                protobuf
+            }
+            batch.write(
+                MiBandSppV1.encode(
+                    channel = MiBandSppV1.CHANNEL_PROTO_TX,
+                    opCode = MiBandSppV1.OPCODE_SEND,
+                    serial = sppV1Serial++,
+                    dataType = dataType,
+                    payload = body,
+                ),
+                BandV1Channel.CMD_WRITE,
+            )
+            return
+        }
         var body = protobuf
         if (encrypted) {
             val k = keys ?: return
@@ -394,6 +541,78 @@ class MiBandSession(
         sentFrames[seq] = frame
         batch.write(frame, BandV1Channel.CMD_WRITE)
         seq = (seq + 1) and 0xFF
+    }
+
+    // ------------------------------------------------------------------
+    // SPP V1（经典蓝牙）：BA DC FE … EF
+    // ------------------------------------------------------------------
+
+    private fun handleSppV1Packet(packet: SppV1Packet, batch: Batch) {
+        if (packet.channel == MiBandSppV1.CHANNEL_VERSION) return
+        var body = packet.payload
+        if (packet.dataType == MiBandSppV1.DATA_TYPE_ENCRYPTED) {
+            val k = keys
+            if (k == null) {
+                log(batch, "← SPP V1 encrypted reply before session keys")
+                return
+            }
+            body = decryptSppV1(k, packet.payload) ?: run {
+                log(batch, "← SPP V1 encrypted reply did not decrypt (${packet.payload.size}B)")
+                return
+            }
+        }
+        when (packet.channel) {
+            MiBandSppV1.CHANNEL_FITNESS -> receiveActivityChunk(body, batch)
+            MiBandSppV1.CHANNEL_PROTO_RX, MiBandSppV1.CHANNEL_PROTO_TX -> handleCommandBytes(body, batch)
+            else -> log(batch, "← SPP V1 未处理通道 ${packet.channel}，dataType=${packet.dataType}")
+        }
+    }
+
+    private fun encryptSppV1(plain: ByteArray): ByteArray? {
+        val k = keys ?: return null
+        sppV1EncCounter++
+        val counter = sppV1EncCounter
+        val ciphertext = MiBandCrypto.aesCcmEncrypt(
+            k.encryptionKey,
+            v1Nonce(k.encryptionNonce, counter),
+            plain,
+            4,
+        )
+        return byteArrayOf((counter and 0xFF).toByte(), ((counter ushr 8) and 0xFF).toByte()) + ciphertext
+    }
+
+    private fun decryptSppV1(k: SessionKeys, payload: ByteArray): ByteArray? {
+        if (payload.size >= 2) {
+            val counter = (payload[0].toInt() and 0xFF) or ((payload[1].toInt() and 0xFF) shl 8)
+            val stripped = payload.copyOfRange(2, payload.size)
+            val plain = MiBandCrypto.aesCcmDecrypt(
+                k.decryptionKey,
+                v1Nonce(k.decryptionNonce, counter),
+                stripped,
+                4,
+            )
+            if (plain != null) return plain
+            if (payload.size >= 4) {
+                return MiBandCrypto.aesCcmDecrypt(
+                    k.decryptionKey,
+                    v1Nonce(k.decryptionNonce, 0),
+                    payload,
+                    4,
+                )
+            }
+            return null
+        }
+        return MiBandCrypto.aesCcmDecrypt(k.decryptionKey, v1Nonce(k.decryptionNonce, 0), payload, 4)
+    }
+
+    private fun v1Nonce(base: ByteArray, counter: Int): ByteArray {
+        val out = ByteArray(12)
+        System.arraycopy(base, 0, out, 0, minOf(base.size, 4))
+        out[8] = (counter and 0xFF).toByte()
+        out[9] = ((counter ushr 8) and 0xFF).toByte()
+        out[10] = ((counter ushr 16) and 0xFF).toByte()
+        out[11] = ((counter ushr 24) and 0xFF).toByte()
+        return out
     }
 
     // ------------------------------------------------------------------
@@ -438,10 +657,13 @@ class MiBandSession(
 
     private fun resetConnectionLocked() {
         drain.reset()
+        sppV1Drain.reset()
         sentFrames.clear()
         seq = 0
         keys = null
         phoneNonce = null
+        sppV1Serial = 0
+        sppV1EncCounter = 0
         v1Channels.clear()
     }
 
@@ -453,12 +675,14 @@ class MiBandSession(
         sendCommand(nonceCommand(nonce), encrypted = false, batch)
     }
 
-    private fun handleAuthNonce(command: PbReader, batch: Batch) {
+    private fun handleAuthNonce(command: PbReader, batch: Batch, raw: ByteArray) {
         val verify = command.message(3)?.message(31)
         val watchNonce = verify?.bytes(1)
         val watchHmac = verify?.bytes(2)
         if (watchNonce == null || watchHmac == null) {
             log(batch, "← auth reply without nonce/hmac (band held by Mi Fitness?)")
+            // 诊断：记录应答的实际结构，用于判断该型号是否用了不同的认证字段
+            log(batch, "  结构 ${if (verify == null) "无 3/31" else "有 3/31"} raw=${hexPreview(raw)}")
             batch.event { listener.onAuthResult(false, "auth reply missing nonce/hmac") }
             return
         }
@@ -467,7 +691,7 @@ class MiBandSession(
             log(batch, "← unexpected auth nonce reply")
             return
         }
-        val okm = MiBandCrypto.hkdfSha256(key16, phone + watchNonce, "miwear-auth".toByteArray(Charsets.UTF_8), 64)
+        val okm = MiBandCrypto.authStep3Hmac(key16, phone, watchNonce)
         val sessionKeys = SessionKeys(
             decryptionKey = okm.copyOfRange(0, 16),
             encryptionKey = okm.copyOfRange(16, 32),
@@ -477,6 +701,8 @@ class MiBandSession(
         val expected = MiBandCrypto.hmacSha256(sessionKeys.decryptionKey, watchNonce + phone)
         if (!expected.contentEquals(watchHmac)) {
             log(batch, "← auth hmac mismatch (wrong auth key)")
+            // 诊断：比对密钥与两侧 hmac，可区分「密钥不是这台手机的」与「该型号认证算法不同」
+            log(batch, "  key16=${hexPreview(key16, 8)} 期望=${hexPreview(expected, 16)} 实际=${hexPreview(watchHmac, 16)}")
             batch.event { listener.onAuthResult(false, "auth key mismatch") }
             return
         }
@@ -497,6 +723,7 @@ class MiBandSession(
         authed = true
         log(batch, "auth ok")
         batch.event { listener.onAuthResult(true, "authenticated") }
+        sendCommand(clockCommand(), encrypted = true, batch)
         val pending = pendingCommands.toList()
         pendingCommands.clear()
         for (cmd in pending) sendCommand(cmd, encrypted = true, batch)
@@ -511,16 +738,30 @@ class MiBandSession(
         val type = command.varint(1) ?: 0L
         val subtype = command.varint(2) ?: 0L
         when {
-            type == 1L && subtype == 26L -> handleAuthNonce(command, batch)
+            type == 1L && subtype == 26L -> handleAuthNonce(command, batch, body)
             type == 1L && subtype == 27L -> handleAuthConfirm(batch)
             type == 2L && subtype == 1L -> handleBattery(command, batch)
             type == 2L && subtype == 2L -> handleDeviceInfo(command, batch)
             type == 2L && subtype == 78L -> log(batch, "← 2/78 device state")
-            type == 2L && subtype == 79L -> log(batch, "← 2/79 device state push")
+            type == 2L && subtype == 79L -> handleDeviceState(command, batch)
+            type == 2L && subtype == 23L -> {}
             type == 8L && subtype == 47L -> handleLiveStats(command, batch)
             type == 8L && subtype == 1L && syncStage == SyncStage.LISTING_TODAY -> handleTodayList(command, batch)
             type == 8L && subtype == 2L && syncStage == SyncStage.LISTING_PAST -> handlePastList(command, batch)
             type == 8L && (subtype == 3L || subtype == 5L) -> {}
+            type == 18L && subtype == 0L -> {}
+            type == 4L && subtype == 0L -> handleWatchfaceList(command, batch)
+            type == 4L && subtype == 1L -> log(batch, "← 4/1 切换表盘回执")
+            type == 4L && subtype == 2L -> {
+                log(batch, "← 4/2 删除表盘回执，刷新列表")
+                requestWatchfaceList()
+            }
+            type == 4L && subtype == 4L -> handleWatchfaceInstallStatus(command, batch)
+            type == 22L && subtype == 0L -> handleUploadAck(command, batch)
+            type == 2L && subtype == 17L -> handleFindPhone(command, batch)
+            type == 2L && subtype == 39L -> handleWorkoutTypes(command, batch)
+            type == 8L && subtype == 26L -> handleWorkoutStatus(command, batch)
+            type == 8L && subtype == 30L -> handleWorkoutOpen(command, batch)
             else -> log(batch, "← $type/$subtype not handled")
         }
     }
@@ -551,6 +792,230 @@ class MiBandSession(
         )
         log(batch, "← 2/2 device ${device.model}, firmware ${device.firmware}")
         batch.event { listener.onDeviceInfo(device) }
+    }
+
+    private fun handleDeviceState(command: PbReader, batch: Batch) {
+        val system = command.message(4) ?: return
+        val basic = system.message(48)
+        val state = system.message(49)
+        val charging: Long? = basic?.varint(1) ?: state?.varint(1)
+        val worn: Long? = basic?.varint(3) ?: state?.varint(2)
+        val asleep: Long? = basic?.varint(4) ?: state?.varint(3)
+        val battery: Long? = basic?.varint(2)
+        log(
+            batch,
+            "← 2/79 状态：充电=$charging 佩戴=$worn 睡眠=$asleep" +
+                (battery?.let { " 电量=$it" } ?: ""),
+        )
+    }
+
+    private fun handleWatchfaceList(command: PbReader, batch: Batch) {
+        val watchfaceRoot = command.message(6) ?: return
+        val list = watchfaceRoot.message(1) ?: return
+        val watchfaces = list.messages(1).map { item ->
+            BandWatchface(
+                id = item.string(1) ?: "",
+                name = item.string(2) ?: "",
+                active = item.varint(3) == 1L,
+                canDelete = item.varint(4) == 1L,
+            )
+        }
+        log(batch, "← 表盘列表 ${watchfaces.size} 个")
+        watchfaces.firstOrNull()?.let {
+            log(batch, "  首个：${it.name.ifBlank { it.id }} active=${it.active} 删除=${it.canDelete}")
+        }
+        batch.event { listener.onWatchfaces(watchfaces) }
+    }
+
+    private fun handleWatchfaceInstallStatus(command: PbReader, batch: Batch) {
+        val watchface = command.message(6) ?: return
+        val status = watchface.varint(5) ?: 0L
+        val pending = pendingInstall
+        if (pending == null) {
+            log(batch, "← 表盘安装回执，但本地无待安装任务")
+            return
+        }
+        if (status != 0L) {
+            log(batch, "← 表盘安装被拒绝，status=$status")
+            pendingInstall = null
+            batch.event { listener.onWatchfaceInstallFinished(false, "设备拒绝安装（status=$status）") }
+            return
+        }
+        log(batch, "← 表盘安装准备完成，开始上传资源")
+        requestUploadWatchface(pending, batch)
+    }
+
+    private fun handleUploadAck(command: PbReader, batch: Batch) {
+        val pending = pendingInstall ?: run {
+            log(batch, "← 数据上传回执，但本地无待安装任务")
+            return
+        }
+        val upload = command.message(24) ?: return
+        val ack = upload.message(2) ?: return
+        val unknown2 = ack.varint(2) ?: 0L
+        val resumePosition = ack.varint(4) ?: 0L
+        uploadChunkSize = ack.varint(5)?.toInt()?.coerceIn(256, 4096) ?: 2048
+        if (unknown2 != 0L || resumePosition != 0L) {
+            log(batch, "← 上传回执异常：unknown2=$unknown2 resume=$resumePosition")
+            pendingInstall = null
+            batch.event { listener.onWatchfaceInstallFinished(false, "上传握手失败") }
+            return
+        }
+        log(batch, "← 上传握手完成，chunkSize=$uploadChunkSize")
+        doUploadWatchface(pending, batch)
+    }
+
+    private fun handleFindPhone(command: PbReader, batch: Batch) {
+        val system = command.message(4) ?: return
+        val find = system.varint(5) ?: 0L
+        val start = find == 0L
+        log(batch, "← 手环请求查找手机：${if (start) "开始响铃" else "停止响铃"}")
+        batch.event { listener.onFindPhone(start) }
+    }
+
+    private fun requestUploadWatchface(pending: PendingInstall, batch: Batch) {
+        val md5 = MessageDigest.getInstance("MD5").digest(pending.bytes)
+        val request = PbWriter()
+            .varint(1, 16)
+            .bytes(2, md5)
+            .varint(3, pending.bytes.size)
+        val upload = PbWriter().message(1, request)
+        val command = PbWriter()
+            .varint(1, 22)
+            .varint(2, 0)
+            .message(24, upload)
+        log(batch, "→ 请求上传表盘资源 ${pending.bytes.size}B")
+        sendCommand(command.toByteArray(), encrypted = true, batch)
+    }
+
+    private fun doUploadWatchface(pending: PendingInstall, batch: Batch) {
+        val md5 = MessageDigest.getInstance("MD5").digest(pending.bytes)
+        val inner = ByteArray(2 + 16 + 4 + pending.bytes.size)
+        inner[0] = 0
+        inner[1] = 16
+        System.arraycopy(md5, 0, inner, 2, 16)
+        writeLe32(inner, 18, pending.bytes.size)
+        System.arraycopy(pending.bytes, 0, inner, 22, pending.bytes.size)
+        val crc = MiBandCrypto.crc32(inner)
+        val payload = ByteArray(inner.size + 4)
+        System.arraycopy(inner, 0, payload, 0, inner.size)
+        writeLe32(payload, inner.size, crc.toInt())
+
+        val partSize = (uploadChunkSize - 4).coerceAtLeast(64)
+        val totalParts = ((payload.size + partSize - 1) / partSize).coerceAtLeast(1)
+        for (index in 0 until totalParts) {
+            val start = index * partSize
+            val end = minOf(start + partSize, payload.size)
+            val chunk = ByteArray(4 + end - start)
+            writeLe16(chunk, 0, totalParts)
+            writeLe16(chunk, 2, index + 1)
+            System.arraycopy(payload, start, chunk, 4, end - start)
+            sendDataChunk(chunk, batch)
+            val percent = ((index + 1) * 100 / totalParts).coerceIn(0, 100)
+            batch.event { listener.onWatchfaceInstallProgress(percent) }
+        }
+
+        log(batch, "← 表盘资源上传完成 ${totalParts}/${totalParts}")
+        pendingInstall = null
+        batch.event { listener.onWatchfaceInstallFinished(true, "表盘上传完成") }
+        runBatch { finishBatch ->
+            setWatchfaceLocked(pending.id, finishBatch)
+            requestWatchfaceListLocked(finishBatch)
+        }
+    }
+
+    private fun setWatchfaceLocked(id: String, batch: Batch) {
+        val watchface = PbWriter().string(2, id)
+        val command = PbWriter()
+            .varint(1, 4)
+            .varint(2, 1)
+            .message(6, watchface)
+        enqueueOrSend(command.toByteArray(), batch)
+    }
+
+    private fun requestWatchfaceListLocked(batch: Batch) {
+        enqueueOrSend(simpleCommand(4, 0), batch)
+    }
+
+    private fun sendDataChunk(chunk: ByteArray, batch: Batch) {
+        when (transport.kind) {
+            BandChannelKind.V1 -> v1Step(BandV1Channel.UPLOAD, { it.send(chunk) }, batch)
+            BandChannelKind.SPP_V1 -> batch.write(
+                MiBandSppV1.encode(
+                    channel = MiBandSppV1.CHANNEL_MASS,
+                    opCode = MiBandSppV1.OPCODE_SEND,
+                    serial = sppV1Serial++,
+                    dataType = MiBandSppV1.DATA_TYPE_PLAIN,
+                    payload = chunk,
+                ),
+                BandV1Channel.CMD_WRITE,
+            )
+            else -> {
+                val payload = ByteArray(2 + chunk.size)
+                payload[0] = CHANNEL_DATA.toByte()
+                payload[1] = OPCODE_PLAIN.toByte()
+                System.arraycopy(chunk, 0, payload, 2, chunk.size)
+                val frame = encodeFrame(SppFrameType.DATA, seq, payload)
+                sentFrames[seq] = frame
+                batch.write(frame, BandV1Channel.CMD_WRITE)
+                seq = (seq + 1) and 0xFF
+            }
+        }
+    }
+
+    private fun writeLe16(out: ByteArray, offset: Int, value: Int) {
+        out[offset] = (value and 0xFF).toByte()
+        out[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+    }
+
+    private fun writeLe32(out: ByteArray, offset: Int, value: Int) {
+        out[offset] = (value and 0xFF).toByte()
+        out[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+        out[offset + 2] = ((value ushr 16) and 0xFF).toByte()
+        out[offset + 3] = ((value ushr 24) and 0xFF).toByte()
+    }
+
+    private fun handleWorkoutTypes(command: PbReader, batch: Batch) {
+        val system = command.message(4) ?: return
+        val types = system.message(14) ?: return
+        val workoutTypes = types.messages(1).map { item ->
+            BandWorkoutType(
+                type = (item.varint(1) ?: 0L).toInt(),
+                unknown2 = item.varint(2)?.toInt(),
+            )
+        }
+        log(batch, "← 运动类型 ${workoutTypes.size} 个")
+        batch.event { listener.onWorkoutTypes(workoutTypes) }
+    }
+
+    private fun handleWorkoutStatus(command: PbReader, batch: Batch) {
+        val health = command.message(10) ?: return
+        val status = health.message(20) ?: return
+        val workout = BandWorkoutStatus(
+            sport = (status.varint(3) ?: 0L).toInt(),
+            state = (status.varint(4) ?: 0L).toInt(),
+            timestampSec = status.varint(1) ?: 0L,
+            fileIds = status.bytes(5) ?: ByteArray(0),
+        )
+        log(batch, "← 运动状态：类型=${workout.sport} 状态=${workout.state}")
+        batch.event { listener.onWorkoutStatus(workout) }
+    }
+
+    private fun handleWorkoutOpen(command: PbReader, batch: Batch) {
+        val health = command.message(10) ?: return
+        val open = health.message(25)
+        val reply = health.message(26)
+        if (open == null && reply == null) return
+        open?.let { log(batch, "← 手环请求开启运动：类型=${it.varint(1) ?: 0}") }
+        reply?.let { log(batch, "← 运动开启回执：状态=${it.varint(1) ?: 0}") }
+        // 当前 APK 不上送 GPS，按 GB 兼容回“位置不可用”，避免手环一直等待手机授权。
+        val replyBody = PbWriter().varint(1, 3).varint(2, 2).varint(3, 10)
+        val replyHealth = PbWriter().message(26, replyBody)
+        val replyCommand = PbWriter()
+            .varint(1, 8)
+            .varint(2, 30)
+            .message(10, replyHealth)
+        enqueueOrSend(replyCommand.toByteArray(), batch)
     }
 
     private fun handleLiveStats(command: PbReader, batch: Batch) {
@@ -664,6 +1129,37 @@ class MiBandSession(
     private fun simpleCommand(type: Int, subtype: Int): ByteArray =
         PbWriter().varint(1, type).varint(2, subtype).toByteArray()
 
+    private fun clockCommand(): ByteArray {
+        val now = Calendar.getInstance()
+        val tz = TimeZone.getDefault()
+        val zoneOffset = now.get(Calendar.ZONE_OFFSET) / 1000 / 60 / 15
+        val dstOffset = now.get(Calendar.DST_OFFSET) / 1000 / 60 / 15
+        val date = PbWriter()
+            .varint(1, now.get(Calendar.YEAR))
+            .varint(2, now.get(Calendar.MONTH) + 1)
+            .varint(3, now.get(Calendar.DAY_OF_MONTH))
+        val time = PbWriter()
+            .varint(1, now.get(Calendar.HOUR_OF_DAY))
+            .varint(2, now.get(Calendar.MINUTE))
+            .varint(3, now.get(Calendar.SECOND))
+            .varint(4, now.get(Calendar.MILLISECOND))
+        val timezone = PbWriter()
+            .sint(1, zoneOffset.toLong())
+            .sint(2, dstOffset.toLong())
+            .string(3, tz.id)
+        val clock = PbWriter()
+            .message(1, date)
+            .message(2, time)
+            .message(3, timezone)
+            .bool(4, false)
+        val system = PbWriter().message(4, clock)
+        return PbWriter()
+            .varint(1, 2)
+            .varint(2, 3)
+            .message(4, system)
+            .toByteArray()
+    }
+
     private fun nonceCommand(phoneNonce: ByteArray): ByteArray {
         val verify = PbWriter().bytes(1, phoneNonce)
         val account = PbWriter().message(30, verify)
@@ -671,20 +1167,23 @@ class MiBandSession(
     }
 
     private fun buildConfirmCommand(keys: SessionKeys, phoneNonce: ByteArray, watchNonce: ByteArray): ByteArray {
-        // CompanionDevice：device_type=ANDROID(0)，device_name，app_capability=0xFFFFFFFF
-        val companion = PbWriter()
-            .varint(1, DEVICE_TYPE_ANDROID)
-            .string(3, DEVICE_NAME)
-            .varint(4, 0xFFFFFFFFL)
+        // AuthDeviceInfo：unknown1=0，phoneApiLevel=SDK 版本，phoneName=机型，unknown3=224，region=两位语言码。
+        val region = Locale.getDefault().language.take(2).uppercase(Locale.ROOT)
+        val deviceInfo = PbWriter()
+            .varint(1, 0)
+            .float(2, Build.VERSION.SDK_INT.toFloat())
+            .string(3, Build.MODEL)
+            .varint(4, 224)
+            .string(5, region)
         val ccmNonce = keys.encryptionNonce + ByteArray(8)
         val proof = MiBandCrypto.hmacSha256(keys.encryptionKey, phoneNonce + watchNonce)
-        val encryptedCompanion = MiBandCrypto.aesCcmEncrypt(
+        val encryptedDeviceInfo = MiBandCrypto.aesCcmEncrypt(
             keys.encryptionKey,
             ccmNonce,
-            companion.toByteArray(),
+            deviceInfo.toByteArray(),
             4,
         )
-        val confirm = PbWriter().bytes(1, proof).bytes(2, encryptedCompanion)
+        val confirm = PbWriter().bytes(1, proof).bytes(2, encryptedDeviceInfo)
         val account = PbWriter().message(32, confirm)
         return PbWriter().varint(1, 1).varint(2, 27).message(3, account).toByteArray()
     }
@@ -708,9 +1207,8 @@ class MiBandSession(
         command.message(10)?.bytes(2) ?: ByteArray(0)
 
     private companion object {
-        const val DEVICE_TYPE_ANDROID = 0
-        const val DEVICE_NAME = "StickyKee"
         const val CHANNEL_PROTOBUF = 1
+        const val CHANNEL_DATA = 2
         const val CHANNEL_ACTIVITY = 5
         const val OPCODE_PLAIN = 1
         const val OPCODE_ENCRYPTED = 2
