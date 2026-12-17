@@ -453,9 +453,10 @@ func (h *Im) SendDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 // shareTargetsValid 分享目标端取值集合。
-var shareTargetsValid = map[string]bool{"web": true, "apk": true}
+// native 为原生 APK 桌面+卡片布局（载荷为粘性原生布局信封，接受时按接收方实体权限过滤后写入 launcher_apk / dashboard_apk）。
+var shareTargetsValid = map[string]bool{"web": true, "apk": true, "native": true}
 
-// normalizeShareTargets 规整目标端：小写、去重、仅保留 web/apk；
+// normalizeShareTargets 规整目标端：小写、去重、仅保留 web/apk/native；
 // 未指定时默认仅 Web 端（兼容旧客户端）；给了非法值但无合法值时报错。
 func normalizeShareTargets(in []string) ([]string, bool) {
 	if len(in) == 0 {
@@ -469,15 +470,16 @@ func normalizeShareTargets(in []string) ([]string, bool) {
 		}
 		seen[t] = true
 	}
-	switch {
-	case seen["web"] && seen["apk"]:
-		return []string{"web", "apk"}, true
-	case seen["apk"]:
-		return []string{"apk"}, true
-	case seen["web"]:
-		return []string{"web"}, true
+	out := make([]string, 0, 3)
+	for _, t := range []string{"web", "apk", "native"} {
+		if seen[t] {
+			out = append(out, t)
+		}
 	}
-	return nil, false
+	if len(out) == 0 {
+		return nil, false
+	}
+	return out, true
 }
 
 // SendShare POST /messages/{user}/share  {dashboard, targets}
@@ -503,7 +505,7 @@ func (h *Im) SendShare(w http.ResponseWriter, r *http.Request) {
 	}
 	targets, ok := normalizeShareTargets(body.Targets)
 	if !ok {
-		WriteErr(w, 400, "bad_request", "targets 仅支持 web / apk")
+		WriteErr(w, 400, "bad_request", "targets 仅支持 web / apk / native")
 		return
 	}
 	if !h.requireTarget(w, r, to) {
@@ -545,25 +547,51 @@ func (h *Im) Accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 目标端决定覆盖哪些键：web→dashboard；apk→全局回退键 dashboard_apk
-	// + 接收方每台已注册设备的本机键 dashboard_apk_<deviceId>。
-	// 只写全局键时，保存过自身布局的手机（本机键非空）经回退链
-	// （dashboard_apk_<deviceId> → dashboard_apk → dashboard）仍优先读到旧布局，
-	// 表现为「提示已接受但界面没变」；逐台写本机键后接受即覆盖该手机当前排版，
-	// 全局键继续作为未注册/新设备的回退。旧消息无 targets 按仅 Web 端处理。
+	// + 接收方每台已注册设备的本机键 dashboard_apk_<deviceId>；
+	// native→原生 APK 桌面布局 launcher_apk + 卡片布局 dashboard_apk，
+	// 且先按接收方实体权限/实体存在性过滤绑定，无权实体自动解绑后才落盘。
+	// 旧消息无 targets 按仅 Web 端处理。
 	targets := msg.Targets
 	if len(targets) == 0 {
 		targets = []string{"web"}
 	}
-	keys := make([]string, 0, len(targets))
-	setKey := func(k string) bool {
-		if err := h.userPrefs.Set(r.Context(), me, k, dashboard); err != nil {
+	var nativeParts nativeShareParts
+	hasNative := false
+	for _, t := range targets {
+		if t == "native" {
+			hasNative = true
+			break
+		}
+	}
+	if hasNative {
+		parts, perr := sanitizeNativeShare(dashboard, h.nativeShareAllowed(r.Context()))
+		if perr != nil {
+			WriteErr(w, 400, "bad_request", perr.Error())
+			return
+		}
+		nativeParts = parts
+	}
+
+	keys := make([]string, 0, len(targets)+1)
+	setKeyValue := func(k, v string) bool {
+		if err := h.userPrefs.Set(r.Context(), me, k, v); err != nil {
 			WriteErr(w, 500, "internal", err.Error())
 			return false
 		}
 		keys = append(keys, k)
 		return true
 	}
+	setKey := func(k string) bool { return setKeyValue(k, dashboard) }
 	for _, t := range targets {
+		if t == "native" {
+			if nativeParts.HasLauncher && !setKeyValue("launcher_apk", nativeParts.Launcher) {
+				return
+			}
+			if nativeParts.HasDash && !setKeyValue("dashboard_apk", nativeParts.Dashboard) {
+				return
+			}
+			continue
+		}
 		if t != "apk" {
 			if !setKey("dashboard") {
 				return
@@ -588,8 +616,8 @@ func (h *Im) Accept(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// 通知接收者本人全部设备热刷新仪表盘：keys 指明受影响的布局键
-	// （dashboard=Web 端 / dashboard_apk=手机端全局回退 / dashboard_apk_<deviceId>=本机键），
-	// 前端按本端键过滤，未受影响的端不重载（另端排版不受影响）。
+	// （dashboard=Web 端 / dashboard_apk=手机端全局回退 / dashboard_apk_<deviceId>=本机键 /
+	// launcher_apk=原生桌面布局），前端按本端键过滤，未受影响的端不重载。
 	if h.hub != nil {
 		if b, err := json.Marshal(map[string]any{"type": "prefs", "keys": keys}); err == nil {
 			h.hub.BroadcastUser(me, b)
@@ -600,7 +628,16 @@ func (h *Im) Accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.notify(msg.From)
-	WriteJSON(w, 200, map[string]any{"ok": true, "status": "accepted", "card_count": store.CardCount(dashboard)})
+	resp := map[string]any{
+		"ok":         true,
+		"status":     "accepted",
+		"card_count": store.CardCount(dashboard),
+	}
+	if hasNative {
+		resp["skipped_entities"] = nativeParts.Skipped
+		resp["native_layout"] = true
+	}
+	WriteJSON(w, 200, resp)
 }
 
 // Decline POST /messages/{id}/decline  接收方拒绝。

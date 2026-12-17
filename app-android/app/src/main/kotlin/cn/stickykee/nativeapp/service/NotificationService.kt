@@ -15,6 +15,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.MainActivity
+import cn.stickykee.nativeapp.call.IncomingCallActivity
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -29,13 +30,14 @@ object NotificationService {
     private const val CHANNEL_IM = "stickykee_native_im"
     private const val CHANNEL_IM_DND = "stickykee_native_im_dnd"
     private const val CHANNEL_CALL = "stickykee_native_call"
+    private const val CHANNEL_CALL_INCOMING = "stickykee_native_call_incoming"
     private const val CHANNEL_STOCK = "stickykee_native_stock"
     private const val CHANNEL_BILL = "stickykee_native_bill"
     private const val CHANNEL_BUDGET = "stickykee_native_budget"
     private const val CHANNEL_SYSTEM = "stickykee_native_system"
 
     private const val MSG_NOTIFICATION_ID = 20301
-    private const val CALL_NOTIFICATION_ID = 20302
+    const val CALL_NOTIFICATION_ID = 20302
     private const val STOCK_NOTIFICATION_ID = 20303
     private const val BILL_NOTIFICATION_ID = 20304
     private const val BUDGET_NOTIFICATION_ID = 20305
@@ -71,7 +73,18 @@ object NotificationService {
 
         ensureChannels(context)
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_CALL)
+        val notification = buildCallBanner(context, title, body)
+
+        if (MiIsland.supported(context) && MiIsland.hasFocusPermission(context)) {
+            MiIsland.attachCall(notification, title, body)
+        }
+
+        manager(context).notify(CALL_NOTIFICATION_ID, notification)
+    }
+
+    /** 旧壳 Web 来电横幅：保持常驻气泡 + 超级岛，不带全屏唤醒（由原生通话通道负责）。 */
+    fun buildCallBanner(context: Context, title: String, body: String): Notification =
+        NotificationCompat.Builder(context, CHANNEL_CALL)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle(title.ifBlank { "语音通话" })
             .setContentText(body)
@@ -83,15 +96,126 @@ object NotificationService {
             .setContentIntent(launchIntent(context))
             .build()
 
-        if (MiIsland.supported(context) && MiIsland.hasFocusPermission(context)) {
-            MiIsland.attachCall(notification, title, body)
-        }
-
-        manager(context).notify(CALL_NOTIFICATION_ID, notification)
-    }
-
     fun cancelCall(context: Context) {
         manager(context).cancel(CALL_NOTIFICATION_ID)
+    }
+
+    // ---------- 原生语音来电：超级岛 + 全屏唤醒 + 通知栏接听/拒接 ----------
+
+    const val ACTION_CALL_ACCEPT = "cn.stickykee.nativeapp.action.CALL_ACCEPT"
+    const val ACTION_CALL_REJECT = "cn.stickykee.nativeapp.action.CALL_REJECT"
+    const val ACTION_CALL_HANGUP = "cn.stickykee.nativeapp.action.CALL_HANGUP"
+
+    /**
+     * 来电通知：CATEGORY_CALL + 全屏 Intent（锁屏/息屏唤醒到来电页）+ 接听/拒接动作 + 小米超级岛来电样式。
+     * 通知渠道单独使用静音高优先级渠道：铃声与震动由 CallManager 自定义铃声统一负责，避免双响。
+     */
+    fun buildIncomingCall(context: Context, caller: String, body: String = "邀请你进行语音通话"): Notification {
+        ensureChannels(context)
+        val acceptPi = actionBroadcast(context, ACTION_CALL_ACCEPT, 203021)
+        val rejectPi = actionBroadcast(context, ACTION_CALL_REJECT, 203022)
+        val fullScreen = PendingIntent.getActivity(
+            context,
+            203020,
+            Intent(context, IncomingCallActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("caller", caller)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_CALL_INCOMING)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle(caller.ifBlank { "语音来电" })
+            .setContentText(body)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(fullScreen)
+            .setFullScreenIntent(fullScreen, true)
+            .addAction(0, "接听", acceptPi)
+            .addAction(0, "拒绝", rejectPi)
+            .build()
+        if (MiIsland.supported(context) && MiIsland.hasFocusPermission(context)) {
+            MiIsland.attachCall(notification, caller.ifBlank { "语音来电" }, body)
+        }
+        return notification
+    }
+
+    /** 通话中常驻通知（从通知栏点击返回通话界面，可挂断）。 */
+    fun buildOngoingCall(context: Context, title: String, body: String): Notification {
+        ensureChannels(context)
+        val hangupPi = actionBroadcast(context, ACTION_CALL_HANGUP, 203023)
+        val notification = NotificationCompat.Builder(context, CHANNEL_CALL)
+            .setSmallIcon(android.R.drawable.stat_sys_phone_call)
+            .setContentTitle(title.ifBlank { "语音通话中" })
+            .setContentText(body)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(launchIntent(context, 203024))
+            .addAction(0, "挂断", hangupPi)
+            .build()
+        if (MiIsland.supported(context) && MiIsland.hasFocusPermission(context)) {
+            MiIsland.attachCall(notification, title.ifBlank { "语音通话中" }, body)
+        }
+        return notification
+    }
+
+    private fun actionBroadcast(context: Context, action: String, requestCode: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            Intent(context, CallActionReceiver::class.java).setAction(action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    // ---------- 超级岛 / 全屏来电 / 悬浮窗权限状态 ----------
+
+    fun islandSupported(context: Context): Boolean = MiIsland.supported(context)
+
+    fun islandPermissionGranted(context: Context): Boolean = MiIsland.hasFocusPermission(context)
+
+    fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    fun canUseFullScreenIntent(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= 34) {
+            runCatching { manager(context).canUseFullScreenIntent() }.getOrDefault(false)
+        } else true
+
+    fun openAppNotificationSettings(context: Context) {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+    }
+
+    fun openOverlaySettings(context: Context) {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+    }
+
+    fun openFullScreenIntentSettings(context: Context) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            } else {
+                openAppNotificationSettings(context)
+            }
+        }
     }
 
     /**
@@ -104,19 +228,18 @@ object NotificationService {
         ensureChannels(context)
 
         val text = body.ifBlank { "打开库存页查看临期与补货提醒" }
-        manager(context).notify(
-            STOCK_NOTIFICATION_ID,
-            NotificationCompat.Builder(context, CHANNEL_STOCK)
-                .setSmallIcon(android.R.drawable.stat_sys_warning)
-                .setContentTitle("库存提醒")
-                .setContentText(text)
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setContentIntent(launchIntent(context, STOCK_NOTIFICATION_ID))
-                .build(),
-        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_STOCK)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("库存提醒")
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(launchIntent(context, STOCK_NOTIFICATION_ID))
+            .build()
+        attachNoticeIfAllowed(context, notification, "库存提醒", text)
+        manager(context).notify(STOCK_NOTIFICATION_ID, notification)
     }
 
     /** 账单到期提醒：正文是 RecurringScreen 最近一次刷新时算好的「今天/明天到期」摘要。 */
@@ -126,19 +249,18 @@ object NotificationService {
         ensureChannels(context)
 
         val text = body.ifBlank { "有周期账单临近到期，点开看看" }
-        manager(context).notify(
-            BILL_NOTIFICATION_ID,
-            NotificationCompat.Builder(context, CHANNEL_BILL)
-                .setSmallIcon(android.R.drawable.stat_notify_more)
-                .setContentTitle("账单到期")
-                .setContentText(text)
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setContentIntent(launchIntent(context, BILL_NOTIFICATION_ID))
-                .build(),
-        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_BILL)
+            .setSmallIcon(android.R.drawable.stat_notify_more)
+            .setContentTitle("账单到期")
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(launchIntent(context, BILL_NOTIFICATION_ID))
+            .build()
+        attachNoticeIfAllowed(context, notification, "账单到期", text)
+        manager(context).notify(BILL_NOTIFICATION_ID, notification)
     }
 
     /** 预算提醒：正文是预算页最近一次刷新时算好的「哪类超了多少」。 */
@@ -148,19 +270,18 @@ object NotificationService {
         ensureChannels(context)
 
         val text = body.ifBlank { "这个月的预算快用完了" }
-        manager(context).notify(
-            BUDGET_NOTIFICATION_ID,
-            NotificationCompat.Builder(context, CHANNEL_BUDGET)
-                .setSmallIcon(android.R.drawable.stat_sys_warning)
-                .setContentTitle("预算提醒")
-                .setContentText(text)
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setContentIntent(launchIntent(context, BUDGET_NOTIFICATION_ID))
-                .build(),
-        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_BUDGET)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("预算提醒")
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(launchIntent(context, BUDGET_NOTIFICATION_ID))
+            .build()
+        attachNoticeIfAllowed(context, notification, "预算提醒", text)
+        manager(context).notify(BUDGET_NOTIFICATION_ID, notification)
     }
 
     /** 系统通知：版本更新、后台任务结果、登录失效等。 */
@@ -170,33 +291,43 @@ object NotificationService {
 
         ensureChannels(context)
 
-        manager(context).notify(
-            SYSTEM_NOTIFICATION_ID,
-            NotificationCompat.Builder(context, CHANNEL_SYSTEM)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle(title.ifBlank { "系统通知" })
-                .setContentText(body)
-                .setAutoCancel(true)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setContentIntent(launchIntent(context, SYSTEM_NOTIFICATION_ID))
-                .build(),
-        )
+        val titleText = title.ifBlank { "系统通知" }
+        val notification = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(titleText)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(launchIntent(context, SYSTEM_NOTIFICATION_ID))
+            .build()
+        attachNoticeIfAllowed(context, notification, titleText, body)
+        manager(context).notify(SYSTEM_NOTIFICATION_ID, notification)
     }
 
-    /** 设置页「发一条测试通知」：不受开关/免打扰限制，只要求通知权限。 */
+    /** 设置页「发一条测试通知」：不受开关/免打扰限制，只要求通知权限；同时验证超级岛。 */
     fun showTest(context: Context) {
         if (!hasPostNotificationPermission(context)) return
         ensureChannels(context)
-        manager(context).notify(
-            SYSTEM_NOTIFICATION_ID,
-            NotificationCompat.Builder(context, CHANNEL_SYSTEM)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
-                .setContentTitle("通知已开通")
-                .setContentText("能看到这条，说明系统通知配置正常。")
-                .setAutoCancel(true)
-                .setContentIntent(launchIntent(context, SYSTEM_NOTIFICATION_ID))
-                .build(),
-        )
+        val title = "通知已开通"
+        val body = "能看到这条，说明系统通知与小米超级岛配置正常。"
+        val notification = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(launchIntent(context, SYSTEM_NOTIFICATION_ID))
+            .build()
+        attachNoticeIfAllowed(context, notification, title, body)
+        manager(context).notify(SYSTEM_NOTIFICATION_ID, notification)
+    }
+
+    private fun attachNoticeIfAllowed(context: Context, n: Notification, title: String, body: String) {
+        if (MiIsland.supported(context) && MiIsland.hasFocusPermission(context)) {
+            MiIsland.attachNotice(n, title, body)
+        }
     }
 
     /**
@@ -303,7 +434,22 @@ object NotificationService {
 
         if (nm.getNotificationChannel(CHANNEL_CALL) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_CALL, "语音通话", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(CHANNEL_CALL, "语音通话", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "通话中的常驻通知与旧版来电横幅"
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
+            )
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_CALL_INCOMING) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_CALL_INCOMING, "语音来电", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "来电响铃与全屏/悬浮来电（铃声由应用内通话模块播放）"
+                    setSound(null, null)
+                    enableVibration(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setShowBadge(false)
+                },
             )
         }
 
@@ -402,6 +548,10 @@ object NotificationService {
 
         fun attachCall(n: Notification, title: String, body: String) =
             attach(n, title, body, "call", 2, true, true)
+
+        /** 通用通知上岛：库存 / 账单 / 预算 / 系统等提醒走 noticiation 业务类型。 */
+        fun attachNotice(n: Notification, title: String, body: String) =
+            attach(n, title, body, "notification", 1, false, false)
 
         private fun attach(
             n: Notification,

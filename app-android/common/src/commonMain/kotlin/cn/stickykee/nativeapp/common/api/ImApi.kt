@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
@@ -160,6 +161,23 @@ class ImApi(
     suspend fun decline(id: Long) {
         api.postUnit("messages/$id/decline")
     }
+
+    /**
+     * 共享原生 APK 仪表盘布局（桌面 + 原生卡片）给联系人。
+     * 返回服务端消息信息：{id, card_count, targets}。
+     */
+    suspend fun sendNativeShare(user: String, payload: String): JsonObject =
+        api.postJson(
+            "messages/${user.encodeURLParameter()}/share",
+            buildJsonObject {
+                put("dashboard", payload)
+                put("targets", JsonArray(listOf(JsonPrimitive(cn.stickykee.nativeapp.common.model.NativeLayoutShare.TARGET))))
+            },
+        ).jsonObject
+
+    /** 接受共享并返回服务端结果（含 skipped_entities 等字段）。 */
+    suspend fun acceptResult(id: Long): JsonObject =
+        api.postJson("messages/$id/accept").jsonObject
 
     suspend fun recall(id: Long) {
         api.postUnit("messages/$id/recall")

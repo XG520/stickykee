@@ -137,7 +137,7 @@ fun conversationPreview(type: String, content: String, status: String): String =
     status == "recalled" -> "消息已撤回"
     type == "image" -> "[图片]"
     type == "audio" -> "[语音]"
-    type == "share" -> "[卡片]"
+    type == "share" -> "[仪表盘共享]"
     type == "device" -> "[设备]"
     type == "call" -> "[通话]"
     else -> content

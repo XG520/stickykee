@@ -200,6 +200,17 @@ class LauncherLayoutStore(
         Log.d("LauncherLayout", "applyRemote ok: pages=${base.pages.size} items=${base.pages.sumOf { it.items.size }}")
     }
 
+    /**
+     * 应用联系人共享的原生桌面布局（服务端已按接收方实体权限过滤无权威绑定）。
+     * 与云端备份不同：接受共享即明确覆盖本地并清除待同步标记，不受本地优先策略阻断。
+     */
+    suspend fun applyShared(json: String): Boolean {
+        applyRemote(json)
+        if (error != null) return false
+        syncState = "已应用共享布局"
+        return true
+    }
+
     /** dock 槽位数上限（固定 5 个）。 */
     val dockSize: Int get() = 5
 

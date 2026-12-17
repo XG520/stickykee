@@ -115,6 +115,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -346,7 +348,7 @@ fun ShellScreen(
                         "image" -> "[图片]"
                         "audio" -> "[语音]"
                         "device" -> "[设备]"
-                        "share" -> "[共享卡片]"
+                        "share" -> "[仪表盘共享]"
                         else -> ""
                     }
                     // 免打扰（设置 → 通知与提醒）开启时走静默渠道：不响不震，仅显示
@@ -795,6 +797,36 @@ fun ShellScreen(
                 otherUser = detail.user,
                 onBack = ::pop,
                 onStartCall = { user -> withMicPermission { CallManager.startCall(user, user) } },
+                onShareLayout = if (detail.user != cn.stickykee.nativeapp.common.api.AssistantUser) {
+                    {
+                        scope.launch {
+                            val launcher = launcherLayout.layout ?: cn.stickykee.nativeapp.common.model.LauncherLayout()
+                            val cards = cardLayout.layout ?: cn.stickykee.nativeapp.common.model.CardLayout()
+                            val count = cn.stickykee.nativeapp.common.model.NativeLayoutShare.itemCount(launcher, cards)
+                            if (count == 0) {
+                                snackbar.showSnackbar("当前桌面与卡片为空，没有可共享的布局")
+                                return@launch
+                            }
+                            val payload = cn.stickykee.nativeapp.common.model.NativeLayoutShare.encode(launcher, cards)
+                            runCatching { imApi.sendNativeShare(detail.user, payload) }.fold(
+                                onSuccess = { snackbar.showSnackbar("仪表盘布局已共享给 ${detail.user}（$count 项）") },
+                                onFailure = { snackbar.showSnackbar("共享失败：${it.message ?: "网络错误"}") },
+                            )
+                        }
+                    }
+                } else null,
+                onLayoutAccepted = {
+                    scope.launch {
+                        runCatching { prefsApi.all() }.onSuccess { prefs ->
+                            prefs[launcherApi.layoutKey]?.jsonPrimitive?.contentOrNull?.let {
+                                launcherLayout.applyShared(it)
+                            }
+                            prefs[cardApi.layoutKey]?.jsonPrimitive?.contentOrNull?.let {
+                                cardLayout.applyShared(it)
+                            }
+                        }
+                    }
+                },
                 snackbar = snackbar,
                 wsClient = wsClient,
             )

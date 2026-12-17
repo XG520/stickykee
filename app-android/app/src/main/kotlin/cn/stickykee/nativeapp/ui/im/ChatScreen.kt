@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.DropdownMenu
@@ -76,6 +77,7 @@ import cn.stickykee.nativeapp.common.api.AssistantName
 import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Message
+import cn.stickykee.nativeapp.common.model.NativeLayoutShare
 import cn.stickykee.nativeapp.common.realtime.WsClient
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
@@ -105,6 +107,8 @@ fun ChatScreen(
     otherUser: String,
     onBack: () -> Unit,
     onStartCall: (String) -> Unit = {},
+    onShareLayout: (() -> Unit)? = null,
+    onLayoutAccepted: (() -> Unit)? = null,
     snackbar: SnackbarHostState? = null,
     wsClient: WsClient? = null,
 ) {
@@ -156,6 +160,7 @@ fun ChatScreen(
     var showMore by remember { mutableStateOf(false) }
     var showEmoji by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var shareBusyId by remember(otherUser) { mutableStateOf<Long?>(null) }
     val listState = remember(otherUser) { LazyListState() }
 
     var lastSeenId by remember(otherUser) { mutableStateOf(0L) }
@@ -244,6 +249,47 @@ fun ChatScreen(
         }
     }
 
+    // 接受/拒绝共享布局：成功后立即拉取服务端过滤后的布局覆盖本机
+    fun acceptShare(message: Message) {
+        if (shareBusyId != null) return
+        val isNative = NativeLayoutShare.isNativeTarget(message)
+        scope.launch {
+            shareBusyId = message.id
+            runCatching { api.acceptResult(message.id) }.fold(
+                onSuccess = { resp ->
+                    if (isNative) {
+                        onLayoutAccepted?.invoke()
+                        val skipped = NativeLayoutShare.skippedEntities(resp)
+                        snackbar?.showSnackbar(
+                            if (skipped > 0) "已接受布局；$skipped 个无权限或不存在的实体绑定已自动解绑"
+                            else "已接受布局，桌面与卡片已更新",
+                        )
+                    } else {
+                        snackbar?.showSnackbar("已接受共享布局")
+                    }
+                    refresh(silent = true)
+                },
+                onFailure = { snackbar?.showSnackbar("接受失败：${it.imErrorMessage()}") },
+            )
+            shareBusyId = null
+        }
+    }
+
+    fun declineShare(message: Message) {
+        if (shareBusyId != null) return
+        scope.launch {
+            shareBusyId = message.id
+            runCatching { api.decline(message.id) }.fold(
+                onSuccess = {
+                    snackbar?.showSnackbar("已拒绝该共享布局")
+                    refresh(silent = true)
+                },
+                onFailure = { snackbar?.showSnackbar("拒绝失败：${it.imErrorMessage()}") },
+            )
+            shareBusyId = null
+        }
+    }
+
     // IME 与手势条统一在根布局处理一次（逐边取 max，不会像分别叠加那样双份留白）。
     // 键盘弹出：内容区被限制在键盘上方，输入栏紧贴键盘顶部；键盘收起：输入栏落在手势条上方。
     Column(
@@ -277,6 +323,15 @@ fun ChatScreen(
                             text = { Text("语音通话", style = SkType.body, color = p.textHi) },
                             onClick = { showMenu = false; onStartCall(otherUser) },
                         )
+                        if (!isAssistant && onShareLayout != null) {
+                            DropdownMenuItem(
+                                text = { Text("共享仪表盘布局", style = SkType.body, color = p.textHi) },
+                                onClick = {
+                                    showMenu = false
+                                    runCatching { onShareLayout() }
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("清空输入", style = SkType.body, color = p.textHi) },
                             onClick = { showMenu = false; input = "" },
@@ -341,6 +396,9 @@ fun ChatScreen(
                                     message.status != "recalled",
                                 playing = playback.playing && playback.messageId == message.id,
                                 onTts = { speak(message.id, message.content) },
+                                shareBusy = shareBusyId == message.id,
+                                onAcceptShare = { acceptShare(message) },
+                                onDeclineShare = { declineShare(message) },
                             )
                         }
                     }
@@ -410,6 +468,9 @@ fun ChatScreen(
                 MorePanel(
                     onPickImage = { imagePicker.launch("image/*") },
                     onCall = { showMore = false; onStartCall(otherUser) },
+                    onShareLayout = if (!isAssistant && onShareLayout != null) {
+                        { showMore = false; onShareLayout() }
+                    } else null,
                     onTodo = { label -> scope.launch { snackbar?.showSnackbar("$label 暂未开放") } },
                 )
             }
@@ -428,6 +489,9 @@ private fun MessageRow(
     showTts: Boolean,
     playing: Boolean,
     onTts: () -> Unit,
+    shareBusy: Boolean,
+    onAcceptShare: () -> Unit,
+    onDeclineShare: () -> Unit,
 ) {
     val p = LocalPalette.current
     Row(
@@ -442,21 +506,32 @@ private fun MessageRow(
             Spacer(Modifier.width(10.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 268.dp)
-                    .background(
-                        color = if (mine) p.accent else Sk.surfaceHigh(),
-                        shape = Sk.shape(22.dp),
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                Text(
-                    text = messageBody(message.type, message.content),
-                    color = if (mine) p.onAccent else p.textHi,
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp,
+            if (message.type == "share") {
+                ShareLayoutCard(
+                    message = message,
+                    mine = mine,
+                    otherUser = otherUser,
+                    busy = shareBusy,
+                    onAccept = onAcceptShare,
+                    onDecline = onDeclineShare,
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 268.dp)
+                        .background(
+                            color = if (mine) p.accent else Sk.surfaceHigh(),
+                            shape = Sk.shape(22.dp),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = messageBody(message.type, message.content),
+                        color = if (mine) p.onAccent else p.textHi,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                    )
+                }
             }
             // 喇叭只出现在助手会话的对方文字气泡尾部：播放中切成停止图标并高亮
             if (showTts) {
@@ -474,6 +549,93 @@ private fun MessageRow(
             Spacer(Modifier.width(10.dp))
             Box(Modifier.size(38.dp).clip(CircleShape)) {
                 UserAvatar(currentUser, currentAvatar, 38.dp)
+            }
+        }
+    }
+}
+
+/** 仪表盘布局共享气泡：显示目标端与处理状态；接收方待处理时可直接接受/拒绝。 */
+@Composable
+private fun ShareLayoutCard(
+    message: Message,
+    mine: Boolean,
+    otherUser: String,
+    busy: Boolean,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val pending = message.status.isBlank() || message.status == "pending"
+    val native = NativeLayoutShare.isNativeTarget(message)
+    SkSurface(
+        modifier = Modifier.widthIn(max = 276.dp),
+        radius = 20.dp,
+        contentPadding = PaddingValues(14.dp),
+        elevation = 4.dp,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(p.accent.copy(alpha = 0.14f), Sk.shape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Share, null, tint = p.accentInk, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = if (native) "原生仪表盘布局" else "仪表盘共享",
+                    style = SkType.rowTitle,
+                    color = p.textHi,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = NativeLayoutShare.targetsLabel(message),
+                    style = SkType.sub,
+                    color = p.textLow,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        val desc = when {
+            mine -> "已发送给 $otherUser · ${NativeLayoutShare.statusLabel(message.status)}"
+            pending -> "接受后会覆盖你的桌面与卡片布局；无权限或不存在的实体绑定会自动解绑。"
+            message.status == "accepted" -> "已接受，桌面与卡片布局已更新（无权实体已解绑）。"
+            message.status == "declined" -> "已拒绝该共享布局。"
+            else -> NativeLayoutShare.statusLabel(message.status)
+        }
+        Text(text = desc, style = SkType.sub, color = p.textMid, lineHeight = 18.sp)
+        if (!mine && pending) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .background(p.accent, Sk.shape(13.dp))
+                        .clip(Sk.shape(13.dp))
+                        .clickable(enabled = !busy, onClick = onAccept),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (busy) "处理中…" else "接受", style = SkType.rowTitle, color = p.onAccent)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .background(p.accent.copy(alpha = 0.10f), Sk.shape(13.dp))
+                        .clip(Sk.shape(13.dp))
+                        .clickable(enabled = !busy, onClick = onDecline),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("拒绝", style = SkType.rowTitle, color = p.accentInk)
+                }
             }
         }
     }
@@ -524,6 +686,7 @@ private fun EmojiPanel(onPick: (String) -> Unit) {
 private fun MorePanel(
     onPickImage: () -> Unit,
     onCall: () -> Unit,
+    onShareLayout: (() -> Unit)?,
     onTodo: (String) -> Unit,
 ) {
     SkSurface(radius = 26.dp, contentPadding = PaddingValues(vertical = 18.dp)) {
@@ -534,7 +697,11 @@ private fun MorePanel(
             MoreItem(Icons.Outlined.PhotoLibrary, "相册", onPickImage)
             MoreItem(Icons.Outlined.PhotoCamera, "拍摄") { onTodo("拍摄") }
             MoreItem(Icons.Outlined.Call, "语音通话", onCall)
-            MoreItem(Icons.Outlined.Description, "文件") { onTodo("文件") }
+            if (onShareLayout != null) {
+                MoreItem(Icons.Outlined.Share, "共享布局", onShareLayout)
+            } else {
+                MoreItem(Icons.Outlined.Description, "文件") { onTodo("文件") }
+            }
         }
     }
 }

@@ -12,6 +12,7 @@ import cn.stickykee.nativeapp.common.api.CallApi
 import cn.stickykee.nativeapp.common.realtime.CallState
 import cn.stickykee.nativeapp.common.realtime.CallStateHolder
 import cn.stickykee.nativeapp.common.realtime.WsClient
+import cn.stickykee.nativeapp.service.CallForegroundService
 import cn.stickykee.nativeapp.service.NativePrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -89,8 +90,12 @@ object CallManager {
         }
     }
 
+    /** 当前是否已绑定信令通道（后台前台服务存活时即为 true）。 */
+    fun isAttached(): Boolean = scope != null && ws != null && api != null
+
     /** 解绑：取消收集、清理本地状态（不发 leave，避免登出时误挂断其它设备的通话）。 */
     fun detach() {
+        appContext?.let { CallForegroundService.dismiss(it) }
         collectJob?.cancel()
         collectJob = null
         stopMedia()
@@ -124,6 +129,7 @@ object CallManager {
                 peerId = calleeId
                 peerName = calleeName
                 CallStateHolder.transition(CallState.Outgoing(calleeId, calleeName))
+                appContext?.let { CallForegroundService.start(it) }
             }.onFailure {
                 CallStateHolder.transition(CallState.Idle)
                 currentRoom = null
@@ -202,6 +208,8 @@ object CallManager {
         owner = obj["owner"]?.jsonPrimitive?.contentOrNull
         CallStateHolder.transition(CallState.Incoming(from, from))
         startRingtone()
+        // 系统级来电通知 + 超级岛 + 全屏/悬浮唤醒（后台服务运行时也生效）
+        appContext?.let { CallForegroundService.start(it) }
     }
 
     private fun onJoined(obj: JsonObject) {
@@ -338,6 +346,7 @@ object CallManager {
         owner = null
         mediaStarted = false
         CallStateHolder.transition(CallState.Ended(reason, peer))
+        appContext?.let { CallForegroundService.dismiss(it) }
         scope?.launch {
             delay(800)
             if (CallStateHolder.state.value is CallState.Ended) {

@@ -186,4 +186,49 @@ object NativePrefs {
     fun setBudgetReminderSummary(context: Context, summary: String) {
         prefs(context).edit().putString("hc_notify_budget_summary", summary).apply()
     }
+
+    // ---------- 后台实时会话（超级岛 / 来电唤醒 / 消息通知） ----------
+
+    private const val KEY_USERNAME = "hc_session_username"
+    private const val KEY_INSTANCE_ID = "hc_session_instance"
+    private const val KEY_DEVICE_ID = "hc_session_device"
+    private const val KEY_LAST_IM_NOTIFY = "hc_last_im_notify_msg"
+
+    fun username(context: Context): String = prefs(context).getString(KEY_USERNAME, "").orEmpty()
+
+    fun instanceId(context: Context): Long = prefs(context).getLong(KEY_INSTANCE_ID, 0L)
+
+    fun deviceId(context: Context): String = prefs(context).getString(KEY_DEVICE_ID, "").orEmpty()
+
+    /** 登录 / 实例解析完成后落盘后台会话元数据（服务端地址与 token 走 [configure]）。 */
+    fun setSessionMeta(context: Context, username: String, instanceId: Long, deviceId: String) {
+        prefs(context).edit()
+            .putString(KEY_USERNAME, username)
+            .putLong(KEY_INSTANCE_ID, instanceId)
+            .putString(KEY_DEVICE_ID, deviceId)
+            .apply()
+    }
+
+    /** 退出登录：清会话元数据，保留同文件里的其它本机偏好（铃声、免打扰等）。 */
+    fun clearSession(context: Context) {
+        prefs(context).edit()
+            .putString(KEY_BASE_URL, "")
+            .putString(KEY_TOKEN, "")
+            .putString(KEY_USERNAME, "")
+            .putLong(KEY_INSTANCE_ID, 0L)
+            .putString(KEY_DEVICE_ID, "")
+            .putLong(KEY_LAST_IM_NOTIFY, 0L)
+            .apply()
+    }
+
+    fun lastImNotifyMessageId(context: Context): Long =
+        prefs(context).getLong(KEY_LAST_IM_NOTIFY, 0L)
+
+    fun setLastImNotifyMessageId(context: Context, id: Long) {
+        prefs(context).edit().putLong(KEY_LAST_IM_NOTIFY, id).apply()
+    }
+
+    /** 后台实时服务是否有可用登录态。 */
+    fun hasSession(context: Context): Boolean =
+        baseUrl(context).isNotBlank() && token(context).isNotBlank() && username(context).isNotBlank()
 }

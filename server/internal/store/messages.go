@@ -226,7 +226,10 @@ func (r *MessageRepo) SetFromRead(ctx context.Context, me, other string) error {
 }
 
 // CardCount 统计仪表盘 JSON 快照中的卡片数（解析失败返回 0）。
-// 兼容两种结构：v1 顶层卡片数组；v2 { version, pages: [{ cards: [...] }] }。
+// 兼容三种结构：
+//   - v1 顶层卡片数组；
+//   - v2 { version, pages: [{ cards: [...] }] }；
+//   - 原生 APK 布局共享信封 { format:"sticky_native_layout", launcher:{pages:[{items:[]}],dock}, dashboard:{pages:[{cards:[]}]} }。
 func CardCount(dashboard string) int {
 	var arr []json.RawMessage
 	if json.Unmarshal([]byte(dashboard), &arr) == nil {
@@ -237,12 +240,35 @@ func CardCount(dashboard string) int {
 			Cards []json.RawMessage `json:"cards"`
 		} `json:"pages"`
 	}
-	if json.Unmarshal([]byte(dashboard), &v2) != nil {
-		return 0
+	if json.Unmarshal([]byte(dashboard), &v2) == nil && len(v2.Pages) > 0 {
+		n := 0
+		for _, p := range v2.Pages {
+			n += len(p.Cards)
+		}
+		return n
 	}
-	n := 0
-	for _, p := range v2.Pages {
-		n += len(p.Cards)
+	var bundle struct {
+		Launcher struct {
+			Pages []struct {
+				Items []json.RawMessage `json:"items"`
+			} `json:"pages"`
+			Dock []json.RawMessage `json:"dock"`
+		} `json:"launcher"`
+		Dashboard struct {
+			Pages []struct {
+				Cards []json.RawMessage `json:"cards"`
+			} `json:"pages"`
+		} `json:"dashboard"`
 	}
-	return n
+	if json.Unmarshal([]byte(dashboard), &bundle) == nil {
+		n := len(bundle.Launcher.Dock)
+		for _, p := range bundle.Launcher.Pages {
+			n += len(p.Items)
+		}
+		for _, p := range bundle.Dashboard.Pages {
+			n += len(p.Cards)
+		}
+		return n
+	}
+	return 0
 }

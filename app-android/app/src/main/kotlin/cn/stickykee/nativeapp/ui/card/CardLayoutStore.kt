@@ -171,6 +171,17 @@ class CardLayoutStore(
         Log.d("CardLayoutStore", "applyRemote ok: pages=${parsed.pages.size} cards=${parsed.pages.sumOf { it.cards.size }}")
     }
 
+    /**
+     * 应用联系人共享的原生卡片布局（服务端已按接收方实体权限过滤无权威绑定）。
+     * 接受共享即明确覆盖本地并清除待同步标记。
+     */
+    suspend fun applyShared(json: String): Boolean {
+        applyRemote(json)
+        if (error != null) return false
+        syncState = "已应用共享布局"
+        return true
+    }
+
     /** 写入单个卡片（存在则替换，否则追加）。返回错误信息，null 表示成功。 */
     suspend fun saveCard(pageId: String, card: NativeCard): String? {
         if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"

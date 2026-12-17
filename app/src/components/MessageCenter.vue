@@ -1461,7 +1461,7 @@ const showSharePanel = ref(false)
 const shareDash = ref('')
 const shareCardCount = ref(0)
 const shareSel = reactive({ web: false, apk: false })
-const shareTargetLabels = { web: 'Web 端', apk: '手机端' }
+const shareTargetLabels = { web: 'Web 端', apk: '手机端', native: '原生 APK' }
 function targetsLabel(targets) {
   const list = Array.isArray(targets) && targets.length ? targets : ['web'] // 旧消息无 targets：历史行为仅 Web 端
   return list.map((t) => shareTargetLabels[t] || t).join('、')

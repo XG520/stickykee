@@ -634,7 +634,7 @@ object MiBandRuntime {
         runCatching { s.onBytes(value, channel) }.onFailure { log("协议处理异常：${it.message}") }
     }
 
-    private inner class GattTransport(private val g: BluetoothGatt, override val kind: BandChannelKind) : BandRawTransport {
+    private class GattTransport(private val g: BluetoothGatt, override val kind: BandChannelKind) : BandRawTransport {
         override val maxWriteSize: Int
             get() = (mtu - 3).coerceIn(20, 512)
 
@@ -671,7 +671,7 @@ object MiBandRuntime {
     private fun drainWrite() {
         if (writeInFlight) return
         val g = gatt ?: return
-        val next = writeQueue.pollFirst() ?: return
+        val next = writeQueue.removeFirstOrNull() ?: return
         writeInFlight = true
         val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             g.writeCharacteristic(next.characteristic, next.data, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) ==

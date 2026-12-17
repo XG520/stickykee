@@ -12,7 +12,7 @@ class WeChatFormatTest {
         assertEquals("在吗？", conversationPreview("text", "在吗？", ""))
         assertEquals("[图片]", conversationPreview("image", "", ""))
         assertEquals("[语音]", conversationPreview("audio", "", ""))
-        assertEquals("[卡片]", conversationPreview("share", "", "pending"))
+        assertEquals("[仪表盘共享]", conversationPreview("share", "", "pending"))
         assertEquals("[设备]", conversationPreview("device", "", ""))
         assertEquals("[通话]", conversationPreview("call", "", ""))
     }
