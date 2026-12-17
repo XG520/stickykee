@@ -53,6 +53,8 @@ class MainActivity : ComponentActivity() {
         cn.stickykee.nativeapp.service.NotifySummaryRefresher.refreshAsync(this)
         // 注册通知渠道（系统设置里可见分类开关）
         runCatching { cn.stickykee.nativeapp.service.NotificationService.init(this) }
+        // 卡片包运行时：加载内置 assets/cards 与已导入的 filesDir/card_plugins
+        runCatching { cn.stickykee.nativeapp.ui.launcher.CardPluginRegistry.init(applicationContext) }
 
         val kvStore = KeyValueStore(applicationContext)
         val repo = ServerConfigRepository(kvStore)

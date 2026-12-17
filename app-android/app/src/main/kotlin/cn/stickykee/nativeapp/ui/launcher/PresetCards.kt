@@ -1,11 +1,13 @@
 package cn.stickykee.nativeapp.ui.launcher
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +85,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -98,16 +102,22 @@ import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.ui.card.remoteKeyDef
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
+import cn.stickykee.nativeapp.service.AvatarRepository
+import cn.stickykee.nativeapp.ui.im.avatarColor
+import cn.stickykee.nativeapp.ui.im.weChatPalette
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
 import cn.stickykee.nativeapp.ui.theme.WidgetView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 // ---------------------------------------------------------------------------
 // 数据工具（口径对齐 Web 端 cards/data.js）
@@ -349,9 +359,8 @@ private fun OverviewCell(value: String, valueColor: Color, modifier: Modifier) {
 // ---------------------------------------------------------------------------
 
 /**
- * 用户状态卡（user_status）：头像 + 姓名 + 状态胶囊 + 信息槽位。
- * 绑定人员 / 定位 / 在家状态实体后，头部姓名、状态胶囊与三行槽位读取实体数据；
- * 未绑定（entity 为空）时保持占位。
+ * 人员卡片（user_status）：大头像 + 在线状态点 + 姓名/状态胶囊 + 位置与最近活动。
+ * 头像优先级：用户资料里关联该实体的自定义头像（data URL）→ HA entity_picture（后端图片代理）→ 首字底色兜底。
  */
 @Composable
 internal fun PresetUserStatusCard(
@@ -362,7 +371,7 @@ internal fun PresetUserStatusCard(
     val c = shellColors()
     val bound = entity != null
     val name = entity?.let(::displayName) ?: "家庭成员"
-    val sub = entity?.entityId ?: "待绑定实体"
+    val home = entity?.state in setOf("home", "on")
     val stateShort = when (entity?.state) {
         "home", "on" -> "在家"
         "not_home", "away", "off" -> "外出"
@@ -370,95 +379,192 @@ internal fun PresetUserStatusCard(
         null -> "待配置"
         else -> stateText(entity)
     }
-    // 位置：人员实体带经纬度视为已定位；在家状态直接按状态显示。
+    // 位置：优先 HA 的 location_name，其次按经纬度/在家状态推断。
     val location = when {
         entity == null -> "—"
+        !strAttr(entity, "location_name").isNullOrBlank() -> strAttr(entity, "location_name")!!.take(6)
         numAttr(entity, "latitude") != null -> "已定位"
-        entity.state == "home" || entity.state == "on" -> "家中"
+        home -> "家中"
         else -> "外出中"
     }
     val lastActive = remember(entity?.lastUpdated) {
-        val raw = entity?.lastUpdated.orEmpty()
+        val raw = entity?.lastUpdated.orEmpty().trim()
         if (raw.isBlank()) return@remember "—"
         runCatching {
-            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault())
-            val t = parser.parse(raw.substringBefore('.')) ?: return@remember "—"
+            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).apply {
+                if (raw.endsWith("Z", ignoreCase = true)) timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val t = parser.parse(raw.take(19)) ?: return@remember "—"
             SimpleDateFormat("HH:mm", Locale.getDefault()).format(t)
         }.getOrDefault("—")
     }
 
     PresetCardShell(modifier) {
-        // 头部：圆形头像 + 姓名 / 副标 + 状态胶囊
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(c.plate),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Outlined.Person,
-                    contentDescription = null,
-                    tint = c.accent,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            UserStatusAvatar(entity, name, home, c, size = 58.dp)
             Column(
                 modifier = Modifier
-                    .padding(start = 10.dp)
+                    .padding(start = 11.dp)
                     .weight(1f),
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
                     name,
                     style = DesignTokens.fontMD.copy(fontWeight = FontWeight.SemiBold, color = c.text),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    sub,
-                    style = DesignTokens.fontXS.copy(color = c.sub),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(c.glass2.copy(alpha = 0.6f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    stateShort,
-                    style = DesignTokens.fontXS.copy(color = if (bound) c.text else c.sub),
-                    maxLines = 1,
-                )
+                val pillText = if (bound) stateShort else "待绑定实体"
+                val pillFg = when {
+                    !bound -> c.sub
+                    home -> c.ok
+                    else -> c.text
+                }
+                val pillBg = if (bound && home) c.ok.copy(alpha = 0.18f) else c.glass2.copy(alpha = 0.62f)
+                Box(
+                    modifier = Modifier
+                        .padding(top = 5.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pillBg)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        pillText,
+                        style = DesignTokens.fontXS.copy(fontWeight = FontWeight.Medium, color = pillFg),
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
-        // 信息槽位：左标签右值，随绑定实体填充
-        Column(
-            modifier = Modifier.padding(top = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            UserStatusRow("位置", location, c)
-            UserStatusRow("状态", if (bound) stateShort else "—", c)
-            UserStatusRow("最近活动", lastActive, c)
+            UserStatusInfoTile("位置", location, c, Modifier.weight(1f))
+            UserStatusInfoTile("最近", lastActive, c, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun UserStatusRow(label: String, value: String, c: ShellColors) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+private fun UserStatusAvatar(
+    entity: DisplayEntity?,
+    name: String,
+    home: Boolean,
+    c: ShellColors,
+    size: Dp,
+) {
+    val entityId = entity?.entityId.orEmpty()
+    val avatars by AvatarRepository.avatars.collectAsState()
+    val linkedAvatar = remember(entityId, avatars) {
+        if (entityId.isBlank()) "" else AvatarRepository.avatarForEntity(entityId)
+    }
+    var bitmap by remember(entityId, linkedAvatar) {
+        mutableStateOf(
+            when {
+                linkedAvatar.isNotEmpty() -> AvatarRepository.decodeIfCached(linkedAvatar)
+                entityId.isNotEmpty() -> AvatarRepository.cachedEntityPicture(entityId)
+                else -> null
+            }
+        )
+    }
+    LaunchedEffect(entityId, linkedAvatar) {
+        // 关联了账号头像用自定义头像，否则拉 HA 的 entity_picture；失败/未绑定显示首字或人形图标。
+        val loaded = withContext(Dispatchers.IO) {
+            when {
+                linkedAvatar.isNotEmpty() -> AvatarRepository.decode(linkedAvatar)
+                entityId.isNotEmpty() -> AvatarRepository.loadEntityPicture(entityId)
+                else -> null
+            }
+        }
+        bitmap = loaded
+    }
+
+    Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(c.plate),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bm = bitmap
+            when {
+                bm != null -> Image(
+                    bitmap = bm.asImageBitmap(),
+                    contentDescription = "$name 头像",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                entity != null -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(avatarColor(entityId.ifBlank { name }, weChatPalette())),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        name.trim().take(1).ifEmpty { "人" },
+                        style = DesignTokens.fontMD.copy(fontWeight = FontWeight.SemiBold, color = Color.White),
+                        maxLines = 1,
+                    )
+                }
+                else -> Icon(
+                    Icons.Outlined.Person,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(size * 0.46f),
+                )
+            }
+        }
+        // 头像外圈：在家用主题 ok 色高亮，外出用强调色弱描边
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(CircleShape)
+                .border(1.5.dp, if (entity != null && home) c.ok.copy(alpha = 0.75f) else c.accent.copy(alpha = 0.40f), CircleShape),
+        )
+        // 右下角在线/在家状态点
+        if (entity != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(size * 0.28f)
+                    .clip(CircleShape)
+                    .background(c.plate)
+                    .padding(size * 0.045f)
+                    .clip(CircleShape)
+                    .background(if (home) c.ok else c.sub.copy(alpha = 0.65f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun UserStatusInfoTile(
+    label: String,
+    value: String,
+    c: ShellColors,
+    modifier: Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(c.glass2.copy(alpha = 0.55f))
+            .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
-        Text(label, style = DesignTokens.fontXS.copy(color = c.sub), maxLines = 1)
+        Text(
+            label,
+            style = DesignTokens.fontXS.copy(color = c.sub),
+            maxLines = 1,
+        )
         Text(
             value,
-            style = DesignTokens.fontSM.copy(fontWeight = FontWeight.Medium, color = c.text),
+            style = DesignTokens.fontXS.copy(fontWeight = FontWeight.Medium, color = c.text),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(start = 10.dp),
-            textAlign = TextAlign.End,
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }

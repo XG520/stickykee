@@ -1,0 +1,1003 @@
+package cn.stickykee.nativeapp.ui.mining
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.common.api.EntityApi
+import cn.stickykee.nativeapp.common.model.DisplayEntity
+import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.components.SegmentedControl
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkSearchField
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkStat
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkTopBar
+import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.design.skGlow
+import cn.stickykee.nativeapp.ui.launcher.SENSOR_NUMERIC_DOMAINS
+import cn.stickykee.nativeapp.ui.launcher.displayName
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import java.util.Locale
+import kotlin.math.abs
+
+private const val SIM_SENSOR_ID = "__sim__"
+
+private val RANGE_LABELS = listOf("24小时", "7天", "30天")
+private val RANGE_SEC = listOf(24L * 3600, 7L * 86400, 30L * 86400)
+private val KLINE_LABELS = listOf("30日", "60日", "90日")
+private val KLINE_COUNTS = listOf(30, 60, 90)
+
+internal enum class SensorChartMode(val label: String) {
+    AUTO("智能"), LINE("折线"), AREA("面积"), BAR("柱状"), HISTOGRAM("分布")
+}
+
+private enum class MarketChartMode(val label: String) {
+    AUTO("智能"), CANDLE("K线"), LINE("折线"), AREA("面积"), VOLUME("量能")
+}
+
+internal val SENSOR_CHART_MODES = listOf(
+    SensorChartMode.AUTO, SensorChartMode.LINE, SensorChartMode.AREA,
+    SensorChartMode.BAR, SensorChartMode.HISTOGRAM,
+)
+private val MARKET_CHART_MODES = listOf(
+    MarketChartMode.AUTO, MarketChartMode.CANDLE, MarketChartMode.LINE,
+    MarketChartMode.AREA, MarketChartMode.VOLUME,
+)
+
+internal fun SensorChartKind.label(): String = when (this) {
+    SensorChartKind.LINE -> "折线图"
+    SensorChartKind.AREA -> "面积图"
+    SensorChartKind.BAR -> "柱状图"
+    SensorChartKind.HISTOGRAM -> "分布图"
+}
+
+private fun MarketChartKind.label(): String = when (this) {
+    MarketChartKind.CANDLE -> "K线图"
+    MarketChartKind.LINE -> "收盘折线"
+    MarketChartKind.AREA -> "趋势面积"
+    MarketChartKind.VOLUME -> "成交量柱状"
+}
+
+private fun formatVolume(v: Double): String = when {
+    v >= 1e8 -> String.format(Locale.ROOT, "%.2f亿", v / 1e8)
+    v >= 1e4 -> String.format(Locale.ROOT, "%.1f万", v / 1e4)
+    else -> String.format(Locale.ROOT, "%.0f", v)
+}
+
+private fun simUnitFor(sourceId: String): String = when {
+    sourceId.contains("temp") -> "°C"
+    sourceId.contains("humid") -> "%"
+    sourceId.contains("power") -> "W"
+    sourceId.contains("co2") -> "ppm"
+    sourceId.contains("pm") -> "μg/m³"
+    else -> ""
+}
+
+/**
+ * 数据挖掘工作台：
+ *  - 传感器趋势：HA 数值实体历史折线 + 区间统计 + 规则洞察；无实体/无历史时用模拟序列演示；
+ *  - 行情 K 线：内置上证指数/沪深300/黄金/基金四类资产，支持把任意数值传感器配置为数据源，
+ *    未配置则使用确定性模拟 K 线，并提供均线、支撑压力、波动率等分析。
+ */
+@Composable
+fun DataMiningScreen(
+    entities: Map<String, DisplayEntity>,
+    entityApi: EntityApi,
+    onBack: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    val context = LocalContext.current
+    var tab by remember { mutableStateOf(0) }
+    val numericEntities = remember(entities) {
+        entities.values
+            .filter { it.domain in SENSOR_NUMERIC_DOMAINS && it.state.toDoubleOrNull() != null }
+            .sortedBy { displayName(it) }
+    }
+
+    var sensorPickerOpen by remember { mutableStateOf(false) }
+    var marketPickerOpen by remember { mutableStateOf(false) }
+    var sensorSource by remember { mutableStateOf(DataMiningPrefs.sensorSource(context)) }
+    var assetId by remember { mutableStateOf(MARKET_ASSETS.first().id) }
+    var marketSource by remember(assetId) { mutableStateOf(DataMiningPrefs.marketSource(context, assetId)) }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        topBar = { SkTopBar(title = "数据挖掘", onBack = onBack) },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).skGlow(p.accentInk)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = Sk.pageH)
+                    .padding(top = 4.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // 工作台总览
+                SkSurface(modifier = Modifier.fillMaxWidth(), tint = p.accent, tintAlpha = 0.10f) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("数据挖掘分析台", style = t.title, color = p.textHi)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "把 HA 传感器与行情数据变成可读的趋势与 K 线洞察",
+                                style = t.sub, color = p.textMid, maxLines = 2,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "${numericEntities.size} 个数值实体",
+                                style = t.label.copy(fontWeight = FontWeight.SemiBold),
+                                color = p.accentInk,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(p.accent.copy(alpha = 0.14f))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text("无实体自动模拟", style = t.label, color = p.textMid)
+                        }
+                    }
+                }
+
+                SegmentedControl(
+                    options = listOf("传感器分析", "行情K线"),
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (tab == 0) {
+                    SensorAnalysisSection(
+                        entities = entities,
+                        numericEntities = numericEntities,
+                        entityApi = entityApi,
+                        sourceId = sensorSource,
+                        onChangeSource = { sensorPickerOpen = true },
+                    )
+                } else {
+                    val asset = MARKET_ASSETS.firstOrNull { it.id == assetId } ?: MARKET_ASSETS.first()
+                    MarketKlineSection(
+                        asset = asset,
+                        entities = entities,
+                        entityApi = entityApi,
+                        sourceEntityId = marketSource,
+                        onChangeSource = { marketPickerOpen = true },
+                        onSelectAsset = { assetId = it },
+                    )
+                }
+            }
+        }
+    }
+
+    if (sensorPickerOpen) {
+        SourcePickerSheet(
+            title = "选择传感器数据源",
+            entities = numericEntities,
+            selectedEntityId = sensorSource.takeIf { it != SIM_SENSOR_ID }.orEmpty(),
+            simLabel = "模拟演示 · 室内温度",
+            simSub = "无实体时展示完整折线与洞察",
+            onPick = { picked ->
+                sensorSource = picked
+                DataMiningPrefs.setSensorSource(context, picked)
+                sensorPickerOpen = false
+            },
+            onDismiss = { sensorPickerOpen = false },
+        )
+    }
+    if (marketPickerOpen) {
+        SourcePickerSheet(
+            title = "配置 K 线数据源",
+            entities = numericEntities,
+            selectedEntityId = marketSource,
+            simLabel = "模拟行情（演示）",
+            simSub = "内置确定性行情序列，不构成投资建议",
+            onPick = { picked ->
+                marketSource = picked
+                DataMiningPrefs.setMarketSource(context, assetId, picked)
+                marketPickerOpen = false
+            },
+            onDismiss = { marketPickerOpen = false },
+        )
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// 传感器分析
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun SensorAnalysisSection(
+    entities: Map<String, DisplayEntity>,
+    numericEntities: List<DisplayEntity>,
+    entityApi: EntityApi,
+    sourceId: String,
+    onChangeSource: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    var rangeIdx by remember { mutableStateOf(0) }
+    var points by remember { mutableStateOf<List<ChartPoint>>(emptyList()) }
+    var simulated by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(true) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<Int?>(null) }
+    var chartMode by remember { mutableStateOf(SensorChartMode.AUTO) }
+
+    val boundEntity = entities[sourceId.takeIf { it.isNotBlank() && it != SIM_SENSOR_ID }.orEmpty()]
+    val unit = boundEntity?.unit.orEmpty().ifBlank {
+        if (boundEntity == null) simUnitFor(sourceId) else ""
+    }
+    val sourceTitle = boundEntity?.let { "HA · ${displayName(it)}" } ?: "模拟演示 · 室内温度"
+
+    LaunchedEffect(sourceId, rangeIdx, entityApi) {
+        loading = true
+        selected = null
+        note = null
+        val eid = sourceId.takeIf { it.isNotBlank() && it != SIM_SENSOR_ID }
+        if (eid == null) {
+            simulated = true
+            points = DataMiningEngine.simulatedSensorSeries("demo_temp", RANGE_SEC[rangeIdx], unit = unit)
+            loading = false
+            return@LaunchedEffect
+        }
+        val real = runCatching {
+            DataMiningEngine.loadHistory(entityApi, eid, RANGE_SEC[rangeIdx])
+        }.getOrNull().orEmpty()
+        if (real.size >= 2) {
+            simulated = false
+            points = real
+        } else {
+            simulated = true
+            points = DataMiningEngine.simulatedSensorSeries(eid, RANGE_SEC[rangeIdx], unit = unit)
+            note = "该实体暂无足够历史，当前展示模拟曲线"
+        }
+        loading = false
+    }
+
+    val insight = remember(points, unit) { DataMiningEngine.analyzeSensor(points, unit) }
+    val decimals = if (unit == "°C" || unit == "%" || unit.isEmpty()) 1 else 2
+    val selPoint = selected?.takeIf { it in points.indices }?.let { points[it] }
+    val lineColor = if (insight != null && insight.change < 0) p.err else p.accent
+    val advice = remember(points) { DataMiningEngine.recommendSensorChart(points) }
+    val activeKind = when (chartMode) {
+        SensorChartMode.AUTO -> advice.kind
+        SensorChartMode.LINE -> SensorChartKind.LINE
+        SensorChartMode.AREA -> SensorChartKind.AREA
+        SensorChartMode.BAR -> SensorChartKind.BAR
+        SensorChartMode.HISTOGRAM -> SensorChartKind.HISTOGRAM
+    }
+    val barPoints = remember(points) { DataMiningEngine.bucketAverage(points, 12) }
+    val histBins = remember(points) { DataMiningEngine.histogramBins(points, 10) }
+    val distSummary = remember(points, histBins, unit) {
+        DataMiningEngine.describeDistribution(points, histBins, unit)
+    }
+
+    // 数据源
+    SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp), onClick = onChangeSource) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("数据源", style = t.label, color = p.textLow)
+                Spacer(Modifier.height(3.dp))
+                Text(sourceTitle, style = t.body.copy(fontWeight = FontWeight.SemiBold), color = p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                "切换",
+                style = t.label.copy(fontWeight = FontWeight.SemiBold),
+                color = p.accentInk,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(p.accent.copy(alpha = 0.14f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+
+    // 指标头图
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (simulated) "模拟数据" else "HA 历史",
+                        style = t.label.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (simulated) p.warn else p.accentInk,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background((if (simulated) p.warn else p.accent).copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                    if (note != null) {
+                        Text(note!!, style = t.label, color = p.textLow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        points.lastOrNull()?.let { DataMiningEngine.formatNum(it.v, decimals) } ?: "—",
+                        style = t.number.copy(fontSize = t.number.fontSize * 1.25f),
+                        color = p.textHi, maxLines = 1,
+                    )
+                    if (unit.isNotBlank()) {
+                        Text(unit, style = t.sub, color = p.textMid, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                    }
+                }
+            }
+            if (insight != null) {
+                val up = insight.change >= 0
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        DataMiningEngine.signedPct(insight.changePct),
+                        style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (up) p.err else p.ok,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background((if (up) p.err else p.ok).copy(alpha = 0.13f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(insight.trend, style = t.label, color = p.textMid)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        SegmentedControl(
+            options = RANGE_LABELS,
+            selectedIndex = rangeIdx,
+            onSelect = { rangeIdx = it },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(Sk.shape())
+                .background(Sk.surfaceHigh())
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SENSOR_CHART_MODES.forEach { mode ->
+                    CompactChartChip(
+                        text = mode.label,
+                        selected = chartMode == mode,
+                        onClick = {
+                            chartMode = mode
+                            selected = null
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (chartMode == SensorChartMode.AUTO) {
+                    "智能推荐：${activeKind.label()} · ${advice.reason}"
+                } else {
+                    "手动选择：${activeKind.label()} · 智能建议 ${advice.kind.label()}"
+                },
+                style = t.label,
+                color = if (chartMode == SensorChartMode.AUTO) p.accentInk else p.textMid,
+                maxLines = 2,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                val readout = when (activeKind) {
+                    SensorChartKind.HISTOGRAM -> selected?.takeIf { it in histBins.indices }?.let { idx ->
+                        val b = histBins[idx]
+                        "${DataMiningEngine.formatNum(b.start, decimals)}–${DataMiningEngine.formatNum(b.end, decimals)}$unit · ${b.count} 个采样点"
+                    } ?: "点击柱体查看数值分布"
+                    SensorChartKind.BAR -> selected?.takeIf { it in barPoints.indices }?.let { idx ->
+                        "${DataMiningEngine.formatTime(barPoints[idx].t)} 附近均值 · ${DataMiningEngine.formatNum(barPoints[idx].v, decimals)}$unit"
+                    } ?: "点击柱体看时段均值"
+                    else -> selPoint?.let {
+                        "${DataMiningEngine.formatTime(it.t)} · ${DataMiningEngine.formatNum(it.v, decimals)}$unit"
+                    } ?: "点击曲线查看历史点"
+                }
+                val selectedHit = when (activeKind) {
+                    SensorChartKind.HISTOGRAM -> selected?.let { it in histBins.indices } == true
+                    SensorChartKind.BAR -> selected?.let { it in barPoints.indices } == true
+                    else -> selPoint != null
+                }
+                Text(
+                    readout,
+                    style = t.label.copy(color = if (selectedHit) p.textHi else p.textLow),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (points.size >= 2) {
+                    val mn = points.minOf { it.v }
+                    val mx = points.maxOf { it.v }
+                    Text(
+                        if (activeKind == SensorChartKind.HISTOGRAM) "${points.size} 个采样点"
+                        else "高 ${DataMiningEngine.formatNum(mx, decimals)} / 低 ${DataMiningEngine.formatNum(mn, decimals)}",
+                        style = t.label, color = p.textLow,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+            if (loading) {
+                Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = p.accent, strokeWidth = 2.5.dp, modifier = Modifier.height(26.dp))
+                }
+            } else {
+                when (activeKind) {
+                    SensorChartKind.LINE -> InteractiveLineChart(
+                        points = points,
+                        lineColor = lineColor,
+                        gridColor = p.textMid,
+                        selectedIndex = selected,
+                        onSelect = { selected = if (selected == it) null else it },
+                        height = 190.dp,
+                        filled = false,
+                        strokeDp = 2.4.dp,
+                    )
+                    SensorChartKind.AREA -> InteractiveLineChart(
+                        points = points,
+                        lineColor = lineColor,
+                        gridColor = p.textMid,
+                        selectedIndex = selected,
+                        onSelect = { selected = if (selected == it) null else it },
+                        height = 190.dp,
+                        filled = true,
+                        fillAlpha = 0.34f,
+                        strokeDp = 2.8.dp,
+                    )
+                    SensorChartKind.BAR -> InteractiveBarChart(
+                        points = barPoints,
+                        barColor = lineColor,
+                        gridColor = p.textMid,
+                        selectedIndex = selected,
+                        onSelect = { selected = if (selected == it) null else it },
+                        height = 190.dp,
+                    )
+                    SensorChartKind.HISTOGRAM -> HistogramChart(
+                        bins = histBins,
+                        barColor = lineColor,
+                        gridColor = p.textMid,
+                        selectedIndex = selected,
+                        onSelect = { selected = if (selected == it) null else it },
+                        height = 190.dp,
+                    )
+                }
+            }
+            if (points.size >= 2) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    when (activeKind) {
+                        SensorChartKind.HISTOGRAM -> {
+                            Text("低 ${DataMiningEngine.formatNum(points.minOf { it.v }, decimals)}$unit", style = t.label, color = p.textLow)
+                            Text("高 ${DataMiningEngine.formatNum(points.maxOf { it.v }, decimals)}$unit", style = t.label, color = p.textLow)
+                        }
+                        SensorChartKind.BAR -> {
+                            Text(DataMiningEngine.formatTime(barPoints.first().t), style = t.label, color = p.textLow)
+                            Text(DataMiningEngine.formatTime(barPoints.last().t), style = t.label, color = p.textLow)
+                        }
+                        else -> {
+                            Text(DataMiningEngine.formatTime(points.first().t), style = t.label, color = p.textLow)
+                            Text(DataMiningEngine.formatTime(points.last().t), style = t.label, color = p.textLow)
+                        }
+                    }
+                }
+            }
+            if (activeKind == SensorChartKind.HISTOGRAM && distSummary != null) {
+                Spacer(Modifier.height(5.dp))
+                Text(distSummary, style = t.label, color = p.textMid, maxLines = 2)
+            }
+        }
+    }
+
+    if (insight != null) {
+        // 统计
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SkStat("区间最高", DataMiningEngine.formatNum(insight.max, decimals), Modifier.weight(1f), unit = unit)
+            SkStat("区间最低", DataMiningEngine.formatNum(insight.min, decimals), Modifier.weight(1f), unit = unit)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SkStat("区间均值", DataMiningEngine.formatNum(insight.avg, decimals), Modifier.weight(1f), unit = unit)
+            SkStat("波动率", String.format(Locale.ROOT, "%.1f%%", insight.volatilityPct), Modifier.weight(1f))
+        }
+        // 趋势洞察
+        SkSurface(modifier = Modifier.fillMaxWidth(), tint = p.accent, tintAlpha = 0.08f) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("趋势洞察", style = t.label, color = p.accentInk, modifier = Modifier.weight(1f))
+                Text(insight.trend, style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.accentInk)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(insight.summary, style = t.body, color = p.textHi)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "分析基于区间首尾变化、极值与收益率波动率；数据来源为 HA 历史时滞后取决于传感器上报频率。",
+                style = t.label, color = p.textLow, maxLines = 3,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 行情 K 线
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun MarketKlineSection(
+    asset: MarketAsset,
+    entities: Map<String, DisplayEntity>,
+    entityApi: EntityApi,
+    sourceEntityId: String,
+    onChangeSource: () -> Unit,
+    onSelectAsset: (String) -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    var rangeIdx by remember(asset.id) { mutableStateOf(0) }
+    var candles by remember(asset.id) { mutableStateOf<List<Candle>>(emptyList()) }
+    var simulated by remember(asset.id) { mutableStateOf(true) }
+    var loading by remember(asset.id) { mutableStateOf(true) }
+    var note by remember(asset.id) { mutableStateOf<String?>(null) }
+    var selected by remember(asset.id) { mutableStateOf<Int?>(null) }
+    var chartMode by remember(asset.id) { mutableStateOf(MarketChartMode.AUTO) }
+
+    val sourceEntity = entities[sourceEntityId.takeIf { it.isNotBlank() }]
+    val sourceTitle = sourceEntity?.let { "HA · ${displayName(it)}" } ?: "模拟行情（演示）"
+    val unit = if (sourceEntity != null) sourceEntity.unit.orEmpty().ifBlank { asset.unit } else asset.unit
+
+    LaunchedEffect(asset.id, rangeIdx, sourceEntityId, entityApi) {
+        loading = true
+        selected = null
+        note = null
+        val count = KLINE_COUNTS[rangeIdx]
+        val eid = sourceEntityId.takeIf { it.isNotBlank() }
+        var realCandles: List<Candle> = emptyList()
+        if (eid != null) {
+            val pts = runCatching {
+                DataMiningEngine.loadHistory(entityApi, eid, 200L * 86400L)
+            }.getOrNull().orEmpty()
+            realCandles = DataMiningEngine.candlesFromHistory(pts, count)
+        }
+        if (realCandles.size >= 4) {
+            simulated = false
+            candles = realCandles
+        } else {
+            simulated = true
+            candles = DataMiningEngine.simulatedCandles(asset, count)
+            if (eid != null) note = "实体历史不足，已回退模拟行情"
+        }
+        loading = false
+    }
+
+    val insight = remember(candles) { DataMiningEngine.analyzeMarket(candles) }
+    val selCandle = selected?.takeIf { it in candles.indices }?.let { candles[it] }
+    val selPrev = selected?.takeIf { it > 0 && it in candles.indices }?.let { candles[it - 1] }
+    val advice = remember(candles) { DataMiningEngine.recommendMarketChart(candles) }
+    val activeKind = when (chartMode) {
+        MarketChartMode.AUTO -> advice.kind
+        MarketChartMode.CANDLE -> MarketChartKind.CANDLE
+        MarketChartMode.LINE -> MarketChartKind.LINE
+        MarketChartMode.AREA -> MarketChartKind.AREA
+        MarketChartMode.VOLUME -> MarketChartKind.VOLUME
+    }
+    val closePoints = remember(candles) { DataMiningEngine.candlesToClosePoints(candles) }
+    val ma5Line = remember(candles) { DataMiningEngine.movingAverage(candles, 5) }
+    val ma10Line = remember(candles) { DataMiningEngine.movingAverage(candles, 10) }
+    val volPoints = remember(candles) { candles.map { ChartPoint(it.t, it.volume) } }
+    val volColors = remember(candles, p.err, p.ok) {
+        candles.map { if (it.close >= it.open) p.err else p.ok }
+    }
+
+    // 资产切换 chips（横向滚动，放在最上方便于切换）
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MARKET_ASSETS.forEach { m ->
+            SkChip(
+                text = m.name,
+                selected = m.id == asset.id,
+                onClick = { onSelectAsset(m.id) },
+            )
+        }
+    }
+
+    // 数据源
+    SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp), onClick = onChangeSource) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("${asset.name} · 数据源", style = t.label, color = p.textLow)
+                Spacer(Modifier.height(3.dp))
+                Text(sourceTitle, style = t.body.copy(fontWeight = FontWeight.SemiBold), color = p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                "配置实体",
+                style = t.label.copy(fontWeight = FontWeight.SemiBold),
+                color = p.accentInk,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(p.accent.copy(alpha = 0.14f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
+
+    // 行情头图
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (simulated) "模拟" else "HA 聚合K线",
+                        style = t.label.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (simulated) p.warn else p.accentInk,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background((if (simulated) p.warn else p.accent).copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                    Text(asset.code, style = t.label, color = p.textLow, maxLines = 1)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        insight?.let { DataMiningEngine.formatNum(it.last, asset.decimals) } ?: "—",
+                        style = t.number.copy(fontSize = t.number.fontSize * 1.25f),
+                        color = p.textHi, maxLines = 1,
+                    )
+                    Text(unit, style = t.sub, color = p.textMid, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                }
+            }
+            if (insight != null) {
+                val up = insight.change >= 0
+                val color = if (up) p.err else p.ok
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        (if (up) "+" else "") + DataMiningEngine.formatNum(insight.change, asset.decimals),
+                        style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = color,
+                    )
+                    Text(
+                        DataMiningEngine.signedPct(insight.changePct),
+                        style = t.body.copy(fontWeight = FontWeight.SemiBold), color = color,
+                        modifier = Modifier
+                            .padding(top = 3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(color.copy(alpha = 0.13f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+        if (note != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(note!!, style = t.label, color = p.warn)
+        }
+    }
+
+    // 行情图表
+    SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+        SegmentedControl(
+            options = KLINE_LABELS,
+            selectedIndex = rangeIdx,
+            onSelect = { rangeIdx = it },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MARKET_CHART_MODES.forEach { mode ->
+                CompactChartChip(
+                    text = mode.label,
+                    selected = chartMode == mode,
+                    onClick = {
+                        chartMode = mode
+                        selected = null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (chartMode == MarketChartMode.AUTO) {
+                "智能推荐：${activeKind.label()} · ${advice.reason}"
+            } else {
+                "手动选择：${activeKind.label()} · 智能建议 ${advice.kind.label()}"
+            },
+            style = t.label,
+            color = if (chartMode == MarketChartMode.AUTO) p.accentInk else p.textMid,
+            maxLines = 2,
+        )
+        Spacer(Modifier.height(6.dp))
+        if (activeKind == MarketChartKind.CANDLE) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("MA5", style = t.label, color = p.warn, fontWeight = FontWeight.SemiBold)
+                Text("MA10", style = t.label, color = p.info, fontWeight = FontWeight.SemiBold)
+                Text("红涨绿跌 · 点击蜡烛看单日", style = t.label, color = p.textLow, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else if (activeKind == MarketChartKind.LINE || activeKind == MarketChartKind.AREA) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("收盘", style = t.label, color = p.accentInk, fontWeight = FontWeight.SemiBold)
+                Text("MA5", style = t.label, color = p.warn, fontWeight = FontWeight.SemiBold)
+                Text("MA10", style = t.label, color = p.info, fontWeight = FontWeight.SemiBold)
+                Text("点击曲线看单日", style = t.label, color = p.textLow, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("成交量", style = t.label, color = p.accentInk, fontWeight = FontWeight.SemiBold)
+                Text("红涨绿跌 · 点击量柱看单日", style = t.label, color = p.textLow, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        if (loading) {
+            Box(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = p.accent, strokeWidth = 2.5.dp, modifier = Modifier.height(26.dp))
+            }
+        } else if (candles.isEmpty()) {
+            Box(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
+                Text("暂无行情数据", style = t.sub, color = p.textMid)
+            }
+        } else {
+            when (activeKind) {
+                MarketChartKind.CANDLE -> CandlestickChart(
+                    candles = candles,
+                    upColor = p.err,
+                    downColor = p.ok,
+                    gridColor = p.textMid,
+                    ma5Color = p.warn,
+                    ma10Color = p.info,
+                    selectedIndex = selected,
+                    onSelect = { selected = if (selected == it) null else it },
+                    height = 250.dp,
+                )
+                MarketChartKind.LINE -> InteractiveLineChart(
+                    points = closePoints,
+                    lineColor = p.accentInk,
+                    gridColor = p.textMid,
+                    selectedIndex = selected,
+                    onSelect = { selected = if (selected == it) null else it },
+                    height = 250.dp,
+                    filled = false,
+                    strokeDp = 2.4.dp,
+                    extraLines = listOf(ma5Line to p.warn, ma10Line to p.info),
+                )
+                MarketChartKind.AREA -> InteractiveLineChart(
+                    points = closePoints,
+                    lineColor = p.accentInk,
+                    gridColor = p.textMid,
+                    selectedIndex = selected,
+                    onSelect = { selected = if (selected == it) null else it },
+                    height = 250.dp,
+                    filled = true,
+                    fillAlpha = 0.32f,
+                    strokeDp = 2.6.dp,
+                    extraLines = listOf(ma5Line to p.warn, ma10Line to p.info),
+                )
+                MarketChartKind.VOLUME -> InteractiveBarChart(
+                    points = volPoints,
+                    barColor = p.accentInk,
+                    gridColor = p.textMid,
+                    selectedIndex = selected,
+                    onSelect = { selected = if (selected == it) null else it },
+                    height = 250.dp,
+                    barColors = volColors,
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(DataMiningEngine.formatTime(candles.first().t, "MM-dd"), style = t.label, color = p.textLow)
+                Text(DataMiningEngine.formatTime(candles.last().t, "MM-dd"), style = t.label, color = p.textLow)
+            }
+            if (selCandle != null) {
+                Spacer(Modifier.height(8.dp))
+                val up = selCandle.close >= selCandle.open
+                val prevClose = selPrev?.close
+                val cChange = prevClose?.let { selCandle.close - it }
+                val cPct = prevClose?.takeIf { abs(it) > 1e-9 }?.let { (selCandle.close - it) / it * 100.0 }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(Sk.shape())
+                        .background(Sk.surfaceHigh())
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(DataMiningEngine.formatTime(selCandle.t, "yyyy-MM-dd"), style = t.label.copy(color = p.textHi, fontWeight = FontWeight.SemiBold))
+                        Text(
+                            "收 ${DataMiningEngine.formatNum(selCandle.close, asset.decimals)}" +
+                                (cPct?.let { "  ${DataMiningEngine.signedPct(it)}" } ?: ""),
+                            style = t.label.copy(color = if (up) p.err else p.ok, fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("开 ${DataMiningEngine.formatNum(selCandle.open, asset.decimals)}", style = t.label, color = p.textMid)
+                        Text("高 ${DataMiningEngine.formatNum(selCandle.high, asset.decimals)}", style = t.label, color = p.textMid)
+                        Text("低 ${DataMiningEngine.formatNum(selCandle.low, asset.decimals)}", style = t.label, color = p.textMid)
+                        Text("量 ${formatVolume(selCandle.volume)}", style = t.label, color = p.textMid)
+                    }
+                    if (cChange != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "较前收 ${if (cChange >= 0) "+" else ""}${DataMiningEngine.formatNum(cChange, asset.decimals)}",
+                            style = t.label, color = if (cChange >= 0) p.err else p.ok,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (insight != null) {
+        SkSurface(modifier = Modifier.fillMaxWidth(), tint = p.accent, tintAlpha = 0.08f) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("K线研判", style = t.label, color = p.textLow)
+                    Spacer(Modifier.height(3.dp))
+                    Text("趋势 · ${insight.trend}", style = t.title, color = p.textHi)
+                }
+                Text(
+                    insight.trend,
+                    style = t.label.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.accentInk,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(p.accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(insight.trendDetail, style = t.body, color = p.textHi)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SheetStat("MA5", insight.ma5?.let { DataMiningEngine.formatNum(it, asset.decimals) } ?: "—", Modifier.weight(1f))
+                SheetStat("MA10", insight.ma10?.let { DataMiningEngine.formatNum(it, asset.decimals) } ?: "—", Modifier.weight(1f))
+                SheetStat("年化波动", String.format(Locale.ROOT, "%.1f%%", insight.volatilityPct), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SheetStat("区间最高", DataMiningEngine.formatNum(insight.periodHigh, asset.decimals), Modifier.weight(1f))
+                SheetStat("区间最低", DataMiningEngine.formatNum(insight.periodLow, asset.decimals), Modifier.weight(1f))
+                SheetStat("20日支撑", DataMiningEngine.formatNum(insight.support, asset.decimals), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SheetStat("20日压力", DataMiningEngine.formatNum(insight.resistance, asset.decimals), Modifier.weight(1f))
+                SheetStat("区间涨跌", DataMiningEngine.signedPct((candles.last().close - candles.first().open) / candles.first().open * 100.0), Modifier.weight(1f))
+                Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (simulated) "当前为模拟行情数据，仅用于界面演示与分析方法展示，不构成任何投资建议。"
+                else "K 线由所绑定 HA 实体的历史值等分聚合（开高低收+变动量），仅作趋势分析参考，不构成投资建议。",
+                style = t.label, color = p.textLow, maxLines = 3,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 数据源选择弹层
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun SourcePickerSheet(
+    title: String,
+    entities: List<DisplayEntity>,
+    selectedEntityId: String,
+    simLabel: String,
+    simSub: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    var q by remember { mutableStateOf("") }
+    val query = q.trim().lowercase()
+    val shown = entities.filter {
+        query.isBlank() || displayName(it).lowercase().contains(query) || it.entityId.lowercase().contains(query)
+    }
+    GlassSheet(title = title, onDismissRequest = onDismiss, scrollableContent = true) {
+        SkSearchField(
+            value = q,
+            onValueChange = { q = it },
+            placeholder = "搜索传感器名称或实体 ID",
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        SourceRow(
+            title = simLabel,
+            sub = simSub,
+            selected = selectedEntityId.isBlank(),
+            onClick = { onPick("") },
+        )
+        if (shown.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            SkSectionLabel("HA 数值实体 · ${shown.size}")
+            Spacer(Modifier.height(6.dp))
+            shown.take(80).forEach { e ->
+                SourceRow(
+                    title = displayName(e).ifBlank { e.entityId },
+                    sub = "${e.entityId} · 当前 ${e.state}${e.unit.orEmpty()}",
+                    selected = selectedEntityId == e.entityId,
+                    onClick = { onPick(e.entityId) },
+                )
+            }
+            if (shown.size > 80) {
+                Spacer(Modifier.height(6.dp))
+                Text("仅展示前 80 项，请输入关键词缩小范围", style = t.label, color = p.textLow)
+            }
+        } else if (query.isNotBlank()) {
+            Spacer(Modifier.height(16.dp))
+            Text("没有匹配的数值传感器", style = t.sub, color = p.textMid, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SourceRow(
+    title: String,
+    sub: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(Sk.shape(18.dp))
+            .background(if (selected) p.accent.copy(alpha = 0.14f) else Sk.surfaceHigh())
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = t.body.copy(fontWeight = FontWeight.SemiBold), color = if (selected) p.accentInk else p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(sub, style = t.label, color = p.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (selected) {
+            Text("已选", style = t.label.copy(fontWeight = FontWeight.SemiBold), color = p.accentInk)
+        }
+    }
+}

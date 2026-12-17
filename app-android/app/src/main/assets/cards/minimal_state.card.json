@@ -1,0 +1,51 @@
+{
+  "id": "minimal_state",
+  "name": "极简状态卡",
+  "author": "StickyKee",
+  "version": 1,
+  "specVersion": 1,
+  "description": "上图标下文字的极简实体状态卡：左上图标 + 名称 + 大号状态，自动跟随当前主题配色。",
+  "w": 2,
+  "h": 1,
+  "needEntity": true,
+  "domains": [
+    "sensor", "number", "input_number", "counter",
+    "light", "switch", "fan", "climate", "humidifier",
+    "binary_sensor", "lock", "cover", "media_player"
+  ],
+  "icon": "sensors",
+  "tapAction": "",
+  "elements": [
+    {
+      "type": "row",
+      "weight": 1,
+      "align": "start",
+      "valign": "center",
+      "gap": 10,
+      "children": [
+        {
+          "type": "column",
+          "background": ["accent"],
+          "radius": 12,
+          "padding": 8,
+          "align": "center",
+          "valign": "center",
+          "children": [
+            {"type": "icon", "icon": "sensors", "size": 18, "color": "#FFFFFFFF"}
+          ]
+        },
+        {
+          "type": "column",
+          "weight": 1,
+          "gap": 2,
+          "align": "start",
+          "valign": "center",
+          "children": [
+            {"type": "text", "text": "{name}", "size": 12, "color": "textMid", "maxLines": 1},
+            {"type": "text", "text": "{state}{unit}", "size": 22, "fontWeight": 600, "color": "textHi", "maxLines": 1}
+          ]
+        }
+      ]
+    }
+  ]
+}

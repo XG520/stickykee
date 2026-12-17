@@ -987,14 +987,15 @@ fun StockScreen(
                 }
             }
 
-            // 快捷操作
+            // 快捷操作（自动换行，避免第五个入口被底部边缘裁掉）
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    maxItemsInEachRow = 3,
                 ) {
+                    PillAction(text = "购物清单", icon = Icons.Outlined.AddShoppingCart, onClick = onOpenShopping)
                     PillAction(text = "盘点", icon = Icons.Outlined.FactCheck, onClick = { openStocktake() })
                     PillAction(text = "扫码", icon = Icons.Outlined.QrCodeScanner, onClick = { launchScan() })
                     PillAction(text = "拍照", icon = Icons.Outlined.PhotoCamera, onClick = { launchCamera() })
@@ -1004,7 +1005,6 @@ fun StockScreen(
                         enabled = !exportBusy.value,
                         onClick = { if (!exportBusy.value) exportCsv() },
                     )
-                    PillAction(text = "购物清单", icon = Icons.Outlined.AddShoppingCart, onClick = onOpenShopping)
                 }
             }
 

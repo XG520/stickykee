@@ -411,7 +411,7 @@ internal fun iconGlyph(item: LauncherItem, entity: DisplayEntity?): ImageVector?
     return when (item.kind) {
         "app" -> app?.glyph
         "icon" -> launcherImage(entity?.domain.orEmpty())
-        "preset" -> PRESET_GLYPHS[item.presetId]
+        "preset" -> presetGlyph(item.presetId)
         else -> null
     }
 }
@@ -449,7 +449,7 @@ internal fun iconLabel(item: LauncherItem, entity: DisplayEntity?, key: String):
     if (custom.isNotBlank()) return custom
     val app = APP_ENTRIES.firstOrNull { it.appId == item.appId }
     return app?.label ?: entity?.let(::displayName)
-        ?: PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }?.label
+        ?: presetEntry(item.presetId)?.label
         ?: key.removePrefix("icon:")
 }
 

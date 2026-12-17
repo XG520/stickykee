@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import android.util.LruCache
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.UserApi
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 头像资料缓存：登录后拉一次 [UserApi.profiles]，建立 username → avatar(data URL) 映射，
@@ -27,8 +31,14 @@ object AvatarRepository {
     private val _profiles = MutableStateFlow<Map<String, UserApi.UserProfile>>(emptyMap())
 
     private var api: ApiClient? = null
+    @Volatile private var instanceId: Long = 1L
 
     fun attach(api: ApiClient) { this.api = api }
+
+    /** 当前 HA 实例 id，用于加载实体头像（entity_picture 代理）。 */
+    fun setInstanceId(id: Long) {
+        if (id > 0L) instanceId = id
+    }
 
     /** 拉取全量资料并刷新缓存；失败静默保留旧值。 */
     suspend fun load() {
@@ -54,6 +64,51 @@ object AvatarRepository {
         _avatars.value = _avatars.value + (username to avatar)
         val prev = _profiles.value[username]
         if (prev != null) _profiles.value = _profiles.value + (username to prev.copy(avatar = avatar))
+    }
+
+    // ---- HA 实体头像（entity_picture）：经后端 /instances/{id}/picture?entity= 代理加载 ----
+
+    private val pictureCache = LruCache<String, Bitmap>(16)
+    /** 失败过的实体 5 分钟内不再重复请求，避免离线/无图实体在桌面重组时狂刷网络。 */
+    private val pictureMissAt = ConcurrentHashMap<String, Long>()
+    private const val PICTURE_RETRY_MS = 5 * 60_000L
+
+    fun cachedEntityPicture(entityId: String): Bitmap? {
+        if (entityId.isEmpty()) return null
+        return pictureCache.get(entityId)
+    }
+
+    /** 拉取 HA 实体头像（优先内存缓存）；无网络/实体无图返回 null，由调用方显示首字兜底。 */
+    suspend fun loadEntityPicture(entityId: String): Bitmap? = withContext(Dispatchers.IO) {
+        if (entityId.isEmpty()) return@withContext null
+        pictureCache.get(entityId)?.let { return@withContext it }
+        val missAt = pictureMissAt[entityId] ?: 0L
+        if (missAt > 0L && System.currentTimeMillis() - missAt < PICTURE_RETRY_MS) {
+            return@withContext null
+        }
+        val a = api ?: return@withContext null
+        val bm = runCatching {
+            val url = URL(a.httpUrl("instances/$instanceId/picture", mapOf("entity" to entityId)))
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 8000
+                a.token?.let { setRequestProperty("Authorization", "Bearer $it") }
+            }
+            try {
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                } else null
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+        if (bm != null) {
+            pictureCache.put(entityId, bm)
+            pictureMissAt.remove(entityId)
+        } else {
+            pictureMissAt[entityId] = System.currentTimeMillis()
+        }
+        bm
     }
 
     // ---- data URL → Bitmap 解码（进程内 LRU，上限 CACHE_MAX，避免无界增长） ----

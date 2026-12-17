@@ -1,0 +1,45 @@
+{
+  "id": "clock_date",
+  "name": "时间日期卡",
+  "author": "StickyKee",
+  "version": 1,
+  "specVersion": 1,
+  "description": "无需绑定实体：左侧大号时间，右侧星期与日期，实时刷新。",
+  "w": 2,
+  "h": 1,
+  "needEntity": false,
+  "domains": [],
+  "icon": "schedule",
+  "tapAction": "",
+  "elements": [
+    {
+      "type": "row",
+      "weight": 1,
+      "align": "space_between",
+      "valign": "center",
+      "gap": 6,
+      "children": [
+        {
+          "type": "column",
+          "gap": 0,
+          "align": "center",
+          "valign": "start",
+          "children": [
+            {"type": "text", "text": "{time}", "size": 22, "fontWeight": 300, "color": "textHi", "maxLines": 1}
+          ]
+        },
+        {
+          "type": "column",
+          "weight": 1,
+          "gap": 2,
+          "align": "center",
+          "valign": "end",
+          "children": [
+            {"type": "text", "text": "{weekday}", "size": 12, "fontWeight": 600, "color": "accent", "maxLines": 1, "align": "end"},
+            {"type": "text", "text": "{date}", "size": 10, "color": "textMid", "maxLines": 1, "align": "end"}
+          ]
+        }
+      ]
+    }
+  ]
+}

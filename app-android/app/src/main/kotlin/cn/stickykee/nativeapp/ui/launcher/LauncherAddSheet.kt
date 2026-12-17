@@ -647,6 +647,7 @@ private val APP_HINTS = mapOf(
     "devices" to "设备与场景",
     "messages" to "通知与提醒",
     "life" to "记账与库存",
+    "data_mining" to "传感器·K线",
     "settings" to "主题与偏好",
 )
 

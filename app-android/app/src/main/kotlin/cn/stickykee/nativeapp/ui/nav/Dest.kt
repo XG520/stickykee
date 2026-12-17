@@ -66,5 +66,7 @@ sealed interface Detail {
     /** 户型图编辑：原生页只读展示，编辑仍走 Web（`/apk/floorplan?edit=1`）。 */
     data object FloorplanEditor : Detail
     data object AutomationEditor : Detail
+    /** 数据挖掘：HA 传感器趋势折线 + 股票/基金/黄金 K 线分析，可配置实体或回退模拟数据 */
+    data object DataMining : Detail
     data class Chat(val user: String) : Detail
 }

@@ -87,6 +87,7 @@ import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.PillButton
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
+import cn.stickykee.nativeapp.ui.mining.LineChartDetailSheet
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.Dispatchers
@@ -159,6 +160,8 @@ fun LauncherScreen(
     var remoteConfigTarget by remember { mutableStateOf<SlotEntry?>(null) }
     var onlinePickTarget by remember { mutableStateOf<SlotEntry?>(null) }
     var chartEntityId by remember { mutableStateOf<String?>(null) }
+    // 折线图卡片详情（未绑定实体时也允许打开，展示模拟趋势与洞察）
+    var lineChartTarget by remember { mutableStateOf<LauncherItem?>(null) }
     val context = LocalContext.current
     // 逐个图标的名称/字形/图片：启动读一次，之后读内存态
     LaunchedEffect(Unit) { ItemStyleStore.ensure(context) }
@@ -318,6 +321,7 @@ fun LauncherScreen(
     BackHandler(enabled = remoteConfigTarget != null && bindTarget == null) { remoteConfigTarget = null }
     BackHandler(enabled = onlinePickTarget != null) { onlinePickTarget = null }
     BackHandler(enabled = chartEntityId != null) { chartEntityId = null }
+    BackHandler(enabled = lineChartTarget != null) { lineChartTarget = null }
 
     // 同一故障只提示一次：断网时重复操作不再刷屏，状态由常驻引导条说明
     fun report(err: String?, prefix: String = "保存失败") {
@@ -369,7 +373,7 @@ fun LauncherScreen(
 
     fun sized(item: LauncherItem): LauncherItem {
         if (item.kind == "preset") {
-            val pe = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }
+            val pe = presetEntry(item.presetId)
             // 仅在尺寸缺失时回退注册表默认；已选的 1×1 紧凑形态保持不变
             if (pe != null && (item.w <= 0 || item.h <= 0)) {
                 return item.copy(w = pe.w, h = pe.h, slot = -1)
@@ -393,10 +397,24 @@ fun LauncherScreen(
 
     /** 实体单击分流：可控域按偏好直切/开抽屉；数值传感器开折线图；其余开抽屉。 */
     fun handleEntityTap(item: LauncherItem) {
+        // 折线图预设卡：无论是否绑定实体都打开趋势详情；未绑定走模拟数据
+        if (item.kind == "preset" && item.presetId == "line_chart") {
+            lineChartTarget = item
+            return
+        }
         val eid = item.entityId
         if (eid.isBlank()) return
         val ent = entities[eid]
         val domain = ent?.domain ?: DomainOf(eid)
+        // 卡片包可在包内声明单击动作（toggle / turn_on / turn_off），覆盖实体域默认逻辑
+        val pluginTap = if (item.kind == "preset") {
+            cn.stickykee.nativeapp.ui.launcher.CardPluginRegistry
+                .specForPreset(item.presetId)?.tapAction.orEmpty()
+        } else ""
+        if (pluginTap.isNotBlank() && ent != null) {
+            scope.launch { actions.invoke(eid, pluginTap)?.let { report(it, "执行失败") } }
+            return
+        }
         when {
             domain in SENSOR_NUMERIC_DOMAINS -> chartEntityId = eid
             domain in EXECUTE_DOMAINS -> {
@@ -627,7 +645,7 @@ fun LauncherScreen(
                         // 根层手势都不再命中后方桌面元素，避免点击穿透到底下的图标 / 卡片
                         val overlayOpen = showAdd || drawerKey != null || menuEntry != null ||
                             rebindTarget != null || bindTarget != null || remoteConfigTarget != null || onlinePickTarget != null ||
-                            chartEntityId != null || confirmDelete || deleteTarget != null ||
+                            chartEntityId != null || lineChartTarget != null || confirmDelete || deleteTarget != null ||
                             confirmDeletePage != null || itemDialog.isNotBlank()
                         if (overlayOpen) continue
                         val start = reg.rootOrigin + ch.position
@@ -1620,6 +1638,17 @@ fun LauncherScreen(
             }
         }
 
+        // 折线图卡片详情：绑定实体则读取 HA 历史，否则展示模拟曲线
+        val lcItem = lineChartTarget
+        if (lcItem != null) {
+            val lcEntity = lcItem.entityId.takeIf { it.isNotBlank() }?.let { entities[it] }
+            LineChartDetailSheet(
+                entity = lcEntity,
+                entityApi = entityApi,
+                onDismiss = { lineChartTarget = null },
+            )
+        }
+
         // 长按菜单删除：二次确认后按所在分区删除（网格 / dock）
         if (confirmDelete) {
             val target = deleteTarget
@@ -1683,7 +1712,7 @@ private fun cardOf(store: CardLayoutStore, cardId: String): NativeCard? =
 internal fun defaultLabelOf(item: LauncherItem, entity: DisplayEntity?): String {
     APP_ENTRIES.firstOrNull { it.appId == item.appId }?.let { return it.label }
     if (entity != null) return displayName(entity)
-    PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId }?.let { return it.label }
+    presetEntry(item.presetId)?.let { return it.label }
     return when (item.kind) {
         "widget" -> "自定义卡片"
         else -> "图标"

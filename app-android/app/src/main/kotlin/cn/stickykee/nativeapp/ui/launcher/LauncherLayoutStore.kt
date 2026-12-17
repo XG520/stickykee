@@ -215,7 +215,7 @@ class LauncherLayoutStore(
      */
     private fun refitItem(item: LauncherItem): LauncherItem {
         if (item.kind != "preset") return item
-        val entry = PRESET_ENTRIES.firstOrNull { it.presetId == item.presetId } ?: return item
+        val entry = presetEntry(item.presetId) ?: return item
         // 只有占格尺寸真的变了，旧落点槽位才可能与新尺寸冲突，这时清掉让网格重新自动落位；
         // 尺寸未变时保留用户已摆的槽位，避免每次冷启动 / 同步都把 preset 冲回首格。
         val sizeChanged = entry.w != item.w || entry.h != item.h

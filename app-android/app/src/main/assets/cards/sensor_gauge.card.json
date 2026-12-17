@@ -1,0 +1,38 @@
+{
+  "id": "sensor_gauge",
+  "name": "数值进度卡",
+  "author": "StickyKee",
+  "version": 1,
+  "specVersion": 1,
+  "description": "传感器/数值实体专用：名称 + 实时读数 + 进度条（默认把 state 映射到 0–100，可在包内改 min/max）。",
+  "w": 2,
+  "h": 1,
+  "needEntity": true,
+  "domains": ["sensor", "number", "input_number", "counter"],
+  "icon": "speed",
+  "tapAction": "",
+  "elements": [
+    {
+      "type": "column",
+      "weight": 1,
+      "gap": 8,
+      "align": "center",
+      "valign": "start",
+      "children": [
+        {
+          "type": "row",
+          "weight": 1,
+          "align": "space_between",
+          "valign": "center",
+          "gap": 8,
+          "children": [
+            {"type": "icon", "icon": "sensors", "size": 16, "color": "accent"},
+            {"type": "text", "text": "{name}", "size": 12, "color": "textMid", "weight": 1, "maxLines": 1},
+            {"type": "text", "text": "{state}{unit}", "size": 16, "fontWeight": 600, "color": "textHi", "maxLines": 1}
+          ]
+        },
+        {"type": "progress", "value": "{state}", "min": 0, "max": 100, "height": 6, "color": "accent"}
+      ]
+    }
+  ]
+}

@@ -93,6 +93,8 @@ import cn.stickykee.nativeapp.ui.life.LifeHomeScreen
 import cn.stickykee.nativeapp.ui.map.MapScreen
 import cn.stickykee.nativeapp.ui.map.MapViewHolder
 import cn.stickykee.nativeapp.ui.map.TrackReplayScreen
+import cn.stickykee.nativeapp.ui.mining.DataMiningRuntime
+import cn.stickykee.nativeapp.ui.mining.DataMiningScreen
 import cn.stickykee.nativeapp.ui.notification.NotificationsScreen
 import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
@@ -176,10 +178,12 @@ fun ShellScreen(
                 instanceId = it.firstOrNull { i -> i.active }?.id ?: it.firstOrNull()?.id ?: 0L
             }
         if (instanceId == 0L) instanceId = 1L
+        AvatarRepository.setInstanceId(instanceId)
         loadingInstance = false
     }
 
     val entityApi = remember(apiClient, instanceId) { EntityApi(apiClient, instanceId) }
+    LaunchedEffect(entityApi) { DataMiningRuntime.attach(entityApi) }
     val sceneApi = remember(apiClient, instanceId) { SceneApi(apiClient, instanceId) }
     val trackApi = remember(apiClient, instanceId) { TrackApi(apiClient, instanceId) }
     val prefsApi = remember(apiClient) { PrefsApi(apiClient) }
@@ -541,6 +545,7 @@ fun ShellScreen(
                                 "devices" -> push(Detail.Devices)
                                 "messages" -> push(Detail.Conversations)
                                 "life" -> push(Detail.Life)
+                                "data_mining" -> push(Detail.DataMining)
                                 "settings" -> push(Detail.Settings)
                                 // 桌面快捷功能：点击直达对应页面
                                 "add_tx" -> {
@@ -772,6 +777,12 @@ fun ShellScreen(
                 url = "$baseUrl/apk/devices",
                 token = session.token,
                 serverUrl = baseUrl,
+                onBack = ::pop,
+            )
+
+            Detail.DataMining -> DataMiningScreen(
+                entities = store.states.collectAsState().value,
+                entityApi = entityApi,
                 onBack = ::pop,
             )
 

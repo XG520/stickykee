@@ -140,8 +140,8 @@ fun settingGroups(
             glyph = GlyphLayout, keywords = "网格 4x6 5x9 排版 列 行",
         ),
         SettingEntry(
-            SettingIds.THEME_STORE, "主题商店", value = themeStoreValue,
-            glyph = GlyphThemeStore, keywords = "主题包 自定义 导入 商店",
+            SettingIds.THEME_STORE, "主题与卡片", value = themeStoreValue,
+            glyph = GlyphThemeStore, keywords = "主题包 卡片包 集成 自定义 导入 商店",
         ),
         SettingEntry(
             SettingIds.WEATHER_THEME, "天气主题", sub = "16 种天气 · 四季节气",
@@ -197,7 +197,7 @@ fun sectionTitle(id: String): String = when (id) {
     SettingIds.SYNC -> "布局同步"
     SettingIds.APPEARANCE -> "外观主题"
     SettingIds.LAYOUT -> "桌面排版"
-    SettingIds.THEME_STORE -> "主题商店"
+    SettingIds.THEME_STORE -> "主题与卡片"
     SettingIds.WEATHER_THEME -> "天气主题"
     SettingIds.AUTO_FINANCE -> "自动记账"
     SettingIds.NOTIFY -> "通知与提醒"

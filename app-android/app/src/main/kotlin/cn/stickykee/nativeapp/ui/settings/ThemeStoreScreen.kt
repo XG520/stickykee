@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
@@ -47,8 +49,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.common.card.CardPackageException
 import cn.stickykee.nativeapp.common.event.EventBus
 import cn.stickykee.nativeapp.common.event.ThemeApplied
 import cn.stickykee.nativeapp.common.model.ThemeConfig
@@ -57,7 +61,6 @@ import cn.stickykee.nativeapp.common.theme.FontStyleSpec
 import cn.stickykee.nativeapp.common.theme.IconStyleSpec
 import cn.stickykee.nativeapp.common.theme.MotionStyleSpec
 import cn.stickykee.nativeapp.common.theme.ThemeManifest
-import cn.stickykee.nativeapp.common.theme.ThemePackageParser
 import cn.stickykee.nativeapp.common.theme.ThemeParseError
 import cn.stickykee.nativeapp.common.theme.ThemeSpec
 import cn.stickykee.nativeapp.common.theme.ThemeStore
@@ -78,6 +81,8 @@ import cn.stickykee.nativeapp.ui.design.SkSegmented
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkTopBar
 import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.launcher.CardAssetCache
+import cn.stickykee.nativeapp.ui.launcher.CardPluginRegistry
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -178,7 +183,7 @@ fun ThemeStoreScreen(
         Scaffold(containerColor = Color.Transparent,
             topBar = {
                 SkTopBar(
-                    title = "主题商店",
+                    title = "主题与卡片",
                     onBack = onBack,
                     actions = {
                         SkIconButton(
@@ -263,6 +268,7 @@ fun ThemeStoreScreen(
 
                 CustomThemeSection(theme, store, apply, snackbar)
                 ImportSection(theme, store, apply, snackbar, imported) { imported = it }
+                CardIntegrationSection(snackbar)
             }
         }
         AppSnackbarHost(snackbar)
@@ -682,11 +688,33 @@ private fun ImportSection(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                val text = readPackageText(context, uri)
-                store.import(text)
-            }.onSuccess { spec ->
-                onLastImport(spec.name.ifBlank { spec.id })
-                snackbar.showSnackbar("已导入「${spec.name.ifBlank { spec.id }}」v${spec.version}")
+                val payload = readThemePackage(context, uri)
+                val spec = store.import(payload.themeText)
+                val cardNames = mutableListOf<String>()
+                val cardErrors = mutableListOf<String>()
+                payload.cards.forEach { payloadCard ->
+                    runCatching { CardPluginRegistry.import(payloadCard.jsonText, payloadCard.assets) }
+                        .onSuccess { cardNames += it.name }
+                        .onFailure { cardErrors += (it.message ?: "解析失败") }
+                }
+                ThemeImportResult(spec, cardNames, cardErrors)
+            }.onSuccess { result ->
+                val spec = result.spec
+                val base = "已导入「${spec.name.ifBlank { spec.id }}」v${spec.version}"
+                val msg = when {
+                    result.cards.isNotEmpty() && result.errors.isEmpty() ->
+                        "$base，并集成 ${result.cards.size} 张卡片：${result.cards.joinToString("、")}"
+                    result.cards.isNotEmpty() ->
+                        "$base，集成 ${result.cards.size} 张卡片；${result.errors.size} 个失败"
+                    result.errors.isNotEmpty() ->
+                        "$base；卡片包失败：${result.errors.first()}"
+                    else -> base
+                }
+                onLastImport(
+                    "${spec.name.ifBlank { spec.id }} v${spec.version}" +
+                        if (result.cards.isNotEmpty()) " · 集成卡片 ${result.cards.size} 张" else ""
+                )
+                snackbar.showSnackbar(msg)
             }.onFailure { err ->
                 snackbar.showSnackbar(if (err is ThemeParseError) err.message.orEmpty() else "导入失败：${err.message}")
             }
@@ -696,7 +724,7 @@ private fun ImportSection(
     SkSectionLabel("主题包导入")
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "支持 .theme.json 主题包，以及内含 theme.json 的压缩包；导入后进入版本管理，可单独应用或删除。",
+            "支持 .theme.json / .json 主题包，以及内含 theme.json 的压缩包；压缩包若同时带 cards/ 下的卡片包与 assets/ 素材，会在导入主题时一并集成。",
             style = t.fontXS, color = p.textMid,
         )
         Row(
@@ -719,22 +747,220 @@ private fun ImportSection(
     }
 }
 
-private fun readPackageText(context: Context, uri: Uri): String {
-    val stream = context.contentResolver.openInputStream(uri)
-        ?: throw ThemeParseError.Malformed("无法读取文件")
-    val name = uri.toString()
-    if (!ThemeManifest.isPackageFile(name)) throw ThemeParseError.Malformed("文件类型不支持")
-    if (name.endsWith(".zip", ignoreCase = true)) {
-        ZipInputStream(stream).use { zip ->
-            var entry = zip.nextEntry
-            while (entry != null) {
-                if (entry.name.endsWith(ThemePackageParser.PACKAGE_ENTRY)) {
-                    return zip.readBytes().decodeToString()
+/** 卡片包集成：与主题包同级的独立开发/导入机制，导入即进「添加到仪表盘 → 集成卡片」。 */
+@Composable
+private fun CardIntegrationSection(snackbar: SnackbarHostState) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val payloads = readCardPackagePayloads(context, uri)
+                val ok = mutableListOf<String>()
+                val errors = mutableListOf<String>()
+                payloads.forEach { payload ->
+                    runCatching { CardPluginRegistry.import(payload.jsonText, payload.assets) }
+                        .onSuccess { ok += it.name }
+                        .onFailure { errors += (it.message ?: "解析失败") }
                 }
-                entry = zip.nextEntry
+                ok to errors
+            }.onSuccess { pair ->
+                val (ok, errors) = pair
+                when {
+                    ok.isNotEmpty() && errors.isEmpty() ->
+                        snackbar.showSnackbar("已集成 ${ok.size} 张卡片：${ok.joinToString("、")}")
+                    ok.isNotEmpty() ->
+                        snackbar.showSnackbar("已集成 ${ok.size} 张卡片；${errors.size} 个失败：${errors.first()}")
+                    else -> snackbar.showSnackbar("导入失败：${errors.firstOrNull() ?: "未知错误"}")
+                }
+            }.onFailure { err ->
+                snackbar.showSnackbar("导入失败：${(err as? CardPackageException)?.message ?: err.message}")
             }
-            throw ThemeParseError.Malformed("压缩包内没有 ${ThemePackageParser.PACKAGE_ENTRY}")
         }
     }
-    return stream.use { it.readBytes().decodeToString() }
+
+    SkSectionLabel("卡片包集成")
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(t.space2)) {
+            Text(
+                "像主题包一样独立开发、导入即生效：JSON 声明布局 + 包内素材（zip 的 assets/ 放背景图/图片/缩略图），导入后出现在「添加到仪表盘 → 集成卡片」，无需改源码或重装 APK。支持 .card.json，以及内含 card.json 或 cards/*.card.json 与 assets/ 的 .zip。",
+                style = t.fontXS, color = p.textMid,
+            )
+            SkButton(
+                style = SkButtonStyle.Secondary,
+                text = "导入卡片包",
+                onClick = { launcher.launch("*/*") },
+                fillWidth = false,
+            )
+            val packages = CardPluginRegistry.packages()
+            if (packages.isEmpty()) {
+                Text("暂无卡片包", style = t.fontXS, color = p.textLow)
+            } else {
+                packages.forEach { pkg ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (pkg.preview.isNotBlank()) {
+                            val thumb = CardAssetCache.load(pkg.id, pkg.preview)
+                            if (thumb != null) {
+                                Image(
+                                    bitmap = thumb,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .padding(end = t.space2)
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${pkg.name}  v${pkg.version}", style = t.fontSM, color = p.textHi)
+                            Text(
+                                "${pkg.author.ifBlank { "未知作者" }} · ${pkg.w}×${pkg.h} · " +
+                                    "${if (pkg.needEntity) "绑定实体" else "无需实体"} · " +
+                                    if (CardPluginRegistry.isImported(pkg.id)) "已导入" else "内置",
+                                style = t.fontXS, color = p.accentInk,
+                            )
+                            if (pkg.description.isNotBlank()) {
+                                Text(
+                                    pkg.description,
+                                    style = t.fontXS, color = p.textMid,
+                                    modifier = Modifier.padding(top = 1.dp),
+                                )
+                            }
+                        }
+                        if (CardPluginRegistry.isImported(pkg.id)) {
+                            SkButton(
+                                style = SkButtonStyle.Secondary,
+                                text = "移除",
+                                onClick = {
+                                    scope.launch {
+                                        val ok = CardPluginRegistry.remove(pkg.id)
+                                        snackbar.showSnackbar(
+                                            if (ok) "已移除「${pkg.name}」（桌面已添加的卡片会显示已卸载）"
+                                            else "移除失败"
+                                        )
+                                    }
+                                },
+                                fillWidth = false,
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                "卡片包格式说明见项目文档《卡片包集成开发规范》，一个 .card.json 或带 assets/ 的 .zip 即可交付与分享。",
+                style = t.fontXS, color = p.textLow,
+            )
+        }
+    }
+}
+
+private data class ThemeImportResult(
+    val spec: ThemeSpec,
+    val cards: List<String>,
+    val errors: List<String>,
+)
+
+private fun readUriBytes(context: Context, uri: Uri): ByteArray {
+    val stream = context.contentResolver.openInputStream(uri)
+        ?: throw ThemeParseError.Malformed("无法读取文件")
+    return stream.use { it.readBytes() }
+}
+
+private fun isZipArchive(bytes: ByteArray): Boolean =
+    bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+
+private fun isCardEntryName(rawName: String): Boolean {
+    val name = rawName.replace('\\', '/')
+    return name.equals("card.json", ignoreCase = true) ||
+        name.endsWith("/card.json", ignoreCase = true) ||
+        name.endsWith(".card.json", ignoreCase = true)
+}
+
+private data class CardPackagePayload(
+    val jsonText: String,
+    val assets: Map<String, ByteArray>,
+)
+
+private fun readZipEntries(bytes: ByteArray): LinkedHashMap<String, ByteArray> {
+    val entries = LinkedHashMap<String, ByteArray>()
+    ZipInputStream(bytes.inputStream()).use { zip ->
+        var entry = zip.nextEntry
+        while (entry != null) {
+            val name = entry.name.replace('\\', '/').trimStart('/')
+            if (!entry.isDirectory && name.isNotEmpty() && !name.contains("..")) {
+                entries[name] = zip.readBytes()
+            }
+            entry = zip.nextEntry
+        }
+    }
+    return entries
+}
+
+private fun cardAssetsFor(entries: Map<String, ByteArray>, cardEntryName: String): Map<String, ByteArray> {
+    val out = LinkedHashMap<String, ByteArray>()
+    // 根 assets/ 对所有卡片共享
+    entries.forEach { (name, data) ->
+        if (name.startsWith("assets/")) out[name.removePrefix("assets/")] = data
+    }
+    // 卡片同目录下的 assets/（如 cards/assets/bg.png 或 cards/mycard/assets/bg.png）归该卡片
+    val dir = cardEntryName.substringBeforeLast('/', "")
+    if (dir.isNotEmpty()) {
+        val prefix = "$dir/assets/"
+        entries.forEach { (name, data) ->
+            if (name.startsWith(prefix)) out[name.removePrefix(prefix)] = data
+        }
+    }
+    return out
+}
+
+private fun cardPayloadsFromEntries(entries: Map<String, ByteArray>): List<CardPackagePayload> {
+    val cardNames = entries.keys
+        .filter { isCardEntryName(it) && !it.startsWith("assets/") && !it.contains("/assets/") }
+        .sorted()
+    return cardNames.mapNotNull { name ->
+        val data = entries[name] ?: return@mapNotNull null
+        CardPackagePayload(
+            jsonText = data.decodeToString().trimStart('\uFEFF'),
+            assets = cardAssetsFor(entries, name),
+        )
+    }
+}
+
+private fun readThemePackage(context: Context, uri: Uri): ThemePackagePayload {
+    val bytes = readUriBytes(context, uri)
+    if (!isZipArchive(bytes)) {
+        if (bytes.isEmpty()) throw ThemeParseError.Malformed("主题包内容为空")
+        return ThemePackagePayload(bytes.decodeToString().trimStart('\uFEFF'), emptyList())
+    }
+    val entries = readZipEntries(bytes)
+    val themeName = entries.keys.firstOrNull {
+        it.equals("theme.json", ignoreCase = true) || it.endsWith("/theme.json", ignoreCase = true)
+    } ?: throw ThemeParseError.Malformed("压缩包内没有 theme.json")
+    val themeText = entries[themeName]?.decodeToString()?.trimStart('\uFEFF').orEmpty()
+    return ThemePackagePayload(themeText, cardPayloadsFromEntries(entries))
+}
+
+private data class ThemePackagePayload(
+    val themeText: String,
+    val cards: List<CardPackagePayload>,
+)
+
+private fun readCardPackagePayloads(context: Context, uri: Uri): List<CardPackagePayload> {
+    val bytes = readUriBytes(context, uri)
+    if (bytes.isEmpty()) throw CardPackageException("卡片包内容为空")
+    if (!isZipArchive(bytes)) {
+        return listOf(CardPackagePayload(bytes.decodeToString().trimStart('\uFEFF'), emptyMap()))
+    }
+    val entries = readZipEntries(bytes)
+    val payloads = cardPayloadsFromEntries(entries)
+    if (payloads.isEmpty()) throw CardPackageException("压缩包内没有 card.json / *.card.json")
+    return payloads
 }

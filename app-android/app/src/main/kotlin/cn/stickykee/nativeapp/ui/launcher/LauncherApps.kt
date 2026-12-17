@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -28,6 +29,7 @@ val APP_ENTRIES = listOf(
     AppEntry("devices", "设备·场景", Icons.Outlined.Devices),
     AppEntry("messages", "消息", Icons.Outlined.Sms),
     AppEntry("life", "生活", Icons.Outlined.Home),
+    AppEntry("data_mining", "数据挖掘", Icons.Outlined.ShowChart),
     AppEntry("settings", "设置", Icons.Outlined.Settings),
 )
 

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.WaterDrop
@@ -35,10 +36,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.common.card.CardPackageParser
+import cn.stickykee.nativeapp.common.card.CardPackageSpec
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
+import cn.stickykee.nativeapp.ui.mining.PresetLineChartCard
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
@@ -107,6 +111,9 @@ val PRESET_ENTRIES = listOf(
     // ---- 通用兜底（1×1）----
     PresetEntry("ent_generic", "通用卡片", 1, 1, renderer = "generic", needEntity = true,
         domains = emptyList(), group = "通用"),
+    // ---- 数据挖掘（折线图卡片：可先以模拟数据添加，长按卡片可绑定数值传感器）----
+    PresetEntry("line_chart", "折线图", 2, 2, renderer = "line_chart", needEntity = false,
+        domains = listOf("sensor", "number", "input_number", "counter"), group = "数据挖掘"),
     // ---- 遥控器 ----
     PresetEntry("ent_remote", "电视遥控器", 4, 4, renderer = "remote", needEntity = false,
         domains = listOf("remote"), group = "遥控器"),
@@ -129,10 +136,29 @@ val PRESET_ENTRIES = listOf(
  */
 internal fun presetEntriesFor(themeId: String): List<PresetEntry> {
     val own = themeCardFor(themeId)
-    return PRESET_ENTRIES.filter { e ->
+    val base = PRESET_ENTRIES.filter { e ->
         if (e.group != THEME_CARD_GROUP) true else e.presetId == own.presetId
     }
+    // 集成卡片包：由 CardPluginRegistry 动态提供（导入/卸载即时生效，无需改源码）
+    return base + pluginPresetEntries()
 }
+
+/** 卡片包对应的添加面板分组名。 */
+internal const val PLUGIN_CARD_GROUP = "集成卡片"
+
+internal fun pluginEntryOf(spec: CardPackageSpec): PresetEntry = PresetEntry(
+    presetId = CardPackageParser.presetIdOf(spec.id),
+    label = spec.name,
+    w = spec.w,
+    h = spec.h,
+    renderer = "plugin",
+    needEntity = spec.needEntity,
+    domains = spec.domains,
+    group = PLUGIN_CARD_GROUP,
+)
+
+internal fun pluginPresetEntries(): List<PresetEntry> =
+    CardPluginRegistry.packages().map(::pluginEntryOf)
 
 val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "clock" to Icons.Outlined.Schedule,
@@ -154,18 +180,25 @@ val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "ent_lock" to Icons.Outlined.Lock,
     "ent_action" to Icons.Outlined.PlayCircle,
     "ent_generic" to Icons.Outlined.Widgets,
+    "line_chart" to Icons.Outlined.ShowChart,
     "ent_remote" to Icons.Outlined.Tv,
     "ent_heater" to Icons.Outlined.WaterDrop,
 ) + (THEME_CARDS.map { it.presetId } + GENERIC_THEME_CARD.presetId)
     .associateWith { Icons.Outlined.Widgets }
 
 fun presetItem(presetId: String): LauncherItem? =
-    PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
+    presetEntry(presetId)
         ?.let { LauncherItem(kind = "preset", presetId = it.presetId, w = it.w, h = it.h) }
 
-/** 按 presetId 取注册表条目（未知 id 返回 null）。 */
+/** 按 presetId 取注册表条目（内置 preset 或已加载的卡片包；未知 id 返回 null）。 */
 internal fun presetEntry(presetId: String): PresetEntry? =
     PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
+        ?: CardPluginRegistry.specForPreset(presetId)?.let(::pluginEntryOf)
+
+/** 预设卡片字形：内置卡查表，卡片包用包内声明的内置字形名。 */
+internal fun presetGlyph(presetId: String): ImageVector? =
+    PRESET_GLYPHS[presetId]
+        ?: CardPluginRegistry.specForPreset(presetId)?.let { CardIcons.of(it.icon) }
 
 /** 该预设卡是否需要绑定实体（决定长按菜单是否给「更换绑定设备」）。 */
 internal fun presetNeedEntity(presetId: String): Boolean = presetEntry(presetId)?.needEntity == true
@@ -176,7 +209,7 @@ internal fun presetNeedEntity(presetId: String): Boolean = presetEntry(presetId)
  * - 已带实体的实体图标 / 遗留卡片（不限制域）。
  */
 internal fun rebindableItem(item: LauncherItem): Boolean = when (item.kind) {
-    "preset" -> presetNeedEntity(item.presetId)
+    "preset" -> presetNeedEntity(item.presetId) || item.presetId == "line_chart"
     "icon", "widget" -> item.entityId.isNotBlank()
     else -> false
 }
@@ -202,7 +235,7 @@ fun PresetWidgetView(
     onKey: (RemoteKey) -> Unit = {},
     registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _, _ -> },
 ) {
-    val entry = PRESET_ENTRIES.firstOrNull { it.presetId == presetId }
+    val entry = presetEntry(presetId)
     val compact = w == 1 && h == 1
     when (entry?.renderer ?: presetId) {
         "clock" -> PresetClockView(now, modifier)
@@ -210,6 +243,7 @@ fun PresetWidgetView(
         "date" -> PresetDateView(now, modifier)
         "overview" -> PresetOverviewView(entities, modifier)
         "user_status" -> PresetUserStatusCard(entity, entities, modifier)
+        "line_chart" -> PresetLineChartCard(entity, modifier)
         "flipclock" -> PresetFlipClockView(now, modifier)
         "weather" -> PresetWeatherView(entities, modifier)
         "almanac" -> PresetAlmanacView(now, modifier)
@@ -226,7 +260,16 @@ fun PresetWidgetView(
         "remote" -> PresetRemotePad(remoteKeys, onlineSensor, entities, entryKey, onKey, registerRect, modifier)
         "heater_remote" -> PresetHeaterPad(remoteKeys, entryKey, onKey, registerRect, modifier)
         "signature" -> PresetThemeCard(presetId, now, entities, modifier)
-        else -> PresetFallbackCard(entry?.label, modifier)
+        "plugin" -> {
+            val spec = CardPluginRegistry.specForPreset(presetId)
+            if (spec != null) PluginCardView(spec, entity, now, modifier)
+            else PluginMissingCard(entry?.label.orEmpty(), modifier)
+        }
+        else -> if (presetId.startsWith(CardPackageParser.PRESET_PREFIX)) {
+            PluginMissingCard("卡片包", modifier)
+        } else {
+            PresetFallbackCard(entry?.label, modifier)
+        }
     }
 }
 
