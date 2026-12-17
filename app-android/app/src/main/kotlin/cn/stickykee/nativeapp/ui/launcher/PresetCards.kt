@@ -117,7 +117,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 // ---------------------------------------------------------------------------
 // 数据工具（口径对齐 Web 端 cards/data.js）
@@ -366,37 +365,48 @@ private fun OverviewCell(value: String, valueColor: Color, modifier: Modifier) {
 internal fun PresetUserStatusCard(
     entity: DisplayEntity?,
     entities: Map<String, DisplayEntity>,
+    now: Long,
     modifier: Modifier,
 ) {
     val c = shellColors()
     val bound = entity != null
     val name = entity?.let(::displayName) ?: "家庭成员"
-    val home = entity?.state in setOf("home", "on")
-    val stateShort = when (entity?.state) {
-        "home", "on" -> "在家"
-        "not_home", "away", "off" -> "外出"
-        "unknown", "unavailable", "" -> "—"
-        null -> "待配置"
+    val state = entity?.state.orEmpty().lowercase()
+    val home = state in setOf("home", "on")
+    val available = bound && state !in setOf("unknown", "unavailable", "")
+    val stateShort = when {
+        entity == null -> "未绑定"
+        state in setOf("home", "on") -> "在家"
+        state in setOf("not_home", "away", "off") -> "外出"
+        state in setOf("unknown", "unavailable", "") -> "未知"
         else -> stateText(entity)
     }
-    // 位置：优先 HA 的 location_name，其次按经纬度/在家状态推断。
+    val pillFg = when {
+        !bound || !available -> c.sub
+        home -> c.ok
+        else -> c.accent
+    }
+    val pillBg = when {
+        !bound || !available -> c.glass2.copy(alpha = 0.62f)
+        home -> c.ok.copy(alpha = 0.18f)
+        else -> c.accent.copy(alpha = 0.14f)
+    }
+    // 位置：优先 HA 区域 / 定位器地理地址（解析到区县或区域名），再回退到 location_name 与
+    // 在家/外出推断；实体不可用时不再展示过期坐标推断，避免误导。
+    // 位置只取区域/地理地址，不解析电量与信号（人员卡不展示这两项）。
+    val area = remember(entity?.entityId, entity?.state, entity?.lastUpdated, entities) {
+        entity?.let { resolveArea(it, entities) }
+    }
     val location = when {
-        entity == null -> "—"
-        !strAttr(entity, "location_name").isNullOrBlank() -> strAttr(entity, "location_name")!!.take(6)
-        numAttr(entity, "latitude") != null -> "已定位"
+        entity == null || !available -> "—"
+        !area.isNullOrBlank() -> area!!.take(4)
+        !strAttr(entity, "location_name").isNullOrBlank() ->
+            shortAreaName(strAttr(entity, "location_name")!!).take(4).ifBlank { "已定位" }
         home -> "家中"
         else -> "外出中"
     }
-    val lastActive = remember(entity?.lastUpdated) {
-        val raw = entity?.lastUpdated.orEmpty().trim()
-        if (raw.isBlank()) return@remember "—"
-        runCatching {
-            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).apply {
-                if (raw.endsWith("Z", ignoreCase = true)) timeZone = TimeZone.getTimeZone("UTC")
-            }
-            val t = parser.parse(raw.take(19)) ?: return@remember "—"
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(t)
-        }.getOrDefault("—")
+    val lastActive = remember(entity?.lastUpdated, now) {
+        relativeUpdated(entity?.lastUpdated.orEmpty(), now)
     }
 
     PresetCardShell(modifier) {
@@ -404,10 +414,10 @@ internal fun PresetUserStatusCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            UserStatusAvatar(entity, name, home, c, size = 58.dp)
+            UserStatusAvatar(entity, name, home, available, c, size = 60.dp)
             Column(
                 modifier = Modifier
-                    .padding(start = 11.dp)
+                    .padding(start = 12.dp)
                     .weight(1f),
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -416,24 +426,25 @@ internal fun PresetUserStatusCard(
                     style = DesignTokens.fontMD.copy(fontWeight = FontWeight.SemiBold, color = c.text),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                val pillText = if (bound) stateShort else "待绑定实体"
-                val pillFg = when {
-                    !bound -> c.sub
-                    home -> c.ok
-                    else -> c.text
-                }
-                val pillBg = if (bound && home) c.ok.copy(alpha = 0.18f) else c.glass2.copy(alpha = 0.62f)
-                Box(
+                Row(
                     modifier = Modifier
-                        .padding(top = 5.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(50))
                         .background(pillBg)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(pillFg),
+                    )
                     Text(
-                        pillText,
+                        stateShort,
+                        modifier = Modifier.padding(start = 5.dp),
                         style = DesignTokens.fontXS.copy(fontWeight = FontWeight.Medium, color = pillFg),
-                        maxLines = 1,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -441,11 +452,37 @@ internal fun PresetUserStatusCard(
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             UserStatusInfoTile("位置", location, c, Modifier.weight(1f))
-            UserStatusInfoTile("最近", lastActive, c, Modifier.weight(1f))
+            UserStatusInfoTile("最近更新", lastActive, c, Modifier.weight(1f))
         }
+    }
+}
+
+/** 将 HA RFC3339 时间戳转成「刚刚 / N分钟前 / N小时前 / 昨天 / N天前 / MM-dd」。 */
+private fun relativeUpdated(raw: String, now: Long): String {
+    val s = raw.trim()
+    if (s.isBlank()) return "—"
+    val ts = runCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }
+        .recoverCatching { java.time.Instant.parse(s).toEpochMilli() }
+        .recoverCatching {
+            java.time.LocalDateTime.parse(s.take(19))
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+        .getOrNull() ?: return "—"
+    val diff = now - ts
+    if (diff < 60_000L) return "刚刚"
+    val minutes = diff / 60_000L
+    return when {
+        minutes < 60L -> if (minutes < 10L) "${minutes}分钟前" else "${minutes}分前"
+        minutes < 24L * 60L -> {
+            val h = minutes / 60L
+            if (h < 10L) "${h}小时前" else "${h}时前"
+        }
+        minutes < 48L * 60L -> "昨天"
+        minutes < 7L * 24L * 60L -> "${minutes / (24L * 60L)}天前"
+        else -> SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(ts))
     }
 }
 
@@ -454,6 +491,7 @@ private fun UserStatusAvatar(
     entity: DisplayEntity?,
     name: String,
     home: Boolean,
+    available: Boolean,
     c: ShellColors,
     size: Dp,
 ) {
@@ -519,15 +557,25 @@ private fun UserStatusAvatar(
                 )
             }
         }
-        // 头像外圈：在家用主题 ok 色高亮，外出用强调色弱描边
+        // 头像外圈：在家用主题 ok 色高亮，外出用强调色描边，离线/未知弱化
+        val ringColor = when {
+            entity == null || !available -> c.sub.copy(alpha = 0.35f)
+            home -> c.ok.copy(alpha = 0.80f)
+            else -> c.accent.copy(alpha = 0.55f)
+        }
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .clip(CircleShape)
-                .border(1.5.dp, if (entity != null && home) c.ok.copy(alpha = 0.75f) else c.accent.copy(alpha = 0.40f), CircleShape),
+                .border(1.8.dp, ringColor, CircleShape),
         )
         // 右下角在线/在家状态点
         if (entity != null) {
+            val dotColor = when {
+                !available -> c.sub.copy(alpha = 0.55f)
+                home -> c.ok
+                else -> c.accent
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -536,7 +584,7 @@ private fun UserStatusAvatar(
                     .background(c.plate)
                     .padding(size * 0.045f)
                     .clip(CircleShape)
-                    .background(if (home) c.ok else c.sub.copy(alpha = 0.65f)),
+                    .background(dotColor),
             )
         }
     }
@@ -551,9 +599,9 @@ private fun UserStatusInfoTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(c.glass2.copy(alpha = 0.55f))
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.glass2.copy(alpha = 0.50f))
+            .padding(horizontal = 9.dp, vertical = 7.dp),
     ) {
         Text(
             label,
@@ -562,9 +610,9 @@ private fun UserStatusInfoTile(
         )
         Text(
             value,
-            style = DesignTokens.fontXS.copy(fontWeight = FontWeight.Medium, color = c.text),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
+            style = DesignTokens.fontSM.copy(fontWeight = FontWeight.SemiBold, color = c.text),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }

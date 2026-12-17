@@ -248,7 +248,7 @@ fun PresetWidgetView(
         "greeting" -> PresetGreetingView(now, entities, modifier)
         "date" -> PresetDateView(now, modifier)
         "overview" -> PresetOverviewView(entities, modifier)
-        "user_status" -> PresetUserStatusCard(entity, entities, modifier)
+        "user_status" -> PresetUserStatusCard(entity, entities, now, modifier)
         "grid_energy" -> PresetGridEnergyCard(entity, entities, modifier)
         "line_chart" -> PresetLineChartCard(entity, modifier)
         "flipclock" -> PresetFlipClockView(now, modifier)

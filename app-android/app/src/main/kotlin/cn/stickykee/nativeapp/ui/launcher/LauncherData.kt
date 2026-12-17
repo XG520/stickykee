@@ -366,7 +366,7 @@ internal fun shortAreaName(address: String): String {
     return s.take(6)
 }
 
-private fun resolveArea(e: DisplayEntity, entities: Map<String, DisplayEntity>): String? {
+internal fun resolveArea(e: DisplayEntity, entities: Map<String, DisplayEntity>): String? {
     e.area?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     val devices = trackerDevices(e, entities)
     if (e.domain != "person") {
