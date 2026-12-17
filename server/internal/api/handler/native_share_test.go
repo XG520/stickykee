@@ -99,3 +99,19 @@ func TestSanitizeNativeShareRejectsBadFormat(t *testing.T) {
 		t.Fatal("expected invalid payload error")
 	}
 }
+
+func TestSanitizeNativeShareKeepsWidgetEntityId(t *testing.T) {
+	payload := `{
+		"format":"sticky_native_layout",
+		"launcher":{"version":1,"pages":[{"id":"p1","name":"首页","items":[
+			{"kind":"widget","cardId":"card-1","entityId":"card-1"}
+		]}],"dock":[]}
+	}`
+	parts, err := sanitizeNativeShare(payload, func(string) bool { return false })
+	if err != nil {
+		t.Fatalf("sanitize failed: %v", err)
+	}
+	if parts.Skipped != 0 || !parts.HasLauncher {
+		t.Fatalf("widget id should not be treated as entity: %+v", parts)
+	}
+}
