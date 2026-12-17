@@ -14,6 +14,9 @@ class SensorBootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (!intent.action.equals(Intent.ACTION_BOOT_COMPLETED, ignoreCase = true)) return
+        if (cn.stickykee.nativeapp.service.NativePrefs.hasSession(context)) {
+            cn.stickykee.nativeapp.service.WsForegroundService.start(context)
+        }
         if (!SensorContextStore.runnable(context)) return
         SensorHeartbeatService.start(context)
         cn.stickykee.nativeapp.service.MiBandService.start(context)

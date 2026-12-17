@@ -12,10 +12,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- 通知（S5 消息通知用，S1 先声明） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 原生来电：锁屏全屏唤醒 + 悬浮来电卡片 + 超级岛 -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- 传感器采集：开机自启心跳服务 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -97,10 +101,39 @@
             </intent-filter>
         </activity>
 
-        <!-- WS 保活前台服务 -->
+        <!-- 后台实时连接前台服务（消息/来电信令保活，不随 Activity 销毁中断） -->
         <service
             android:name=".service.WsForegroundService"
-            android:foregroundServiceType="dataSync"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="persistent realtime connection for IM notifications and incoming call wake" />
+        </service>
+
+        <!-- 通话前台服务：来电全屏唤醒通知 + 悬浮来电卡片 + 通话中通知 -->
+        <service
+            android:name=".service.CallForegroundService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="incoming voice call full screen wake and floating call notification" />
+        </service>
+
+        <!-- 锁屏来电界面：showWhenLocked + turnScreenOn 实现来电唤醒手机 -->
+        <activity
+            android:name=".call.IncomingCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.StickyKee.IncomingCall" />
+
+        <!-- 通知栏 / 超级岛来电接听、拒绝、挂断动作 -->
+        <receiver
+            android:name=".service.CallActionReceiver"
             android:exported="false" />
 
         <!-- 高德定位服务（蓝点定位依赖；aar 已声明时由 merger 合并，此处兜底显式登记） -->

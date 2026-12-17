@@ -52,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -2025,6 +2029,24 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
     // 提醒正文预览：进页面先重算一次，稍后回读（后台线程写 prefs）
     var billPreview by remember { mutableStateOf(NativePrefs.billReminderSummary(context)) }
     var budgetPreview by remember { mutableStateOf(NativePrefs.budgetReminderSummary(context)) }
+    var islandSupported by remember { mutableStateOf(NotificationService.islandSupported(context)) }
+    var islandGranted by remember { mutableStateOf(NotificationService.islandPermissionGranted(context)) }
+    var overlayGranted by remember { mutableStateOf(NotificationService.canDrawOverlays(context)) }
+    var fullScreenGranted by remember { mutableStateOf(NotificationService.canUseFullScreenIntent(context)) }
+    fun refreshPlatformPerms() {
+        islandSupported = NotificationService.islandSupported(context)
+        islandGranted = NotificationService.islandPermissionGranted(context)
+        overlayGranted = NotificationService.canDrawOverlays(context)
+        fullScreenGranted = NotificationService.canUseFullScreenIntent(context)
+    }
+    val permLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(permLifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshPlatformPerms()
+        }
+        permLifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { permLifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     LaunchedEffect(Unit) {
         cn.stickykee.nativeapp.service.NotifySummaryRefresher.refreshAsync(context)
         kotlinx.coroutines.delay(2500)
@@ -2107,6 +2129,91 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
                     fillWidth = true,
                 )
             }
+        }
+
+        Section("小米超级岛与来电唤醒") {
+            SkRow(
+                title = "小米超级岛",
+                sub = when {
+                    !islandSupported -> "当前系统未提供超级岛能力，消息与来电按普通通知显示"
+                    islandGranted -> "已开启焦点通知；消息、来电与提醒通知可上岛"
+                    else -> "未开启焦点通知权限；请到系统通知设置允许「焦点通知 / 超级岛」"
+                },
+                icon = if (islandSupported && islandGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                tone = if (islandSupported && islandGranted) p.ok else p.warn,
+                trailing = {
+                    SkRowValue(
+                        text = when {
+                            !islandSupported -> "不支持"
+                            islandGranted -> "已开启"
+                            else -> "需开启"
+                        },
+                        color = if (islandSupported && islandGranted) p.ok else p.warn,
+                    )
+                },
+            )
+            if (islandSupported && !islandGranted) {
+                SkButton(
+                    style = SkButtonStyle.Secondary,
+                    text = "去开启超级岛（焦点通知）权限",
+                    onClick = { NotificationService.openAppNotificationSettings(context) },
+                    fillWidth = true,
+                )
+            }
+            SkRow(
+                title = "悬浮来电通知",
+                sub = if (overlayGranted) {
+                    "已授权；来电时在任意界面顶部悬浮显示接听 / 拒绝卡片"
+                } else {
+                    "未授权；授权后可在任意界面悬浮来电卡片"
+                },
+                icon = if (overlayGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                tone = if (overlayGranted) p.ok else p.warn,
+                trailing = {
+                    SkRowValue(
+                        text = if (overlayGranted) "已授权" else "未授权",
+                        color = if (overlayGranted) p.ok else p.warn,
+                    )
+                },
+            )
+            if (!overlayGranted) {
+                SkButton(
+                    style = SkButtonStyle.Secondary,
+                    text = "允许显示在其他应用上层",
+                    onClick = { NotificationService.openOverlaySettings(context) },
+                    fillWidth = true,
+                )
+            }
+            SkRow(
+                title = "全屏来电唤醒",
+                sub = if (fullScreenGranted) {
+                    "已授权；锁屏 / 息屏来电时会亮屏并显示全屏来电页"
+                } else {
+                    "未授权；锁屏来电无法全屏唤醒，请允许全屏通知"
+                },
+                icon = if (fullScreenGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                tone = if (fullScreenGranted) p.ok else p.warn,
+                trailing = {
+                    SkRowValue(
+                        text = if (fullScreenGranted) "已授权" else "未授权",
+                        color = if (fullScreenGranted) p.ok else p.warn,
+                    )
+                },
+            )
+            if (!fullScreenGranted) {
+                SkButton(
+                    style = SkButtonStyle.Secondary,
+                    text = "允许全屏通知（来电唤醒）",
+                    onClick = { NotificationService.openFullScreenIntentSettings(context) },
+                    fillWidth = true,
+                )
+            }
+            SkButton(
+                style = SkButtonStyle.Secondary,
+                text = "发一条超级岛测试通知",
+                onClick = { NotificationService.showTest(context) },
+                fillWidth = true,
+            )
         }
 
         Section("提醒类型") {

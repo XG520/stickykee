@@ -223,6 +223,17 @@ fun ShellScreen(
     // 设置页开关也会改到套壳那份配置。加 "-native" 后缀彻底隔离三者。
     val sensorDeviceId = remember(deviceId) { "$deviceId-native" }
 
+    // 后台实时服务会话上下文：WS 保活、消息超级岛通知、来电全屏/悬浮唤醒都依赖这份持久化登录态；
+    // 与前端页面生命周期解耦（退后台/锁屏/划掉 Activity 后仍可收到消息与来电信令）。
+    LaunchedEffect(instanceId, baseUrl, session.token, session.username, deviceId) {
+        if (instanceId <= 0L || baseUrl.isBlank() || session.token.isBlank()) return@LaunchedEffect
+        runCatching {
+            cn.stickykee.nativeapp.service.NativePrefs.configure(context, baseUrl, session.token)
+            cn.stickykee.nativeapp.service.NativePrefs.setSessionMeta(context, session.username, instanceId, deviceId)
+            cn.stickykee.nativeapp.service.WsForegroundService.start(context)
+        }
+    }
+
     // 本机传感器采集上报：传感器以服务端 SENSOR_DEFS 的中文名注册为独立 HA 设备实体；
     // 设备名取设置中的别名（优先传感器设备自身别名，其次本机设备别名）。
     val sensorApi = remember(apiClient) { SensorApi(apiClient) }
@@ -286,12 +297,8 @@ fun ShellScreen(
     val syncState by sync.state.collectAsState()
     val syncConfig by sync.config.collectAsState()
 
-    // ---- 语音通话：装配 CallApi + 绑定 CallManager 生命周期 ----
+    // ---- 语音通话：信令与来电唤醒由后台实时服务统一托管 CallManager ----
     val callApi = remember(apiClient) { CallApi(apiClient) }
-    DisposableEffect(wsClient, callApi, session, deviceId) {
-        CallManager.attach(context, wsClient, callApi, session.username, deviceId, scope)
-        onDispose { CallManager.detach() }
-    }
 
     // 麦克风权限：通话前请求，授权后执行挂起的通话动作（拨打/接听）
     var pendingCallAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -335,27 +342,8 @@ fun ShellScreen(
         }
     }
 
-    // IM 推送：WS 帧只告知「有新消息」，拉会话（自动解密）后弹通知
-    LaunchedEffect(wsClient, imApi) {
-        wsClient.events.collect { type ->
-            if (type != "im") return@collect
-            runCatching { imApi.conversations() }
-                .onSuccess { list ->
-                    val latest = list.filter { it.unread > 0 }
-                        .maxByOrNull { it.last.createdAt } ?: return@onSuccess
-                    val preview = when (latest.last.type) {
-                        "text" -> latest.last.content
-                        "image" -> "[图片]"
-                        "audio" -> "[语音]"
-                        "device" -> "[设备]"
-                        "share" -> "[仪表盘共享]"
-                        else -> ""
-                    }
-                    // 免打扰（设置 → 通知与提醒）开启时走静默渠道：不响不震，仅显示
-                    NotificationService.showMessage(context, latest.user, preview, NativePrefs.isImDnd(context))
-                }
-        }
-    }
+    // IM 推送通知已由 WsForegroundService 的后台 WS 统一处理（避免与前台连接重复弹同一条通知）；
+// 此处前端 WS 只负责实体状态/布局热刷新等页面内实时能力。
 
     // seq 跳号（丢帧）/ 服务端标记 stale：立即 REST 权威全量纠偏，避免增量流长期错位
     LaunchedEffect(wsClient, entityApi) {
@@ -495,8 +483,11 @@ fun ShellScreen(
         onThemeStudio = onThemeStudio,
         onChangeServer = onChangeServer,
         onLogout = {
-            // 登出后不再持有可用会话：停掉心跳服务，避免后台继续用旧 token 上报
-            SensorHeartbeatService.stop(context)
+            // 登出后不再持有可用会话：停掉心跳与后台实时服务，清空持久化登录态
+            cn.stickykee.nativeapp.service.SensorHeartbeatService.stop(context)
+            cn.stickykee.nativeapp.service.WsForegroundService.stop(context)
+            cn.stickykee.nativeapp.service.CallForegroundService.dismiss(context)
+            cn.stickykee.nativeapp.service.NativePrefs.clearSession(context)
             onLogout()
         },
     )

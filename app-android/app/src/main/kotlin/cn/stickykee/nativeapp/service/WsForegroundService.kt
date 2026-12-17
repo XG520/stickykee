@@ -9,17 +9,34 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.MainActivity
+import cn.stickykee.nativeapp.call.CallManager
+import cn.stickykee.nativeapp.common.api.ApiClient
+import cn.stickykee.nativeapp.common.api.CallApi
+import cn.stickykee.nativeapp.common.api.ImApi
+import cn.stickykee.nativeapp.common.realtime.EntityStateStore
+import cn.stickykee.nativeapp.common.realtime.WsClient
+import cn.stickykee.nativeapp.common.realtime.WsStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 /**
- * 前台保活服务：登录后启动，持有前台通知让系统不冻结/回收进程，
- * 保证后台时 WebSocket 不断、新消息通知可达。
+ * 前台保活 + 后台实时通道：
+ *  - 常驻低重要性通知保进程；
+ *  - 自建 WS 连接（登录态从 NativePrefs 读取，不依赖 Activity 存活），
+ *    收到消息推送时弹通知 / 超级岛；
+ *  - 把同一个 WS 绑定给 [CallManager]，在 App 退后台/锁屏时仍能收到来电信令，
+ *    触发全屏唤醒 + 悬浮来电 + 超级岛来电。
  *
- * 通知为低重要性（IMPORTANCE_LOW）常驻通知，无提示音不打扰；点击回到应用。
- * WS 保活由 commonMain 的 WsClient 负责（含自动重连/指数退避），本服务仅保进程。
- *
- * 登出时由 UI 层调用 stopService() 停止。
+ * 登出时由 UI 层 stop()，服务销毁会解绑 CallManager 并断 WS。
  */
 class WsForegroundService : Service() {
 
@@ -27,34 +44,141 @@ class WsForegroundService : Service() {
         private const val CHANNEL_ID = "stickykee_native_keepalive"
         private const val NOTIF_ID = 20261207
 
-        /** 启动保活服务（登录成功后调用）。 */
+        /** 启动保活服务（登录成功且会话元数据落盘后调用）。 */
         fun start(context: Context) {
-            val intent = Intent(context, WsForegroundService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            val app = context.applicationContext
+            runCatching {
+                val intent = Intent(app, WsForegroundService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ContextCompat.startForegroundService(app, intent)
+                } else {
+                    app.startService(intent)
+                }
             }
         }
 
         /** 停止保活服务（登出时调用）。 */
         fun stop(context: Context) {
-            context.stopService(Intent(context, WsForegroundService::class.java))
+            val app = context.applicationContext
+            runCatching { app.stopService(Intent(app, WsForegroundService::class.java)) }
         }
     }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var wsClient: WsClient? = null
+    private var imApi: ImApi? = null
+    private var eventsJob: Job? = null
+    private var statusJob: Job? = null
+    private var activeKey: String = ""
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification())
+        startForeground(NOTIF_ID, buildNotification("实时连接已建立"))
+        ensureRealtime()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // START_STICKY：进程被杀后系统自动重启服务
+        ensureRealtime()
+        // START_STICKY：进程被杀后系统自动重启服务（持久化会话仍在则自动重连）
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureRealtime() {
+        if (!NativePrefs.hasSession(this)) {
+            // 未登录/已登出：退出前台服务，不保留后台连接
+            stopSelf()
+            return
+        }
+        val baseUrl = NativePrefs.baseUrl(this)
+        val token = NativePrefs.token(this)
+        val username = NativePrefs.username(this)
+        val instanceId = NativePrefs.instanceId(this)
+        val deviceId = NativePrefs.deviceId(this).ifBlank {
+            Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "native"
+        }
+        if (instanceId <= 0L) return
+        val key = "$baseUrl|$token|$username|$instanceId|$deviceId"
+        if (key == activeKey && wsClient != null && CallManager.isAttached()) return
+        teardownRealtime()
+
+        val api = ApiClient(baseUrl).also { it.configureAuth(token) }
+        val ws = WsClient(EntityStateStore())
+        val im = ImApi(api)
+        val callApi = CallApi(api)
+        wsClient = ws
+        imApi = im
+        activeKey = key
+
+        CallManager.attach(applicationContext, ws, callApi, username, deviceId, scope)
+        ws.connect(
+            api.wsUrl(
+                "ws",
+                mapOf(
+                    "instance" to instanceId.toString(),
+                    "token" to token,
+                    "device" to deviceId,
+                ),
+            ),
+        )
+        eventsJob = scope.launch {
+            runCatching {
+                ws.events.collect { type ->
+                    if (type == "im") notifyLatestUnread(im)
+                }
+            }
+        }
+        statusJob = scope.launch {
+            runCatching {
+                ws.status.collect { st ->
+                    if (st == WsStatus.CONNECTED) notifyLatestUnread(im)
+                }
+            }
+        }
+    }
+
+    private suspend fun notifyLatestUnread(im: ImApi) {
+        runCatching { im.conversations() }.onSuccess { list ->
+            val latest = list.filter { it.unread > 0 }.maxByOrNull { it.last.createdAt } ?: return
+            val lastId = latest.last.id
+            if (lastId <= NativePrefs.lastImNotifyMessageId(this)) return
+            NativePrefs.setLastImNotifyMessageId(this, lastId)
+            val preview = when (latest.last.type) {
+                "text" -> latest.last.content
+                "image" -> "[图片]"
+                "audio" -> "[语音]"
+                "device" -> "[设备]"
+                "share" -> "[仪表盘共享]"
+                "call" -> "[通话]"
+                else -> "新消息"
+            }
+            NativePrefs.configure(this, NativePrefs.baseUrl(this), NativePrefs.token(this))
+            NotificationService.showMessage(
+                this,
+                latest.user,
+                preview.ifBlank { "新消息" },
+                NativePrefs.isImDnd(this),
+            )
+        }
+    }
+
+    private fun teardownRealtime() {
+        eventsJob?.cancel(); eventsJob = null
+        statusJob?.cancel(); statusJob = null
+        runCatching { CallManager.detach() }
+        runCatching { wsClient?.stop() }
+        wsClient = null
+        imApi = null
+        activeKey = ""
+    }
+
+    override fun onDestroy() {
+        teardownRealtime()
+        scope.cancel()
+        super.onDestroy()
+    }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -63,14 +187,14 @@ class WsForegroundService : Service() {
                 "实时连接保活",
                 NotificationManager.IMPORTANCE_LOW, // 低重要性：无提示音、不打扰
             ).apply {
-                description = "保持后台实时连接不断开"
+                description = "保持后台实时连接不断开，用于消息通知与来电唤醒"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(text: String): Notification {
         val launchIntent = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java),
@@ -78,8 +202,8 @@ class WsForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Sticky Kee 运行中")
-            .setContentText("实时连接已建立")
-            .setSmallIcon(android.R.drawable.ic_dialog_info) // 兜底图标，打包机再换 mipmap
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(launchIntent)
             .setOngoing(true)
             .build()
