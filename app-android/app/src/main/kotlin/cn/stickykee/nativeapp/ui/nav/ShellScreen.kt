@@ -542,6 +542,14 @@ fun ShellScreen(
                                 "messages" -> push(Detail.Conversations)
                                 "life" -> push(Detail.Life)
                                 "settings" -> push(Detail.Settings)
+                                // 桌面快捷功能：点击直达对应页面
+                                "add_tx" -> {
+                                    if (canOperateFinance || session.isAdmin) push(Detail.AddTransaction)
+                                    else scope.launch { snackbar.showSnackbar("当前账号没有记账权限") }
+                                }
+                                "scan_stock" -> push(Detail.Stock("scan"))
+                                "stocktake" -> push(Detail.Stock("stocktake"))
+                                "add_shopping" -> push(Detail.Shopping(true))
                             }
                         },
                     )
@@ -734,6 +742,7 @@ fun ShellScreen(
                 api = inventoryApi,
                 onBack = ::pop,
                 initialAction = detail.action,
+                onOpenShopping = { push(Detail.Shopping(false)) },
             )
             is Detail.Shopping -> ShoppingScreen(
                 api = inventoryApi,

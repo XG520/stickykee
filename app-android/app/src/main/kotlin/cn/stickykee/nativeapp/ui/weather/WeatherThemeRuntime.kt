@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cn.stickykee.nativeapp.common.weather.WeatherOverride
 import cn.stickykee.nativeapp.common.weather.WeatherRefreshPolicy
+import cn.stickykee.nativeapp.common.weather.WeatherSimulation
 import cn.stickykee.nativeapp.common.weather.WeatherTheme
 import cn.stickykee.nativeapp.common.weather.WeatherThemeResolver
 import cn.stickykee.nativeapp.common.weather.decodeWeatherOverride
@@ -82,11 +83,8 @@ object WeatherThemeRuntime {
                 minute = cal.get(Calendar.MINUTE),
                 manual = if (auto) null else override,
                 lowEnd = lowEnd,
-                thunderOverride = when {
-                    auto -> null
-                    thunder -> true
-                    else -> false
-                },
+                month = cal.get(Calendar.MONTH) + 1,
+                day = cal.get(Calendar.DAY_OF_MONTH),
             )
         }
 
@@ -94,7 +92,7 @@ object WeatherThemeRuntime {
     val summary: String
         get() {
             if (!enabled) return "未开启"
-            return if (auto) "自动 · ${theme.title}" else "手动 · ${theme.title}"
+            return if (auto) "自动 · ${theme.solarTerm.ifBlank { theme.seasonLabel }}" else "手动 · ${theme.solarTerm.ifBlank { theme.seasonLabel }}"
         }
 
     fun load(context: Context) {
@@ -119,8 +117,19 @@ object WeatherThemeRuntime {
         WeatherThemeScheduler.schedule(app)
         // 分钟刻度：让时间和时段自动推进（15s 检查一次，开销极低）
         scope.launch {
+            var lastAttemptAt = 0L
             while (true) {
                 minuteTick = System.currentTimeMillis() / 60_000L
+                // 前台每 15s 检查一次：数据过期即拉取最新天气，保证天气场景跟随实时变化；
+                // 失败后 5 分钟内不重复请求，避免断网时反复打网络
+                val now = System.currentTimeMillis()
+                val cur = snapshot
+                if ((cur == null || WeatherRefreshPolicy.isStale(cur.updatedAtMillis, now)) &&
+                    (lastAttemptAt == 0L || now - lastAttemptAt >= 5 * 60_000L)
+                ) {
+                    lastAttemptAt = now
+                    refresh(app, userTriggered = false)
+                }
                 delay(15_000L)
             }
         }
@@ -141,10 +150,14 @@ object WeatherThemeRuntime {
     }
 
     fun setOverride(context: Context, next: WeatherOverride) {
-        override = next
+        // 手动切换天气时随机生成风向/风力（如原项目 wind：正=向右，负=向左）
+        val resolved = if (next.wind == 0f) {
+            next.copy(wind = WeatherSimulation.randomManualWind(next.kind))
+        } else next
+        override = resolved
         auto = false
         val app = context.applicationContext
-        WeatherThemeStore.saveManual(app, next.encode())
+        WeatherThemeStore.saveManual(app, resolved.encode())
         WeatherThemeStore.setAuto(app, false)
     }
 

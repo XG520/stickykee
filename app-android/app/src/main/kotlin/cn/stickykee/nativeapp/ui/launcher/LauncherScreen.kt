@@ -157,6 +157,7 @@ fun LauncherScreen(
     var bindTarget by remember { mutableStateOf<SlotEntry?>(null) }
     var bindKeyId by remember { mutableStateOf<String?>(null) }
     var remoteConfigTarget by remember { mutableStateOf<SlotEntry?>(null) }
+    var onlinePickTarget by remember { mutableStateOf<SlotEntry?>(null) }
     var chartEntityId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     // 逐个图标的名称/字形/图片：启动读一次，之后读内存态
@@ -315,6 +316,7 @@ fun LauncherScreen(
     BackHandler(enabled = bindTarget != null) { bindTarget = null; bindKeyId = null }
     // 单键绑定页打开时，列表页返回 handler 让位：返回先关单键页、回到列表
     BackHandler(enabled = remoteConfigTarget != null && bindTarget == null) { remoteConfigTarget = null }
+    BackHandler(enabled = onlinePickTarget != null) { onlinePickTarget = null }
     BackHandler(enabled = chartEntityId != null) { chartEntityId = null }
 
     // 同一故障只提示一次：断网时重复操作不再刷屏，状态由常驻引导条说明
@@ -624,7 +626,7 @@ fun LauncherScreen(
                         // 弹层内的手势交还弹层自己处理（这里不 consume）；任何表单 / 抽屉 / 配置页打开时，
                         // 根层手势都不再命中后方桌面元素，避免点击穿透到底下的图标 / 卡片
                         val overlayOpen = showAdd || drawerKey != null || menuEntry != null ||
-                            rebindTarget != null || bindTarget != null || remoteConfigTarget != null ||
+                            rebindTarget != null || bindTarget != null || remoteConfigTarget != null || onlinePickTarget != null ||
                             chartEntityId != null || confirmDelete || deleteTarget != null ||
                             confirmDeletePage != null || itemDialog.isNotBlank()
                         if (overlayOpen) continue
@@ -757,7 +759,10 @@ fun LauncherScreen(
                             if (tap != null) {
                                 val upKey = reg.keyAt(lastUp)
                                 if (upKey != null && upKey.first.key == tap.key) {
-                                    execRemoteKey(remoteKeyOf(tap.item, upKey.second))
+                                    // 电视离线（在线传感器离线）时按键无效：不调用服务，避免 502 报错
+                                    if (resolveRemoteOnline(tap.item, entities).online != false) {
+                                        execRemoteKey(remoteKeyOf(tap.item, upKey.second))
+                                    }
                                 } else openEntry(tap)
                             }
                         }
@@ -1520,15 +1525,48 @@ fun LauncherScreen(
                 "remote" -> defaultRemoteKeys()
                 else -> emptyList()
             }
+            val cfgKeys = cfgEntry.item.remoteKeys.ifEmpty { fallbackKeys }
+            val cfgOnlineInfo = resolveRemoteOnline(cfgEntry.item.onlineSensor, cfgKeys, entities)
+            val cfgAutoSensor = inferRemoteOnlineSensor(cfgKeys, entities)
             RemoteKeysSheet(
-                keys = cfgEntry.item.remoteKeys.ifEmpty { fallbackKeys },
+                keys = cfgKeys,
                 entities = entities,
+                onlineSensor = cfgEntry.item.onlineSensor,
+                onlineInfo = cfgOnlineInfo,
+                onPickOnlineSensor = if (presetEntry(cfgEntry.item.presetId)?.renderer == "remote") {
+                    { onlinePickTarget = cfgEntry }
+                } else null,
                 onPick = { keyId ->
                     // 保留列表状态：进单键绑定页后，返回先回列表，而不是直接退回桌面
                     bindTarget = cfgEntry
                     bindKeyId = keyId
                 },
                 onDismiss = { remoteConfigTarget = null },
+            )
+        }
+
+        // 在线传感器选择页（叠在按键列表之上）
+        val onlinePick = onlinePickTarget
+        if (onlinePick != null) {
+            val fallbackKeys = when (presetEntry(onlinePick.item.presetId)?.renderer) {
+                "heater_remote" -> defaultHeaterKeys()
+                "remote" -> defaultRemoteKeys()
+                else -> emptyList()
+            }
+            val pickKeys = onlinePick.item.remoteKeys.ifEmpty { fallbackKeys }
+            RemoteOnlineSensorSheet(
+                currentSensor = onlinePick.item.onlineSensor,
+                autoResolved = inferRemoteOnlineSensor(pickKeys, entities),
+                entities = entities,
+                onPick = { picked ->
+                    val pageId = currentPageId()
+                    onlinePickTarget = null
+                    remoteConfigTarget = remoteConfigTarget?.let { cfg ->
+                        if (cfg.key == onlinePick.key) cfg.copy(item = cfg.item.copy(onlineSensor = picked)) else cfg
+                    }
+                    scope.launch { report(launcher.setOnlineSensor(pageId, onlinePick.key, picked), "保存在线传感器失败") }
+                },
+                onDismiss = { onlinePickTarget = null },
             )
         }
 

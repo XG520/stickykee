@@ -144,7 +144,7 @@ fun settingGroups(
             glyph = GlyphThemeStore, keywords = "主题包 自定义 导入 商店",
         ),
         SettingEntry(
-            SettingIds.WEATHER_THEME, "天气主题", sub = "8 种天气 × 6 时段动态主题",
+            SettingIds.WEATHER_THEME, "天气主题", sub = "16 种天气 · 四季节气",
             value = weatherThemeValue,
             glyph = GlyphWeatherTheme, keywords = "天气 主题 动态背景 雨 雪 雷暴 时钟",
         ),

@@ -638,11 +638,15 @@ private fun WidgetBody(
 // ---------------------------------------------------------------------------
 
 private val APP_HINTS = mapOf(
+    "add_tx" to "快速记账",
+    "scan_stock" to "扫码入库",
+    "stocktake" to "清点库存",
+    "add_shopping" to "添加待购",
     "map" to "定位与轨迹",
-    "floorplan" to "房间与设备分布",
-    "devices" to "全部设备与场景",
+    "floorplan" to "房间与设备",
+    "devices" to "设备与场景",
     "messages" to "通知与提醒",
-    "life" to "记账 · 库存 · 清单",
+    "life" to "记账与库存",
     "settings" to "主题与偏好",
 )
 
@@ -653,13 +657,33 @@ private fun AppBody(appEntries: List<AppEntry>, onPick: (AppEntry) -> Unit) {
         EmptyGraphic(Icons.Outlined.Apps, "功能都已放上桌面", "去仪表盘整理一下它们的位置吧")
         return
     }
+    val quick = appEntries.filter { it.quick }
+    val apps = appEntries.filterNot { it.quick }
     Column(verticalArrangement = Arrangement.spacedBy(t.space2), modifier = Modifier.padding(top = t.space3)) {
+        if (quick.isNotEmpty()) {
+            GroupHeader("快捷功能", quick.size, null)
+            AppGrid(quick, "q_", onPick)
+        }
+        if (apps.isNotEmpty()) {
+            if (quick.isNotEmpty()) Spacer(Modifier.height(2.dp))
+            GroupHeader("应用", apps.size, null)
+            AppGrid(apps, "a_", onPick)
+        }
+    }
+}
+
+@Composable
+private fun AppGrid(entries: List<AppEntry>, keyPrefix: String, onPick: (AppEntry) -> Unit) {
+    val t = DesignTokens
+    Column(verticalArrangement = Arrangement.spacedBy(t.space2)) {
         var index = 0
-        appEntries.chunked(2).forEach { rowItems ->
+        entries.chunked(2).forEach { rowItems ->
             Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                 rowItems.forEach { app ->
-                    StaggerIn(index++, Modifier.weight(1f)) {
-                        AppTile(app = app, hint = APP_HINTS[app.appId].orEmpty()) { onPick(app) }
+                    androidx.compose.runtime.key(keyPrefix + app.appId) {
+                        StaggerIn(index++, Modifier.weight(1f)) {
+                            AppTile(app = app, hint = APP_HINTS[app.appId].orEmpty()) { onPick(app) }
+                        }
                     }
                 }
                 if (rowItems.size == 1) Spacer(Modifier.weight(1f))
@@ -1072,7 +1096,7 @@ private fun WidgetTile(
     }
 }
 
-/** 功能磁贴：图标 + 名称 + 用途提示。 */
+/** 功能磁贴：紧凑横排（图标 + 名称/用途），两列铺满，显著降低占用高度。 */
 @Composable
 private fun AppTile(app: AppEntry, hint: String, onClick: () -> Unit) {
     val p = LocalPalette.current
@@ -1081,7 +1105,7 @@ private fun AppTile(app: AppEntry, hint: String, onClick: () -> Unit) {
     val scale = rememberPressScale(interaction, 0.965f)
     val shape = RoundedCornerShape(t.radiusCard)
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -1090,24 +1114,40 @@ private fun AppTile(app: AppEntry, hint: String, onClick: () -> Unit) {
             .sheen().cornerGlow(LocalPalette.current.accent)
             .border(1.dp, p.hairline, shape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = t.space2, vertical = t.space2),
-        verticalArrangement = Arrangement.spacedBy(t.space1),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(
                     Brush.linearGradient(listOf(p.accent.copy(alpha = 0.30f), p.accent.copy(alpha = 0.10f))),
                 )
-                .border(1.dp, p.accent.copy(alpha = 0.18f), RoundedCornerShape(13.dp)),
+                .border(1.dp, p.accent.copy(alpha = 0.18f), RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(app.glyph, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(21.dp))
+            Icon(app.glyph, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(19.dp))
         }
-        Text(app.label, style = t.fontMD.copy(color = p.textHi, fontWeight = FontWeight.SemiBold), maxLines = 1)
-        if (hint.isNotBlank()) {
-            Text(hint, style = t.fontXS.copy(color = p.textLow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                app.label,
+                style = t.fontSM.copy(color = p.textHi, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (hint.isNotBlank()) {
+                Text(
+                    hint,
+                    style = t.fontXS.copy(color = p.textLow),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

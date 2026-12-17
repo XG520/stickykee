@@ -12,14 +12,20 @@ class WeatherThemeTest {
         assertEquals(WeatherKind.SUNNY, WeatherKind.fromWmo(0, 10.0))
         assertEquals(WeatherKind.SUNNY, WeatherKind.fromWmo(1, 10.0))
         assertEquals(WeatherKind.CLOUDY, WeatherKind.fromWmo(2, 10.0))
-        assertEquals(WeatherKind.CLOUDY, WeatherKind.fromWmo(3, 10.0))
+        assertEquals(WeatherKind.OVERCAST, WeatherKind.fromWmo(3, 10.0))
         assertEquals(WeatherKind.FOGGY, WeatherKind.fromWmo(45, 10.0))
         assertEquals(WeatherKind.FOGGY, WeatherKind.fromWmo(48, 10.0))
+        assertEquals(WeatherKind.DRIZZLE, WeatherKind.fromWmo(51, 10.0))
+        assertEquals(WeatherKind.DRIZZLE, WeatherKind.fromWmo(55, 10.0))
         assertEquals(WeatherKind.RAINY, WeatherKind.fromWmo(61, 10.0))
-        assertEquals(WeatherKind.RAINY, WeatherKind.fromWmo(82, 10.0))
-        assertEquals(WeatherKind.RAINY, WeatherKind.fromWmo(95, 10.0))
-        assertEquals(WeatherKind.SNOWY, WeatherKind.fromWmo(71, -2.0))
-        assertEquals(WeatherKind.SNOWY, WeatherKind.fromWmo(86, -2.0))
+        assertEquals(WeatherKind.MODERATE_RAIN, WeatherKind.fromWmo(63, 10.0))
+        assertEquals(WeatherKind.HEAVY_RAIN, WeatherKind.fromWmo(65, 10.0))
+        assertEquals(WeatherKind.STORM, WeatherKind.fromWmo(82, 10.0))
+        assertEquals(WeatherKind.THUNDERSTORM, WeatherKind.fromWmo(95, 10.0))
+        assertEquals(WeatherKind.LIGHT_SNOW, WeatherKind.fromWmo(71, -2.0))
+        assertEquals(WeatherKind.SNOWY, WeatherKind.fromWmo(73, -2.0))
+        assertEquals(WeatherKind.HEAVY_SNOW, WeatherKind.fromWmo(75, -2.0))
+        assertEquals(WeatherKind.HEAVY_SNOW, WeatherKind.fromWmo(86, -2.0))
         assertEquals(WeatherKind.HAIL, WeatherKind.fromWmo(96, 10.0))
         assertEquals(WeatherKind.HAIL, WeatherKind.fromWmo(99, 10.0))
         assertEquals(WeatherKind.ICY, WeatherKind.fromWmo(0, -5.0))
@@ -40,7 +46,7 @@ class WeatherThemeTest {
 
     @Test
     fun eightKindsAndSixPeriodsMatchOpenSource() {
-        assertEquals(8, WeatherKind.entries.size)
+        assertEquals(16, WeatherKind.entries.size)
         assertEquals(6, WeatherPeriod.entries.size)
         assertEquals(WeatherPeriod.DAWN, WeatherPeriod.fromHour(5))
         assertEquals(WeatherPeriod.MORNING, WeatherPeriod.fromHour(7))
@@ -98,11 +104,11 @@ class WeatherThemeTest {
             weatherCode = 63,
         )
         val theme = WeatherThemeResolver.resolve(metrics = m, hour = 15, minute = 30)
-        assertEquals(WeatherKind.RAINY, theme.kind)
+        assertEquals(WeatherKind.MODERATE_RAIN, theme.kind)
         assertEquals(WeatherPeriod.AFTERNOON, theme.period)
         assertEquals(15.5f, theme.hour, 0.001f)
-        assertEquals((3.0 * 60).toInt(), theme.config.particleCount)
-        assertEquals(1.9f, theme.config.speed, 0.001f)
+        assertEquals(200, theme.config.particleCount)
+        assertEquals(2.0f, theme.config.speed, 0.001f)
         assertEquals(0.9f, theme.config.cloudCover, 0.001f)
         assertTrue(theme.config.wind > 0f)
         assertTrue(!theme.config.thunder)
@@ -113,13 +119,27 @@ class WeatherThemeTest {
     fun thunderAndHailAndSandstormConfigs() {
         val storm = WeatherMetrics(weatherCode = 95, rain = 5.0, precipitation = 5.0)
         val stormTheme = WeatherThemeResolver.resolve(storm, hour = 18, minute = 0)
-        assertEquals(WeatherKind.RAINY, stormTheme.kind)
+        assertEquals(WeatherKind.THUNDERSTORM, stormTheme.kind)
         assertTrue(stormTheme.config.thunder)
 
         val hail = WeatherThemeResolver.resolve(WeatherMetrics(weatherCode = 96, precipitation = 4.0, rain = 1.0), hour = 12, minute = 0)
         assertEquals(WeatherKind.HAIL, hail.kind)
         assertEquals(60, hail.config.hailCount)
         assertTrue(hail.config.thunder)
+
+        // 非雷阵雨一律不打雷：暴雨/大雨/中雨/小雨/毛毛雨，即使阵风很大也不触发闪电
+        for (code in listOf(51, 61, 63, 65, 82)) {
+            val t = WeatherThemeResolver.resolve(
+                WeatherMetrics(weatherCode = code, rain = 6.0, precipitation = 6.0, windGusts = 90.0),
+                hour = 12, minute = 0,
+            )
+            assertTrue(!t.config.thunder, "code $code 不应打雷")
+        }
+        // 手动模式同样：只有雷阵雨/冰雹才有闪电
+        for (kind in WeatherKind.entries) {
+            val t = WeatherThemeResolver.resolve(hour = 12, minute = 0, manual = WeatherOverride(kind, WeatherPeriod.NOON))
+            assertEquals(kind == WeatherKind.THUNDERSTORM || kind == WeatherKind.HAIL, t.config.thunder, "$kind 雷暴标记错误")
+        }
 
         val sand = WeatherThemeResolver.resolve(
             WeatherMetrics(weatherCode = 0, visibility = 1200.0, windSpeed = 48.0, precipitation = 0.0),
@@ -149,7 +169,7 @@ class WeatherThemeTest {
 
     @Test
     fun allFortyEightThemesResolve() {
-        assertEquals(48, WeatherKind.entries.size * WeatherPeriod.entries.size)
+        assertEquals(96, WeatherKind.entries.size * WeatherPeriod.entries.size)
         val seen = mutableSetOf<Pair<Int, Int>>()
         for (kind in WeatherKind.entries) {
             for (period in WeatherPeriod.entries) {
@@ -202,9 +222,40 @@ class WeatherThemeTest {
         val override = WeatherOverride(WeatherKind.SANDSTORM, WeatherPeriod.DAWN)
         assertEquals("sandstorm:DAWN", override.encode())
         assertEquals(override, decodeWeatherOverride("sandstorm:DAWN"))
+        // 带随机风向的手动主题可往返持久化
+        val windy = WeatherOverride(WeatherKind.HEAVY_RAIN, WeatherPeriod.NOON, -0.73f)
+        assertEquals("heavy_rain:NOON:-0.73", windy.encode())
+        assertEquals(windy, decodeWeatherOverride("heavy_rain:NOON:-0.73"))
+        val manualWindy = WeatherThemeResolver.resolve(hour = 12, minute = 0, manual = windy)
+        assertEquals(-0.73f, manualWindy.config.wind, 0.001f)
         assertEquals(null, decodeWeatherOverride("BAD"))
         assertEquals(null, decodeWeatherOverride(null))
         assertEquals(null, decodeWeatherOverride("unknown:NOON"))
+    }
+
+    @Test
+    fun solarTermsAndSeasonsFollowCalendar() {
+        assertEquals(24, SolarTerms.ALL.size)
+        // 立春起为春、立夏起为夏、立秋起为秋、立冬起为冬
+        assertEquals(Season.WINTER, SolarTerms.seasonOf(1, 3))
+        assertEquals("冬至", SolarTerms.of(1, 3).name)
+        assertEquals(Season.SPRING, SolarTerms.seasonOf(2, 4))
+        assertEquals("立春", SolarTerms.of(2, 4).name)
+        assertEquals("清明", SolarTerms.of(4, 10).name)
+        assertEquals(Season.SUMMER, SolarTerms.seasonOf(5, 5))
+        assertEquals("夏至", SolarTerms.of(6, 25).name)
+        assertEquals(Season.AUTUMN, SolarTerms.seasonOf(8, 7))
+        assertEquals("白露", SolarTerms.of(9, 10).name)
+        assertEquals(Season.WINTER, SolarTerms.seasonOf(11, 7))
+        assertEquals("大雪", SolarTerms.of(12, 17).name)
+        // 解析出的主题带上季节与节气，并影响天空配色
+        val winter = WeatherThemeResolver.resolve(WeatherMetrics(weatherCode = 0), 12, 0, month = 12, day = 17)
+        val summer = WeatherThemeResolver.resolve(WeatherMetrics(weatherCode = 0), 12, 0, month = 6, day = 25)
+        assertEquals(Season.WINTER, winter.season)
+        assertEquals("大雪", winter.solarTerm)
+        assertEquals(Season.SUMMER, summer.season)
+        assertNotEquals(winter.skyTop, summer.skyTop)
+        assertTrue(winter.fullTitle.contains("大雪"))
     }
 
     @Test

@@ -20,6 +20,8 @@ data class LauncherItem(
     val uid: String = "",
     /** 遥控器预设卡的逐键绑定（key → 实体 / 服务 / 命令）；旧布局无此字段时默认为空 */
     val remoteKeys: List<RemoteKey> = emptyList(),
+    /** 遥控器卡在线状态传感器实体（留空 = 按已绑定按键自动识别）；离线时按键置灰且不执行 */
+    val onlineSensor: String = "",
 )
 
 @Serializable

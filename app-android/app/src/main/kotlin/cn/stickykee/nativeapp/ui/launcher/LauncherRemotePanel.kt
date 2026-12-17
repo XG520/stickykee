@@ -161,6 +161,9 @@ fun RemoteKeyBindSheet(
 fun RemoteKeysSheet(
     keys: List<RemoteKey>,
     entities: Map<String, DisplayEntity>,
+    onlineSensor: String = "",
+    onlineInfo: RemoteOnlineInfo = RemoteOnlineInfo(),
+    onPickOnlineSensor: (() -> Unit)? = null,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -168,6 +171,37 @@ fun RemoteKeysSheet(
     val t = DesignTokens
 
     GlassSheet(title = "配置遥控器按键", onDismissRequest = onDismiss, scrollableContent = true) {
+        if (onPickOnlineSensor != null) {
+            val sensorSub = when {
+                onlineSensor.isNotBlank() -> "手动指定 · $onlineSensor"
+                onlineInfo.sensorId.isNotBlank() -> "自动识别 · ${onlineInfo.sensorId}"
+                else -> "未找到状态传感器，点此选择"
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(t.radiusCard))
+                    .background(p.bgGlass1)
+                    .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+            ) {
+                BindRow(
+                    title = "在线传感器",
+                    subtitle = sensorSub,
+                    state = when (onlineInfo.online) {
+                        true -> "在线"
+                        false -> "离线"
+                        null -> ""
+                    },
+                    stateColor = when (onlineInfo.online) {
+                        true -> p.ok
+                        false -> p.err
+                        null -> null
+                    },
+                    onClick = onPickOnlineSensor,
+                )
+            }
+            Spacer(Modifier.height(t.space2))
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -185,6 +219,86 @@ fun RemoteKeysSheet(
                     bound = bound.isNotBlank(),
                     onClick = { onPick(key.key) },
                 )
+            }
+        }
+        Spacer(Modifier.height(t.space4))
+    }
+}
+
+/**
+ * 遥控器「在线传感器」选择页：决定卡片右上角提示灯的红/绿状态；
+ * 传感器离线（unavailable / unknown / 离线）时整张遥控器按键置灰且不执行。
+ */
+@Composable
+fun RemoteOnlineSensorSheet(
+    currentSensor: String,
+    autoResolved: String,
+    entities: Map<String, DisplayEntity>,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    var q by remember { mutableStateOf("") }
+    val query = q.trim().lowercase()
+    val domains = setOf("sensor", "binary_sensor", "media_player", "remote", "device_tracker")
+    val relevantWords = listOf("电视", "tv", "在线", "离线", "online", "状态", "status", "ping", "connect", "连接")
+    fun relevant(e: DisplayEntity): Boolean {
+        if (e.entityId == autoResolved && autoResolved.isNotBlank()) return true
+        val text = (e.entityId + " " + e.friendlyName).lowercase()
+        return relevantWords.any { text.contains(it) }
+    }
+    val all = entities.values
+        .filter { it.entityId.isNotBlank() && it.domain in domains }
+        .filter { e ->
+            query.isNotBlank() || relevant(e)
+        }
+        .filter { e ->
+            query.isBlank() ||
+                displayName(e).lowercase().contains(query) ||
+                e.entityId.lowercase().contains(query)
+        }
+        .sortedWith(compareBy<DisplayEntity>({ if (it.entityId == autoResolved) 0 else if (relevant(it)) 1 else 2 }, { displayName(it) }))
+
+    GlassSheet(title = "选择在线传感器", onDismissRequest = onDismiss, scrollableContent = true) {
+        Text(
+            "传感器为关机/离线时遥控器按键将置灰且不执行，避免触发离线设备报错。留空则按已绑定按键自动识别。",
+            style = t.fontSM.copy(color = p.textMid),
+        )
+        AddSearch(value = q, onValueChange = { q = it }, modifier = Modifier.padding(top = t.space2))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = t.space2)
+                .clip(RoundedCornerShape(t.radiusCard))
+                .background(p.bgGlass1)
+                .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+        ) {
+            BindRow(
+                title = "自动识别",
+                subtitle = autoResolved.ifBlank { "按已绑定按键自动匹配状态传感器" }
+                    .let { if (it.startsWith("sensor.") || it.startsWith("binary_sensor.") || it.startsWith("media_player.")) "当前匹配：$it" else it },
+                state = if (currentSensor.isBlank()) "已选" else "",
+                onClick = { onPick("") },
+            )
+            if (all.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(vertical = t.space4), contentAlignment = Alignment.Center) {
+                    Text("没有匹配的传感器，换个关键词试试", style = t.fontSM.copy(color = p.textLow), maxLines = 1)
+                }
+            } else {
+                all.forEach { e ->
+                    BindRow(
+                        title = displayName(e),
+                        subtitle = e.entityId,
+                        state = if (currentSensor == e.entityId) "已选" else e.state,
+                        stateColor = when {
+                            currentSensor == e.entityId -> p.accentInk
+                            e.state.trim().lowercase() in setOf("unavailable", "unknown", "离线", "offline", "关机", "已关机", "off", "待机", "standby") -> p.err
+                            else -> null
+                        },
+                        onClick = { onPick(e.entityId) },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(t.space4))
@@ -226,9 +340,11 @@ private fun KeyRow(
 }
 
 @Composable
-private fun BindRow(    title: String,
+private fun BindRow(
+    title: String,
     subtitle: String,
     state: String,
+    stateColor: androidx.compose.ui.graphics.Color? = null,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -245,6 +361,6 @@ private fun BindRow(    title: String,
             Text(title, style = t.fontMD.copy(color = p.textHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = t.fontXS.copy(color = p.textLow), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (state.isNotBlank()) Text(state, style = t.fontXS.copy(color = p.textMid, fontWeight = FontWeight.Medium), maxLines = 1)
+        if (state.isNotBlank()) Text(state, style = t.fontXS.copy(color = stateColor ?: p.textMid, fontWeight = FontWeight.Medium), maxLines = 1)
     }
 }

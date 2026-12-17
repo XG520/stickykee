@@ -74,6 +74,7 @@ val PRESET_ENTRIES = listOf(
     PresetEntry("overview", "设备概览", 4, 1, group = "基础仪表盘"),
     PresetEntry("flipclock", "翻页时钟", 2, 1, group = "基础仪表盘"),
     PresetEntry("weather", "天气", 2, 2, group = "基础仪表盘"),
+    PresetEntry("almanac", "日历", 4, 4, group = "基础仪表盘"),
     // ---- 用户状态（绑定人员 / 定位 / 在家状态实体；槽位随实体数据填充）----
     PresetEntry("user_status", "用户状态", 2, 2, renderer = "user_status", needEntity = true,
         domains = listOf("person", "device_tracker", "binary_sensor"), group = "用户状态"),
@@ -107,7 +108,7 @@ val PRESET_ENTRIES = listOf(
     PresetEntry("ent_generic", "通用卡片", 1, 1, renderer = "generic", needEntity = true,
         domains = emptyList(), group = "通用"),
     // ---- 遥控器 ----
-    PresetEntry("ent_remote", "电视遥控器", 4, 5, renderer = "remote", needEntity = false,
+    PresetEntry("ent_remote", "电视遥控器", 4, 4, renderer = "remote", needEntity = false,
         domains = listOf("remote"), group = "遥控器"),
     PresetEntry("ent_heater", "浴霸遥控", 2, 3, renderer = "heater_remote", needEntity = false,
         group = "遥控器"),
@@ -140,6 +141,7 @@ val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "overview" to Icons.Outlined.Devices,
     "flipclock" to Icons.Outlined.AvTimer,
     "weather" to Icons.Outlined.WbSunny,
+    "almanac" to Icons.Outlined.CalendarMonth,
     "user_status" to Icons.Outlined.Person,
     "ent_light" to Icons.Outlined.Lightbulb,
     "ent_switch" to Icons.Outlined.PowerSettingsNew,
@@ -195,6 +197,7 @@ fun PresetWidgetView(
     w: Int = 1,
     h: Int = 2,
     remoteKeys: List<RemoteKey> = emptyList(),
+    onlineSensor: String = "",
     entryKey: String = "",
     onKey: (RemoteKey) -> Unit = {},
     registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _, _ -> },
@@ -209,6 +212,7 @@ fun PresetWidgetView(
         "user_status" -> PresetUserStatusCard(entity, entities, modifier)
         "flipclock" -> PresetFlipClockView(now, modifier)
         "weather" -> PresetWeatherView(entities, modifier)
+        "almanac" -> PresetAlmanacView(now, modifier)
         "toggle" -> PresetEntityToggleCard(entity, modifier, onAction, compact = compact,
             placeholderDomain = when (presetId) { "ent_light" -> "light"; "ent_fan" -> "fan"; else -> "switch" })
         "sensor" -> PresetEntitySensorCard(entity, modifier, compact = compact, placeholderDomain = "sensor")
@@ -219,7 +223,7 @@ fun PresetWidgetView(
         "lock" -> PresetEntityLockCard(entity, modifier, compact = compact, placeholderDomain = "lock")
         "action" -> PresetEntityActionCard(entity, modifier, onAction, compact = compact, placeholderDomain = "scene")
         "generic" -> PresetEntityGenericCard(entity, modifier, compact = compact)
-        "remote" -> PresetRemotePad(remoteKeys, entryKey, onKey, registerRect, modifier)
+        "remote" -> PresetRemotePad(remoteKeys, onlineSensor, entities, entryKey, onKey, registerRect, modifier)
         "heater_remote" -> PresetHeaterPad(remoteKeys, entryKey, onKey, registerRect, modifier)
         "signature" -> PresetThemeCard(presetId, now, entities, modifier)
         else -> PresetFallbackCard(entry?.label, modifier)

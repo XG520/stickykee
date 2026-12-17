@@ -1,5 +1,8 @@
 package cn.stickykee.nativeapp.common.weather
 
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
 /**
  * 天气主题核心模型（纯逻辑，可单测）。
  * 视觉与动画逻辑移植自开源项目 greywen/web-weather（MIT）：
@@ -8,26 +11,47 @@ package cn.stickykee.nativeapp.common.weather
  *  - 6 个时间段用于手动快速选择（对应代表性时刻）
  */
 
-/** 天气类型（与开源项目 WeatherType 一一对应）。 */
-enum class WeatherKind(val key: String, val label: String) {
-    SUNNY("sunny", "晴天"),
-    RAINY("rainy", "雨天"),
-    SNOWY("snowy", "雪天"),
-    CLOUDY("cloudy", "多云"),
-    FOGGY("foggy", "雾天"),
-    ICY("icy", "冰冻"),
-    HAIL("hail", "冰雹"),
-    SANDSTORM("sandstorm", "沙尘暴");
+/** 天气大类：决定场景氛围与渲染归属；同一大类下的细分类（小雨/大雨/雷雨…）共享场景引擎但参数不同。 */
+enum class WeatherFamily {
+    SUNNY, CLOUDY, RAIN, SNOW, FOG, ICY, HAIL, SAND;
+}
+
+/**
+ * 天气细分类（对齐 WMO 天气代码，跟随真实天气变化）：
+ * 雨分毛毛雨 / 小雨 / 中雨 / 大雨 / 暴雨 / 雷阵雨；雪分小雪 / 中雪 / 大雪；
+ * 云分多云 / 阴天；另有晴、雾、冰冻、冰雹、沙尘暴。
+ */
+enum class WeatherKind(val key: String, val label: String, val family: WeatherFamily) {
+    SUNNY("sunny", "晴天", WeatherFamily.SUNNY),
+    CLOUDY("cloudy", "多云", WeatherFamily.CLOUDY),
+    OVERCAST("overcast", "阴天", WeatherFamily.CLOUDY),
+    DRIZZLE("drizzle", "毛毛雨", WeatherFamily.RAIN),
+    RAINY("rainy", "小雨", WeatherFamily.RAIN),
+    MODERATE_RAIN("moderate_rain", "中雨", WeatherFamily.RAIN),
+    HEAVY_RAIN("heavy_rain", "大雨", WeatherFamily.RAIN),
+    STORM("storm", "暴雨", WeatherFamily.RAIN),
+    THUNDERSTORM("thunderstorm", "雷阵雨", WeatherFamily.RAIN),
+    LIGHT_SNOW("light_snow", "小雪", WeatherFamily.SNOW),
+    SNOWY("snowy", "中雪", WeatherFamily.SNOW),
+    HEAVY_SNOW("heavy_snow", "大雪", WeatherFamily.SNOW),
+    FOGGY("foggy", "雾天", WeatherFamily.FOG),
+    ICY("icy", "冰冻", WeatherFamily.ICY),
+    HAIL("hail", "冰雹", WeatherFamily.HAIL),
+    SANDSTORM("sandstorm", "沙尘暴", WeatherFamily.SAND);
+
+    /** 雷暴开关是否对该类型有意义（雨天 / 冰雹）。 */
+    val thunderCapable: Boolean get() = family == WeatherFamily.RAIN || this == HAIL
 
     companion object {
         fun fromKey(key: String?): WeatherKind = entries.firstOrNull { it.key == key } ?: SUNNY
 
         /**
-         * WMO 天气代码 → 天气类型（对齐开源项目 WeatherProvider.mapWmoCodeToType）：
-         * 96/99 → 冰雹；毛毛雨/雨/阵雨/95 → 雨天；冻雨/雪 → 雪天；45/48 → 雾天；
-         * 低能见度 + 大风 + 无降水 → 沙尘暴；2/3 → 多云；0/1 且低于 0℃ → 冰冻；其余晴。
-         * 代码 0/1（晴 / 晴间多云）再叠加实时云量：云量偏高时归为多云，避免「晴间多云 + 高云量」
-         * 被误判成晴天、天空不画云。
+         * WMO 天气代码 → 天气细分类（跟随真实天气变化）：
+         *  0 晴 / 1 晴间多云（叠加云量阈值）；2 多云；3 阴天；
+         *  45/48 雾；51/53/55/56/57 毛毛雨（含冻毛毛雨）；
+         *  61/80 小雨（阵雨）；63/81 中雨（强阵雨）；65/66/67 大雨（冻雨）；82 暴雨；95 雷阵雨；
+         *  96/99 冰雹（雷暴冰雹）；71/77/85 小雪（米雪/阵雪）；73 中雪；75/86 大雪（强阵雪）；
+         *  低能见度 + 大风 + 无降水 → 沙尘暴；0℃ 以下晴/云 → 冰冻。
          */
         fun fromWmo(
             code: Int,
@@ -37,20 +61,28 @@ enum class WeatherKind(val key: String, val label: String) {
             precipitation: Double = 0.0,
             cloudCover: Double = 10.0,
         ): WeatherKind {
-            if (code == 96 || code == 99) return HAIL
-            if (code in setOf(51, 53, 55, 61, 63, 65, 80, 81, 82, 95)) return RAINY
-            if (code in setOf(56, 57, 66, 67, 71, 73, 75, 77, 85, 86)) return SNOWY
-            if (code == 45 || code == 48) return FOGGY
+            when (code) {
+                96, 99 -> return HAIL
+                95 -> return THUNDERSTORM
+                51, 53, 55, 56, 57 -> return DRIZZLE
+                61, 80 -> return RAINY
+                63, 81 -> return MODERATE_RAIN
+                65, 66, 67 -> return HEAVY_RAIN
+                82 -> return STORM
+                71, 77, 85 -> return LIGHT_SNOW
+                73 -> return SNOWY
+                75, 86 -> return HEAVY_SNOW
+                45, 48 -> return FOGGY
+            }
             if (visibility < 2000 && windSpeed > 40 && precipitation < 1) return SANDSTORM
             if (temperature < 0 && code in 0..3) return ICY
-            if (code == 2 || code == 3) return CLOUDY
-            // 晴 / 晴间多云：云量达到阈值按多云处理（0 为纯晴，云量门槛更高；1 本就带云，门槛更低）
-            val cloudyThreshold = if (code == 0) 60.0 else 35.0
-            if (code == 0 || code == 1) {
-                if (cloudCover >= cloudyThreshold) return CLOUDY
-                return SUNNY
+            return when (code) {
+                0 -> if (cloudCover >= 85) OVERCAST else if (cloudCover >= 60) CLOUDY else SUNNY
+                1 -> if (cloudCover >= 85) OVERCAST else if (cloudCover >= 35) CLOUDY else SUNNY
+                2 -> CLOUDY
+                3 -> OVERCAST
+                else -> SUNNY
             }
-            return SUNNY
         }
 
         /** WMO 代码的细分中文描述（界面文案用）。 */
@@ -82,6 +114,58 @@ enum class WeatherKind(val key: String, val label: String) {
             else -> "未知天气"
         }
     }
+}
+
+/** 四季：按节气划分（立春~立夏为春，立夏~立秋为夏，立秋~立冬为秋，立冬~立春为冬）。 */
+enum class Season(val key: String, val label: String) {
+    SPRING("spring", "春"),
+    SUMMER("summer", "夏"),
+    AUTUMN("autumn", "秋"),
+    WINTER("winter", "冬"),
+}
+
+/** 二十四节气（公历近似日期，足够视觉主题切换使用）。 */
+data class SolarTerm(val name: String, val month: Int, val day: Int, val season: Season)
+
+object SolarTerms {
+    val ALL: List<SolarTerm> = listOf(
+        SolarTerm("小寒", 1, 5, Season.WINTER),
+        SolarTerm("大寒", 1, 20, Season.WINTER),
+        SolarTerm("立春", 2, 4, Season.SPRING),
+        SolarTerm("雨水", 2, 19, Season.SPRING),
+        SolarTerm("惊蛰", 3, 5, Season.SPRING),
+        SolarTerm("春分", 3, 20, Season.SPRING),
+        SolarTerm("清明", 4, 4, Season.SPRING),
+        SolarTerm("谷雨", 4, 20, Season.SPRING),
+        SolarTerm("立夏", 5, 5, Season.SUMMER),
+        SolarTerm("小满", 5, 21, Season.SUMMER),
+        SolarTerm("芒种", 6, 5, Season.SUMMER),
+        SolarTerm("夏至", 6, 21, Season.SUMMER),
+        SolarTerm("小暑", 7, 7, Season.SUMMER),
+        SolarTerm("大暑", 7, 22, Season.SUMMER),
+        SolarTerm("立秋", 8, 7, Season.AUTUMN),
+        SolarTerm("处暑", 8, 23, Season.AUTUMN),
+        SolarTerm("白露", 9, 7, Season.AUTUMN),
+        SolarTerm("秋分", 9, 23, Season.AUTUMN),
+        SolarTerm("寒露", 10, 8, Season.AUTUMN),
+        SolarTerm("霜降", 10, 23, Season.AUTUMN),
+        SolarTerm("立冬", 11, 7, Season.WINTER),
+        SolarTerm("小雪", 11, 22, Season.WINTER),
+        SolarTerm("大雪", 12, 7, Season.WINTER),
+        SolarTerm("冬至", 12, 21, Season.WINTER),
+    )
+
+    /** 给定公历月/日，返回当前所处节气（取最近一个已到来的节气，元旦~小寒前归冬至）。 */
+    fun of(month: Int, day: Int): SolarTerm {
+        val key = month * 100 + day
+        var current = ALL.last() // 冬至兜底（跨年）
+        for (term in ALL) {
+            if (term.month * 100 + term.day <= key) current = term else break
+        }
+        return current
+    }
+
+    fun seasonOf(month: Int, day: Int): Season = of(month, day).season
 }
 
 /** 6 个时间段：用于手动选主题与自动判定，携带代表性时刻（小时）。 */
@@ -153,14 +237,37 @@ data class WeatherTheme(
     val config: WeatherSimConfig,
     val lowEnd: Boolean = false,
     val manual: Boolean = false,
+    /** 当前季节（按节气自动判定） */
+    val season: Season = Season.SUMMER,
+    /** 当前节气名（如「大雪」） */
+    val solarTerm: String = "",
 ) {
     val title: String get() = "${kind.label} · ${period.label}"
+    val seasonLabel: String get() = if (solarTerm.isBlank()) "${season.label}季" else "${season.label} · $solarTerm"
+    /** 含季节与节气的完整标题（界面展示用，如「阴天 · 上午 · 冬 · 大雪」） */
+    val fullTitle: String get() = "$title · $seasonLabel"
+
+    /**
+     * 季节预览：临时把主题切到指定季节（使用该季节的代表节气与季节天空色），
+     * 仅用于页面内预览，不改变实际日历判定与已保存设置。
+     */
+    fun previewSeason(season: Season): WeatherTheme {
+        val term = when (season) {
+            Season.SPRING -> "春分"
+            Season.SUMMER -> "夏至"
+            Season.AUTUMN -> "秋分"
+            Season.WINTER -> "冬至"
+        }
+        val (top, bottom) = WeatherSimulation.skyColors(kind, period, season)
+        return copy(season = season, solarTerm = term, skyTop = top, skyBottom = bottom)
+    }
 }
 
-/** 手动选定的天气主题。 */
+/** 手动选定的天气主题；wind 为本次选择随机生成的风向风力（正=向右，负=向左，0=无风）。 */
 data class WeatherOverride(
     val kind: WeatherKind,
     val period: WeatherPeriod,
+    val wind: Float = 0f,
 )
 
 /** 平滑插值两个 ARGB 颜色。 */
@@ -219,9 +326,17 @@ object WeatherSimulation {
      */
     private val BASE_SKY: Map<WeatherKind, Pair<Int, Int>> = mapOf(
         WeatherKind.SUNNY to (0xFF2E9BE6.toInt() to 0xFFBFE6FB.toInt()),
-        WeatherKind.RAINY to (0xFF2C3B4F.toInt() to 0xFF5E7186.toInt()),
-        WeatherKind.SNOWY to (0xFF637488.toInt() to 0xFFCBD5DF.toInt()),
         WeatherKind.CLOUDY to (0xFF8FAFC4.toInt() to 0xFFD8E4EB.toInt()),
+        WeatherKind.OVERCAST to (0xFF6C859B.toInt() to 0xFFAEBECB.toInt()),
+        WeatherKind.DRIZZLE to (0xFF5A6D80.toInt() to 0xFF9AAAB9.toInt()),
+        WeatherKind.RAINY to (0xFF3E5065.toInt() to 0xFF7E90A3.toInt()),
+        WeatherKind.MODERATE_RAIN to (0xFF334458.toInt() to 0xFF6A7D92.toInt()),
+        WeatherKind.HEAVY_RAIN to (0xFF273548.toInt() to 0xFF51647A.toInt()),
+        WeatherKind.STORM to (0xFF1A2536.toInt() to 0xFF3C4E63.toInt()),
+        WeatherKind.THUNDERSTORM to (0xFF232B45.toInt() to 0xFF4E597B.toInt()),
+        WeatherKind.LIGHT_SNOW to (0xFF78899D.toInt() to 0xFFD2DCE6.toInt()),
+        WeatherKind.SNOWY to (0xFF637488.toInt() to 0xFFCBD5DF.toInt()),
+        WeatherKind.HEAVY_SNOW to (0xFF4C5C70.toInt() to 0xFFB4C2D0.toInt()),
         WeatherKind.FOGGY to (0xFF708292.toInt() to 0xFFB4C4CF.toInt()),
         WeatherKind.ICY to (0xFF0F4E63.toInt() to 0xFF45A9C6.toInt()),
         WeatherKind.HAIL to (0xFF27354A.toInt() to 0xFF5A6C80.toInt()),
@@ -229,9 +344,9 @@ object WeatherSimulation {
     )
 
     /** 阴云类天气：日照被云削弱，时段光照 / 染色幅度按 0.55 折减，避免过暖过亮。 */
-    private val OVERCAST_KINDS = setOf(
-        WeatherKind.CLOUDY, WeatherKind.RAINY, WeatherKind.SNOWY,
-        WeatherKind.FOGGY, WeatherKind.HAIL, WeatherKind.SANDSTORM,
+    private val OVERCAST_FAMILIES = setOf(
+        WeatherFamily.CLOUDY, WeatherFamily.RAIN, WeatherFamily.SNOW,
+        WeatherFamily.FOG, WeatherFamily.HAIL, WeatherFamily.SAND,
     )
 
     /** 时段光照剖面：明度偏移、饱和度偏移、染色混合量与染色目标色。 */
@@ -251,62 +366,101 @@ object WeatherSimulation {
         WeatherPeriod.NIGHT to PeriodProfile(-0.30f, -0.06f, 0.20f, 0xFF16305C.toInt()),
     )
 
+    /** 季节色调剖面：春季柔暖粉润、夏季明亮通透、秋季金黄温暖、冬季冷白清冽。 */
+    private data class SeasonProfile(
+        val light: Float,
+        val sat: Float,
+        val mix: Float,
+        val tint: Int,
+    )
+
+    private val SEASON_PROFILE: Map<Season, SeasonProfile> = mapOf(
+        Season.SPRING to SeasonProfile(0.03f, 0.07f, 0.07f, 0xFFF6CBDD.toInt()),
+        Season.SUMMER to SeasonProfile(0.05f, 0.10f, 0.03f, 0xFFD6F0FF.toInt()),
+        Season.AUTUMN to SeasonProfile(0.01f, 0.04f, 0.10f, 0xFFFFD49A.toInt()),
+        Season.WINTER to SeasonProfile(-0.02f, -0.10f, 0.12f, 0xFFD4E4F4.toInt()),
+    )
+
     /**
-     * 按「天气类型 × 时段」推导天空渐变（上 / 下）：
-     * 先取白天基准色，再按时段剖面调节明度、饱和度与冷暖染色；阴云类天气自动折减日照幅度。
+     * 按「天气类型 × 时段 × 季节」推导天空渐变（上 / 下）：
+     * 先取白天基准色，再按时段剖面调节明度、饱和度与冷暖染色；阴云类天气自动折减日照幅度；
+     * 最后叠加季节色调，让同一套天气在四季下呈现不同氛围。
      */
-    fun skyColors(kind: WeatherKind, period: WeatherPeriod): Pair<Int, Int> {
+    fun skyColors(kind: WeatherKind, period: WeatherPeriod, season: Season = Season.SUMMER): Pair<Int, Int> {
         val (top, bottom) = BASE_SKY[kind] ?: BASE_SKY[WeatherKind.SUNNY]!!
         val profile = PERIOD_PROFILE[period] ?: PERIOD_PROFILE[WeatherPeriod.NOON]!!
-        val overcast = kind in OVERCAST_KINDS
-        return adjustSky(top, profile, overcast) to adjustSky(bottom, profile, overcast)
+        val overcast = kind.family in OVERCAST_FAMILIES
+        val seasonProfile = SEASON_PROFILE[season] ?: SEASON_PROFILE[Season.SUMMER]!!
+        val k = if (overcast) 0.55f else 1f
+        return adjustSky(top, profile, overcast, seasonProfile, k) to
+            adjustSky(bottom, profile, overcast, seasonProfile, k)
     }
 
-    private fun lerpChannel(v: Int, target: Int, k: Float): Int =
-        (v + (target - v) * k).toInt().coerceIn(0, 255)
+    private fun adjustSky(color: Int, p: PeriodProfile, overcast: Boolean): Int =
+        adjustSky(color, p, overcast, null, if (overcast) 0.55f else 1f)
 
-    private fun adjustSky(color: Int, p: PeriodProfile, overcast: Boolean): Int {
+    private fun adjustSky(
+        color: Int,
+        p: PeriodProfile,
+        overcast: Boolean,
+        seasonProfile: SeasonProfile?,
+        seasonK: Float,
+    ): Int {
         val k = if (overcast) 0.55f else 1f
         var r = (color ushr 16) and 0xFF
         var g = (color ushr 8) and 0xFF
         var b = color and 0xFF
 
-        // 明度：正向向白提亮，负向压暗
-        val light = (p.light * k).coerceIn(-1f, 1f)
-        if (light >= 0f) {
-            r += ((255 - r) * light).toInt()
-            g += ((255 - g) * light).toInt()
-            b += ((255 - b) * light).toInt()
-        } else {
-            val f = 1f + light
-            r = (r * f).toInt()
-            g = (g * f).toInt()
-            b = (b * f).toInt()
+        fun tone(light: Float, sat0: Float, mix0: Float, tint: Int) {
+            // 明度：正向向白提亮，负向压暗
+            val lightC = light.coerceIn(-1f, 1f)
+            if (lightC >= 0f) {
+                r += ((255 - r) * lightC).toInt()
+                g += ((255 - g) * lightC).toInt()
+                b += ((255 - b) * lightC).toInt()
+            } else {
+                val f = 1f + lightC
+                r = (r * f).toInt()
+                g = (g * f).toInt()
+                b = (b * f).toInt()
+            }
+            // 饱和度：正向拉开与灰均值的距离，负向收敛成灰
+            val sat = sat0.coerceIn(-0.5f, 0.5f)
+            if (sat != 0f) {
+                val avg = (r + g + b) / 3f
+                r = (avg + (r - avg) * (1f + sat)).toInt()
+                g = (avg + (g - avg) * (1f + sat)).toInt()
+                b = (avg + (b - avg) * (1f + sat)).toInt()
+            }
+            // 冷暖染色
+            val mix = mix0.coerceIn(0f, 0.5f)
+            if (mix > 0f) {
+                val tr = (tint ushr 16) and 0xFF
+                val tg = (tint ushr 8) and 0xFF
+                val tb = tint and 0xFF
+                r = lerpChannel(r, tr, mix)
+                g = lerpChannel(g, tg, mix)
+                b = lerpChannel(b, tb, mix)
+            }
         }
 
-        // 饱和度：正向拉开与灰均值的距离，负向收敛成灰
-        val sat = (p.sat * k).coerceIn(-0.5f, 0.5f)
-        if (sat != 0f) {
-            val avg = (r + g + b) / 3f
-            r = (avg + (r - avg) * (1f + sat)).toInt()
-            g = (avg + (g - avg) * (1f + sat)).toInt()
-            b = (avg + (b - avg) * (1f + sat)).toInt()
-        }
-
-        // 冷暖染色（清晨/上午/下午/傍晚偏暖，深夜偏冷蓝）
-        val mix = (p.mix * k).coerceIn(0f, 0.5f)
-        if (mix > 0f) {
-            val tr = (p.tint ushr 16) and 0xFF
-            val tg = (p.tint ushr 8) and 0xFF
-            val tb = p.tint and 0xFF
-            r = lerpChannel(r, tr, mix)
-            g = lerpChannel(g, tg, mix)
-            b = lerpChannel(b, tb, mix)
+        // 先套时段光照剖面，再叠季节色调
+        tone(p.light * k, p.sat * k, p.mix * k, p.tint)
+        if (seasonProfile != null) {
+            tone(
+                seasonProfile.light * seasonK,
+                seasonProfile.sat * seasonK,
+                seasonProfile.mix * seasonK,
+                seasonProfile.tint,
+            )
         }
 
         return (0xFF shl 24) or (r.coerceIn(0, 255) shl 16) or
             (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
     }
+
+    private fun lerpChannel(v: Int, target: Int, k: Float): Int =
+        (v + (target - v) * k).toInt().coerceIn(0, 255)
 
     /** 夜晚压暗系数（对齐 WeatherCanvas.tsx 的 darkness 计算）。 */
     fun darknessAt(hour: Float, kind: WeatherKind): Float {
@@ -316,7 +470,7 @@ object WeatherSimulation {
             h > 18f -> 0.85f * ((h - 18f) / 6f)
             else -> 0f
         }
-        if (kind != WeatherKind.SUNNY) darkness *= 0.6f
+        if (kind.family != WeatherFamily.SUNNY) darkness *= 0.6f
         return darkness
     }
 
@@ -336,25 +490,62 @@ object WeatherSimulation {
         val cloudCover = clamp(m.cloudCover / 100.0, 0.0, 1.0).toFloat()
         val fogDensity = clamp(1.0 - m.visibility / 10000.0, 0.0, 1.0).toFloat()
         val temperature = clamp(m.temperature, -10.0, 10.0).toFloat()
-        val thunder = m.weatherCode == 95 || m.weatherCode == 96 || m.weatherCode == 99 || m.windGusts > 60.0
+        // 闪电只属于雷阵雨与雷暴冰雹；其它雨型/大风天气一律不打雷
+        val thunder = kind == WeatherKind.THUNDERSTORM || kind == WeatherKind.HAIL
 
         var particleCount: Int
         var speed: Float
         var intensity: Float
+        val totalRain = m.rain + m.showers
         when (kind) {
+            WeatherKind.DRIZZLE -> {
+                particleCount = clamp(80.0 + totalRain * 30.0, 70.0, 150.0).toInt()
+                speed = clamp(0.8 + totalRain * 0.08, 0.8, 1.2).toFloat()
+                intensity = clamp(0.25 + totalRain * 0.05, 0.2, 0.4).toFloat()
+            }
             WeatherKind.RAINY -> {
-                val totalRain = m.rain + m.showers
-                particleCount = clamp(Math.round(totalRain * 60.0).toDouble(), 50.0, 600.0).toInt()
-                speed = clamp(1.0 + totalRain * 0.3, 1.0, 4.0).toFloat()
-                intensity = clamp(totalRain / 10.0, 0.1, 1.0).toFloat()
+                // 小雨 / 阵雨：稀疏雨丝、偏慢
+                particleCount = clamp(Math.round(totalRain * 60.0).toDouble(), 80.0, 220.0).toInt()
+                speed = clamp(1.0 + totalRain * 0.15, 1.0, 1.8).toFloat()
+                intensity = clamp(totalRain / 10.0, 0.25, 0.55).toFloat()
+            }
+            WeatherKind.MODERATE_RAIN -> {
+                particleCount = clamp(Math.round(totalRain * 60.0).toDouble(), 200.0, 360.0).toInt()
+                speed = clamp(1.4 + totalRain * 0.2, 1.4, 2.4).toFloat()
+                intensity = clamp(totalRain / 10.0, 0.5, 0.8).toFloat()
+            }
+            WeatherKind.HEAVY_RAIN -> {
+                particleCount = clamp(Math.round(totalRain * 60.0).toDouble(), 340.0, 500.0).toInt()
+                speed = clamp(1.9 + totalRain * 0.25, 1.9, 3.2).toFloat()
+                intensity = clamp(totalRain / 10.0, 0.75, 1.0).toFloat()
+            }
+            WeatherKind.STORM -> {
+                particleCount = clamp(Math.round(totalRain * 60.0).toDouble(), 460.0, 600.0).toInt()
+                speed = clamp(2.6 + totalRain * 0.15, 2.6, 4.0).toFloat()
+                intensity = 1f
+            }
+            WeatherKind.THUNDERSTORM -> {
+                // 雷阵雨：中到大雨量级 + 固定闪电
+                particleCount = clamp(Math.round(totalRain * 60.0).toDouble(), 380.0, 560.0).toInt()
+                speed = clamp(2.2 + totalRain * 0.2, 2.2, 3.6).toFloat()
+                intensity = clamp(totalRain / 10.0, 0.85, 1.0).toFloat()
+            }
+            WeatherKind.LIGHT_SNOW -> {
+                particleCount = clamp(Math.round(m.snowfall * 100.0).toDouble(), 50.0, 120.0).toInt()
+                speed = clamp(0.4 + m.snowfall * 0.1, 0.4, 0.9).toFloat()
+                intensity = clamp(m.snowfall / 5.0, 0.25, 0.55).toFloat()
             }
             WeatherKind.SNOWY -> {
-                particleCount = clamp(Math.round(m.snowfall * 100.0).toDouble(), 30.0, 400.0).toInt()
-                speed = clamp(0.5 + m.snowfall * 0.1, 0.3, 2.0).toFloat()
-                intensity = clamp(m.snowfall / 5.0, 0.1, 1.0).toFloat()
+                particleCount = clamp(Math.round(m.snowfall * 100.0).toDouble(), 120.0, 260.0).toInt()
+                speed = clamp(0.6 + m.snowfall * 0.1, 0.6, 1.3).toFloat()
+                intensity = clamp(m.snowfall / 5.0, 0.5, 0.8).toFloat()
+            }
+            WeatherKind.HEAVY_SNOW -> {
+                particleCount = clamp(Math.round(m.snowfall * 100.0).toDouble(), 240.0, 380.0).toInt()
+                speed = clamp(0.9 + m.snowfall * 0.1, 0.9, 1.8).toFloat()
+                intensity = clamp(m.snowfall / 5.0, 0.8, 1.0).toFloat()
             }
             WeatherKind.HAIL -> {
-                val totalRain = m.rain + m.showers
                 particleCount = clamp(Math.round(totalRain * 30.0).toDouble(), 5.0, 30.0).toInt()
                 speed = clamp(1.5 + m.windGusts * 0.02, 1.5, 4.0).toFloat()
                 intensity = clamp(m.precipitation / 8.0, 0.3, 1.0).toFloat()
@@ -405,6 +596,34 @@ object WeatherSimulation {
         )
     }
 
+    /** 手动模式下各类天气的随机风速区间（正负方向随机，量级对齐原项目 wind 范围）。 */
+    private fun manualWindRange(kind: WeatherKind): Pair<Float, Float> = when (kind) {
+        WeatherKind.DRIZZLE -> 0.3f to 0.7f
+        WeatherKind.STORM, WeatherKind.THUNDERSTORM -> 0.8f to 1.4f
+        WeatherKind.RAINY, WeatherKind.MODERATE_RAIN, WeatherKind.HEAVY_RAIN -> 0.5f to 1.1f
+        WeatherKind.LIGHT_SNOW, WeatherKind.SNOWY, WeatherKind.HEAVY_SNOW -> 0.3f to 0.9f
+        WeatherKind.SANDSTORM -> 0.9f to 1.6f
+        WeatherKind.FOGGY -> 0.1f to 0.4f
+        else -> 0f to 0f
+    }
+
+    /** 手动切换天气时随机生成风向与风力（每次选择重新随机）。 */
+    fun randomManualWind(kind: WeatherKind): Float {
+        val (min, max) = manualWindRange(kind)
+        if (max <= 0f) return 0f
+        val sign = if (Random.nextBoolean()) 1f else -1f
+        return sign * (min + Random.nextFloat() * (max - min))
+    }
+
+    /** 旧版手动主题未存 wind 时的稳定兜底风向（同一类型+时段结果固定，不随重绘抖动）。 */
+    fun defaultManualWind(kind: WeatherKind, period: WeatherPeriod): Float {
+        val (min, max) = manualWindRange(kind)
+        if (max <= 0f) return 0f
+        val rng = Random(kind.ordinal * 7919 + period.ordinal * 131 + 17)
+        val sign = if (rng.nextBoolean()) 1f else -1f
+        return sign * (min + rng.nextFloat() * (max - min))
+    }
+
     /**
      * 手动模式的默认参数：保证每种天气在手动切换时都有清晰可见的效果。
      * （在开源项目 DEFAULT_CONFIG 基础上，为云/雾/雨/雪/沙尘调高可视参数）
@@ -413,9 +632,17 @@ object WeatherSimulation {
         val base = WeatherSimConfig(temperature = temperature, timeHours = timeHours)
         val cfg = when (kind) {
             WeatherKind.SUNNY -> base.copy(intensity = 1.2f, cloudCover = 0.12f)
-            WeatherKind.RAINY -> base.copy(particleCount = 180, speed = 1.4f, cloudCover = 0.65f, intensity = 0.7f, thunder = true)
-            WeatherKind.SNOWY -> base.copy(particleCount = 140, speed = 0.8f, cloudCover = 0.45f, intensity = 0.8f)
             WeatherKind.CLOUDY -> base.copy(cloudCover = 0.8f)
+            WeatherKind.OVERCAST -> base.copy(cloudCover = 0.96f)
+            WeatherKind.DRIZZLE -> base.copy(particleCount = 90, speed = 0.85f, cloudCover = 0.55f, intensity = 0.3f)
+            WeatherKind.RAINY -> base.copy(particleCount = 150, speed = 1.1f, cloudCover = 0.62f, intensity = 0.5f)
+            WeatherKind.MODERATE_RAIN -> base.copy(particleCount = 240, speed = 1.5f, cloudCover = 0.72f, intensity = 0.68f)
+            WeatherKind.HEAVY_RAIN -> base.copy(particleCount = 360, speed = 2.0f, cloudCover = 0.84f, intensity = 0.85f)
+            WeatherKind.STORM -> base.copy(particleCount = 520, speed = 2.8f, cloudCover = 0.95f, intensity = 1f)
+            WeatherKind.THUNDERSTORM -> base.copy(particleCount = 420, speed = 2.3f, cloudCover = 0.90f, intensity = 0.95f, thunder = true)
+            WeatherKind.LIGHT_SNOW -> base.copy(particleCount = 90, speed = 0.6f, cloudCover = 0.38f, intensity = 0.5f)
+            WeatherKind.SNOWY -> base.copy(particleCount = 150, speed = 0.8f, cloudCover = 0.5f, intensity = 0.75f)
+            WeatherKind.HEAVY_SNOW -> base.copy(particleCount = 280, speed = 1.1f, cloudCover = 0.65f, intensity = 0.9f)
             WeatherKind.FOGGY -> base.copy(fogDensity = 0.75f)
             WeatherKind.ICY -> base.copy(temperature = if (temperature < 0f) temperature else -4f, cloudCover = 0.2f)
             WeatherKind.HAIL -> base.copy(particleCount = 10, speed = 2f, cloudCover = 0.8f, hailCount = 40, intensity = 0.8f, thunder = true)
@@ -435,7 +662,7 @@ object WeatherThemeResolver {
      * 解析当前主题：
      * - manual 非空：手动主题（天气类型 + 时段代表时刻），温度沿用实时值
      * - 否则自动跟随实时天气代码与当前时刻（0–24 小时浮点）
-     * - thunderOverride 可在手动模式下覆盖雷暴开关
+     * - month/day 决定当前季节与节气（立春/立夏/立秋/立冬划分四季，二十四节气展示）
      */
     fun resolve(
         metrics: WeatherMetrics? = null,
@@ -443,16 +670,18 @@ object WeatherThemeResolver {
         minute: Int,
         manual: WeatherOverride? = null,
         lowEnd: Boolean = false,
-        thunderOverride: Boolean? = null,
+        month: Int = 6,
+        day: Int = 1,
     ): WeatherTheme {
         val realHour = ((((hour % 24) + 24) % 24) + minute.coerceIn(0, 59) / 60f)
+        val term = SolarTerms.of(month, day)
+        val season = term.season
         if (manual != null) {
-            val (top, bottom) = WeatherSimulation.skyColors(manual.kind, manual.period)
+            val (top, bottom) = WeatherSimulation.skyColors(manual.kind, manual.period, season)
             val temp = (metrics?.temperature ?: 0.0).coerceIn(-10.0, 10.0).toFloat()
-            var cfg = WeatherSimulation.manualConfig(manual.kind, temp, manual.period.hour, lowEnd)
-            if (thunderOverride != null && (manual.kind == WeatherKind.RAINY || manual.kind == WeatherKind.HAIL)) {
-                cfg = cfg.copy(thunder = thunderOverride)
-            }
+            val baseCfg = WeatherSimulation.manualConfig(manual.kind, temp, manual.period.hour, lowEnd)
+            val wind = if (manual.wind != 0f) manual.wind else WeatherSimulation.defaultManualWind(manual.kind, manual.period)
+            val cfg = if (wind != 0f) baseCfg.copy(wind = wind) else baseCfg
             return WeatherTheme(
                 kind = manual.kind,
                 period = manual.period,
@@ -463,6 +692,8 @@ object WeatherThemeResolver {
                 config = cfg,
                 lowEnd = lowEnd,
                 manual = true,
+                season = season,
+                solarTerm = term.name,
             )
         }
 
@@ -476,7 +707,7 @@ object WeatherThemeResolver {
             cloudCover = m.cloudCover,
         )
         val period = WeatherPeriod.fromHour(hour)
-        val (top, bottom) = WeatherSimulation.skyColors(kind, period)
+        val (top, bottom) = WeatherSimulation.skyColors(kind, period, season)
         val config = WeatherSimulation.configFromMetrics(kind, m, realHour, lowEnd)
         return WeatherTheme(
             kind = kind,
@@ -488,18 +719,26 @@ object WeatherThemeResolver {
             config = config,
             lowEnd = lowEnd,
             manual = false,
+            season = season,
+            solarTerm = term.name,
         )
     }
 }
 
-/** 手动主题持久化编码（如 "RAINY:DUSK"）。 */
-fun WeatherOverride.encode(): String = "${kind.key}:${period.name}"
+/** 手动主题持久化编码（如 "RAINY:DUSK" 或带随机风向 "rainy:DUSK:-0.73"）。 */
+fun WeatherOverride.encode(): String {
+    val base = "${kind.key}:${period.name}"
+    if (wind == 0f) return base
+    val w = (wind * 100f).roundToInt() / 100f
+    return "$base:$w"
+}
 
 fun decodeWeatherOverride(text: String?): WeatherOverride? {
     if (text.isNullOrBlank()) return null
     val parts = text.split(':')
-    if (parts.size != 2) return null
+    if (parts.size < 2) return null
     val kind = WeatherKind.entries.firstOrNull { it.key == parts[0] } ?: return null
     val period = runCatching { WeatherPeriod.valueOf(parts[1]) }.getOrNull() ?: return null
-    return WeatherOverride(kind, period)
+    val wind = parts.getOrNull(2)?.toFloatOrNull() ?: 0f
+    return WeatherOverride(kind, period, wind)
 }

@@ -124,6 +124,7 @@ fun StockScreen(
     api: InventoryApi,
     onBack: () -> Unit,
     initialAction: String = "",
+    onOpenShopping: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val p = LocalPalette.current
@@ -146,6 +147,7 @@ fun StockScreen(
     val notice = remember { mutableStateOf("") }
     val listBusy = remember { mutableStateOf(false) }
     val exportBusy = remember { mutableStateOf(false) }
+    val restockBusy = remember { mutableStateOf(false) }
 
     // 位置管理
     val showLocationSheet = remember { mutableStateOf(false) }
@@ -518,11 +520,44 @@ fun StockScreen(
         }
     }
 
+    /** 补货建议量：低于预警线时补到预警线，至少 1 件。 */
+    fun restockQty(item: InventoryItem): Double {
+        val gap = item.minQuantity - item.totalQuantity
+        return if (item.minQuantity > 0.0 && gap > 0.0) gap.coerceAtLeast(1.0) else 1.0
+    }
+
     fun doToShopping(item: InventoryItem) {
+        val quantity = restockQty(item)
         scope.launch {
-            runCatching { api.itemToShopping(item.id, 1.0) }
-                .onSuccess { notice.value = "已加入购物清单" }
+            runCatching { api.itemToShopping(item.id, quantity) }
+                .onSuccess { notice.value = "已加入购物清单：${item.name} × ${qtyText(quantity)} ${item.unit}" }
                 .onFailure { notice.value = it.message ?: "加入购物清单失败" }
+        }
+    }
+
+    /** 需补货列表一键带入购物清单；服务端会对同一物品的待购项自动合并数量。 */
+    fun addLowStockToShopping() {
+        if (restockBusy.value) return
+        val targets = items.value.filter { it.lowStock }
+        if (targets.isEmpty()) {
+            notice.value = "当前没有需补货的物品"
+            return
+        }
+        restockBusy.value = true
+        scope.launch {
+            var ok = 0
+            var failed = 0
+            targets.forEach { item ->
+                runCatching { api.itemToShopping(item.id, restockQty(item)) }
+                    .onSuccess { ok++ }
+                    .onFailure { failed++ }
+            }
+            notice.value = if (failed == 0) {
+                "已将 $ok 件需补货物品加入购物清单"
+            } else {
+                "已加入 $ok 件，$failed 件失败，请重试"
+            }
+            restockBusy.value = false
         }
     }
 
@@ -969,6 +1004,35 @@ fun StockScreen(
                         enabled = !exportBusy.value,
                         onClick = { if (!exportBusy.value) exportCsv() },
                     )
+                    PillAction(text = "购物清单", icon = Icons.Outlined.AddShoppingCart, onClick = onOpenShopping)
+                }
+            }
+
+            // 补货闭环：需补货筛选下可一键把全部低库存物品带入购物清单
+            if (lowStockOnly.value && items.value.isNotEmpty()) {
+                item {
+                    SkSurface(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${items.value.size} 件物品需要补货", style = SkType.rowTitle, color = p.textHi)
+                                Spacer(Modifier.height(2.dp))
+                                Text("按预警线自动计算补货量，加入购物清单后买到即可入库", style = SkType.sub, color = p.textLow)
+                            }
+                            SkButton(
+                                text = if (restockBusy.value) "加入中…" else "全部加入",
+                                onClick = { addLowStockToShopping() },
+                                enabled = !restockBusy.value,
+                                loading = restockBusy.value,
+                                icon = Icons.Outlined.AddShoppingCart,
+                                style = SkButtonStyle.Secondary,
+                                fillWidth = false,
+                            )
+                        }
+                    }
                 }
             }
 

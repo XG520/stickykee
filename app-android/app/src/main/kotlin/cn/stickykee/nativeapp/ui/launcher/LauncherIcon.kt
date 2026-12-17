@@ -346,6 +346,7 @@ internal fun IconVisual(
             PresetWidgetView(
                 item.presetId, now, entities, entity, Modifier.fillMaxSize(),
                 w = item.w, h = item.h, remoteKeys = item.remoteKeys,
+                onlineSensor = item.onlineSensor,
                 entryKey = entryKey, onKey = onRemoteKey, registerRect = registerRect,
             )
         }

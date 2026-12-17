@@ -626,6 +626,27 @@ private fun stampPresetUids(items: List<LauncherItem>): List<LauncherItem> {
         return commit(base.copy(pages = updated))
     }
 
+    /** 更新遥控器卡的在线状态传感器（留空 = 自动识别）。 */
+    suspend fun setOnlineSensor(pageId: String, key: String, sensorId: String): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        val base = layout ?: return "本地没有布局数据"
+        val pages = base.pages.ifEmpty { listOf(LauncherPage(id = "p1", name = "仪表盘", items = emptyList())) }
+        val targetId = pageId.ifBlank { pages.first().id }
+        val hit = pages.indexOfFirst { it.id == targetId }
+        if (hit < 0) return "未找到当前页面"
+        val page = pages[hit]
+        val exact = page.items.indexOfFirst { itemKey(it) == key }
+        val target = if (exact >= 0) exact else page.items.indexOfFirst {
+            it.kind == "preset" && it.presetId == "ent_remote"
+        }
+        if (target < 0) return "未找到遥控卡片"
+        val newItems = page.items.mapIndexed { i, item ->
+            if (i == target) item.copy(onlineSensor = sensorId) else item
+        }
+        val updated = pages.toMutableList().also { it[hit] = page.copy(items = newItems) }
+        return commit(base.copy(pages = updated))
+    }
+
     /** 更新条目尺寸（1×1 / 1×2 紧凑形态）。 */
     suspend fun resizeItem(pageId: String, key: String, w: Int, h: Int): String? =
         mutate(pageId) { page ->

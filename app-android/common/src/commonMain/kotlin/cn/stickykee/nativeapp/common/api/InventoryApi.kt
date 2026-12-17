@@ -165,6 +165,9 @@ class InventoryApi(private val api: ApiClient) {
     suspend fun createShoppingItem(input: ShoppingItem): ShoppingItem =
         api.post("inventory/shopping-list", input)
 
+    /** 编辑购物项（服务端 PUT /inventory/shopping-list/{id}，支持名称/数量/单位/备注）。 */
+    suspend fun updateShoppingItem(id: Long, input: ShoppingItem): ShoppingItem =
+        api.put("inventory/shopping-list/$id", input)
 
     /** 勾选/取消勾选购物项（服务端要求显式 done）。 */
     suspend fun checkShoppingItem(id: Long, done: Boolean) {
@@ -181,6 +184,7 @@ class InventoryApi(private val api: ApiClient) {
         quantity: Double = 1.0,
         entryPrice: Double = 0.0,
         expiryDate: String = "",
+        productionDate: String = "",
     ): JsonElement = api.postJson(
         "inventory/shopping-list/$id/purchase",
         buildJsonObject {
@@ -188,6 +192,7 @@ class InventoryApi(private val api: ApiClient) {
             put("quantity", quantity)
             put("entry_price", entryPrice)
             put("expiry_date", expiryDate)
+            if (productionDate.isNotBlank()) put("production_date", productionDate)
         },
     )
 

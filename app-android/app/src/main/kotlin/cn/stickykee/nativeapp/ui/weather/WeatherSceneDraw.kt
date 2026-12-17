@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -32,6 +33,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import cn.stickykee.nativeapp.R
+import cn.stickykee.nativeapp.common.weather.Season
+import cn.stickykee.nativeapp.common.weather.WeatherFamily
 import cn.stickykee.nativeapp.common.weather.WeatherKind
 import cn.stickykee.nativeapp.common.weather.WeatherSimConfig
 import cn.stickykee.nativeapp.common.weather.WeatherSimulation
@@ -164,11 +167,9 @@ private data class SandSeed(val x: Float, val y: Float, val speed: Float, val si
 private data class DebrisSeed(val x: Float, val y: Float, val speed: Float, val size: Float, val phase: Float, val amp: Float, val type: Int, val rotSpeed: Float, val opacity: Float)
 private data class CloudLayerSpec(
     val image: ImageBitmap,
-    val distanceDp: Float,
     val durationSec: Float,
     val baseOpacity: Float,
     val coverFactor: Float,
-    val tint: Color,
 )
 
 private val RAIN_SEEDS: List<RainSeed> by lazy {
@@ -305,23 +306,26 @@ fun DrawScope.drawWeatherScene(theme: WeatherTheme, t: Float, assets: WeatherSce
     // 2.5) 夜空：星点 + 月亮（按当前时间与月相计算弧线轨迹；云/雨/雾等天气会自然遮挡或减淡）
     drawNightSky(theme, time, u, w, h)
 
-    // 3) 视差云层（多云 / 雨 / 冰雹 / 雪）
-    if (theme.kind == WeatherKind.CLOUDY || theme.kind == WeatherKind.RAINY ||
-        theme.kind == WeatherKind.HAIL || theme.kind == WeatherKind.SNOWY
+    // 3) 视差云层（多云 / 阴天 / 各类雨雪 / 冰雹）
+    if (theme.kind.family == WeatherFamily.CLOUDY || theme.kind.family == WeatherFamily.RAIN ||
+        theme.kind.family == WeatherFamily.HAIL || theme.kind.family == WeatherFamily.SNOW
     ) {
         drawCloudOverlay(theme, time, u, w, assets)
     }
 
-    // 4) 各天气类型的 Canvas 粒子系统
-    when (theme.kind) {
-        WeatherKind.SUNNY -> drawSunny(cfg, time, u, w, h, logicalW, logicalH)
-        WeatherKind.RAINY -> drawRainScene(cfg, time, u, logicalW, logicalH, isHail = false)
-        WeatherKind.SNOWY -> drawSnowScene(cfg, time, u, logicalW, logicalH)
-        WeatherKind.FOGGY -> drawFoggy(cfg, time, u, w, h, logicalW, logicalH, assets)
-        WeatherKind.HAIL -> drawRainScene(cfg, time, u, logicalW, logicalH, isHail = true)
-        WeatherKind.SANDSTORM -> drawSandstorm(cfg, time, u, w, h, logicalW, logicalH)
-        WeatherKind.CLOUDY, WeatherKind.ICY -> Unit
+    // 4) 各天气类型的 Canvas 粒子系统（同大类细分类共享引擎，强度由配置参数区分）
+    when (theme.kind.family) {
+        WeatherFamily.SUNNY -> drawSunny(cfg, time, u, w, h, logicalW, logicalH)
+        WeatherFamily.RAIN -> drawRainScene(cfg, time, u, logicalW, logicalH, isHail = false)
+        WeatherFamily.SNOW -> drawSnowScene(cfg, time, u, logicalW, logicalH)
+        WeatherFamily.FOG -> drawFoggy(cfg, time, u, w, h, logicalW, logicalH, assets)
+        WeatherFamily.HAIL -> drawRainScene(cfg, time, u, logicalW, logicalH, isHail = true)
+        WeatherFamily.SAND -> drawSandstorm(cfg, time, u, w, h, logicalW, logicalH)
+        WeatherFamily.CLOUDY, WeatherFamily.ICY -> Unit
     }
+
+    // 4.5) 四季 / 节气氛围层（春花瓣 / 夏夜萤火 / 秋落叶 / 冬霜絮）
+    drawSeasonAmbience(theme, time, u, w, h)
 
     // 5) 雾天叠加层（FogOverlay：渐变洗底 + smoke_1 / smoke_2 漂浮）
     if (theme.kind == WeatherKind.FOGGY) {
@@ -333,6 +337,9 @@ fun DrawScope.drawWeatherScene(theme: WeatherTheme, t: Float, assets: WeatherSce
 // 云层视差（CloudOverlay：3 层 PNG 水平循环，速度 20s/15s/17s）
 // ---------------------------------------------------------------------------
 
+/** 原项目 CloudOverlay：三层云带固定贴在屏幕上部 500 CSS px 内，素材按原始尺寸横向 repeat-x 滚动。 */
+private const val CLOUD_BAND_CSS_PX = 500f
+
 private fun DrawScope.drawCloudOverlay(
     theme: WeatherTheme,
     t: Float,
@@ -343,94 +350,347 @@ private fun DrawScope.drawCloudOverlay(
     val cfg = theme.config
     val cc = cfg.cloudCover.coerceIn(0f, 1f)
     if (cc <= 0.001f) return
-    val kind = theme.kind
-    val dim = theme.darkness.coerceIn(0f, 0.85f)
-    val skyTop = Color(theme.skyTop)
-    val skyBottom = Color(theme.skyBottom)
+    // 原项目：playbackRate = max(0.2, config.speed)，三层动画时长 20s / 15s / 17s
+    val speed = max(0.2f, cfg.speed)
+    val bandH = (CLOUD_BAND_CSS_PX * u).coerceAtMost(size.height)
+    if (bandH <= 1f) return
 
-    // 不同天气的云层漂移节奏：多云慢飘，雨云中速，冰雹/雷暴偏快，雪天缓沉
-    val durations = when (kind) {
-        WeatherKind.CLOUDY -> floatArrayOf(48f, 38f, 30f)
-        WeatherKind.RAINY -> floatArrayOf(32f, 25f, 21f)
-        WeatherKind.HAIL -> floatArrayOf(24f, 19f, 16f)
-        WeatherKind.SNOWY -> floatArrayOf(42f, 33f, 27f)
-        else -> floatArrayOf(38f, 30f, 25f)
-    }
-    val driftMult = when (kind) {
-        WeatherKind.CLOUDY -> 0.55f
-        WeatherKind.RAINY -> 1.0f
-        WeatherKind.HAIL -> 1.25f
-        WeatherKind.SNOWY -> 0.7f
-        else -> 0.8f
-    }
-    val speed = max(0.15f, cfg.speed * driftMult)
-
-    // 云层铺满整屏：云图底部本身带透明渐隐（tRNS），靠素材自然羽化融入下方天空，
-    // 不再在固定屏高处硬裁一条云带，避免上浅下深的水平分界线。
-    val skyH = size.height
-
-    // 三层纵深配色：远景受光偏亮 → 中层云体 → 近景阴影偏深；夜晚随压暗系数同步压暗
-    val darken: (Color) -> Color = { lerp(it, Color.Black, dim * 0.7f) }
-    val farTint = darken(lerp(skyBottom, Color.White, 0.45f))
-    val midTint = darken(lerp(skyBottom, Color.White, 0.18f))
-    val nearTint = darken(lerp(skyTop, Color.Black, 0.20f))
-
+    // 叠放顺序与原项目 DOM 一致（从后到前）：
+    // clouds-1 = clouds_2.png（远层白云）→ clouds-2 = clouds_1.png（中层暗云）→ clouds-3 = clouds_3.png（近层云丝）
+    // 透明度直接取原公式：0.04 + cc*0.18 / 0.05 + cc*0.20 / 0.04 + cc*0.15，素材自身颜色不做叠色。
     val layers = listOf(
-        CloudLayerSpec(assets.clouds2, 1000f, durations[0], 0.10f, 0.18f, farTint),
-        CloudLayerSpec(assets.clouds1, 1000f, durations[1], 0.10f, 0.20f, midTint),
-        CloudLayerSpec(assets.clouds3, 1579f, durations[2], 0.12f, 0.16f, nearTint),
+        CloudLayerSpec(assets.clouds2, 20f, 0.04f, 0.18f),
+        CloudLayerSpec(assets.clouds1, 15f, 0.05f, 0.20f),
+        CloudLayerSpec(assets.clouds3, 17f, 0.04f, 0.15f),
     )
-    for (layer in layers) {
-        val alpha = (layer.baseOpacity + cc * layer.coverFactor).coerceIn(0f, 0.55f)
-        if (alpha <= 0.005f) continue
-        val img = layer.image
-        val tileW = img.width * u
-        val phase = ((t * speed / layer.durationSec) % 1f + 1f) % 1f
-        val offset = phase * layer.distanceDp * u
-        val dstW = tileW.roundToInt().coerceAtLeast(1)
-        val dstH = skyH.roundToInt().coerceAtLeast(1)
-        val filter = ColorFilter.tint(layer.tint, BlendMode.SrcIn)
-        var x = -offset
-        while (x < w) {
-            if (x + tileW > 0f) {
-                drawImage(
-                    image = img,
-                    dstOffset = IntOffset(x.roundToInt(), 0),
-                    dstSize = IntSize(dstW, dstH),
-                    alpha = alpha,
-                    colorFilter = filter,
-                    filterQuality = FilterQuality.Low,
-                )
+    clipRect(0f, 0f, w, bandH) {
+        for (layer in layers) {
+            val alpha = (layer.baseOpacity + cc * layer.coverFactor).coerceIn(0f, 1f)
+            if (alpha <= 0.005f) continue
+            val img = layer.image
+            // CSS background-size: auto → 素材原始像素即 1:1 逻辑像素（px→dp）
+            val tileW = img.width * u
+            if (tileW <= 1f) continue
+            val tileH = (img.height * u).coerceAtMost(bandH)
+            val dstW = tileW.roundToInt().coerceAtLeast(1)
+            // background-position 从 0 0 匀速走到 -tileW 0（线性循环）
+            val phase = ((t * speed / layer.durationSec) % 1f + 1f) % 1f
+            val offset = phase * tileW
+            var x = -offset
+            while (x < w) {
+                if (x + tileW > 0f) {
+                    drawImage(
+                        image = img,
+                        dstOffset = IntOffset(x.roundToInt(), 0),
+                        dstSize = IntSize(dstW, tileH.roundToInt().coerceAtLeast(1)),
+                        alpha = alpha,
+                        filterQuality = FilterQuality.Low,
+                    )
+                }
+                x += tileW
             }
-            x += tileW
         }
     }
+}
 
-    // 全天空柔和雾霭：中段轻微抬亮云底，向上下两端自然收回透明，不出现平直裁切边
+// ---------------------------------------------------------------------------
+// 四季 / 节气氛围层：春花瓣、夏夜萤火、秋落叶、冬霜絮（随当前季节与节气自动切换）
+// ---------------------------------------------------------------------------
+
+private data class SeasonSeed(
+    val x: Float,
+    val y: Float,
+    val speed: Float,
+    val size: Float,
+    val phase: Float,
+    val drift: Float,
+    val tone: Int,
+    val rot: Float,
+    /** 景深 0..1：越大越"近"，尺寸更大、更快、更清晰 */
+    val depth: Float,
+)
+
+private val PETAL_SEEDS: List<SeasonSeed> by lazy {
+    val rnd = Random(3107)
+    List(26) {
+        SeasonSeed(rnd.nextFloat(), rnd.nextFloat(), rnd.nextFloat() * 22f + 14f, rnd.nextFloat() * 2.4f + 4.0f,
+            rnd.nextFloat() * 6.28f, rnd.nextFloat() * 2f - 1f, rnd.nextInt(4), rnd.nextFloat() * 6.28f, rnd.nextFloat())
+    }
+}
+
+private val LEAF_SEEDS: List<SeasonSeed> by lazy {
+    val rnd = Random(4203)
+    List(18) {
+        SeasonSeed(rnd.nextFloat(), rnd.nextFloat(), rnd.nextFloat() * 30f + 18f, rnd.nextFloat() * 3.0f + 4.6f,
+            rnd.nextFloat() * 6.28f, rnd.nextFloat() * 2f - 1f, rnd.nextInt(4), rnd.nextFloat() * 6.28f, rnd.nextFloat())
+    }
+}
+
+private val FIREFLY_SEEDS: List<SeasonSeed> by lazy {
+    val rnd = Random(5309)
+    List(16) {
+        SeasonSeed(rnd.nextFloat(), rnd.nextFloat() * 0.66f + 0.10f, rnd.nextFloat() * 0.9f + 0.5f,
+            rnd.nextFloat() * 1.5f + 1.3f, rnd.nextFloat() * 6.28f, rnd.nextFloat() * 2f - 1f, 0, rnd.nextFloat() * 6.28f, rnd.nextFloat())
+    }
+}
+
+private val FROST_SEEDS: List<SeasonSeed> by lazy {
+    val rnd = Random(6401)
+    List(42) {
+        SeasonSeed(rnd.nextFloat(), rnd.nextFloat(), rnd.nextFloat() * 10f + 5f, rnd.nextFloat() * 1.5f + 0.7f,
+            rnd.nextFloat() * 6.28f, rnd.nextFloat() * 2f - 1f, 0, rnd.nextFloat() * 6.28f, rnd.nextFloat())
+    }
+}
+
+/** 樱花/桃花花瓣单位路径：瓣基在 (0,1)，瓣尖带缺口位于 y≈-0.92，x∈[-0.95,0.95]。 */
+private val PETAL_UNIT: Path by lazy {
+    Path().apply {
+        moveTo(0f, 1f)
+        cubicTo(-0.55f, 0.65f, -0.95f, -0.15f, -0.42f, -0.92f)
+        lineTo(0f, -0.55f)
+        lineTo(0.42f, -0.92f)
+        cubicTo(0.95f, -0.15f, 0.55f, 0.65f, 0f, 1f)
+        close()
+    }
+}
+
+/** 银杏叶单位路径（成都秋日代表性树种）：叶柄端在 (0,0.55)，扇形叶面向上展开，顶缘中央有浅裂。 */
+private val GINKGO_UNIT: Path by lazy {
+    Path().apply {
+        moveTo(0f, 0.55f)
+        cubicTo(1.15f, 0.18f, 1.22f, -0.72f, 0.46f, -0.95f)
+        quadraticTo(0.14f, -0.74f, 0f, -0.40f)
+        quadraticTo(-0.14f, -0.74f, -0.46f, -0.95f)
+        cubicTo(-1.22f, -0.72f, -1.15f, 0.18f, 0f, 0.55f)
+        close()
+    }
+}
+
+private fun DrawScope.drawSeasonAmbience(theme: WeatherTheme, t: Float, u: Float, w: Float, h: Float) {
+    val kind = theme.kind
+    // 雾天/沙尘暴本身遮蔽视野，冰雹交由天气场景，不再叠加季节粒子
+    if (kind.family == WeatherFamily.FOG || kind.family == WeatherFamily.SAND || kind == WeatherKind.HAIL) return
+    val wind = theme.config.wind
+    val dim = theme.darkness.coerceIn(0f, 0.85f)
+    when (theme.season) {
+        Season.SPRING -> drawPetals(t, u, w, h, wind, 1f - dim * 0.5f)
+        Season.SUMMER -> {
+            val hour = ((theme.hour % 24f) + 24f) % 24f
+            val nightFactor = when {
+                hour >= 19f -> ((hour - 19f) / 3f).coerceIn(0f, 1f)
+                hour < 5f -> ((5f - hour) / 3f).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            // 夏夜萤火：仅在晴/多云/阴天夜晚出现，雨雪天不出没
+            if (nightFactor > 0.05f && kind.family != WeatherFamily.RAIN && kind.family != WeatherFamily.SNOW) {
+                drawFireflies(t, u, w, h, nightFactor)
+            }
+        }
+        Season.AUTUMN -> drawLeaves(t, u, w, h, wind, 1f - dim * 0.4f)
+        Season.WINTER -> drawFrostMotes(t, u, w, h, wind, 1f - dim * 0.4f)
+    }
+}
+
+/** 春：带缺口的花瓣，随风侧飘并做 3D 翻面（横向压扁模拟翻转），近大远小。 */
+private fun DrawScope.drawPetals(t: Float, u: Float, w: Float, h: Float, wind: Float, alphaScale: Float) {
+    val span = h + 100f * u
+    // 樱粉 / 梨白 / 桃粉 / 海棠
+    val tones = listOf(
+        Color(255, 205, 224) to Color(255, 236, 244),
+        Color(255, 244, 248) to Color(255, 224, 236),
+        Color(250, 176, 204) to Color(255, 214, 228),
+        Color(246, 158, 186) to Color(255, 196, 214),
+    )
+    for (s in PETAL_SEEDS) {
+        val near = 0.55f + s.depth * 0.75f
+        val y = ((s.y * span + t * s.speed * near * u) % span) - 50f * u
+        val sway = sin(t * (1.0f + s.depth * 0.7f) + s.phase) * 34f * u * near
+        val x = (((s.x * w + t * wind * 30f * u * near * (1f + s.drift * 0.35f) + sway) % w) + w) % w
+        // 3D 翻面：cos 越小越接近侧立
+        val flip = 0.28f + 0.72f * abs(cos(t * (1.5f + s.depth) + s.phase))
+        val ang = t * (48f + s.depth * 30f) * (if (s.drift >= 0f) 1f else -1f) + s.rot * 57.3f
+        val fade = 0.78f + 0.22f * sin(t * 0.9f + s.phase * 1.7f)
+        val alpha = (0.40f + 0.38f * s.depth) * fade * alphaScale
+        if (alpha <= 0.02f) continue
+        val (tip, base) = tones[s.tone % tones.size]
+        val sizePx = s.size * near * u
+        withTransform({
+            translate(x, y)
+            rotate(ang, pivot = Offset.Zero)
+            scale(scaleX = flip, scaleY = 1f, pivot = Offset.Zero)
+        }) {
+            // 实色填充 + 内层高光（变换块内的渐变着色器在部分机型上不生效，改用纯色叠加保证各机型一致）
+            drawPath(
+                path = PETAL_UNIT,
+                color = tip.copy(alpha = alpha),
+                style = androidx.compose.ui.graphics.drawscope.Fill,
+            )
+            drawOval(
+                color = base.copy(alpha = alpha * 0.55f),
+                topLeft = Offset(-0.34f * sizePx, -0.62f * sizePx),
+                size = Size(0.68f * sizePx, 1.0f * sizePx),
+            )
+        }
+    }
+}
+
+/** 秋：银杏扇形叶，金色渐变 + 放射叶脉 + 叶柄，翻面旋转飘落。 */
+private fun DrawScope.drawLeaves(t: Float, u: Float, w: Float, h: Float, wind: Float, alphaScale: Float) {
+    val span = h + 110f * u
+    // 金黄 / 琥珀 / 橙金 / 褐黄（枯萎程度递增）
+    val tones = listOf(
+        Color(247, 198, 82) to Color(232, 162, 46),
+        Color(240, 176, 66) to Color(206, 126, 38),
+        Color(232, 152, 58) to Color(188, 104, 40),
+        Color(206, 164, 68) to Color(150, 116, 52),
+    )
+    for (s in LEAF_SEEDS) {
+        val near = 0.55f + s.depth * 0.75f
+        val y = ((s.y * span + t * s.speed * near * u) % span) - 55f * u
+        // 落叶摆动更慢、幅度更大，像被气流托着左右荡
+        val swing = sin(t * (0.9f + s.depth * 0.4f) + s.phase) * 52f * u * near
+        val x = (((s.x * w + t * wind * 40f * u * near * (1f + s.drift * 0.35f) + swing) % w) + w) % w
+        val flip = 0.32f + 0.68f * abs(cos(t * (1.2f + s.depth * 0.8f) + s.phase))
+        val ang = t * (62f + s.depth * 34f) * (if (s.drift >= 0f) 1f else -1f) + s.rot * 57.3f
+        val alpha = (0.42f + 0.40f * s.depth) * alphaScale
+        if (alpha <= 0.02f) continue
+        val (light, dark) = tones[s.tone % tones.size]
+        val sizePx = s.size * near * u
+        withTransform({
+            translate(x, y)
+            rotate(ang, pivot = Offset.Zero)
+            scale(scaleX = flip, scaleY = 1f, pivot = Offset.Zero)
+        }) {
+            drawPath(
+                path = GINKGO_UNIT,
+                color = light.copy(alpha = alpha),
+                style = androidx.compose.ui.graphics.drawscope.Fill,
+            )
+            // 叶面下缘叠一层暗部，形成受光过渡
+            drawOval(
+                color = dark.copy(alpha = alpha * 0.38f),
+                topLeft = Offset(-0.55f * sizePx, -0.15f * sizePx),
+                size = Size(1.1f * sizePx, 0.72f * sizePx),
+            )
+            // 放射叶脉（3 条，从叶基向叶缘）
+            val vein = dark.copy(alpha = alpha * 0.38f)
+            drawLine(vein, Offset(0f, 0.5f * sizePx), Offset(0f, -0.7f * sizePx), strokeWidth = 0.55f * u * near, cap = StrokeCap.Round)
+            drawLine(vein, Offset(0f, 0.45f * sizePx), Offset(0.78f * sizePx, -0.52f * sizePx), strokeWidth = 0.5f * u * near, cap = StrokeCap.Round)
+            drawLine(vein, Offset(0f, 0.45f * sizePx), Offset(-0.78f * sizePx, -0.52f * sizePx), strokeWidth = 0.5f * u * near, cap = StrokeCap.Round)
+            // 叶柄
+            drawLine(dark.copy(alpha = alpha * 0.8f), Offset(0f, 0.5f * sizePx), Offset(0.05f * sizePx, 1.25f * sizePx), strokeWidth = 0.85f * u * near, cap = StrokeCap.Round)
+        }
+    }
+}
+
+/** 夏夜：萤火虫——低空缓慢游走，双频呼吸闪烁，内核 + 柔光两层叠加。 */
+private fun DrawScope.drawFireflies(t: Float, u: Float, w: Float, h: Float, nightFactor: Float) {
+    for (s in FIREFLY_SEEDS) {
+        val sp = s.speed
+        // 双轴异频漂移，轨迹更接近真实昆虫的无规则盘旋
+        val x = (((s.x * w + sin(t * sp * 0.7f + s.phase) * 46f * u + sin(t * sp * 1.9f + s.phase * 2.3f) * 16f * u + t * s.drift * 5f * u) % w) + w) % w
+        val y = (s.y * h + cos(t * sp * 0.55f + s.phase * 1.7f) * 30f * u + sin(t * sp * 1.3f + s.phase) * 10f * u)
+            .coerceIn(h * 0.06f, h * 0.96f)
+        // 呼吸：长暗短亮，三阶幂让亮峰更突兀
+        val breath = 0.5f + 0.5f * sin(t * sp * 2.1f + s.phase * 3f)
+        val pulse = breath * breath * breath
+        val alpha = (0.04f + 0.9f * pulse) * nightFactor
+        if (alpha <= 0.02f) continue
+        val r = s.size * (0.7f + 0.5f * s.depth) * u
+        val glowR = r * 5.2f
+        drawCircle(
+            color = Color(214, 240, 130).copy(alpha = 0.16f * alpha),
+            radius = glowR,
+            center = Offset(x, y),
+            blendMode = BlendMode.Screen,
+        )
+        drawCircle(
+            color = Color(232, 250, 160).copy(alpha = 0.30f * alpha),
+            radius = r * 2.1f,
+            center = Offset(x, y),
+            blendMode = BlendMode.Screen,
+        )
+        drawCircle(color = Color(250, 255, 210).copy(alpha = alpha), radius = r, center = Offset(x, y))
+    }
+}
+
+/** 冬：钻石尘般的细碎冰晶（柔光点 + 少量六芒冰晶反光），底部与两角结霜。 */
+private fun DrawScope.drawFrostMotes(t: Float, u: Float, w: Float, h: Float, wind: Float, alphaScale: Float) {
+    val span = h + 60f * u
+    // 底部结霜：从底边向上淡出的冷白霜雾
     drawRect(
         brush = Brush.verticalGradient(
             0f to Color.Transparent,
-            0.45f to skyBottom.copy(alpha = 0.16f),
-            1f to Color.Transparent,
-            startY = 0f,
-            endY = skyH,
+            0.55f to Color(214, 232, 250).copy(alpha = 0.07f * alphaScale),
+            1f to Color(226, 240, 255).copy(alpha = 0.18f * alphaScale),
+            startY = h * 0.72f,
+            endY = h,
         ),
-        size = Size(w, skyH),
+        topLeft = Offset(0f, h * 0.72f),
+        size = Size(w, h * 0.28f),
+    )
+    // 左右下角霜花：径向冷光晕，模拟窗玻璃边缘凝霜
+    val frostR = min(w * 0.62f, 460f * u)
+    drawCircle(
+        brush = Brush.radialGradient(
+            0f to Color(232, 243, 255).copy(alpha = 0.20f * alphaScale),
+            0.45f to Color(222, 238, 255).copy(alpha = 0.08f * alphaScale),
+            1f to Color(220, 236, 255).copy(alpha = 0f),
+            center = Offset(0f, h),
+            radius = frostR,
+        ),
+        radius = frostR,
+        center = Offset(0f, h),
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            0f to Color(232, 243, 255).copy(alpha = 0.20f * alphaScale),
+            0.45f to Color(222, 238, 255).copy(alpha = 0.08f * alphaScale),
+            1f to Color(220, 236, 255).copy(alpha = 0f),
+            center = Offset(w, h),
+            radius = frostR,
+        ),
+        radius = frostR,
+        center = Offset(w, h),
     )
 
-    // 云顶受光：上部一道柔和白光提层次（夜晚压暗层覆盖后自动收敛）
-    val lit = (1f - dim) * 0.07f
-    if (lit > 0.01f) {
-        val glowH = skyH * 0.5f
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = lit),
-                1f to Color.Transparent,
-                startY = 0f,
-                endY = glowH,
-            ),
-            size = Size(w, glowH),
-        )
+    for (s in FROST_SEEDS) {
+        val near = 0.45f + s.depth * 0.85f
+        val y = ((s.y * span + t * s.speed * near * u) % span) - 30f * u
+        // 冰晶随风几乎水平缓漂，只带轻微下沉摆动
+        val x = (((s.x * w + t * wind * 18f * u * near + sin(t * 0.7f + s.phase) * 14f * u * near) % w) + w) % w
+        // 闪烁是短暂的反光点：快闪慢灭
+        val glint = sin(t * (1.1f + s.depth * 1.6f) + s.phase)
+        val twinkle = if (glint > 0f) glint * glint else 0f
+        val alpha = (0.10f + 0.55f * twinkle) * (0.55f + 0.45f * s.depth) * alphaScale
+        if (alpha <= 0.015f) continue
+        val r = s.size * near * u
+        // 柔光晕（只给较近的晶粒，避免满屏光斑）
+        if (s.depth > 0.55f) {
+            drawCircle(
+                color = Color(206, 228, 250).copy(alpha = alpha * 0.22f),
+                radius = r * 2.8f,
+                center = Offset(x, y),
+            )
+        }
+        drawCircle(color = Color(238, 247, 255).copy(alpha = alpha), radius = r, center = Offset(x, y))
+        // 少量较大晶粒呈现六芒冰晶反光（3 条 60° 交叉细线）
+        if (s.depth > 0.72f && twinkle > 0.3f) {
+            val rayAlpha = alpha * 0.5f * twinkle
+            val len = r * 3.1f
+            for (k in 0..2) {
+                val a = (k * 60f + s.rot * 57.3f) * (PI.toFloat() / 180f)
+                val dx = cos(a) * len
+                val dy = sin(a) * len
+                drawLine(
+                    color = Color(240, 249, 255).copy(alpha = rayAlpha),
+                    start = Offset(x - dx, y - dy),
+                    end = Offset(x + dx, y + dy),
+                    strokeWidth = 0.45f * u,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
     }
 }
 
@@ -538,25 +798,30 @@ private fun DrawScope.drawRainScene(
         drawLightning(cfg, t, u, logicalW, logicalH)
     }
 
-    // 雨丝数量：雨天 = particleCount（上限 260，低端机已在配置层减半）；冰雹 = 背景雨 min(particleCount, 30)
+    // 雨丝数量：雨天 = particleCount（上限为种子数 600，低端机已在配置层减半）；冰雹 = 背景雨 min(particleCount, 30)
     val rawCount = if (isHail) min(cfg.particleCount, 30) else cfg.particleCount
-    val rainCount = min(rawCount, 260).coerceAtLeast(0)
+    val rainCount = min(rawCount, RAIN_SEEDS.size).coerceAtLeast(0)
     val rainSpeedMult = if (isHail) cfg.speed * 0.6f else cfg.speed
     val wind = cfg.wind
     if (rainCount > 0) {
         val logicalSpan = logicalH + 40f
+        // 雨强：细雨丝更短更淡，暴雨更粗更亮（intensity 0.2..1）
+        val rainIntensity = cfg.intensity.coerceIn(0.2f, 1f)
+        val lenScale = 0.55f + 0.45f * rainIntensity
+        val alphaScale = 0.55f + 0.45f * rainIntensity
+        val strokeW = (0.85f + 0.5f * rainIntensity) * u
         for (i in 0 until min(rainCount, RAIN_SEEDS.size)) {
             val s = RAIN_SEEDS[i]
             val y = ((s.y * logicalH + t * s.speed * rainSpeedMult * 60f) % logicalSpan) - 30f
             val x = (((s.x * (logicalW + 200f) + t * wind * 60f) % (logicalW + 200f)) + (logicalW + 200f)) % (logicalW + 200f) - 100f
-            val dropLen = s.length
+            val dropLen = s.length * lenScale
             val endY = y + dropLen
             // 雨丝（细线，带风向偏移）
             drawLine(
-                color = Color(180, 200, 235).copy(alpha = s.opacity),
+                color = Color(180, 200, 235).copy(alpha = (s.opacity * alphaScale).coerceIn(0f, 1f)),
                 start = Offset(x * u, y * u),
                 end = Offset((x + wind * 2f) * u, endY * u),
-                strokeWidth = 1.15f * u,
+                strokeWidth = strokeW,
                 cap = StrokeCap.Round,
             )
         }
@@ -608,8 +873,16 @@ private fun DrawScope.drawNightSky(theme: WeatherTheme, t: Float, u: Float, w: F
         WeatherKind.SUNNY -> 1f
         WeatherKind.ICY -> 0.95f
         WeatherKind.CLOUDY -> 0.58f
-        WeatherKind.SNOWY -> 0.36f
+        WeatherKind.OVERCAST -> 0.38f
+        WeatherKind.DRIZZLE -> 0.40f
         WeatherKind.RAINY -> 0.24f
+        WeatherKind.MODERATE_RAIN -> 0.20f
+        WeatherKind.HEAVY_RAIN -> 0.16f
+        WeatherKind.STORM -> 0.12f
+        WeatherKind.THUNDERSTORM -> 0.14f
+        WeatherKind.LIGHT_SNOW -> 0.42f
+        WeatherKind.SNOWY -> 0.34f
+        WeatherKind.HEAVY_SNOW -> 0.26f
         WeatherKind.FOGGY -> 0.16f
         WeatherKind.HAIL -> 0.18f
         WeatherKind.SANDSTORM -> 0.06f
@@ -620,8 +893,16 @@ private fun DrawScope.drawNightSky(theme: WeatherTheme, t: Float, u: Float, w: F
         WeatherKind.SUNNY -> 1f
         WeatherKind.ICY -> 1f
         WeatherKind.CLOUDY -> 0.32f
-        WeatherKind.SNOWY -> 0.22f
+        WeatherKind.OVERCAST -> 0.16f
+        WeatherKind.DRIZZLE -> 0.18f
         WeatherKind.RAINY -> 0.10f
+        WeatherKind.MODERATE_RAIN -> 0.07f
+        WeatherKind.HEAVY_RAIN -> 0.04f
+        WeatherKind.STORM -> 0.02f
+        WeatherKind.THUNDERSTORM -> 0.03f
+        WeatherKind.LIGHT_SNOW -> 0.24f
+        WeatherKind.SNOWY -> 0.22f
+        WeatherKind.HEAVY_SNOW -> 0.14f
         WeatherKind.FOGGY -> 0.06f
         WeatherKind.HAIL -> 0.08f
         WeatherKind.SANDSTORM -> 0f
@@ -954,7 +1235,7 @@ private fun DrawScope.drawHail(
 // ---------------------------------------------------------------------------
 
 private fun DrawScope.drawSnowScene(cfg: WeatherSimConfig, t: Float, u: Float, logicalW: Float, logicalH: Float) {
-    val count = min(cfg.particleCount, if (cfg.particleCount > 0) 180 else 0).coerceAtLeast(0)
+    val count = min(cfg.particleCount, if (cfg.particleCount > 0) 340 else 0).coerceAtLeast(0)
     val ground = logicalH - 4f
     val temp = cfg.temperature
 

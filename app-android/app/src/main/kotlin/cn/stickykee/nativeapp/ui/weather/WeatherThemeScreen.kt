@@ -43,6 +43,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.common.weather.Season
 import cn.stickykee.nativeapp.common.weather.WeatherKind
 import cn.stickykee.nativeapp.common.weather.WeatherOverride
 import cn.stickykee.nativeapp.common.weather.WeatherPeriod
@@ -111,8 +112,13 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
         }
     }
 
+    // 季节预览：仅作用于本页预览画布，不写入偏好、不影响全局背景
+    var previewSeason by remember { mutableStateOf<Season?>(null) }
     val theme = runtime.theme
-    val transition = rememberWeatherThemeTransition(theme)
+    val previewTheme = remember(theme, previewSeason) {
+        previewSeason?.let { theme.previewSeason(it) } ?: theme
+    }
+    val transition = rememberWeatherThemeTransition(previewTheme)
     val assets = rememberWeatherSceneAssets()
     val snapshot = runtime.snapshot
 
@@ -184,7 +190,7 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                                 maxLines = 1,
                             )
                             Text(
-                                text = theme.title,
+                                text = previewTheme.fullTitle,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .background(Color.White.copy(alpha = 0.16f))
@@ -245,6 +251,45 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                     )
                 }
 
+                // ---------- 季节预览（仅影响本页预览） ----------
+                SkSurface(modifier = Modifier.fillMaxWidth()) {
+                    SkSectionLabel(text = "季节预览", count = "仅预览")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "临时预览四季的天空色调与季节动效，不改变当前真实季节与全局背景",
+                        style = SkType.sub,
+                        color = p.textMid,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val options: List<Pair<String, Season?>> = listOf(
+                            "自动" to null,
+                            "春 · 花瓣" to Season.SPRING,
+                            "夏 · 萤火" to Season.SUMMER,
+                            "秋 · 银杏" to Season.AUTUMN,
+                            "冬 · 冰晶" to Season.WINTER,
+                        )
+                        options.forEach { (label, season) ->
+                            SkChip(
+                                text = label,
+                                selected = previewSeason == season,
+                                onClick = { previewSeason = season },
+                            )
+                        }
+                    }
+                    if (previewSeason != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = if (previewSeason == Season.SUMMER) "夏季萤火虫仅在夜晚出现，可配合下方「手动主题 · 时间段」选择夜晚查看" else "正在预览：${previewTheme.seasonLabel} · 实际季节仍为 ${theme.seasonLabel}",
+                            style = SkType.sub,
+                            color = p.accentInk,
+                        )
+                    }
+                }
+
                 // ---------- 手动主题 ----------
                 SkSurface(modifier = Modifier.fillMaxWidth()) {
                     val active = runtime.override ?: WeatherOverride(theme.kind, theme.period)
@@ -281,19 +326,6 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                             )
                         }
                     }
-                    if (!runtime.auto && (active.kind == WeatherKind.RAINY || active.kind == WeatherKind.HAIL)) {
-                        Spacer(Modifier.height(10.dp))
-                        SkRow(
-                            title = "雷暴闪电",
-                            sub = "叠加全屏闪光、分叉闪电与双闪烁效果",
-                            trailing = {
-                                SkSwitch(
-                                    checked = runtime.thunder,
-                                    onCheckedChange = { runtime.setThunder(context, it) },
-                                )
-                            },
-                        )
-                    }
                     if (!runtime.auto) {
                         Spacer(Modifier.height(10.dp))
                         SkButton(
@@ -307,7 +339,7 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                         text = buildString {
                             append("当前：")
                             append(if (runtime.auto) "自动" else "手动")
-                            append(" · ${theme.title}")
+                            append(" · ${theme.title} · ${theme.seasonLabel}")
                             append("  |  动画：")
                             append(sceneElements(theme.kind, theme.config.thunder))
                             append(if (theme.lowEnd) "  |  低端机粒子减半" else "")
@@ -394,9 +426,17 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
 /** 各天气类型对应的动画元素说明（对齐开源项目 WeatherCanvas 实现的动效）。 */
 private fun sceneElements(kind: WeatherKind, thunder: Boolean): String = when (kind) {
     WeatherKind.SUNNY -> "太阳光晕 / 镜头光斑 / 地面反光"
-    WeatherKind.RAINY -> "雨丝 / 地面水花" + if (thunder) " / 分叉闪电" else ""
-    WeatherKind.SNOWY -> "飘雪 / 积雪（随温度融化）"
     WeatherKind.CLOUDY -> "三层视差云层"
+    WeatherKind.OVERCAST -> "厚云层 / 阴沉天空"
+    WeatherKind.DRIZZLE -> "细雨丝 / 稀疏水花"
+    WeatherKind.RAINY -> "雨丝 / 地面水花" + if (thunder) " / 分叉闪电" else ""
+    WeatherKind.MODERATE_RAIN -> "中雨雨丝 / 地面水花" + if (thunder) " / 分叉闪电" else ""
+    WeatherKind.HEAVY_RAIN -> "密集雨丝 / 密集水花" + if (thunder) " / 分叉闪电" else ""
+    WeatherKind.STORM -> "暴雨雨幕 / 密集水花" + if (thunder) " / 分叉闪电" else ""
+    WeatherKind.THUNDERSTORM -> "雷雨雨幕 / 分叉闪电 / 全屏闪光"
+    WeatherKind.LIGHT_SNOW -> "小雪飘落 / 薄积雪（随温度融化）"
+    WeatherKind.SNOWY -> "中雪飘落 / 积雪（随温度融化）"
+    WeatherKind.HEAVY_SNOW -> "大雪 / 厚积雪（随温度融化）"
     WeatherKind.FOGGY -> "雾团 / 烟雾纹理 / 渐变洗底"
     WeatherKind.ICY -> "冰蓝天空 / 夜晚压暗"
     WeatherKind.HAIL -> "冰雹 / 弹跳碎屑 / 地面积冰 / 背景雨" + if (thunder) " / 闪电" else ""

@@ -83,20 +83,22 @@ data class InventoryLog(
 )
 
 /**
- * 购物清单。
+ * 购物清单条目（对齐服务端 store.ShoppingItem）。
+ * done=true 同时表示「已买」或「已入库」完成态；入库后服务端也会把 done 置为 true。
+ * item_id>0 时关联库存物品，可用于展示库存余量与分类。
  */
 @Serializable
 data class ShoppingItem(
-    val id: Long, // 清单项 id
-    val name: String, // 物品名
-    val category: String, // 分类
-    val quantity: Double, // 数量
-    val unit: String, // 单位
-    val note: String, // 备注
-    val checked: Boolean, // 是否已勾选（买了）
-    val purchased: Boolean, // 是否已购买（已入库）
-    @SerialName("created_by") val createdBy: String, // 创建人
-    @SerialName("created_at") val createdAt: String, // 创建时间
+    val id: Long = 0L, // 清单项 id
+    @SerialName("item_id") val itemId: Long = 0L, // 关联库存物品 id，0 = 手动添加
+    val name: String = "", // 物品名
+    val quantity: Double = 1.0, // 数量
+    val unit: String = "件", // 单位
+    val note: String = "", // 备注
+    val done: Boolean = false, // 是否已完成（已买/已入库）
+    @SerialName("created_by") val createdBy: String = "", // 创建人
+    @SerialName("created_at") val createdAt: String = "", // 创建时间
+    @SerialName("done_at") val doneAt: String = "", // 完成时间
 )
 
 /**

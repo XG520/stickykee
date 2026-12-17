@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -1909,6 +1911,8 @@ internal fun PresetEntityGenericCard(e: DisplayEntity?, modifier: Modifier, comp
 @Composable
 internal fun PresetRemotePad(
     keys: List<RemoteKey>,
+    onlineSensor: String,
+    entities: Map<String, DisplayEntity>,
     entryKey: String,
     onKey: (RemoteKey) -> Unit,
     registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
@@ -1918,45 +1922,116 @@ internal fun PresetRemotePad(
         keys.firstOrNull { it.key == id }
             ?: RemoteKey(key = id, label = remoteKeyDef(id).label, service = remoteKeyDef(id).defaultService, command = remoteKeyDef(id).defaultCommand)
     }
+    // 在线状态：解析电视状态传感器；离线时按键置灰且所有触发入口都不执行（避免调用返回 502）
+    val onlineInfo = remember(onlineSensor, keys, entities) { resolveRemoteOnline(onlineSensor, keys, entities) }
+    val offline = onlineInfo.online == false
+    val guardedKey: (RemoteKey) -> Unit = { key -> if (!offline) onKey(key) }
 
-    EntityShell(active = false, modifier) {
-        // 行1：电源 / 音量长条（- 静音 +）/ 菜单
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(0.95f),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RemoteRoundBtn("power", keyOf("power"), entryKey, registerRect, onKey, Modifier.fillMaxHeight(), accent = true)
-            RemoteStrip(listOf("volume_down", "mute", "volume_up"), keyOf, entryKey, registerRect, onKey,
-                Modifier.weight(2f).fillMaxHeight())
-            RemoteRoundBtn("menu", keyOf("menu"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
+    // 统一布局参数：所有圆形功能键同径 d，长条略矮于圆键，侧键列与转盘间距 gap
+    val d = 50.dp
+    val stripH = 44.dp
+    val gap = 12.dp
+
+    Box(modifier = modifier) {
+        EntityShell(active = false, Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().weight(1f).alpha(if (offline) 0.34f else 1f),
+            ) {
+                // 转盘宽度 = 可用宽度 - 左右两列圆键 - 两处间距；高度按转盘原比例 1.08 推出，转盘与 OK 样式不变
+                val dpadW = (maxWidth - d * 2 - gap * 2).coerceAtLeast(140.dp)
+                val dpadH = dpadW / 1.08f
+
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.SpaceEvenly,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // 行1：电源 | 音量长条（- 静音 +）| 菜单
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(d),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            RemoteRoundBtn("power", keyOf("power"), entryKey, registerRect, guardedKey, Modifier.size(d), accent = true)
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            RemoteStrip(listOf("volume_down", "mute", "volume_up"), keyOf, entryKey, registerRect, guardedKey,
+                                Modifier.width(d * 2.3f).height(stripH))
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            RemoteRoundBtn("menu", keyOf("menu"), entryKey, registerRect, guardedKey, Modifier.size(d))
+                        }
+                    }
+                    // 中部：左侧 设置(控制中心) / 麦克风，中间 十字转盘，右侧 主页 / 返回
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(gap),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            RemoteRoundBtn("center", keyOf("center"), entryKey, registerRect, guardedKey, Modifier.size(d))
+                            RemoteRoundBtn("focus", keyOf("focus"), entryKey, registerRect, guardedKey, Modifier.size(d))
+                        }
+                        Spacer(Modifier.width(gap))
+                        // 十字转盘（样式不变）：上 / 左 OK 右 / 下
+                        RemoteDPad(keyOf, entryKey, registerRect, guardedKey, Modifier.width(dpadW).height(dpadH))
+                        Spacer(Modifier.width(gap))
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(gap),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            RemoteRoundBtn("home", keyOf("home"), entryKey, registerRect, guardedKey, Modifier.size(d))
+                            RemoteRoundBtn("back", keyOf("back"), entryKey, registerRect, guardedKey, Modifier.size(d))
+                        }
+                    }
+                    // 底部行：亮度- | 多任务 | 亮度+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(d),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            RemoteRoundBtn("brightness_down", keyOf("brightness_down"), entryKey, registerRect, guardedKey, Modifier.size(d))
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            RemoteRoundBtn("tasks", keyOf("tasks"), entryKey, registerRect, guardedKey, Modifier.size(d))
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            RemoteRoundBtn("brightness_up", keyOf("brightness_up"), entryKey, registerRect, guardedKey, Modifier.size(d))
+                        }
+                    }
+                }
+            }
         }
-        // 行2：亮度+ / 多任务 / 控制中心
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(0.9f).padding(top = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RemoteRoundBtn("brightness_up", keyOf("brightness_up"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
-            RemoteRoundBtn("tasks", keyOf("tasks"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
-            RemoteRoundBtn("center", keyOf("center"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
-        }
-        // 十字转盘：上 / 左 OK 右 / 下，四向箭头等大，OK 居中大圆
-        RemoteDPad(keyOf, entryKey, registerRect, onKey,
-            Modifier.fillMaxWidth().weight(2.1f).padding(top = 6.dp))
-        // 行3：返回 / 主页 / 亮度-
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(0.9f).padding(top = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RemoteRoundBtn("back", keyOf("back"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
-            RemoteRoundBtn("home", keyOf("home"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
-            RemoteRoundBtn("brightness_down", keyOf("brightness_down"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
-        }
-        // 语音长条
-        RemoteStrip(listOf("focus"), keyOf, entryKey, registerRect, onKey,
-            Modifier.fillMaxWidth().weight(0.75f).padding(top = 6.dp))
+        // 右上角在线提示灯：绿=在线，红=离线；传感器配置入口在「配置遥控器按键」页
+        RemoteOnlineLamp(onlineInfo, Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 9.dp))
+    }
+}
+
+/** 遥控卡右上角在线提示灯：外圈柔光 + 内圆亮点；null 状态显示灰灯。 */
+@Composable
+private fun RemoteOnlineLamp(info: RemoteOnlineInfo, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val color = when (info.online) {
+        true -> p.ok
+        false -> p.err
+        null -> p.textLow
+    }
+    Box(
+        modifier = modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.20f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
     }
 }
 

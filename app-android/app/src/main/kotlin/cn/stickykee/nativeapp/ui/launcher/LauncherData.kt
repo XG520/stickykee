@@ -448,7 +448,7 @@ fun packPage(
 
 /** 首次进入（无布局）时先铺功能入口，再按区域 → 名称补充设备实体。 */
 fun defaultItems(entities: Map<String, DisplayEntity>, limit: Int = 24): List<LauncherItem> {
-    val apps = APP_ENTRIES.map { LauncherItem(kind = "app", appId = it.appId) }
+    val apps = APP_ENTRIES.filterNot { it.quick }.map { LauncherItem(kind = "app", appId = it.appId) }
     // 默认铺一张全宽时钟小组件（顶部），替代原固定头部卡片
     val clock = presetItem("clock")?.let { LauncherItem(kind = "preset", presetId = it.presetId, w = it.w, h = it.h) }
     val icons = entities.values
