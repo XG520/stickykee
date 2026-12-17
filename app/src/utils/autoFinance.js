@@ -1,5 +1,5 @@
 // 支付通知自动记账：APK 原生桥（window.StickyKeeNative）封装。
-// 远程页面没有 Capacitor 运行时，只能通过原生注入的 JavascriptInterface 调用。
+// 通过原生注入的 JavascriptInterface 调用。
 import { getToken } from '@/api'
 
 function native() {

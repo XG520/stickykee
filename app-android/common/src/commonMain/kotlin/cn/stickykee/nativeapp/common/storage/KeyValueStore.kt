@@ -6,9 +6,8 @@ import kotlinx.coroutines.flow.Flow
  * 键值存储抽象：封装服务器地址簿、登录 token、偏好等本地持久化。
  * 平台无关逻辑在 commonMain；具体实现由 androidMain 的 expect 提供。
  *
- * 与旧 APK 不同：原生客户端使用**独立**的存储命名空间（DataStore preferences），
- * 不与 WebView 壳的 SharedPreferences（"stickykee"/"server_config"）共享数据，
- * 实现「另起炉灶」——本地地址簿/token 需在新客户端首次配置一次。
+ * 原生客户端使用**独立**的存储命名空间（DataStore preferences），
+ * 不与网页地址簿的 SharedPreferences（"stickykee"/"server_config"）共享数据。
  */
 interface KeyValueStore {
 

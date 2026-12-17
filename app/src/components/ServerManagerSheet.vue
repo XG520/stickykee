@@ -135,7 +135,7 @@
 </template>
 
 <script setup>
-// 应用内服务器地址簿：数据经原生桥与壳页共用一份（SharedPreferences）。
+// 应用内服务器地址簿：数据经原生桥存取（SharedPreferences）。
 // 列表点卡片 = 探测成功后整页跳转目标服务器；表单支持协议选择、内/外网标记与内网自动识别。
 import { ref, reactive, watch } from 'vue'
 import {
@@ -237,7 +237,7 @@ function startEdit(a) {
   view.value = 'form'
 }
 
-// 输入归一化：全角标点转半角、去空白（与壳页一致，兼容中文输入法）
+// 输入归一化：全角标点转半角、去空白（兼容中文输入法）
 function cleanInput(s) {
   return String(s || '')
     .replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
@@ -314,7 +314,7 @@ function saveOnly() {
   probeAll()
 }
 
-// 自动识别内网服务器：抽样探测常见网段与端口（与壳页同策略）
+// 自动识别内网服务器：抽样探测常见网段与端口
 async function autoDetect() {
   if (detecting.value) return
   detecting.value = true

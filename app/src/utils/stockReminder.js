@@ -5,7 +5,7 @@
 
 const KEY = 'hc_stock_reminder'
 
-/** 原生桥是否可用（APK 内 true；浏览器/旧版 APK false）。 */
+/** 原生桥是否可用（APK 内 true；浏览器 false）。 */
 export function reminderAvailable() {
   return !!(typeof window !== 'undefined' && window.StickyKeeNative
     && typeof window.StickyKeeNative.setDailyStockReminder === 'function')

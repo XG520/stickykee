@@ -14,9 +14,7 @@ let checking = false
 
 function canCheck() {
   if (!CURRENT_BUILD) return false
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false
-  // APK 壳页（localhost）由路由守卫负责跳转服务器，避免与壳页逻辑互相打断。
-  return location.hostname !== 'localhost' && location.hostname !== '127.0.0.1'
+  return typeof window !== 'undefined' && typeof document !== 'undefined'
 }
 
 async function check() {

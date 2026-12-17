@@ -215,7 +215,6 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			// App 安装包：需登录（防外链盗刷下载）；前端经 fetch 携带令牌取流保存。
 			r.Get("/app/info", handler.AppInfo)
 			r.Get("/app/download", handler.AppDownload)
-			r.Get("/app/download-native", handler.AppDownloadNative)
 			// 在线主题商店（要求③）：目录、主题包清单、资源。均需登录，与主题商店页一致。
 			r.Route("/themes", func(r chi.Router) {
 				r.Get("/catalog", themes.Catalog)

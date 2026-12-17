@@ -1,9 +1,0 @@
-{
-  "appId": "cn.stickykee.app",
-  "appName": "糯米",
-  "webDir": "www",
-  "server": {
-    "androidScheme": "http",
-    "allowNavigation": ["*"]
-  }
-}

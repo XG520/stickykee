@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.map
 
 /**
  * Android DataStore 实现。使用独立 preference 文件 "stickykee_native"，
- * 与旧 WebView 壳（SharedPreferences "stickykee"）物理隔离，符合「另起炉灶」约定。
+ * 与 WebView 地址簿（SharedPreferences "stickykee"）物理隔离。
  */
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "stickykee_native")
 

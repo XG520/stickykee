@@ -280,7 +280,7 @@ export function deriveCustomVars(c) {
 // ---- APK 系统栏（状态栏 + 导航栏）跟随主题 ----
 // 颜色取当前主题页面底色 --c-background（RGB 通道格式 "14 15 18"）。
 // 走 APK 原生注入的 window.StickyKeeNative（JavascriptInterface，对远程页同样可用），
-// 不依赖 Capacitor JS 运行时（其桥只注入壳页源）。网页环境静默跳过。
+// 通过原生注入的 StickyKeeNative 桥调用；网页环境静默跳过。
 function syncSystemBars() {
   try {
     const native = window.StickyKeeNative

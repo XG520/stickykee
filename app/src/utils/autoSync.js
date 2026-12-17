@@ -121,7 +121,7 @@ export async function syncNativeSensorConfig(force = false) {
   if (!isNativeSensorMode()) return
   const id = activeID()
   const nv = nativeBridge()
-  if (!nv || !id || location.hostname === 'localhost') return // 未登录实例 / 壳页（origin 非服务器）
+  if (!nv || !id) return // 未登录实例 / 无原生桥
   const keys = await enabledSensorKeys()
   const csv = keys.join(',')
   const track = trackingEnabled()

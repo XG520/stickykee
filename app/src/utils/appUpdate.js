@@ -26,7 +26,7 @@ export async function checkApkUpdate() {
   try {
     const { data } = await api.appInfo()
     if (!data?.apkAvailable || !data?.version) return { available: false }
-    // getAppVersion() 返回 build.gradle 的 versionName，是真实 APK 版本
+    // getAppVersion() 返回原生客户端的 versionName，即真实 APK 版本
     const nativeVer = window.StickyKeeNative?.getAppVersion?.() || ''
     if (!nativeVer) return { available: false }
     return cmpVer(nativeVer, data.version) > 0

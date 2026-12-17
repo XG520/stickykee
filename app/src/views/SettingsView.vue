@@ -91,7 +91,7 @@
       <p v-if="tokMsg" class="mt-2 text-xs font-body" :class="tokMsgErr ? 'text-error' : 'text-success'">{{ tokMsg }}</p>
     </section>
 
-    <!-- 服务器地址（APK 壳页地址簿同步显示） -->
+    <!-- 服务器地址（APK 地址簿同步显示） -->
     <section id="sec-server" class="hc-set-card rounded-2xl p-4 sm:p-6 scroll-mt-36 lg:scroll-mt-24">
       <div class="flex items-center gap-2.5 mb-3">
         <div class="w-8 h-8 rounded-xl bg-accent/20 flex items-center justify-center">
@@ -106,7 +106,7 @@
         <p class="text-on-surface text-xs font-semibold mb-1">当前连接</p>
         <p class="text-muted text-xs font-body leading-relaxed break-all">{{ currentOrigin }}</p>
       </div>
-      <!-- APK 内：打开应用内地址簿抽屉（数据经原生桥与启动壳页共用一份） -->
+      <!-- APK 内：打开应用内地址簿抽屉（数据经原生桥存取） -->
       <button v-if="isApk" @click="openServerSheet"
         class="mt-3 w-full flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-accent hover:bg-accent/90 text-on-primary text-sm font-semibold transition-colors">
         <span class="material-symbols-outlined text-base">edit_note</span>
@@ -1685,8 +1685,7 @@ const haTokenBadge = computed(() => {
 })
 
 // ---- APK 环境识别与地址簿入口 ----
-// 远程页面里 Capacitor JS 运行时不存在（仅注入壳页源），
-// 原生 addJavascriptInterface 注入的 StickyKeeNative 对所有源可用。
+// 原生 addJavascriptInterface 注入的 StickyKeeNative 对页面可用。
 // 服务器地址簿经原生桥统一存取（utils/serverConfig），Web 端 isApk=false 不显示入口。
 const currentOrigin = computed(() => {
   try { return window.location.origin } catch { return '' }
@@ -3400,7 +3399,6 @@ const apkAvailable = ref(false)
 const apkChecked = ref(false)
 const apkSaving = ref(false)
 // APK 应用内更新：服务端版本高于本机版本时提示，一键下载并拉起系统安装器
-// （isApk 已从 serverConfig 导入；canInAppUpdate 区分旧 APK 无原生下载能力的情形）
 const canInAppUpdate = !!window.StickyKeeNative?.downloadAndInstallApk
 // 服务端可用的 APK 版本（AppInfo.version，独立于后端版本）
 const apkVersion = ref('')

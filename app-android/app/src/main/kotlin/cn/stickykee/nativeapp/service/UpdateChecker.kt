@@ -7,7 +7,7 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 /**
- * 新版本检查：问服务端 `/api/v1/app/info` 的 nativeVersion，和本机 versionName 比。
+ * 新版本检查：问服务端 `/api/v1/app/info` 的 version，和本机 versionName 比。
  *
  * 只做「弹一条系统通知」，不自动下载安装（安装仍走用户主动点的应用内更新流程）。
  * 同一版本只提醒一次，避免每次冷启动都弹。
@@ -38,7 +38,7 @@ object UpdateChecker {
             if (conn.responseCode != 200) return
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val data = JSONObject(body).optJSONObject("data") ?: JSONObject(body)
-            val remote = data.optString("nativeVersion").ifBlank { return }
+            val remote = data.optString("version").ifBlank { return }
             val current = appVersion(context)
             if (current.isBlank()) return
             if (!isNewer(remote, current)) return

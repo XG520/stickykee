@@ -13,7 +13,7 @@ import java.net.URL
 
 /**
  * 应用内更新：后台下载 APK → 进度经 stickykee-apk 事件回传 → 完成后拉起系统安装器。
- * 与旧 APK 的 NativeBridge.downloadAndInstallApk 同协议。
+ * 由 Web 端页面经 StickyKeeNative.downloadAndInstallApk 调用。
  */
 object ApkUpdater {
 

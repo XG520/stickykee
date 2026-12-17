@@ -25,7 +25,7 @@ const (
 )
 
 // wsOriginAllowed 校验 WebSocket Upgrade 的 Origin（审计 S-06）。
-// 放行四类来源：APK WebView（null / localhost 壳页）、非浏览器客户端（无 Origin）、
+// 放行四类来源：WebView / 本地调试源（null / localhost）、非浏览器客户端（无 Origin）、
 // 直连同源页面（Origin Host == 请求 Host）、以及经反向代理的同源页面
 // （Origin Host == X-Forwarded-Host）。其余来源一律拒绝。
 //

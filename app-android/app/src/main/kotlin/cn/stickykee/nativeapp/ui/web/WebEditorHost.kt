@@ -30,7 +30,7 @@ import org.json.JSONObject
 
 /**
  * WebView 承载容器（设计文档 §6）：加载现有 Vue 构建产物（仪表盘 / 户型图 / 自动化编辑器）。
- * JS 桥注册名与旧壳一致（window.StickyKeeNative），Web 端代码无需改动。
+ * JS 桥注册名沿用 window.StickyKeeNative，与 Web 端页面约定一致。
  *
  * @param url       完整页面地址（如 `http://host:18480/apk/`）
  * @param token     登录 token，注入 `window.__TOKEN__`
@@ -122,7 +122,7 @@ fun WebEditorHost(
 }
 
 /**
- * JS 桥（与旧壳 NativeBridge 同名同协议）。
+ * JS 桥（供 Web 端页面经 window.StickyKeeNative 调用）。
  * 覆盖设计文档 §6 的方法子集：TTS / 通知 / 定位 / 扫码 / 应用内更新 / 原生 WS 接管 / 常亮。
  * 页面检测到 startNativeWs 存在时不再自建 JS WS，改由 [NativeWsBridge] 维持连接。
  */

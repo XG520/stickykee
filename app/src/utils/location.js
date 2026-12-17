@@ -13,7 +13,7 @@ import { wgs84ToGcj02 } from '@/utils/gcj02'
 // 偏好存 localStorage（设备级，跨账号一致），key 缺失时按端取默认。
 const TRACKING_KEY = 'hc_loc_tracking'
 export function isCapDevice() {
-  return typeof window !== 'undefined' && !!(window.StickyKeeNative || window.Capacitor)
+  return typeof window !== 'undefined' && !!window.StickyKeeNative
 }
 export function trackingEnabled() {
   try {

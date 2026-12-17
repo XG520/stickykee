@@ -1,5 +1,5 @@
 // 原生手感层：涟漪反馈 + 触感反馈 + 触控基线开关。
-// 纯 Web 实现，不引入 Capacitor 插件：APK 内 WebView 加载的是服务端网页，部署后即时生效。
+// 纯 Web 实现：APK 内 WebView 加载的是服务端网页，部署后即时生效。
 // 不支持的设备（桌面浏览器、无振动马达）全部静默降级，不产生副作用。
 
 const RIPPLE_TARGET = 'button, [data-ripple]'
@@ -49,7 +49,7 @@ function handleSystemBack() {
 // ==================== 系统栏 inset 同步 ====================
 // 沉浸式全屏下 WebView 的 env(safe-area-inset-*) 只反映刘海，不含状态栏/手势条，
 // 因此由原生注入真实高度（--sai-*），这里在启动时再兜底读一次。
-// 注意单位：旧版 APK 注入的是物理像素，需按 devicePixelRatio 折算成 CSS px，
+// 注意单位：若原生注入的是物理像素，需按 devicePixelRatio 折算成 CSS px，
 // 否则页面顶部/底部会按 dpr 倍留白（约 3 倍，表现为大片空白）。
 let insetObserver = null
 
@@ -57,7 +57,7 @@ function syncInsets() {
   const n = window.StickyKeeNative
   if (!n || typeof n.getInsetTop !== 'function') return
   const root = document.documentElement
-  // 新版 APK 提供 getInsetUnit（返回 dp）时说明已换算好，无需再除 dpr
+  // 原生提供 getInsetUnit（返回 dp）时说明已换算好，无需再除 dpr
   const legacy = typeof n.getInsetUnit !== 'function'
   const dpr = window.devicePixelRatio || 1
   const toCss = (v) => {
@@ -79,7 +79,7 @@ function syncInsets() {
     } catch { /* 原生桥不可用则保持 CSS 默认值 */ }
   }
   applyAll()
-  // 旧包：原生在页面加载/inset 变化时会直接写入物理像素，这里持续纠正回 CSS px。
+  // 未提供 getInsetUnit 时：原生在页面加载/inset 变化时会直接写入物理像素，这里持续纠正回 CSS px。
   // observer 只能有一个：syncInsets 会被 pageshow 反复调用，重复 new 会持续累积
   // 「每个 style 变更都跑一遍 rAF」的观察者，表现为主线程越来越卡。
   if (legacy && !insetObserver) {

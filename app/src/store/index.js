@@ -1237,7 +1237,7 @@ async function notifyNewIm() {
   const body = preview || '点击查看'
 
   // APK 原生状态栏通知：消息免打扰（本机开关）时走静默通知——只亮通知栏，不响铃不震动；
-  // 旧版 APK 无 showNotification2，回退旧接口（带声音）
+  // showNotification2 不可用时回退旧接口（带声音）
   const native = window.StickyKeeNative
   if (native && typeof native.showNotification === 'function') {
     const dnd = localStorage.getItem('hc_im_dnd') === '1'

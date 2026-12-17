@@ -35,8 +35,7 @@ function readSearch() {
   try { return new URLSearchParams(window.location.search) } catch { return new URLSearchParams() }
 }
 
-// 原生桥判定沿用历史口径：必须具备地址簿存储接口才算可信的 APK 环境，
-// 否则旧版 APK 会被误判为 APK 端（表现为地址簿入口出现但读写无效）。
+// 必须具备地址簿存储接口才算可信的 APK 环境（避免地址簿入口出现但读写无效）。
 function hasNativeBridge() {
   return typeof window !== 'undefined'
     && !!window.StickyKeeNative
@@ -48,7 +47,7 @@ function hasNativeBridge() {
 // 2) /apk/... 路径前缀  地址栏本身就在 APK 命名空间内
 // 3) sessionStorage     本次会话内由 navigateTo({ terminal }) 写入的手动指定
 // 4) ?apk=1             历史调试开关，保留兼容
-// 5) window.StickyKeeNative 壳页 / 远程页面注入的原生桥，真实 APK 环境
+// 5) window.StickyKeeNative 原生注入的桥，真实 APK 环境
 // 6) 其余一律 Web 端
 function detectTerminal() {
   if (typeof window === 'undefined') return TERMINAL_WEB

@@ -217,10 +217,10 @@ private fun Section(
     }
 }
 
-/** 同一条注册表来自哪个客户端：同一部手机上原生与网页套壳各占一条记录。 */
+/** 同一条注册表来自哪个客户端：同一部手机上原生与网页端各占一条记录。 */
 private fun clientSource(ctx: SettingsContext, deviceId: String): String = when (deviceId) {
     ctx.sensorDeviceId -> "原生 APK"
-    ctx.deviceId -> "网页套壳"
+    ctx.deviceId -> "网页端"
     else -> "其它客户端"
 }
 

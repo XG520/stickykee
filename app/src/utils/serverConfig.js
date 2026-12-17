@@ -1,13 +1,11 @@
-// APK 服务器地址簿：数据统一经原生桥（StickyKeeNative → SharedPreferences）存取，
-// 与壳页（localhost 源）共用同一份配置——两者不同源，localStorage 互相不可见，
-// 只有原生层能被两端读写。Web 端无 StickyKeeNative，isApk 为 false，所有入口不渲染。
+// APK 服务器地址簿：数据统一经原生桥（StickyKeeNative → SharedPreferences）存取。
+// Web 端无 StickyKeeNative，isApk 为 false，所有入口不渲染。
 import { ref } from 'vue'
 import { isApkTerminal } from '@/router/terminal'
 
 // APK 环境判定与路由层共用同一套终端识别（见 @/router/terminal）：
 // 原生桥、?apk=1 调试、/apk 前缀、手动指定终端 都会被判定为 APK 端，
 // 避免出现「路由已切到 APK 命名空间、UI 仍按 Web 渲染」的错配。
-// 仅当原生桥具备新存储接口时才算 APK 环境（旧版 APK 缺接口时隐藏入口，避免写入无效的 localStorage）。
 export const isApk = isApkTerminal
 
 const EMPTY = { addresses: [], activeId: null, lastConnectedId: null }
@@ -40,7 +38,7 @@ export function genId() {
   return 'srv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
 }
 
-// ---- 探测（与壳页同策略：no-cors fetch 不读 body，不受 CORS 限制） ----
+// ---- 探测（no-cors fetch 不读 body，不受 CORS 限制） ----
 // fetch 对非法 URL 会同步抛错，executor 必须 try/catch，否则表现为「点保存无反应」。
 export function probe(url, timeout = 3500) {
   return new Promise(resolve => {

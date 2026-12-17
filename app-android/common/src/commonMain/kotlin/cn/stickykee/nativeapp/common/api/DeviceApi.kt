@@ -52,7 +52,7 @@ class DeviceApi(private val api: ApiClient) {
 
     /**
      * 注册/更新本机设备（按 device_id 去重），注册名由客户端自定义：
-     * 同一部手机上的网页套壳与原生端各自登记自己的设备名，HA 中可区分；
+     * 同一部手机上的网页端与原生端各自登记自己的设备名，HA 中可区分；
      * 服务端会尽力把该名同步为 HA 设备显示名（ha_renamed/ha_message）。
      */
     suspend fun register(deviceId: String, name: String): RenameResult {
