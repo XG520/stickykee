@@ -426,7 +426,8 @@ private fun SensorAnalysisSection(
                         "${DataMiningEngine.formatNum(b.start, decimals)}–${DataMiningEngine.formatNum(b.end, decimals)}$unit · ${b.count} 个采样点"
                     } ?: "点击柱体查看数值分布"
                     SensorChartKind.BAR -> selected?.takeIf { it in barPoints.indices }?.let { idx ->
-                        "${DataMiningEngine.formatTime(barPoints[idx].t)} 附近均值 · ${DataMiningEngine.formatNum(barPoints[idx].v, decimals)}$unit"
+                        val pattern = if (rangeIdx == 0) "HH:mm" else "MM-dd"
+                        "${DataMiningEngine.formatTime(barPoints[idx].t, pattern)} · 均值 ${DataMiningEngine.formatNum(barPoints[idx].v, decimals)}"
                     } ?: "点击柱体看时段均值"
                     else -> selPoint?.let {
                         "${DataMiningEngine.formatTime(it.t)} · ${DataMiningEngine.formatNum(it.v, decimals)}$unit"
@@ -505,8 +506,14 @@ private fun SensorAnalysisSection(
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     when (activeKind) {
                         SensorChartKind.HISTOGRAM -> {
-                            Text("低 ${DataMiningEngine.formatNum(points.minOf { it.v }, decimals)}$unit", style = t.label, color = p.textLow)
-                            Text("高 ${DataMiningEngine.formatNum(points.maxOf { it.v }, decimals)}$unit", style = t.label, color = p.textLow)
+                            Text(
+                                "低 ${DataMiningEngine.withUnit(DataMiningEngine.formatNum(points.minOf { it.v }, decimals), unit)}",
+                                style = t.label, color = p.textLow,
+                            )
+                            Text(
+                                "高 ${DataMiningEngine.withUnit(DataMiningEngine.formatNum(points.maxOf { it.v }, decimals), unit)}",
+                                style = t.label, color = p.textLow,
+                            )
                         }
                         SensorChartKind.BAR -> {
                             Text(DataMiningEngine.formatTime(barPoints.first().t), style = t.label, color = p.textLow)

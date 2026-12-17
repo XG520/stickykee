@@ -225,9 +225,9 @@ object DataMiningEngine {
             changePct < -0.8 -> "温和回落"
             else -> "窄幅震荡"
         }
-        val rangeTxt = formatNum(mx) + unit + " / " + formatNum(mn) + unit
+        val rangeTxt = withUnit(formatNum(mx), unit) + " / " + withUnit(formatNum(mn), unit)
         val summary = "区间${trend} ${signedPct(changePct)}，" +
-            "最高 $rangeTxt，均值 ${formatNum(avg)}$unit；" +
+            "最高 $rangeTxt，均值 ${withUnit(formatNum(avg), unit)}；" +
             "波动率 ${String.format(Locale.ROOT, "%.2f", vol)}%${if (vol > 6) "，变化较活跃" else "，整体平稳"}。"
         return SensorInsight(first, last, change, changePct, mn, mx, avg, vol, trend, summary)
     }
@@ -340,7 +340,7 @@ object DataMiningEngine {
             else -> "左偏分布（少数低值拉低均值）"
         }
         val focus = if (peak.ratio >= 0.35) "高度集中" else if (spread <= 5) "相对集中" else "较为分散"
-        return "数据${focus}在 ${formatNum(peak.start)}$unit–${formatNum(peak.end)}$unit（占 ${(peak.ratio * 100).toInt()}%），$shape。"
+        return "数据${focus}在 ${withUnit(formatNum(peak.start), unit)}–${withUnit(formatNum(peak.end), unit)}（占 ${(peak.ratio * 100).toInt()}%），$shape。"
     }
 
     private fun median(values: List<Double>): Double {
@@ -494,6 +494,13 @@ object DataMiningEngine {
     fun formatNum(v: Double, decimals: Int = 2): String {
         val isInt = decimals == 0 || abs(v - v.toLong()) < 1e-9
         return if (isInt) v.toLong().toString() else String.format(Locale.ROOT, "%.${decimals}f", v)
+    }
+
+    /** 拼接数值与单位：°C/% 紧贴，load/元每克等拉丁或中文单位加一个空格。 */
+    fun withUnit(value: String, unit: String): String {
+        if (unit.isBlank()) return value
+        val tight = unit in setOf("%", "°C", "℃", "°", "‰", "′", "″")
+        return if (tight) value + unit else "$value $unit"
     }
 
     fun signedPct(v: Double): String = String.format(Locale.ROOT, "%+.2f%%", v)

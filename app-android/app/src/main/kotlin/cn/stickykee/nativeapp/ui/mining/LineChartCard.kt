@@ -152,17 +152,24 @@ fun PresetLineChartCard(entity: DisplayEntity?, modifier: Modifier) {
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             val mn = shown.minOf { it.v }
             val mx = shown.maxOf { it.v }
             Text(
-                "低 ${DataMiningEngine.formatNum(mn, decimals)}$unit",
-                style = t.fontXS.copy(color = sub), maxLines = 1,
+                "低 ${DataMiningEngine.formatNum(mn, decimals)}",
+                style = t.fontXS.copy(color = sub),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
-                "高 ${DataMiningEngine.formatNum(mx, decimals)}$unit",
-                style = t.fontXS.copy(color = sub), maxLines = 1,
+                "高 ${DataMiningEngine.formatNum(mx, decimals)}",
+                style = t.fontXS.copy(color = sub),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                modifier = Modifier.weight(1f),
             )
         }
     }

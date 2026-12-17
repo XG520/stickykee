@@ -154,6 +154,8 @@ fun stateText(e: DisplayEntity): String {
         "paused" -> "已暂停"
         "idle" -> "空闲"
         "standby" -> "待机"
+        "home" -> "在家"
+        "not_home" -> "外出"
         "unavailable" -> "离线"
         "unknown" -> "未知"
         else -> s + e.unit.orEmpty()
@@ -242,15 +244,174 @@ data class DeviceInfo(
     val updated: String,
 )
 
+private val DEAD_SENSOR_STATES = setOf("", "unknown", "unavailable")
+
+private fun reading(e: DisplayEntity?): String? =
+    e?.state?.trim()?.takeIf { it.isNotEmpty() && it !in DEAD_SENSOR_STATES }
+
+/** 人员实体追踪的设备 id：优先 source（当前定位来源），再补 device_trackers；普通实体就是自己。 */
+private fun trackerIds(e: DisplayEntity): List<String> {
+    if (e.domain != "person") return listOf(e.entityId)
+    val ids = LinkedHashSet<String>()
+    attrString(e, "source")?.trim()?.takeIf { it.isNotEmpty() }?.let(ids::add)
+    attrStringList(e, "device_trackers").forEach { it.trim().takeIf(String::isNotEmpty)?.let(ids::add) }
+    return ids.toList()
+}
+
+private fun trackerDevices(e: DisplayEntity, entities: Map<String, DisplayEntity>): List<DisplayEntity> =
+    trackerIds(e).mapNotNull { id -> entities[id] ?: e.takeIf { it.entityId == id } }.distinctBy { it.entityId }
+
+/**
+ * 同一台设备衍生的传感器：HA 手机伴侣等集成不会把传感器写进 device_trackers / entity_id，
+ * 而是以「设备名 + 后缀」命名（如 小米15-3-原生 电池电量 / 所在位置）。按名称前缀关联。
+ */
+private fun sameDeviceSensor(
+    entities: Map<String, DisplayEntity>,
+    device: DisplayEntity,
+    predicate: (DisplayEntity, String) -> Boolean,
+): DisplayEntity? {
+    val prefix = displayName(device).trim()
+    if (prefix.isEmpty()) return null
+    for (s in entities.values) {
+        if (s.domain != "sensor" || s.entityId == device.entityId || reading(s) == null) continue
+        val name = displayName(s).trim()
+        val suffix = when {
+            name == prefix -> ""
+            name.startsWith("$prefix ") -> name.removePrefix(prefix).trim()
+            name.startsWith("$prefix-") -> name.removePrefix(prefix).trimStart('-').trim()
+            else -> continue
+        }
+        if (suffix.isNotEmpty() && predicate(s, suffix)) return s
+    }
+    return null
+}
+
+private fun formatBattery(state: String, unit: String?): String {
+    val s = state.trim()
+    if (s.endsWith("%")) return s
+    val u = unit?.trim().orEmpty()
+    return when {
+        u.isNotEmpty() -> "$s$u"
+        s.toDoubleOrNull() != null -> "$s%"
+        else -> s
+    }
+}
+
+private fun formatSignal(sensor: DisplayEntity, raw: String): String {
+    val u = sensor.unit?.trim().orEmpty()
+    if (u.isEmpty()) return raw
+    return "$raw $u"
+}
+
+private fun resolveBattery(e: DisplayEntity, entities: Map<String, DisplayEntity>): String? {
+    val devices = trackerDevices(e, entities)
+    // 1) 实体关系：属性 entity_id 关联的 battery 传感器
+    for (d in devices) {
+        linkedSensor(entities, d.entityId, "battery")?.let { s ->
+            reading(s)?.let { return formatBattery(it, s.unit) }
+        }
+    }
+    // 2) 同设备名称前缀匹配（手机伴侣：小米15-3-原生 电池电量）
+    for (d in devices) {
+        sameDeviceSensor(entities, d) { s, suffix ->
+            s.deviceClass == "battery" || suffix.contains("电池") || suffix.contains("电量")
+        }?.let { s ->
+            reading(s)?.let { return formatBattery(it, s.unit) }
+        }
+    }
+    if (e.deviceClass == "battery") reading(e)?.let { return formatBattery(it, e.unit) }
+    return null
+}
+
+private fun resolveSignal(e: DisplayEntity, entities: Map<String, DisplayEntity>): String? {
+    val devices = trackerDevices(e, entities)
+    // 1) 明确的信号强度传感器
+    for (d in devices) {
+        linkedSensor(entities, d.entityId, "signal_strength")?.let { s ->
+            reading(s)?.let { return formatSignal(s, it) }
+        }
+    }
+    // 2) 同设备名称前缀：信号强度 > 网络类型/质量 > Wi-Fi 名称
+    val passes: List<(DisplayEntity, String) -> Boolean> = listOf(
+        { s, suffix -> s.deviceClass == "signal_strength" || suffix.contains("信号") },
+        { _, suffix -> suffix.contains("网络类型") || suffix.contains("网络质量") },
+        { _, suffix ->
+            suffix.contains("Wi-Fi 名称") || suffix.contains("WiFi 名称") ||
+                suffix.contains("wifi 名称") || suffix.contains("Wi-Fi名称") || suffix.contains("WiFi名称")
+        },
+    )
+    for (predicate in passes) {
+        for (d in devices) {
+            sameDeviceSensor(entities, d, predicate)?.let { s ->
+                reading(s)?.let { raw ->
+                    return if (s.deviceClass == "signal_strength") formatSignal(s, raw) else raw
+                }
+            }
+        }
+    }
+    return null
+}
+
+/** 把完整地址压缩成适合抽屉窄格的区域名：四川省成都市金牛区… → 金牛区。 */
+internal fun shortAreaName(address: String): String {
+    val s = address.trim()
+    if (s.isEmpty()) return ""
+    val cityIdx = s.indexOf('市')
+    val start = if (cityIdx >= 0) cityIdx + 1 else 0
+    val endIdx = s.indexOfAny(charArrayOf('区', '县', '旗'), startIndex = start)
+    if (endIdx > start) {
+        val district = s.substring(start, endIdx + 1)
+        return if (district.length <= 5) district else district.takeLast(4)
+    }
+    return s.take(6)
+}
+
+private fun resolveArea(e: DisplayEntity, entities: Map<String, DisplayEntity>): String? {
+    e.area?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val devices = trackerDevices(e, entities)
+    if (e.domain != "person") {
+        for (d in devices) d.area?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        return null
+    }
+    // 1) 已进入的 HA 区域（zone）
+    attrStringList(e, "in_zones").firstOrNull()?.let { zid ->
+        entities[zid]?.let { z ->
+            displayName(z).trim().takeIf { it.isNotEmpty() }?.let { return it.take(6) }
+        }
+    }
+    if (e.state == "home") {
+        entities["zone.home"]?.let { z ->
+            displayName(z).trim().takeIf { it.isNotEmpty() }?.let { return it.take(6) }
+        }
+    }
+    // 2) 定位器附带的地理位置传感器（如 小米15-3-原生 所在位置）
+    for (d in devices) {
+        val geo = sameDeviceSensor(entities, d) { _, suffix ->
+            suffix.contains("所在位置") || suffix == "位置" || suffix.endsWith("位置")
+        }
+        reading(geo)?.let { addr ->
+            val short = shortAreaName(addr)
+            if (short.isNotEmpty()) return short
+        }
+    }
+    // 3) 定位器自身所在区域
+    for (d in devices) {
+        attrStringList(d, "in_zones").firstOrNull()?.let { zid ->
+            entities[zid]?.let { z ->
+                displayName(z).trim().takeIf { it.isNotEmpty() }?.let { return it.take(6) }
+            }
+        }
+    }
+    return null
+}
+
 fun deviceInfo(e: DisplayEntity, entities: Map<String, DisplayEntity>): DeviceInfo {
-    val battery = linkedSensor(entities, e.entityId, "battery")
-    val signal = linkedSensor(entities, e.entityId, "signal_strength")
     val raw = e.lastUpdated
     val time = raw.substringAfter('T', raw).substringBefore('Z').take(5)
     return DeviceInfo(
-        battery = battery?.let { it.state + it.unit.orEmpty() },
-        signal = signal?.let { it.state + it.unit.orEmpty() },
-        area = e.area?.takeIf { it.isNotBlank() },
+        battery = resolveBattery(e, entities),
+        signal = resolveSignal(e, entities),
+        area = resolveArea(e, entities),
         updated = time.ifBlank { "—" },
     )
 }

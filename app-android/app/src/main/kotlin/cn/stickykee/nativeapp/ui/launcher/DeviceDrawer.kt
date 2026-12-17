@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -154,7 +155,10 @@ fun DeviceDrawer(
                     )
                     Text(
                         text = stateText(entity),
-                        style = t.fontSM.copy(color = if (isOn(entity)) p.ok else p.textLow),
+                        style = t.fontSM.copy(
+                            color = if (entity.state in setOf("off", "closed", "locked", "not_home", "away", "unknown", "unavailable")) p.textLow
+                            else if (isOn(entity)) p.ok else p.textLow,
+                        ),
                     )
                 }
 
@@ -169,10 +173,10 @@ fun DeviceDrawer(
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    InfoCell("电量", info.battery ?: "—", Modifier.weight(1f))
-                    InfoCell("信号", info.signal ?: "—", Modifier.weight(1f))
-                    InfoCell("区域", info.area ?: "—", Modifier.weight(1f))
-                    InfoCell("更新", info.updated, Modifier.weight(1f))
+                    InfoCell("电量", info.battery ?: "—", Modifier.weight(0.85f))
+                    InfoCell("信号", info.signal ?: "—", Modifier.weight(1.35f))
+                    InfoCell("区域", info.area ?: "—", Modifier.weight(0.9f))
+                    InfoCell("更新", info.updated, Modifier.weight(0.9f))
                 }
 
                 val svcList = actions
@@ -560,6 +564,7 @@ private fun InfoCell(label: String, value: String, modifier: Modifier = Modifier
             text = value,
             style = t.fontSM.copy(color = p.textHi),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
         )
     }
