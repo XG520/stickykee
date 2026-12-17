@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
  * 服务器配置仓库：在 KeyValueStore 之上做地址簿 JSON 序列化 + 登录态存取。
  * 所有逻辑在 commonMain，不依赖平台类型。
  *
- * 键约定（与旧 APK 的 SharedPreferences 物理隔离，独立命名空间）：
+ * 键约定（与 WebView 地址簿的 SharedPreferences 物理隔离，独立命名空间）：
  *  - server_config  地址簿 JSON（ServerConfig 序列化）
  *  - session        登录态 JSON（UserSession 序列化）
  */
@@ -28,7 +28,7 @@ class ServerConfigRepository(
 
     // ---------- 地址簿 ----------
 
-    /** 读取地址簿；无数据返回空配置（与 Web/旧 APK 一致）。 */
+    /** 读取地址簿；无数据返回空配置（与 Web 一致）。 */
     suspend fun loadConfig(): ServerConfig {
         val raw = store.getString(KEY_SERVER_CONFIG) ?: return ServerConfig()
         return runCatching { json.decodeFromString(ServerConfig.serializer(), raw) }

@@ -49,7 +49,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 条件请求：GET JSON 命中 If-None-Match 时回 304，重复访问不再传正文。
 	r.Use(etagJSON)
 
-	// 健康探针（跳过鉴权）。healthz 附加 CORS 头：APK 壳页（http://localhost 源）
+	// 健康探针（跳过鉴权）。healthz 附加 CORS 头：WebView / 本地调试源（http://localhost 源）
 	// 需要跨源读取版本号展示；接口无敏感数据。
 	health := handler.Health{}
 	r.Get("/healthz", handler.PublicCORS(health.Healthz))

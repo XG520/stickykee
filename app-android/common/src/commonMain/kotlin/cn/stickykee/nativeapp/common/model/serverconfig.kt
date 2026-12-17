@@ -2,7 +2,7 @@ package cn.stickykee.nativeapp.common.model
 
 import kotlinx.serialization.Serializable
 
-/** 地址簿项（与 Web 端 / 旧 APK ServerConfigStore 共用契约）。 */
+/** 地址簿项（与 Web 端 ServerConfigStore 共用契约）。 */
 @Serializable
 data class Addr(
     val id: String, // 地址 id

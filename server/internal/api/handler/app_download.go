@@ -47,7 +47,7 @@ func appAPKVersion() string {
 	return ""
 }
 
-// AppInfo 查询安卓客户端安装包信息（公开）：APK 版本号、下载地址与可用性。
+// AppInfo 查询安卓客户端安装包信息（需登录）：APK 版本号、下载地址与可用性。
 // GET /api/v1/app/info → {version, backendVersion, downloadUrl, apkAvailable}
 // version 为 APK 自身版本（app-android/version.json 的 versionName），
 // backendVersion 为服务端版本——两者独立，客户端更新检查只比对 version。
@@ -65,7 +65,7 @@ func AppInfo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// AppDownload 提供安卓客户端安装包下载（公开）。http.ServeFile 自带 Content-Type 嗅探
+// AppDownload 提供安卓客户端安装包下载（需登录）。http.ServeFile 自带 Content-Type 嗅探
 // （.apk → application/vnd.android.package-archive）与 Range 断点续传支持。
 func AppDownload(w http.ResponseWriter, r *http.Request) {
 	p := appAPKPath()

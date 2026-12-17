@@ -2135,9 +2135,9 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
             SkRow(
                 title = "小米超级岛",
                 sub = when {
-                    !islandSupported -> "系统不支持超级岛，将显示普通通知"
-                    islandGranted -> "焦点通知已开启，可上岛显示"
-                    else -> "未开启焦点通知权限，点下方去开启"
+                    !islandSupported -> "当前系统不支持超级岛"
+                    islandGranted -> "焦点通知已开启"
+                    else -> "未开启，点下方去授权"
                 },
                 icon = if (islandSupported && islandGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                 tone = if (islandSupported && islandGranted) p.ok else p.warn,
@@ -2163,9 +2163,9 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
             SkRow(
                 title = "悬浮来电通知",
                 sub = if (overlayGranted) {
-                    "已授权，任意界面悬浮来电卡片"
+                    "已授权，来电可顶部悬浮"
                 } else {
-                    "未授权，无法在任意界面悬浮来电"
+                    "未授权，无法顶部悬浮来电"
                 },
                 icon = if (overlayGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                 tone = if (overlayGranted) p.ok else p.warn,
@@ -2187,9 +2187,9 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
             SkRow(
                 title = "全屏来电唤醒",
                 sub = if (fullScreenGranted) {
-                    "已授权，锁屏来电可亮屏全屏显示"
+                    "已授权，锁屏可亮屏全屏"
                 } else {
-                    "未授权，锁屏来电无法全屏唤醒"
+                    "未授权，锁屏不能全屏唤醒"
                 },
                 icon = if (fullScreenGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                 tone = if (fullScreenGranted) p.ok else p.warn,

@@ -79,7 +79,7 @@ import kotlinx.coroutines.supervisorScope
 import java.time.LocalDate
 
 /**
- * 生活概览（对齐旧 APK / Web 端 `/inventory` 的 InventoryHomeView）：
+ * 生活概览（对齐 Web 端 `/inventory` 的 InventoryHomeView）：
  * 账本主卡 → 快捷操作 → 库存/购物卡 → 收支日历 → 更多功能。
  *
  * 四个数据源互不阻塞（stale-while-revalidate 思路）：任一失败只影响对应卡片；

@@ -19,7 +19,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * 会话密钥不一致：服务端用另一把密钥密封了响应。
  *
  * 常见触发：服务端重启 / 会话密钥轮换、或同一登录 token 被另一个客户端
- * （旧 APK Web 端、第二台设备）重新握手覆盖。这类情况服务端返回的是
+ * （Web 端、第二台设备）重新握手覆盖。这类情况服务端返回的是
  * **200 + 密文**，不是 `no_session_key`，[SealCipher.withCrypto] 感知不到，
  * 只能在解密时通过 AES-GCM 认证标签失败暴露出来。
  * 由 [SealCipher.withKeyRecovery] 捕获后强制重握手并重试整段「请求 + 解密」。
