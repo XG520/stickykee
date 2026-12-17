@@ -486,7 +486,7 @@ fun ShellScreen(
             // 登出后不再持有可用会话：停掉心跳与后台实时服务，清空持久化登录态
             cn.stickykee.nativeapp.service.SensorHeartbeatService.stop(context)
             cn.stickykee.nativeapp.service.WsForegroundService.stop(context)
-            cn.stickykee.nativeapp.service.CallForegroundService.dismiss(context)
+            cn.stickykee.nativeapp.service.CallUiController.dismiss(context)
             cn.stickykee.nativeapp.service.NativePrefs.clearSession(context)
             onLogout()
         },
@@ -885,4 +885,5 @@ private fun hasUsableNetwork(cm: ConnectivityManager): Boolean = runCatching {
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
 }.getOrDefault(false)
+
 

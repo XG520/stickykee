@@ -111,16 +111,6 @@
                 android:value="persistent realtime connection for IM notifications and incoming call wake" />
         </service>
 
-        <!-- 通话前台服务：来电全屏唤醒通知 + 悬浮来电卡片 + 通话中通知 -->
-        <service
-            android:name=".service.CallForegroundService"
-            android:foregroundServiceType="specialUse"
-            android:exported="false">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="incoming voice call full screen wake and floating call notification" />
-        </service>
-
         <!-- 锁屏来电界面：showWhenLocked + turnScreenOn 实现来电唤醒手机 -->
         <activity
             android:name=".call.IncomingCallActivity"

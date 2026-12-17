@@ -11,9 +11,11 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.MainActivity
 import cn.stickykee.nativeapp.call.CallManager
+import cn.stickykee.nativeapp.common.realtime.CallStateHolder
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.api.CallApi
 import cn.stickykee.nativeapp.common.api.ImApi
@@ -69,12 +71,22 @@ class WsForegroundService : Service() {
     private var imApi: ImApi? = null
     private var eventsJob: Job? = null
     private var statusJob: Job? = null
+    private var callUiJob: Job? = null
     private var activeKey: String = ""
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification("实时连接已建立"))
+        ServiceCompat.startForeground(
+            this,
+            NOTIF_ID,
+            buildNotification("实时连接已建立"),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                0
+            },
+        )
         ensureRealtime()
     }
 
@@ -113,6 +125,13 @@ class WsForegroundService : Service() {
         activeKey = key
 
         CallManager.attach(applicationContext, ws, callApi, username, deviceId, scope)
+        callUiJob = scope.launch {
+            runCatching {
+                CallStateHolder.state.collect { st ->
+                    runCatching { CallUiController.apply(applicationContext, st) }
+                }
+            }
+        }
         ws.connect(
             api.wsUrl(
                 "ws",
@@ -154,7 +173,6 @@ class WsForegroundService : Service() {
                 "call" -> "[通话]"
                 else -> "新消息"
             }
-            NativePrefs.configure(this, NativePrefs.baseUrl(this), NativePrefs.token(this))
             NotificationService.showMessage(
                 this,
                 latest.user,
@@ -167,6 +185,8 @@ class WsForegroundService : Service() {
     private fun teardownRealtime() {
         eventsJob?.cancel(); eventsJob = null
         statusJob?.cancel(); statusJob = null
+        callUiJob?.cancel(); callUiJob = null
+        runCatching { CallUiController.dismiss(applicationContext) }
         runCatching { CallManager.detach() }
         runCatching { wsClient?.stop() }
         wsClient = null
@@ -176,6 +196,7 @@ class WsForegroundService : Service() {
 
     override fun onDestroy() {
         teardownRealtime()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         scope.cancel()
         super.onDestroy()
     }

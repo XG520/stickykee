@@ -549,9 +549,9 @@ object NotificationService {
         fun attachCall(n: Notification, title: String, body: String) =
             attach(n, title, body, "call", 2, true, true)
 
-        /** 通用通知上岛：库存 / 账单 / 预算 / 系统等提醒走 noticiation 业务类型。 */
+        /** 通用通知上岛：库存 / 账单 / 预算 / 系统等提醒复用已验证可用的 message 业务样式。 */
         fun attachNotice(n: Notification, title: String, body: String) =
-            attach(n, title, body, "notification", 1, false, false)
+            attach(n, title, body, "message", 1, false, false)
 
         private fun attach(
             n: Notification,

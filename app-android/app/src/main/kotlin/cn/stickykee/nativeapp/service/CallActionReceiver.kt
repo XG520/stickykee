@@ -8,7 +8,7 @@ import cn.stickykee.nativeapp.call.CallManager
 
 /**
  * 通知栏 / 超级岛来电上的「接听 / 拒绝 / 挂断」动作入口。
- * 由 CallForegroundService 常驻进程内的 CallManager 执行；按钮点击属于用户主动交互，
+ * 由 CallUiController 常驻进程内的 CallManager 执行；按钮点击属于用户主动交互，
  * 允许在后台拉起主界面展示通话浮层。
  */
 class CallActionReceiver : BroadcastReceiver() {
@@ -22,18 +22,18 @@ class CallActionReceiver : BroadcastReceiver() {
                         launchMain(context)
                     } else {
                         NotificationService.cancelCall(context)
-                        CallForegroundService.dismiss(context)
+                        CallUiController.dismiss(context)
                     }
                 }
                 NotificationService.ACTION_CALL_REJECT -> {
                     if (CallManager.isAttached()) CallManager.reject()
                     else NotificationService.cancelCall(context)
-                    CallForegroundService.dismiss(context)
+                    CallUiController.dismiss(context)
                 }
                 NotificationService.ACTION_CALL_HANGUP -> {
                     if (CallManager.isAttached()) CallManager.hangup()
                     NotificationService.cancelCall(context)
-                    CallForegroundService.dismiss(context)
+                    CallUiController.dismiss(context)
                 }
             }
         } finally {

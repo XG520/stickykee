@@ -93,9 +93,10 @@ func filterLauncherLayout(raw json.RawMessage, allow func(string) bool) (map[str
 		if !ok {
 			return nil, false
 		}
-		if eid, _ := item["entityId"].(string); strings.TrimSpace(eid) != "" && !allow(eid) {
+		kind, _ := item["kind"].(string)
+		// widget 的 entityId 可能是卡片标识而非 HA 实体（实体绑定在绑定列表里），不做实体过滤
+		if eid, _ := item["entityId"].(string); kind != "widget" && strings.TrimSpace(eid) != "" && !allow(eid) {
 			skipped++
-			kind, _ := item["kind"].(string)
 			// 实体图标只承载一个实体，解绑后无内容可展示：直接移除该项
 			if kind == "icon" {
 				return nil, false
