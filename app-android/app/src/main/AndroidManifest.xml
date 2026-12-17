@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 网络 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -10,6 +11,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <!-- 通知（S5 消息通知用，S1 先声明） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -19,8 +21,18 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 每日库存提醒：定点触发（未授权时退化为 inexact 闹钟） -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <!-- bluetooth 类传感器在 SENSOR_DEFS 中无 key，不实现采集；保留声明以对齐旧壳权限清单 -->
+    <!-- 蓝牙：小米手环直连（Android 12+ 运行时 BLUETOOTH_SCAN / CONNECT；11 及以下用位置 + 经典蓝牙权限） -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
 
     <!-- 定位：前台卫星定位 + 退后台刷新（Android 11+ 需在系统设置选「始终允许」） -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -130,6 +142,12 @@
             android:name=".service.SensorHeartbeatService"
             android:exported="false"
             android:foregroundServiceType="dataSync|location" />
+
+        <!-- 小米手环直连保活前台服务 -->
+        <service
+            android:name=".service.MiBandService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- 开机自启：上下文已持久化时拉起传感器心跳服务 -->
         <receiver

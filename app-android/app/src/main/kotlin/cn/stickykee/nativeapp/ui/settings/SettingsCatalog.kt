@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material.icons.filled.WbCloudy
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.ui.graphics.Color
@@ -35,6 +36,7 @@ object SettingIds {
     const val LAYOUT = "layout"
     const val THEME_STORE = "theme_store"
     const val WEATHER_THEME = "weather_theme"
+    const val MI_BAND = "mi_band"
     const val AUTO_FINANCE = "auto_finance"
     const val NOTIFY = "notify"
     const val ASSISTANT = "assistant"
@@ -71,6 +73,7 @@ private val GlyphAppearance = SettingGlyph(Color(0xFFE0739C), Icons.Filled.Palet
 private val GlyphLayout = SettingGlyph(Color(0xFF5B7FE8), Icons.Filled.GridView)
 private val GlyphThemeStore = SettingGlyph(Color(0xFFB56BC2), Icons.Filled.Storefront)
 private val GlyphWeatherTheme = SettingGlyph(Color(0xFF4C9FE8), Icons.Filled.WbCloudy)
+private val GlyphMiBand = SettingGlyph(Color(0xFF3FA37A), Icons.Filled.Watch)
 private val GlyphAuto = SettingGlyph(Color(0xFFE07A50), Icons.Filled.ReceiptLong)
 private val GlyphNotify = SettingGlyph(Color(0xFFE05C5C), Icons.Filled.Notifications)
 private val GlyphAssistant = SettingGlyph(Color(0xFF7C83F6), Icons.Filled.SmartToy)
@@ -93,6 +96,7 @@ fun settingGroups(
     autoValue: String,
     notifyValue: String,
     weatherThemeValue: String = "",
+    miBandValue: String = "",
     assistantValue: String = "",
     /** 用户管理仅管理员可见（对齐 Web 端 auth.isAdmin 标签门控） */
     showUsers: Boolean = false,
@@ -148,6 +152,11 @@ fun settingGroups(
             value = weatherThemeValue,
             glyph = GlyphWeatherTheme, keywords = "天气 主题 动态背景 雨 雪 雷暴 时钟",
         ),
+        SettingEntry(
+            SettingIds.MI_BAND, "小米手环直连", sub = "auth key · 步数 · 心率 · 睡眠",
+            value = miBandValue,
+            glyph = GlyphMiBand, keywords = "小米手环 手环 蓝牙 BLE 步数 心率 睡眠 auth key",
+        ),
     )),
     SettingGroup("应用", listOf(
         SettingEntry(
@@ -199,6 +208,7 @@ fun sectionTitle(id: String): String = when (id) {
     SettingIds.LAYOUT -> "桌面排版"
     SettingIds.THEME_STORE -> "主题与卡片"
     SettingIds.WEATHER_THEME -> "天气主题"
+    SettingIds.MI_BAND -> "小米手环直连"
     SettingIds.AUTO_FINANCE -> "自动记账"
     SettingIds.NOTIFY -> "通知与提醒"
     SettingIds.ASSISTANT -> "助手与 TTS"

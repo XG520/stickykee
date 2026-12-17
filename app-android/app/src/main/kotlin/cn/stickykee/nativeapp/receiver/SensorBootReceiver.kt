@@ -16,5 +16,6 @@ class SensorBootReceiver : BroadcastReceiver() {
         if (!intent.action.equals(Intent.ACTION_BOOT_COMPLETED, ignoreCase = true)) return
         if (!SensorContextStore.runnable(context)) return
         SensorHeartbeatService.start(context)
+        cn.stickykee.nativeapp.service.MiBandService.start(context)
     }
 }

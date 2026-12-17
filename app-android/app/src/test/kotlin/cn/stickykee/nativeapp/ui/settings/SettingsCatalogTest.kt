@@ -75,14 +75,15 @@ class SettingsCatalogTest {
         assertEquals(ids.size, ids.distinct().size)
         assertTrue(built.all { it.title.isNotBlank() })
         assertTrue(built.all { g -> g.entries.isNotEmpty() })
-        // 普通用户 14 个入口（无用户管理；新增助手、TTS 与天气主题设置后由 13 变 14）
-        assertEquals(14, ids.size)
+        // 普通用户 15 个入口（无用户管理；新增天气主题与小米手环直连设置后由 13 变 15）
+        assertEquals(15, ids.size)
         assertTrue(ids.all { sectionTitle(it).isNotBlank() })
         assertTrue(ids.contains(SettingIds.WEATHER_THEME))
+        assertTrue(ids.contains(SettingIds.MI_BAND))
         // 管理员多出「用户管理」入口
         val adminIds = settingGroups("u", "d", "k", "s", "c", "y", "a", "l", "t", "f", "n", showUsers = true)
             .flatMap { it.entries.map { e -> e.id } }
-        assertEquals(15, adminIds.size)
+        assertEquals(16, adminIds.size)
         assertTrue(adminIds.contains(SettingIds.USERS))
         assertTrue(adminIds.contains(SettingIds.KEYS))
         assertTrue(adminIds.contains(SettingIds.NOTIFY))

@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
@@ -68,6 +69,10 @@ import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.itemKey
+import cn.stickykee.nativeapp.ui.energy.GridEnergyAccount
+import cn.stickykee.nativeapp.ui.energy.gridEnergyAccounts
+import cn.stickykee.nativeapp.ui.energy.isStateGridSensor
+import cn.stickykee.nativeapp.ui.energy.resolveGridEnergy
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
 import cn.stickykee.nativeapp.ui.card.defaultRemoteKeys
@@ -159,6 +164,22 @@ internal fun AddSheet(
             }
     } ?: emptyList()
 
+    // 国家电网：绑定列表按「设备 / 账户」聚合，选一次即自动绑定该账户全部传感器
+    val pendingGridAccounts: List<GridEnergyAccount> = pendingPreset
+        ?.takeIf { it.renderer == "grid_energy" }
+        ?.let { pe ->
+            gridEnergyAccounts(entities)
+                .filter {
+                    query.isBlank() ||
+                        it.title.lowercase().contains(query) ||
+                        it.accountSuffix.lowercase().contains(query) ||
+                        it.key.lowercase().contains(query) ||
+                        it.anchorEntityId.lowercase().contains(query)
+                }
+                .filterNot { pe.presetId to it.anchorEntityId in existingBound }
+        }
+        .orEmpty()
+
     GlassSheet(
         title = "添加到仪表盘",
         onDismissRequest = onDismiss,
@@ -188,6 +209,7 @@ internal fun AddSheet(
                 pendingPreset != null -> BindingBody(
                     entry = pendingPreset!!,
                     entities = pendingEntities,
+                    gridAccounts = pendingGridAccounts,
                     compact = compactToggle,
                     onCompactChange = { compactToggle = it },
                     onBack = { pendingPreset = null },
@@ -701,6 +723,7 @@ private fun AppGrid(entries: List<AppEntry>, keyPrefix: String, onPick: (AppEntr
 private fun BindingBody(
     entry: PresetEntry,
     entities: List<DisplayEntity>,
+    gridAccounts: List<GridEnergyAccount> = emptyList(),
     compact: Boolean,
     onCompactChange: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -708,6 +731,7 @@ private fun BindingBody(
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
+    val isGrid = entry.renderer == "grid_energy"
     val compactToggle = entry.renderer == "toggle"
     val w = if (compactToggle && compact) 1 else entry.w
     val h = if (compactToggle && compact) 1 else if (entry.renderer == "toggle") 2 else entry.h
@@ -731,10 +755,17 @@ private fun BindingBody(
     ) {
         Icon(Icons.Outlined.ChevronLeft, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(16.dp))
         Text(
-            "选一台设备绑定到「${entry.label}」",
+            if (isGrid) "选中国家电网设备" else "选一台设备绑定到「${entry.label}」",
             style = t.fontSM.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (isGrid) {
+        Text(
+            "选一次设备即可自动绑定该账户下全部传感器（电费 / 电量 / 分时 / 余额）",
+            style = t.fontXS.copy(color = p.textMid),
+            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
         )
     }
 
@@ -751,6 +782,50 @@ private fun BindingBody(
     }
 
     AddSearch(value = q, onValueChange = { q = it }, modifier = Modifier.padding(top = t.space2))
+
+    if (isGrid) {
+        if (gridAccounts.isEmpty()) {
+            EmptyGraphic(Icons.Outlined.Bolt, "没有找到国家电网设备", "请先在 Home Assistant 配置 sgcc_power 集成")
+            return
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = t.space2)
+                .clip(RoundedCornerShape(t.radiusCard))
+                .background(p.bgGlass1)
+                .sheen().cornerGlow(LocalPalette.current.accent)
+                .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+        ) {
+            gridAccounts.forEachIndexed { i, acc ->
+                if (i > 0) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 56.dp, end = t.space2)
+                            .height(1.dp)
+                            .background(p.divider),
+                    )
+                }
+                val item = LauncherItem(
+                    kind = "preset",
+                    presetId = entry.presetId,
+                    entityId = acc.anchorEntityId,
+                    w = entry.w,
+                    h = entry.h,
+                )
+                EntityRow(
+                    item = item,
+                    title = acc.title,
+                    subtitle = "尾号 ${acc.accountSuffix} · 自动绑定 ${acc.sensorCount} 项传感器",
+                    state = acc.balanceDisplay,
+                    entity = entities.firstOrNull { it.entityId == acc.anchorEntityId },
+                ) { onPick(item) }
+            }
+        }
+        Spacer(Modifier.height(t.space4))
+        return
+    }
 
     if (shown.isEmpty()) {
         EmptyGraphic(Icons.Outlined.Devices, "没有匹配的设备", "换个名称或 entity_id 试试")
@@ -825,6 +900,22 @@ internal fun RebindSheet(
     val t = DesignTokens
     var q by remember { mutableStateOf("") }
     val query = q.trim().lowercase()
+    val isGrid = sampleItem.kind == "preset" && sampleItem.presetId == "grid_energy"
+    val currentGridKey = if (isGrid) resolveGridEnergy(currentEntityId, entities)?.key else null
+
+    val gridAccounts = if (isGrid) {
+        gridEnergyAccounts(entities)
+            .filter {
+                query.isBlank() ||
+                    it.title.lowercase().contains(query) ||
+                    it.accountSuffix.lowercase().contains(query) ||
+                    it.key.lowercase().contains(query) ||
+                    it.anchorEntityId.lowercase().contains(query)
+            }
+            .sortedWith(compareByDescending<GridEnergyAccount> { it.key == currentGridKey }.thenBy { it.title })
+    } else {
+        emptyList()
+    }
 
     val candidates = entities.values
         .filter { it.entityId.isNotBlank() }
@@ -836,6 +927,13 @@ internal fun RebindSheet(
         }
         .sortedWith(compareByDescending<DisplayEntity> { it.entityId == currentEntityId }.thenBy { displayName(it) })
 
+    val currentLabel = if (isGrid) {
+        resolveGridEnergy(currentEntityId, entities)?.let { "${it.title} · 尾号 ${it.accountSuffix}" }
+            ?: currentEntityId.ifBlank { "未绑定" }
+    } else {
+        entities[currentEntityId]?.let(::displayName) ?: currentEntityId.ifBlank { "未绑定" }
+    }
+
     GlassSheet(title = "更换绑定设备", onDismissRequest = onDismiss, scrollableContent = true) {
         Row(
             modifier = Modifier
@@ -846,7 +944,7 @@ internal fun RebindSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "「$label」当前绑定：${entities[currentEntityId]?.let(::displayName) ?: currentEntityId.ifBlank { "未绑定" }}",
+                "「$label」当前绑定：$currentLabel",
                 style = t.fontSM.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -854,6 +952,45 @@ internal fun RebindSheet(
         }
 
         AddSearch(value = q, onValueChange = { q = it }, modifier = Modifier.padding(top = t.space2))
+
+        if (isGrid) {
+            if (gridAccounts.isEmpty()) {
+                EmptyGraphic(Icons.Outlined.Bolt, "没有找到国家电网设备", "请先在 Home Assistant 配置 sgcc_power 集成")
+                return@GlassSheet
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = t.space2)
+                    .clip(RoundedCornerShape(t.radiusCard))
+                    .background(p.bgGlass1)
+                    .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+            ) {
+                gridAccounts.forEachIndexed { i, acc ->
+                    if (i > 0) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 56.dp, end = t.space2)
+                                .height(1.dp)
+                                .background(p.divider),
+                        )
+                    }
+                    val isCurrent = acc.key == currentGridKey
+                    val anchor = entities[acc.anchorEntityId] ?: entities.values.firstOrNull { it.entityId == currentEntityId && isStateGridSensor(it) }
+                    val rowItem = sampleItem.copy(entityId = acc.anchorEntityId, w = if (sampleItem.w <= 0) 4 else sampleItem.w, h = if (sampleItem.h <= 0) 3 else sampleItem.h)
+                    EntityRow(
+                        item = rowItem,
+                        title = acc.title,
+                        subtitle = (if (isCurrent) "当前绑定 · " else "") + "尾号 ${acc.accountSuffix} · 自动绑定 ${acc.sensorCount} 项传感器",
+                        state = acc.balanceDisplay,
+                        entity = anchor,
+                    ) { onPick(acc.anchorEntityId) }
+                }
+            }
+            Spacer(Modifier.height(t.space4))
+            return@GlassSheet
+        }
 
         if (candidates.isEmpty()) {
             EmptyGraphic(Icons.Outlined.Devices, "没有匹配的设备", "这个卡片类型下还没有可用实体")

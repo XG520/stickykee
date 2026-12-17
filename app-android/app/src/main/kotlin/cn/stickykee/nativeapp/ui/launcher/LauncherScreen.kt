@@ -87,6 +87,7 @@ import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.PillButton
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
+import cn.stickykee.nativeapp.ui.energy.GridEnergyDetailSheet
 import cn.stickykee.nativeapp.ui.mining.LineChartDetailSheet
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -162,6 +163,8 @@ fun LauncherScreen(
     var chartEntityId by remember { mutableStateOf<String?>(null) }
     // 折线图卡片详情（未绑定实体时也允许打开，展示模拟趋势与洞察）
     var lineChartTarget by remember { mutableStateOf<LauncherItem?>(null) }
+    // 国家电网能源卡片详情（分时图表 / 历史趋势 / 全部传感器）
+    var gridEnergyTarget by remember { mutableStateOf<LauncherItem?>(null) }
     val context = LocalContext.current
     // 逐个图标的名称/字形/图片：启动读一次，之后读内存态
     LaunchedEffect(Unit) { ItemStyleStore.ensure(context) }
@@ -322,6 +325,7 @@ fun LauncherScreen(
     BackHandler(enabled = onlinePickTarget != null) { onlinePickTarget = null }
     BackHandler(enabled = chartEntityId != null) { chartEntityId = null }
     BackHandler(enabled = lineChartTarget != null) { lineChartTarget = null }
+    BackHandler(enabled = gridEnergyTarget != null) { gridEnergyTarget = null }
 
     // 同一故障只提示一次：断网时重复操作不再刷屏，状态由常驻引导条说明
     fun report(err: String?, prefix: String = "保存失败") {
@@ -400,6 +404,10 @@ fun LauncherScreen(
         // 折线图预设卡：无论是否绑定实体都打开趋势详情；未绑定走模拟数据
         if (item.kind == "preset" && item.presetId == "line_chart") {
             lineChartTarget = item
+            return
+        }
+        if (item.kind == "preset" && item.presetId == "grid_energy") {
+            gridEnergyTarget = item
             return
         }
         val eid = item.entityId
@@ -645,7 +653,7 @@ fun LauncherScreen(
                         // 根层手势都不再命中后方桌面元素，避免点击穿透到底下的图标 / 卡片
                         val overlayOpen = showAdd || drawerKey != null || menuEntry != null ||
                             rebindTarget != null || bindTarget != null || remoteConfigTarget != null || onlinePickTarget != null ||
-                            chartEntityId != null || lineChartTarget != null || confirmDelete || deleteTarget != null ||
+                            chartEntityId != null || lineChartTarget != null || gridEnergyTarget != null || confirmDelete || deleteTarget != null ||
                             confirmDeletePage != null || itemDialog.isNotBlank()
                         if (overlayOpen) continue
                         val start = reg.rootOrigin + ch.position
@@ -1646,6 +1654,17 @@ fun LauncherScreen(
                 entity = lcEntity,
                 entityApi = entityApi,
                 onDismiss = { lineChartTarget = null },
+            )
+        }
+
+        // 国家电网能源卡片详情：分时用电图表 + 历史趋势 + 该账户全部传感器读数
+        val geItem = gridEnergyTarget
+        if (geItem != null) {
+            GridEnergyDetailSheet(
+                anchorEntityId = geItem.entityId,
+                entities = entities,
+                entityApi = entityApi,
+                onDismiss = { gridEnergyTarget = null },
             )
         }
 

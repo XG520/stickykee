@@ -109,6 +109,7 @@ class SensorHeartbeatService : Service() {
             return START_NOT_STICKY
         }
         ensureReporter(snap)
+        if (snap.keys.any { it.startsWith("band_") }) MiBandService.start(this)
         SensorCollector.syncLocationTracking(this)
         registerBatteryAndNetwork(snap)
         handler.removeCallbacks(heartbeat)

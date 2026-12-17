@@ -22,6 +22,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
+import cn.stickykee.nativeapp.band.MiBandCache
+import cn.stickykee.nativeapp.band.MiBandStore
 import cn.stickykee.nativeapp.common.util.SensorGates
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -175,7 +177,9 @@ object SensorCollector {
 
     // ---------- 逐项采集 ----------
 
-    private fun collectOne(context: Context, key: String, trigger: String): JsonObject? = when (key) {
+    private fun collectOne(context: Context, key: String, trigger: String): JsonObject? {
+        val band = if (key.startsWith("band_")) MiBandStore.cache(context) else MiBandCache()
+        return when (key) {
         "battery_level" -> batteryLevel(context)?.let { buildJsonObject { put("state", it) } }
         "battery_state" -> batteryState(context)?.let { buildJsonObject { put("state", it) } }
         "connection_type" -> networkInfo(context).first.let { buildJsonObject { put("state", it) } }
@@ -255,7 +259,36 @@ object SensorCollector {
                 put("attributes", motionAttributes(fix))
             }
         }
+        // 小米手环直连数据（由 MiBandRuntime 连接并缓存，未连接/无数据时跳过该项）
+        "band_battery" -> band.batteryLevel?.let { buildJsonObject { put("state", it) } }
+        "band_charging" -> band.batteryLevel?.let {
+            val state = when (band.charging) {
+                true -> "charging"
+                false -> "discharging"
+                null -> null
+            }
+            state?.let { s -> buildJsonObject { put("state", s) } }
+        }
+        "band_steps" -> (band.liveSteps ?: band.todaySteps)?.let { buildJsonObject { put("state", it) } }
+        "band_calories" -> (band.liveCalories ?: band.todayCalories)?.let { buildJsonObject { put("state", it) } }
+        "band_distance" -> band.todayDistanceMeters?.let { buildJsonObject { put("state", it) } }
+        "band_heart_rate" -> band.liveHeartRate?.takeIf { it > 0 }?.let { buildJsonObject { put("state", it) } }
+        "band_hr_resting" -> band.todayHrResting?.takeIf { it > 0 }?.let { buildJsonObject { put("state", it) } }
+        "band_standing" -> band.liveStandingHours?.let { buildJsonObject { put("state", it) } }
+        "band_sleep" -> band.todaySleepMinutes?.let { total ->
+            buildJsonObject {
+                put("state", total)
+                put("attributes", buildJsonObject {
+                    band.sleepDeepMinutes?.let { put("deep_minutes", it) }
+                    band.sleepLightMinutes?.let { put("light_minutes", it) }
+                    band.sleepRemMinutes?.let { put("rem_minutes", it) }
+                    band.sleepAwakeMinutes?.let { put("awake_minutes", it) }
+                    put("date", band.todayDate)
+                })
+            }
+        }
         else -> null
+        }
     }
 
     private fun motionAttributes(fix: Location): JsonObject = buildJsonObject {

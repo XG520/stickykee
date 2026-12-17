@@ -38,6 +38,8 @@ sealed interface Detail {
     data object ThemeStudio : Detail
     /** 天气主题：7 种天气 × 6 个时段动态主题，可设为全局动态背景 */
     data object WeatherTheme : Detail
+    /** 小米手环直连：填 auth key、扫描连接、同步步数/心率/睡眠等数据 */
+    data object MiBand : Detail
     data object Transactions : Detail
     data object AddTransaction : Detail
     /** 明细里「编辑这笔」：带着这笔账目进入记一笔表单（预填 + PUT 保存） */

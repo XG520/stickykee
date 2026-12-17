@@ -62,13 +62,23 @@ var SENSOR_DEFS = []SensorDef{
 	// 设备端不需要采集、也不在 sensors 里出现——启用开关打开后即自动注册并持续更新。
 	{Key: "holiday", Name: "今日是否休假", Icon: "mdi:calendar-star", Label: "节假日", Desc: "按国务院办公厅公布的放假与调休安排判断今天是否休假（法定节假日 / 周末 / 调休上班）", Virtual: true},
 	{Key: "holiday_next", Name: "下个节假日", Icon: "mdi:calendar-clock", Unit: "天", Label: "节假日倒计时", Desc: "距离下一个法定节假日还有几天（属性含节日名称与日期）", Virtual: true},
+	// 小米手环直连（原生 App 模拟小米运动健康作为 BLE 中心直连手环，数据由手机采集上报）
+	{Key: "band_battery", Name: "手环电量", Icon: "mdi:watch-variant", Unit: "%", DeviceClass: "battery", StateClass: "measurement", Category: "diagnostic", Label: "手环电量", Desc: "小米手环当前剩余电量百分比"},
+	{Key: "band_charging", Name: "手环充电状态", Icon: "mdi:battery-charging", Category: "diagnostic", Label: "手环充电状态", Desc: "小米手环是否正在充电（charging / discharging）"},
+	{Key: "band_steps", Name: "手环步数", Icon: "mdi:walk", Unit: "步", StateClass: "total_increasing", Label: "手环步数", Desc: "小米手环当前累计步数"},
+	{Key: "band_calories", Name: "手环卡路里", Icon: "mdi:fire", Unit: "kcal", StateClass: "total_increasing", Label: "手环卡路里", Desc: "小米手环当前消耗卡路里（千卡）"},
+	{Key: "band_distance", Name: "手环步行距离", Icon: "mdi:map-marker-distance", Unit: "m", StateClass: "total_increasing", Label: "手环步行距离", Desc: "小米手环当日活动距离（米）"},
+	{Key: "band_heart_rate", Name: "手环心率", Icon: "mdi:heart-pulse", Unit: "bpm", StateClass: "measurement", Label: "手环心率", Desc: "小米手环实时心率（连接期间更新）"},
+	{Key: "band_hr_resting", Name: "手环静息心率", Icon: "mdi:heart-outline", Unit: "bpm", StateClass: "measurement", Label: "手环静息心率", Desc: "小米手环当日静息心率"},
+	{Key: "band_standing", Name: "手环活动小时", Icon: "mdi:human-handsup", Unit: "小时", StateClass: "measurement", Label: "手环活动小时数", Desc: "小米手环当日达标站立小时数"},
+	{Key: "band_sleep", Name: "手环睡眠", Icon: "mdi:sleep", Unit: "min", StateClass: "measurement", Label: "手环睡眠时长", Desc: "小米手环最近一次睡眠总时长（分钟，属性含深睡/浅睡/REM/清醒）"},
 }
 
 // sensorDefVersion 传感器定义版本：每次修改 SENSOR_DEFS 的元数据（device_class/state_class/unit）
 // 就 +1。HA 侧实体注册信息只在首次注册时落库，后续不会再校验；版本升级后由 registerSensors
 // 对已登记项重发一次 register_sensor，让 HA 按「更新」覆盖为新定义（含显式 null 清理旧字段），
 // 否则历史误标 state_class 的字符串传感器会持续在 HA 日志刷 ValueError。
-const sensorDefVersion = 5
+const sensorDefVersion = 6
 
 // sensorDefByKey 按 key 查传感器注册表项；未命中返回空项（icon 默认 mdi:cellphone）。
 func sensorDefByKey(key string) SensorDef {

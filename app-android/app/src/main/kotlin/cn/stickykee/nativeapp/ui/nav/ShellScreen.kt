@@ -103,6 +103,7 @@ import cn.stickykee.nativeapp.ui.settings.SettingsSectionScreen
 import cn.stickykee.nativeapp.ui.settings.SettingIds
 import cn.stickykee.nativeapp.ui.settings.ThemeStoreScreen
 import cn.stickykee.nativeapp.ui.weather.WeatherThemeScreen
+import cn.stickykee.nativeapp.ui.band.MiBandScreen
 import cn.stickykee.nativeapp.ui.settings.ThemeStudioScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
@@ -639,6 +640,7 @@ fun ShellScreen(
                     when (id) {
                         SettingIds.THEME_STORE -> push(Detail.ThemeStore)
                         SettingIds.WEATHER_THEME -> push(Detail.WeatherTheme)
+                        SettingIds.MI_BAND -> push(Detail.MiBand)
                         else -> push(Detail.SettingsSection(id))
                     }
                 },
@@ -662,6 +664,7 @@ fun ShellScreen(
                 onBack = ::pop,
             )
             Detail.WeatherTheme -> WeatherThemeScreen(onBack = ::pop)
+            Detail.MiBand -> MiBandScreen(onBack = ::pop)
             Detail.FinanceShell -> FinanceShellScreen(
                 api = financeApi,
                 recurringApi = recurringApi,
