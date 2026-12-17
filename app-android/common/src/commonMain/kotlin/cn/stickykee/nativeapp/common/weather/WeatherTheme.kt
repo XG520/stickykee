@@ -26,6 +26,8 @@ enum class WeatherKind(val key: String, val label: String) {
          * WMO 天气代码 → 天气类型（对齐开源项目 WeatherProvider.mapWmoCodeToType）：
          * 96/99 → 冰雹；毛毛雨/雨/阵雨/95 → 雨天；冻雨/雪 → 雪天；45/48 → 雾天；
          * 低能见度 + 大风 + 无降水 → 沙尘暴；2/3 → 多云；0/1 且低于 0℃ → 冰冻；其余晴。
+         * 代码 0/1（晴 / 晴间多云）再叠加实时云量：云量偏高时归为多云，避免「晴间多云 + 高云量」
+         * 被误判成晴天、天空不画云。
          */
         fun fromWmo(
             code: Int,
@@ -33,6 +35,7 @@ enum class WeatherKind(val key: String, val label: String) {
             visibility: Double = 10_000.0,
             windSpeed: Double = 0.0,
             precipitation: Double = 0.0,
+            cloudCover: Double = 10.0,
         ): WeatherKind {
             if (code == 96 || code == 99) return HAIL
             if (code in setOf(51, 53, 55, 61, 63, 65, 80, 81, 82, 95)) return RAINY
@@ -41,6 +44,12 @@ enum class WeatherKind(val key: String, val label: String) {
             if (visibility < 2000 && windSpeed > 40 && precipitation < 1) return SANDSTORM
             if (temperature < 0 && code in 0..3) return ICY
             if (code == 2 || code == 3) return CLOUDY
+            // 晴 / 晴间多云：云量达到阈值按多云处理（0 为纯晴，云量门槛更高；1 本就带云，门槛更低）
+            val cloudyThreshold = if (code == 0) 60.0 else 35.0
+            if (code == 0 || code == 1) {
+                if (cloudCover >= cloudyThreshold) return CLOUDY
+                return SUNNY
+            }
             return SUNNY
         }
 
@@ -203,16 +212,100 @@ object WeatherSimulation {
 
     const val TRANSITION_MS = 450
 
-    /** 各天气类型天空渐变（对应开源项目 Tailwind 类 from-* / to-*）。 */
-    fun skyColors(kind: WeatherKind): Pair<Int, Int> = when (kind) {
-        WeatherKind.SUNNY -> 0xFF38BDF8.toInt() to 0xFFBAE6FD.toInt()       // from-sky-400 to-sky-200
-        WeatherKind.RAINY -> 0xFF0F172A.toInt() to 0xFF334155.toInt()       // from-slate-900 to-slate-700
-        WeatherKind.SNOWY -> 0xFF1F2937.toInt() to 0xFF9CA3AF.toInt()       // from-gray-800 to-gray-400
-        WeatherKind.CLOUDY -> 0xFF94A3B8.toInt() to 0xFFE2E8F0.toInt()      // from-slate-400 to-slate-200
-        WeatherKind.FOGGY -> 0xFF475569.toInt() to 0xFF94A3B8.toInt()       // from-slate-600 to-slate-400
-        WeatherKind.ICY -> 0xFF083344.toInt() to 0xFF0E7490.toInt()         // from-cyan-950 to-cyan-700
-        WeatherKind.HAIL -> 0xFF0F172A.toInt() to 0xFF475569.toInt()        // from-slate-900 to-slate-600
-        WeatherKind.SANDSTORM -> 0xFF78350F.toInt() to 0xFFA16207.toInt()   // from-amber-900 to-yellow-700
+    /**
+     * 各天气类型「白天基准」天空渐变（上 / 下）。
+     * 基准色优先保证天空基底清晰、饱和度足够，避免低饱和灰调发闷；
+     * 时段光照（清晨 / 上午 / 中午 / 下午 / 傍晚 / 深夜）由 [skyColors] 在此基础上推导。
+     */
+    private val BASE_SKY: Map<WeatherKind, Pair<Int, Int>> = mapOf(
+        WeatherKind.SUNNY to (0xFF2E9BE6.toInt() to 0xFFBFE6FB.toInt()),
+        WeatherKind.RAINY to (0xFF2C3B4F.toInt() to 0xFF5E7186.toInt()),
+        WeatherKind.SNOWY to (0xFF637488.toInt() to 0xFFCBD5DF.toInt()),
+        WeatherKind.CLOUDY to (0xFF8FAFC4.toInt() to 0xFFD8E4EB.toInt()),
+        WeatherKind.FOGGY to (0xFF708292.toInt() to 0xFFB4C4CF.toInt()),
+        WeatherKind.ICY to (0xFF0F4E63.toInt() to 0xFF45A9C6.toInt()),
+        WeatherKind.HAIL to (0xFF27354A.toInt() to 0xFF5A6C80.toInt()),
+        WeatherKind.SANDSTORM to (0xFF8A4E17.toInt() to 0xFFC99C47.toInt()),
+    )
+
+    /** 阴云类天气：日照被云削弱，时段光照 / 染色幅度按 0.55 折减，避免过暖过亮。 */
+    private val OVERCAST_KINDS = setOf(
+        WeatherKind.CLOUDY, WeatherKind.RAINY, WeatherKind.SNOWY,
+        WeatherKind.FOGGY, WeatherKind.HAIL, WeatherKind.SANDSTORM,
+    )
+
+    /** 时段光照剖面：明度偏移、饱和度偏移、染色混合量与染色目标色。 */
+    private data class PeriodProfile(
+        val light: Float,
+        val sat: Float,
+        val mix: Float,
+        val tint: Int,
+    )
+
+    private val PERIOD_PROFILE: Map<WeatherPeriod, PeriodProfile> = mapOf(
+        WeatherPeriod.DAWN to PeriodProfile(0.04f, 0.05f, 0.12f, 0xFFFFB38A.toInt()),
+        WeatherPeriod.MORNING to PeriodProfile(0.08f, 0.08f, 0.05f, 0xFFFFF1D6.toInt()),
+        WeatherPeriod.NOON to PeriodProfile(0.14f, 0.09f, 0.02f, 0xFFFFFFFF.toInt()),
+        WeatherPeriod.AFTERNOON to PeriodProfile(0.08f, 0.05f, 0.09f, 0xFFFFE0B0.toInt()),
+        WeatherPeriod.DUSK to PeriodProfile(-0.05f, 0.06f, 0.18f, 0xFFFF9E7A.toInt()),
+        WeatherPeriod.NIGHT to PeriodProfile(-0.30f, -0.06f, 0.20f, 0xFF16305C.toInt()),
+    )
+
+    /**
+     * 按「天气类型 × 时段」推导天空渐变（上 / 下）：
+     * 先取白天基准色，再按时段剖面调节明度、饱和度与冷暖染色；阴云类天气自动折减日照幅度。
+     */
+    fun skyColors(kind: WeatherKind, period: WeatherPeriod): Pair<Int, Int> {
+        val (top, bottom) = BASE_SKY[kind] ?: BASE_SKY[WeatherKind.SUNNY]!!
+        val profile = PERIOD_PROFILE[period] ?: PERIOD_PROFILE[WeatherPeriod.NOON]!!
+        val overcast = kind in OVERCAST_KINDS
+        return adjustSky(top, profile, overcast) to adjustSky(bottom, profile, overcast)
+    }
+
+    private fun lerpChannel(v: Int, target: Int, k: Float): Int =
+        (v + (target - v) * k).toInt().coerceIn(0, 255)
+
+    private fun adjustSky(color: Int, p: PeriodProfile, overcast: Boolean): Int {
+        val k = if (overcast) 0.55f else 1f
+        var r = (color ushr 16) and 0xFF
+        var g = (color ushr 8) and 0xFF
+        var b = color and 0xFF
+
+        // 明度：正向向白提亮，负向压暗
+        val light = (p.light * k).coerceIn(-1f, 1f)
+        if (light >= 0f) {
+            r += ((255 - r) * light).toInt()
+            g += ((255 - g) * light).toInt()
+            b += ((255 - b) * light).toInt()
+        } else {
+            val f = 1f + light
+            r = (r * f).toInt()
+            g = (g * f).toInt()
+            b = (b * f).toInt()
+        }
+
+        // 饱和度：正向拉开与灰均值的距离，负向收敛成灰
+        val sat = (p.sat * k).coerceIn(-0.5f, 0.5f)
+        if (sat != 0f) {
+            val avg = (r + g + b) / 3f
+            r = (avg + (r - avg) * (1f + sat)).toInt()
+            g = (avg + (g - avg) * (1f + sat)).toInt()
+            b = (avg + (b - avg) * (1f + sat)).toInt()
+        }
+
+        // 冷暖染色（清晨/上午/下午/傍晚偏暖，深夜偏冷蓝）
+        val mix = (p.mix * k).coerceIn(0f, 0.5f)
+        if (mix > 0f) {
+            val tr = (p.tint ushr 16) and 0xFF
+            val tg = (p.tint ushr 8) and 0xFF
+            val tb = p.tint and 0xFF
+            r = lerpChannel(r, tr, mix)
+            g = lerpChannel(g, tg, mix)
+            b = lerpChannel(b, tb, mix)
+        }
+
+        return (0xFF shl 24) or (r.coerceIn(0, 255) shl 16) or
+            (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
     }
 
     /** 夜晚压暗系数（对齐 WeatherCanvas.tsx 的 darkness 计算）。 */
@@ -354,7 +447,7 @@ object WeatherThemeResolver {
     ): WeatherTheme {
         val realHour = ((((hour % 24) + 24) % 24) + minute.coerceIn(0, 59) / 60f)
         if (manual != null) {
-            val (top, bottom) = WeatherSimulation.skyColors(manual.kind)
+            val (top, bottom) = WeatherSimulation.skyColors(manual.kind, manual.period)
             val temp = (metrics?.temperature ?: 0.0).coerceIn(-10.0, 10.0).toFloat()
             var cfg = WeatherSimulation.manualConfig(manual.kind, temp, manual.period.hour, lowEnd)
             if (thunderOverride != null && (manual.kind == WeatherKind.RAINY || manual.kind == WeatherKind.HAIL)) {
@@ -380,9 +473,10 @@ object WeatherThemeResolver {
             visibility = m.visibility,
             windSpeed = m.windSpeed,
             precipitation = m.precipitation,
+            cloudCover = m.cloudCover,
         )
         val period = WeatherPeriod.fromHour(hour)
-        val (top, bottom) = WeatherSimulation.skyColors(kind)
+        val (top, bottom) = WeatherSimulation.skyColors(kind, period)
         val config = WeatherSimulation.configFromMetrics(kind, m, realHour, lowEnd)
         return WeatherTheme(
             kind = kind,

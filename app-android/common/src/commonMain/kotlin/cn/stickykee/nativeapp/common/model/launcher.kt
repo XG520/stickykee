@@ -49,6 +49,6 @@ fun itemKey(item: LauncherItem): String = when (item.kind) {
     else -> "icon:${item.entityId.ifBlank { item.cardId }}"
 }
 
-/** 夹紧占格：4 列网格内 w ≤ 4，h 1–4。 */
+/** 夹紧占格：4 列网格内 w ≤ 4，h 1–5。 */
 fun normalizeLauncherItem(item: LauncherItem, columns: Int = 4): LauncherItem =
-    item.copy(w = item.w.coerceIn(1, columns), h = item.h.coerceIn(1, 4))
+    item.copy(w = item.w.coerceIn(1, columns), h = item.h.coerceIn(1, 5))

@@ -80,7 +80,9 @@ import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.ui.card.CardLayoutStore
 import cn.stickykee.nativeapp.ui.card.cardCanvas
 import cn.stickykee.nativeapp.ui.card.remoteKeyDef
+import cn.stickykee.nativeapp.ui.card.remoteServiceForDomain
 import cn.stickykee.nativeapp.ui.card.defaultRemoteKeys
+import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
 import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.PillButton
@@ -145,6 +147,8 @@ fun LauncherScreen(
     // 长按菜单「删除」的二次确认
     var confirmDelete by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<SlotEntry?>(null) }
+    // 页预览条「删除页面」二次确认：待删页 id
+    var confirmDeletePage by remember { mutableStateOf<String?>(null) }
     // 菜单里打开的二级弹窗："rename" / "icon" / "info"
     var itemDialog by remember { mutableStateOf("") }
     // 预设卡「更换绑定设备」弹层的目标条目
@@ -335,11 +339,18 @@ fun LauncherScreen(
             var svc = key.service
             var domain = DomainOf(key.entity)
             if (svc.contains(".")) { domain = svc.substringBefore("."); svc = svc.substringAfter(".") }
+            // 兜底：按实体域校正到该域支持的服务（button 只有 press，scene/script/automation 用 turn_on），
+            // 避免出厂默认的 toggle / send_command 打到不支持该服务的实体上导致调用失败
+            svc = remoteServiceForDomain(domain, svc)
             val data = mutableMapOf<String, JsonElement>()
-            if (key.command.isNotBlank()) data["command"] = JsonPrimitive(key.command)
+            // 仅 send_command（遥控/媒体发命令）需要 command；press / toggle / turn_on 等无参服务
+            // 不带命令字段，避免把命令码塞进 service_data 被严格校验的 HA 拒成 400。
+            if (svc == "send_command" && key.command.isNotBlank()) {
+                data["command"] = JsonPrimitive(key.command)
+            }
             key.data.forEach { (k, v) -> data[k] = JsonPrimitive(v) }
-            // send_command 未写全限定域时，兜底走 remote 域
-            val callDomain = if (svc == "send_command" && domain == DomainOf(key.entity)) "remote" else domain
+            // 域随实体走：实体前缀即调用域（remote / media_player / button …），不再强行改写
+            val callDomain = domain
             val error = runCatching {
                 withContext(Dispatchers.Default) { entityApi.callService(callDomain, svc, key.entity, data) }
             }.exceptionOrNull()?.message
@@ -610,8 +621,13 @@ fun LauncherScreen(
                         val down = awaitPointerEvent(PointerEventPass.Initial)
                         val ch = down.changes.firstOrNull() ?: continue
                         if (!ch.pressed) continue
-                        // 弹层内的手势交还弹层自己处理（这里不 consume）
-                        if (showAdd || drawerKey != null || menuEntry != null) continue
+                        // 弹层内的手势交还弹层自己处理（这里不 consume）；任何表单 / 抽屉 / 配置页打开时，
+                        // 根层手势都不再命中后方桌面元素，避免点击穿透到底下的图标 / 卡片
+                        val overlayOpen = showAdd || drawerKey != null || menuEntry != null ||
+                            rebindTarget != null || bindTarget != null || remoteConfigTarget != null ||
+                            chartEntityId != null || confirmDelete || deleteTarget != null ||
+                            confirmDeletePage != null || itemDialog.isNotBlank()
+                        if (overlayOpen) continue
                         val start = reg.rootOrigin + ch.position
                         val hit = reg.entryAt(start)
                         // 卡片内按键命中：点按直触发，长按该键弹单键绑定（优先级高于卡片菜单）
@@ -1183,28 +1199,58 @@ fun LauncherScreen(
                     val target = group.targetPage == page.id || hoverPage == page.id
                     val current = pagerState.currentPage == pages.indexOf(page)
                     val shape = RoundedCornerShape(t.radiusCard)
-                    Column(
-                        modifier = Modifier
-                            .clip(shape)
-                            .background(if (target) p.accentPale else Color.Transparent, shape)
-                            .border(t.strokeWidth, if (target) p.accent else if (current) p.accentInk else p.hairlineHi, shape)
-                            .padding(3.dp)
-                            .onGloballyPositioned { coords ->
-                                reg.registerPreview(page.id, coords.positionInRoot(), coords.size.width, coords.size.height)
-                            },
-                    ) {
-                        val cells = placeCells(page.items.filterNot { itemKey(it) in dockKeys }.map(::sized), pCols, pRows)
-                        for (r in 0 until pRows) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(m.thumbGap)) {
-                                for (c in 0 until pCols) {
-                                    val filled = cells.any { it.row == r && it.col == c }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(m.thumbCell)
-                                            .clip(CircleShape)
-                                            .background(if (filled) p.accentInk else p.hairlineHi, CircleShape),
-                                    )
+                    Box {
+                        Column(
+                            modifier = Modifier
+                                .clip(shape)
+                                .background(if (target) p.accentPale else Color.Transparent, shape)
+                                .border(t.strokeWidth, if (target) p.accent else if (current) p.accentInk else p.hairlineHi, shape)
+                                .padding(3.dp)
+                                .onGloballyPositioned { coords ->
+                                    reg.registerPreview(page.id, coords.positionInRoot(), coords.size.width, coords.size.height)
+                                },
+                        ) {
+                            val cells = placeCells(page.items.filterNot { itemKey(it) in dockKeys }.map(::sized), pCols, pRows)
+                            for (r in 0 until pRows) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(m.thumbGap)) {
+                                    for (c in 0 until pCols) {
+                                        val filled = cells.any { it.row == r && it.col == c }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(m.thumbCell)
+                                                .clip(CircleShape)
+                                                .background(if (filled) p.accentInk else p.hairlineHi, CircleShape),
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                        // 页删除徽标：仅多页时出现；非空页提示先移走元素，空页走二次确认
+                        if (pages.size > 1) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(p.err, CircleShape)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        if (page.items.isNotEmpty()) {
+                                            report("请先移走本页的图标和卡片", "无法删除")
+                                        } else {
+                                            confirmDeletePage = page.id
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "×",
+                                    style = t.fontXS.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
@@ -1495,14 +1541,31 @@ fun LauncherScreen(
                 key = bindKey,
                 entities = entities,
                 onSave = { saved ->
-                    val keys = bindEntry.item.remoteKeys
-                        .map { if (it.key == saved.key) saved else it }
-                        .ifEmpty { listOf(saved) }
-                    val key = bindEntry.key
+                    // 旧布局恢复时 remoteKeys 可能为空：先回退出厂默认键再合并本次保存，
+                    // 避免只存下当前这一个键、其余按键绑定被清空
+                    val renderer = presetEntry(bindEntry.item.presetId)?.renderer
+                    val fallback = when (renderer) {
+                        "heater_remote" -> defaultHeaterKeys()
+                        "remote" -> defaultRemoteKeys()
+                        else -> emptyList()
+                    }
                     val pageId = currentPageId()
+                    // 从最新布局取当前卡的已存键：配置列表/单键页持有的是打开时的快照，
+                    // 若直接用快照做 base，连续绑定多个键时后一次会把前一次的绑定覆盖回旧值。
+                    val latest = launcher.layout?.pages
+                        ?.firstOrNull { it.id == pageId }
+                        ?.items?.firstOrNull { itemKey(it) == bindEntry.key }
+                    val base = (latest?.remoteKeys?.ifEmpty { fallback })
+                        ?: bindEntry.item.remoteKeys.ifEmpty { fallback }
+                    val merged = base.map { if (it.key == saved.key) saved else it }
+                    val keys = if (merged.any { it.key == saved.key }) merged else merged + saved
                     bindTarget = null
                     bindKeyId = null
-                    scope.launch { report(launcher.setRemoteKeys(pageId, key, keys), "保存按键失败") }
+                    // 同步刷新列表快照：回到配置列表即时显示最新绑定，而不是陈旧的未绑定状态
+                    remoteConfigTarget = remoteConfigTarget?.let { cfg ->
+                        if (cfg.key == bindEntry.key) cfg.copy(item = cfg.item.copy(remoteKeys = keys)) else cfg
+                    }
+                    scope.launch { report(launcher.setRemoteKeys(pageId, bindEntry.key, keys), "保存按键失败") }
                 },
                 onDismiss = { bindTarget = null; bindKeyId = null },
             )
@@ -1545,6 +1608,31 @@ fun LauncherScreen(
                     confirmDelete = false
                     deleteTarget = null
                 },
+            )
+        }
+
+        // 页删除二次确认：仅空页可删，删除后跳转到相邻页
+        confirmDeletePage?.let { pid ->
+            GlassConfirm(
+                title = "删除页面",
+                text = "确定删除这一页？页面为空，删除后不可恢复。",
+                confirmText = "删除",
+                dismissText = "取消",
+                onConfirm = {
+                    scope.launch {
+                        val err = launcher.deletePage(pid)
+                        report(err, "删除失败")
+                        if (err == null) {
+                            val remain = launcher.layout?.pages.orEmpty()
+                            val at = remain.indexOfFirst { it.id == pid }
+                            val fallback = remain.lastIndex.coerceAtLeast(0)
+                            val targetIdx = (if (at >= 0) at else fallback).coerceIn(0, fallback)
+                            pagerState.scrollToPage(targetIdx)
+                        }
+                    }
+                    confirmDeletePage = null
+                },
+                onDismiss = { confirmDeletePage = null },
             )
         }
     }

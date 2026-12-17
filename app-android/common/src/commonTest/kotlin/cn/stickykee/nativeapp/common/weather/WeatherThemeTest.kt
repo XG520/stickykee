@@ -29,6 +29,16 @@ class WeatherThemeTest {
     }
 
     @Test
+    fun sunnyCodesFallBackToCloudyByCloudCover() {
+        // 晴 / 晴间多云但云量偏高 → 多云，避免高云量被误判成晴天
+        assertEquals(WeatherKind.CLOUDY, WeatherKind.fromWmo(1, 10.0, cloudCover = 43.0))
+        assertEquals(WeatherKind.CLOUDY, WeatherKind.fromWmo(0, 10.0, cloudCover = 65.0))
+        // 云量低时仍按晴处理
+        assertEquals(WeatherKind.SUNNY, WeatherKind.fromWmo(1, 10.0, cloudCover = 12.0))
+        assertEquals(WeatherKind.SUNNY, WeatherKind.fromWmo(0, 10.0, cloudCover = 20.0))
+    }
+
+    @Test
     fun eightKindsAndSixPeriodsMatchOpenSource() {
         assertEquals(8, WeatherKind.entries.size)
         assertEquals(6, WeatherPeriod.entries.size)
@@ -42,15 +52,27 @@ class WeatherThemeTest {
     }
 
     @Test
-    fun skyColorsMatchTailwindGradients() {
-        assertEquals(0xFF38BDF8.toInt(), WeatherSimulation.skyColors(WeatherKind.SUNNY).first)
-        assertEquals(0xFFBAE6FD.toInt(), WeatherSimulation.skyColors(WeatherKind.SUNNY).second)
-        assertEquals(0xFF0F172A.toInt(), WeatherSimulation.skyColors(WeatherKind.RAINY).first)
-        assertEquals(0xFFA16207.toInt(), WeatherSimulation.skyColors(WeatherKind.SANDSTORM).second)
+    fun skyColorsArePerKindAndPerPeriodDistinct() {
         for (kind in WeatherKind.entries) {
-            val (top, bottom) = WeatherSimulation.skyColors(kind)
-            assertNotEquals(top, bottom)
+            for (period in WeatherPeriod.entries) {
+                val (top, bottom) = WeatherSimulation.skyColors(kind, period)
+                assertNotEquals(top, bottom)
+                // 上部天空偏深、近地平线偏亮白，上下明度差为正，保证层次清晰
+                assertTrue(skyLuma(top) < skyLuma(bottom), "$kind/$period 天空上下层次倒置")
+            }
         }
+        // 同一天气不同时段配色应有差异（昼夜/冷暖光照）
+        val noon = WeatherSimulation.skyColors(WeatherKind.SUNNY, WeatherPeriod.NOON)
+        val night = WeatherSimulation.skyColors(WeatherKind.SUNNY, WeatherPeriod.NIGHT)
+        assertNotEquals(noon, night)
+        assertTrue(skyLuma(noon.first) > skyLuma(night.first))
+    }
+
+    private fun skyLuma(color: Int): Float {
+        val r = (color ushr 16) and 0xFF
+        val g = (color ushr 8) and 0xFF
+        val b = color and 0xFF
+        return 0.299f * r + 0.587f * g + 0.114f * b
     }
 
     @Test
@@ -141,7 +163,8 @@ class WeatherThemeTest {
                 seen.add(theme.skyTop to theme.skyBottom)
             }
         }
-        assertEquals(8, seen.size)
+        // 分时段光照后，同一天气不同时段配色不再完全相同；48 套主题全部可解析
+        assertTrue(seen.size >= 8)
     }
 
     @Test

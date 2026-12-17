@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.ui.card.remoteKeyDef
+import cn.stickykee.nativeapp.ui.card.remoteServiceForDomain
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -64,6 +65,9 @@ fun RemoteKeyBindSheet(
         }
         .sortedBy { displayName(it) }
 
+    val boundEntity = entities[local.entity]
+    val boundLabel = boundEntity?.let(::displayName) ?: local.entity
+
     GlassSheet(title = "配置「${remoteKeyDef(key.key).label}」按键", onDismissRequest = onDismiss, scrollableContent = true) {
         Row(
             modifier = Modifier
@@ -76,7 +80,8 @@ fun RemoteKeyBindSheet(
         ) {
             Icon(remoteKeyDef(key.key).icon, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(16.dp))
             Text(
-                "发送命令「${key.command.ifBlank { key.service }}」时调用所选实体",
+                if (boundLabel.isBlank()) "选择下方实体后，按键将直接调用该实体"
+                else "调用「$boundLabel」执行「${local.command.ifBlank { local.service }}」",
                 style = t.fontSM.copy(color = p.accentInk),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -94,7 +99,10 @@ fun RemoteKeyBindSheet(
         ) {
             BindRow(
                 title = "解绑此按键", subtitle = "发送命令时不再带实体", state = "",
-                onClick = { local = local.copy(entity = "") },
+                onClick = {
+                    val def = remoteKeyDef(key.key)
+                    local = local.copy(entity = "", service = def.defaultService, command = def.defaultCommand)
+                },
             )
             if (candidates.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(vertical = t.space4), contentAlignment = Alignment.Center) {
@@ -105,23 +113,41 @@ fun RemoteKeyBindSheet(
                     BindRow(
                         title = displayName(e), subtitle = e.entityId,
                         state = if (local.entity.isNotBlank() && local.entity == e.entityId) "已绑定" else stateText(e),
-                        onClick = { local = local.copy(entity = e.entityId) },
+                        onClick = {
+                            local = local.copy(
+                                entity = e.entityId,
+                                service = remoteServiceForDomain(e.domain, local.service),
+                            )
+                        },
                     )
                 }
             }
         }
 
+        // 可保存：已选实体；或原本绑定了实体、本次执行解绑（允许保存为空）。
+        val bound = local.entity.isNotBlank()
+        val canSave = bound || key.entity.isNotBlank()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = t.space3)
                 .clip(RoundedCornerShape(t.radiusCard))
-                .background(p.accent)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSave(local) }
+                .background(if (canSave) p.accent else p.bgGlass2)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = canSave,
+                ) { onSave(local) }
                 .padding(vertical = 13.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text("保存", style = t.fontMD.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold))
+            Text(
+                if (bound) "保存" else "解绑此按键",
+                style = t.fontMD.copy(
+                    color = if (canSave) p.accentInk else p.textLow,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
         }
         Spacer(Modifier.height(t.space4))
     }

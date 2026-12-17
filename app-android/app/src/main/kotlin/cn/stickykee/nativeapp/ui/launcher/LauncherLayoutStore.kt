@@ -233,11 +233,28 @@ class LauncherLayoutStore(
  */
 private fun settle(items: List<LauncherItem>, columns: Int, rows: Int = LauncherMetrics.ROWS_PER_PAGE): List<LauncherItem> =
     resolveOverlaps(
-        items.distinctBy(::itemKey).map(::refitItem),
+        stampPresetUids(items).distinctBy(::itemKey).map(::refitItem),
         emptySet(),
         columns,
         rows,
     )
+
+/**
+ * 历史脏数据 / 跨设备同步进来的预设卡可能没有实例 uid，同类型副本的 itemKey 完全相同，
+ * 导致两张卡撞键、保存按键绑定时写不到当前卡片。这里为缺 uid 的预设卡补一个基于
+ * （类型 + 实体 + 同类型序号）的稳定短 uid：同一位置重启后不变，不同副本也不撞键。
+ */
+private fun stampPresetUids(items: List<LauncherItem>): List<LauncherItem> {
+    val seen = mutableMapOf<String, Int>()
+    return items.map { item ->
+        if (item.kind != "preset" || item.uid.isNotBlank()) return@map item
+        val base = "${item.presetId}|${item.entityId}"
+        val n = seen.getOrDefault(base, 0)
+        seen[base] = n + 1
+        val stable = "u" + base.hashCode().toString(36) + n
+        item.copy(uid = stable)
+    }
+}
 
     /** 读取持久化的网格预设（冷启动时 LauncherMetrics 可能还没应用主题，不能直接用它的行列数）。 */
     private suspend fun gridCapacity(): Pair<Int, Int> {
@@ -397,6 +414,21 @@ private fun settle(items: List<LauncherItem>, columns: Int, rows: Int = Launcher
         val next = base.copy(pages = base.pages.filter { it.id != pageId })
         Log.d("LauncherLayout", "removePage $pageId -> ${next.pages.size} pages")
         commit(next)
+    }
+
+    /**
+     * 手动删除指定页（编辑态页预览条 × 入口）。
+     * 保留至少一页；非空页拒绝删除（需先移走图标/卡片）。返回错误信息，null 表示成功。
+     */
+    suspend fun deletePage(pageId: String): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        val base = layout ?: return "布局未加载"
+        if (base.pages.size <= 1) return "最后一页不能删除"
+        val page = base.pages.firstOrNull { it.id == pageId } ?: return "页面不存在"
+        if (page.items.isNotEmpty()) return "请先移走本页的图标和卡片"
+        val next = base.copy(pages = base.pages.filter { it.id != pageId })
+        Log.d("LauncherLayout", "deletePage $pageId -> ${next.pages.size} pages")
+        return commit(next)
     }
 
     /**
@@ -572,12 +604,27 @@ private fun settle(items: List<LauncherItem>, columns: Int, rows: Int = Launcher
         }
 
     /** 更新遥控器卡的逐键绑定；按旧键定位后整体替换，保持 presetId / 格位 / 尺寸。 */
-    suspend fun setRemoteKeys(pageId: String, key: String, keys: List<RemoteKey>): String? =
-        mutate(pageId) { page ->
-            page.copy(items = page.items.map { item ->
-                if (itemKey(item) == key) item.copy(remoteKeys = keys) else item
-            })
+    suspend fun setRemoteKeys(pageId: String, key: String, keys: List<RemoteKey>): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        val base = layout ?: return "本地没有布局数据"
+        val pages = base.pages.ifEmpty { listOf(LauncherPage(id = "p1", name = "仪表盘", items = emptyList())) }
+        val targetId = pageId.ifBlank { pages.first().id }
+        val hit = pages.indexOfFirst { it.id == targetId }
+        if (hit < 0) return "未找到当前页面"
+        val page = pages[hit]
+        // 精确键定位优先；旧副本 uid 为空导致键撞车时，兜底到本页第一张遥控 / 浴霸卡，
+        // 避免静默写不进去（点了保存却没生效）。
+        val exact = page.items.indexOfFirst { itemKey(it) == key }
+        val target = if (exact >= 0) exact else page.items.indexOfFirst {
+            it.kind == "preset" && it.presetId in setOf("ent_remote", "ent_heater")
         }
+        if (target < 0) return "未找到遥控卡片"
+        val newItems = page.items.mapIndexed { i, item ->
+            if (i == target) item.copy(remoteKeys = keys) else item
+        }
+        val updated = pages.toMutableList().also { it[hit] = page.copy(items = newItems) }
+        return commit(base.copy(pages = updated))
+    }
 
     /** 更新条目尺寸（1×1 / 1×2 紧凑形态）。 */
     suspend fun resizeItem(pageId: String, key: String, w: Int, h: Int): String? =

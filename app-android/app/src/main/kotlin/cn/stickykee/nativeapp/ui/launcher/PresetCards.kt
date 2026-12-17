@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -1574,7 +1576,7 @@ private fun EntityShell(
         .background(bg, RoundedCornerShape(radius))
         .padding(horizontal = presetPadH(wv), vertical = presetPadV(wv))
     if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null) { onClick() }
-    Column(modifier = m.fillMaxWidth(), verticalArrangement = Arrangement.Center,
+    Column(modifier = m.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally, content = content)
 }
 
@@ -1912,124 +1914,179 @@ internal fun PresetRemotePad(
     registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
     modifier: Modifier,
 ) {
-    val c = shellColors()
-    fun keyOf(id: String): RemoteKey =
+    val keyOf: (String) -> RemoteKey = { id ->
         keys.firstOrNull { it.key == id }
             ?: RemoteKey(key = id, label = remoteKeyDef(id).label, service = remoteKeyDef(id).defaultService, command = remoteKeyDef(id).defaultCommand)
+    }
 
     EntityShell(active = false, modifier) {
-        // 顶行：电源 / 控制中心 / 语音助手 / 静音
+        // 行1：电源 / 音量长条（- 静音 +）/ 菜单
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf("power", "center", "focus", "mute").forEach { id ->
-                RemotePadKey(
-                    def = remoteKeyDef(id),
-                    bound = keyOf(id).entity.isNotBlank(),
-                    modifier = Modifier.weight(1f),
-                    entryKey = entryKey, keyId = id,
-                    registerRect = registerRect,
-                    onClick = { onKey(keyOf(id)) },
-                )
-            }
-        }
-        // 中部：亮度列 / 方向键 / 音量列
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().weight(0.95f),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                listOf("brightness_up", "brightness_down").forEach { id ->
-                    RemotePadKey(remoteKeyDef(id), keyOf(id).entity.isNotBlank(), Modifier.fillMaxWidth(),
-                        entryKey, id, registerRect) { onKey(keyOf(id)) }
-                }
-            }
-            Column(modifier = Modifier.weight(1.3f), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                PadArrow("up", keyOf("up"), entryKey, registerRect, onKey)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PadArrow("left", keyOf("left"), entryKey, registerRect, onKey)
-                    RemotePadKey(remoteKeyDef("ok"), keyOf("ok").entity.isNotBlank(), Modifier.size(42.dp),
-                        entryKey, "ok", registerRect, accent = true) { onKey(keyOf("ok")) }
-                    PadArrow("right", keyOf("right"), entryKey, registerRect, onKey)
-                }
-                PadArrow("down", keyOf("down"), entryKey, registerRect, onKey)
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                listOf("volume_up", "volume_down").forEach { id ->
-                    RemotePadKey(remoteKeyDef(id), keyOf(id).entity.isNotBlank(), Modifier.fillMaxWidth(),
-                        entryKey, id, registerRect) { onKey(keyOf(id)) }
-                }
-            }
+            RemoteRoundBtn("power", keyOf("power"), entryKey, registerRect, onKey, Modifier.fillMaxHeight(), accent = true)
+            RemoteStrip(listOf("volume_down", "mute", "volume_up"), keyOf, entryKey, registerRect, onKey,
+                Modifier.weight(2f).fillMaxHeight())
+            RemoteRoundBtn("menu", keyOf("menu"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
         }
-        // 底行：菜单 / 多任务 / 返回 / 主页
+        // 行2：亮度+ / 多任务 / 控制中心
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().weight(0.9f).padding(top = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf("menu", "tasks", "back", "home").forEach { id ->
-                RemotePadKey(remoteKeyDef(id), keyOf(id).entity.isNotBlank(), Modifier.weight(1f),
-                    entryKey, id, registerRect) { onKey(keyOf(id)) }
-            }
+            RemoteRoundBtn("brightness_up", keyOf("brightness_up"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
+            RemoteRoundBtn("tasks", keyOf("tasks"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
+            RemoteRoundBtn("center", keyOf("center"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
         }
+        // 十字转盘：上 / 左 OK 右 / 下，四向箭头等大，OK 居中大圆
+        RemoteDPad(keyOf, entryKey, registerRect, onKey,
+            Modifier.fillMaxWidth().weight(2.1f).padding(top = 6.dp))
+        // 行3：返回 / 主页 / 亮度-
+        Row(
+            modifier = Modifier.fillMaxWidth().weight(0.9f).padding(top = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RemoteRoundBtn("back", keyOf("back"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
+            RemoteRoundBtn("home", keyOf("home"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
+            RemoteRoundBtn("brightness_down", keyOf("brightness_down"), entryKey, registerRect, onKey, Modifier.fillMaxHeight())
+        }
+        // 语音长条
+        RemoteStrip(listOf("focus"), keyOf, entryKey, registerRect, onKey,
+            Modifier.fillMaxWidth().weight(0.75f).padding(top = 6.dp))
     }
 }
 
+/** 圆形功能键：正圆、统一直径，点击触发，长按由根层弹绑定配置。 */
 @Composable
-private fun PadArrow(
+private fun RemoteRoundBtn(
     id: String,
     key: RemoteKey,
     entryKey: String,
     registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
     onKey: (RemoteKey) -> Unit,
-) {
-    val def = remoteKeyDef(id)
-    RemotePadKey(def, key.entity.isNotBlank(), Modifier.size(36.dp), entryKey, id, registerRect) { onKey(key) }
-}
-
-@Composable
-private fun RemotePadKey(
-    def: cn.stickykee.nativeapp.ui.card.RemoteKeyDef,
-    bound: Boolean,
     modifier: Modifier,
-    entryKey: String,
-    keyId: String,
-    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
     accent: Boolean = false,
-    onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
+    val def = remoteKeyDef(id)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.85f else 1f,
+        targetValue = if (pressed) 0.88f else 1f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 700f),
-        label = "remoteKeyScale",
+        label = "roundBtn",
     )
     val bg = when {
         pressed -> p.accent.copy(alpha = 0.42f)
         accent -> p.accent.copy(alpha = 0.22f)
-        bound -> p.accent.copy(alpha = 0.12f)
+        key.entity.isNotBlank() -> p.accent.copy(alpha = 0.12f)
         else -> p.bgGlass2
     }
     val tint = if (pressed || accent) p.accentInk else p.textHi
     Box(
         modifier = modifier
-            .clickable(interactionSource = interaction, indication = null, onClick = {})
+            .aspectRatio(1f)
+            .clickable(interactionSource = interaction, indication = null, onClick = { onKey(key) })
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CircleShape)
             .background(bg)
-            .border(1.dp, p.accent.copy(alpha = if (pressed) 0.6f else if (accent || bound) 0.35f else 0.18f), RoundedCornerShape(12.dp))
-            .onGloballyPositioned { registerRect(entryKey, keyId, it.boundsInRoot()) }
-            .padding(vertical = 11.dp, horizontal = 6.dp),
+            .onGloballyPositioned { registerRect(entryKey, id, it.boundsInRoot()) },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(def.icon, contentDescription = def.label, tint = tint,
-            modifier = Modifier.size(20.dp))
+        Icon(def.icon, contentDescription = def.label, tint = tint, modifier = Modifier.size(19.dp))
+    }
+}
+
+/** 长条胶囊：音量 / 语音，内部按键按权重均分。 */
+@Composable
+private fun RemoteStrip(
+    ids: List<String>,
+    keyOf: (String) -> RemoteKey,
+    entryKey: String,
+    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
+    onKey: (RemoteKey) -> Unit,
+    modifier: Modifier,
+) {
+    val p = LocalPalette.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(p.bgGlass2),
+    ) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            ids.forEach { id ->
+                val key = keyOf(id)
+                val def = remoteKeyDef(id)
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onKey(key) }
+                        .onGloballyPositioned { registerRect(entryKey, id, it.boundsInRoot()) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(def.icon, contentDescription = def.label, tint = p.textHi, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+/** 十字转盘：近方形圆角底盘居中，四向箭头围绕 OK 大圆对称分布，不被拉成扁宽横条。 */
+@Composable
+private fun RemoteDPad(
+    keyOf: (String) -> RemoteKey,
+    entryKey: String,
+    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
+    onKey: (RemoteKey) -> Unit,
+    modifier: Modifier,
+) {
+    val p = LocalPalette.current
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .aspectRatio(1.08f)
+                .clip(RoundedCornerShape(26.dp))
+                .background(p.bgGlass2),
+        ) {
+            ArrowBtn("up", keyOf("up"), entryKey, registerRect, onKey,
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+            ArrowBtn("down", keyOf("down"), entryKey, registerRect, onKey,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+            ArrowBtn("left", keyOf("left"), entryKey, registerRect, onKey,
+                Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
+            ArrowBtn("right", keyOf("right"), entryKey, registerRect, onKey,
+                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+            RemoteRoundBtn("ok", keyOf("ok"), entryKey, registerRect, onKey,
+                Modifier.align(Alignment.Center).size(50.dp), accent = true)
+        }
+    }
+}
+
+/** 转盘方向箭头：四向统一 30dp 圆形命中区、17dp 箭头图标，围绕 OK 圆对称。 */
+@Composable
+private fun ArrowBtn(
+    id: String,
+    key: RemoteKey,
+    entryKey: String,
+    registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
+    onKey: (RemoteKey) -> Unit,
+    modifier: Modifier,
+) {
+    val p = LocalPalette.current
+    val def = remoteKeyDef(id)
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onKey(key) }
+            .clip(CircleShape)
+            .onGloballyPositioned { registerRect(entryKey, id, it.boundsInRoot()) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(def.icon, contentDescription = def.label, tint = p.textHi, modifier = Modifier.size(17.dp))
     }
 }
 

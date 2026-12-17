@@ -102,6 +102,20 @@ fun defaultHeaterKeys(): List<RemoteKey> = HEATER_KEY_DEFS.map { def ->
 }
 
 
+/**
+ * 按目标实体域自适应按键服务：出厂默认服务（toggle / send_command…）未必被该域支持
+ * （例如 button 域只有 press，没有 toggle / send_command）。绑定时按域校正到可调用的服务，
+ * 运行时再兜底一次；无法判断的域沿用 [fallback]。
+ */
+fun remoteServiceForDomain(domain: String, fallback: String): String = when (domain) {
+    "button", "input_button" -> "press"
+    "scene", "script", "automation" -> "turn_on"
+    "light", "switch", "plug", "valve", "group", "input_boolean", "siren",
+    "fan", "humidifier", "lock", "climate", "water_heater", "cover" -> "toggle"
+    // remote / media_player 等保留出厂的 send_command / 媒体控制服务
+    else -> fallback
+}
+
 /** 遥控器常用服务（编辑器下拉；可写全限定 domain.service）。 */
 val REMOTE_SERVICE_OPTIONS = listOf(
     "press" to "按下",

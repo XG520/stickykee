@@ -107,7 +107,7 @@ val PRESET_ENTRIES = listOf(
     PresetEntry("ent_generic", "通用卡片", 1, 1, renderer = "generic", needEntity = true,
         domains = emptyList(), group = "通用"),
     // ---- 遥控器 ----
-    PresetEntry("ent_remote", "电视遥控器", 4, 4, renderer = "remote", needEntity = false,
+    PresetEntry("ent_remote", "电视遥控器", 4, 5, renderer = "remote", needEntity = false,
         domains = listOf("remote"), group = "遥控器"),
     PresetEntry("ent_heater", "浴霸遥控", 2, 3, renderer = "heater_remote", needEntity = false,
         group = "遥控器"),

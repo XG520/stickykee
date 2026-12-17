@@ -326,7 +326,7 @@ fun placeCells(
     val occ = HashSet<Long>()
     val normalized = items
         .distinctBy(::itemKey)
-        .map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 4)) }
+        .map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 5)) }
     // 续行上限：脏数据 / 超容量时兜底，避免占用网格无限增长；余量足够一页内容延伸两屏以内
     val rowCap = (maxRows + columns * 2).coerceAtLeast(maxRows + 2)
     val pins = arrayOfNulls<LauncherCell>(normalized.size)
@@ -409,7 +409,7 @@ fun packPage(
     val occ = HashSet<Long>()
     val normalized = items
         .distinctBy(::itemKey)
-        .map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 4)) }
+        .map { it.copy(w = it.w.coerceIn(1, columns), h = it.h.coerceIn(1, 5)) }
     val cells = ArrayList<LauncherCell>()
     val overflow = ArrayList<LauncherItem>()
     val placed = HashSet<String>()

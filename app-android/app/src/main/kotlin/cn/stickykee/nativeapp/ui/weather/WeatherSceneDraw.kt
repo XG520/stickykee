@@ -15,6 +15,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
@@ -160,7 +162,14 @@ private data class HailSeed(val x: Float, val y: Float, val speed: Float, val si
 private data class PuffSeed(val x: Float, val y: Float, val z: Float, val opacity: Float, val phase: Float, val drift: Float)
 private data class SandSeed(val x: Float, val y: Float, val speed: Float, val size: Float, val opacity: Float, val phase: Float, val amp: Float, val color: Int, val shape: Int, val rotSpeed: Float)
 private data class DebrisSeed(val x: Float, val y: Float, val speed: Float, val size: Float, val phase: Float, val amp: Float, val type: Int, val rotSpeed: Float, val opacity: Float)
-private data class CloudLayerSpec(val image: ImageBitmap, val distanceDp: Float, val durationSec: Float, val baseOpacity: Float, val coverFactor: Float)
+private data class CloudLayerSpec(
+    val image: ImageBitmap,
+    val distanceDp: Float,
+    val durationSec: Float,
+    val baseOpacity: Float,
+    val coverFactor: Float,
+    val tint: Color,
+)
 
 private val RAIN_SEEDS: List<RainSeed> by lazy {
     val rnd = Random(4102)
@@ -300,7 +309,7 @@ fun DrawScope.drawWeatherScene(theme: WeatherTheme, t: Float, assets: WeatherSce
     if (theme.kind == WeatherKind.CLOUDY || theme.kind == WeatherKind.RAINY ||
         theme.kind == WeatherKind.HAIL || theme.kind == WeatherKind.SNOWY
     ) {
-        drawCloudOverlay(theme.kind, cfg, time, u, w, assets)
+        drawCloudOverlay(theme, time, u, w, assets)
     }
 
     // 4) 各天气类型的 Canvas 粒子系统
@@ -325,15 +334,19 @@ fun DrawScope.drawWeatherScene(theme: WeatherTheme, t: Float, assets: WeatherSce
 // ---------------------------------------------------------------------------
 
 private fun DrawScope.drawCloudOverlay(
-    kind: WeatherKind,
-    cfg: WeatherSimConfig,
+    theme: WeatherTheme,
     t: Float,
     u: Float,
     w: Float,
     assets: WeatherSceneAssets,
 ) {
+    val cfg = theme.config
     val cc = cfg.cloudCover.coerceIn(0f, 1f)
     if (cc <= 0.001f) return
+    val kind = theme.kind
+    val dim = theme.darkness.coerceIn(0f, 0.85f)
+    val skyTop = Color(theme.skyTop)
+    val skyBottom = Color(theme.skyBottom)
 
     // 不同天气的云层漂移节奏：多云慢飘，雨云中速，冰雹/雷暴偏快，雪天缓沉
     val durations = when (kind) {
@@ -352,22 +365,31 @@ private fun DrawScope.drawCloudOverlay(
     }
     val speed = max(0.15f, cfg.speed * driftMult)
 
+    // 云层铺满整屏：云图底部本身带透明渐隐（tRNS），靠素材自然羽化融入下方天空，
+    // 不再在固定屏高处硬裁一条云带，避免上浅下深的水平分界线。
+    val skyH = size.height
+
+    // 三层纵深配色：远景受光偏亮 → 中层云体 → 近景阴影偏深；夜晚随压暗系数同步压暗
+    val darken: (Color) -> Color = { lerp(it, Color.Black, dim * 0.7f) }
+    val farTint = darken(lerp(skyBottom, Color.White, 0.45f))
+    val midTint = darken(lerp(skyBottom, Color.White, 0.18f))
+    val nearTint = darken(lerp(skyTop, Color.Black, 0.20f))
+
     val layers = listOf(
-        CloudLayerSpec(assets.clouds2, 1000f, durations[0], 0.04f, 0.18f),
-        CloudLayerSpec(assets.clouds1, 1000f, durations[1], 0.05f, 0.20f),
-        CloudLayerSpec(assets.clouds3, 1579f, durations[2], 0.04f, 0.15f),
+        CloudLayerSpec(assets.clouds2, 1000f, durations[0], 0.10f, 0.18f, farTint),
+        CloudLayerSpec(assets.clouds1, 1000f, durations[1], 0.10f, 0.20f, midTint),
+        CloudLayerSpec(assets.clouds3, 1579f, durations[2], 0.12f, 0.16f, nearTint),
     )
     for (layer in layers) {
-        val alpha = (layer.baseOpacity + cc * layer.coverFactor).coerceIn(0f, 0.5f)
+        val alpha = (layer.baseOpacity + cc * layer.coverFactor).coerceIn(0f, 0.55f)
         if (alpha <= 0.005f) continue
         val img = layer.image
-        // 1 CSS px 按 1dp 换算，保证高密度屏幕下云层比例与 Web 端一致
         val tileW = img.width * u
-        val tileH = img.height * u
         val phase = ((t * speed / layer.durationSec) % 1f + 1f) % 1f
         val offset = phase * layer.distanceDp * u
         val dstW = tileW.roundToInt().coerceAtLeast(1)
-        val dstH = tileH.roundToInt().coerceAtLeast(1)
+        val dstH = skyH.roundToInt().coerceAtLeast(1)
+        val filter = ColorFilter.tint(layer.tint, BlendMode.SrcIn)
         var x = -offset
         while (x < w) {
             if (x + tileW > 0f) {
@@ -376,11 +398,39 @@ private fun DrawScope.drawCloudOverlay(
                     dstOffset = IntOffset(x.roundToInt(), 0),
                     dstSize = IntSize(dstW, dstH),
                     alpha = alpha,
+                    colorFilter = filter,
                     filterQuality = FilterQuality.Low,
                 )
             }
             x += tileW
         }
+    }
+
+    // 全天空柔和雾霭：中段轻微抬亮云底，向上下两端自然收回透明，不出现平直裁切边
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.45f to skyBottom.copy(alpha = 0.16f),
+            1f to Color.Transparent,
+            startY = 0f,
+            endY = skyH,
+        ),
+        size = Size(w, skyH),
+    )
+
+    // 云顶受光：上部一道柔和白光提层次（夜晚压暗层覆盖后自动收敛）
+    val lit = (1f - dim) * 0.07f
+    if (lit > 0.01f) {
+        val glowH = skyH * 0.5f
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = lit),
+                1f to Color.Transparent,
+                startY = 0f,
+                endY = glowH,
+            ),
+            size = Size(w, glowH),
+        )
     }
 }
 
@@ -390,6 +440,9 @@ private fun DrawScope.drawCloudOverlay(
 
 private fun DrawScope.drawSunny(cfg: WeatherSimConfig, t: Float, u: Float, w: Float, h: Float, logicalW: Float, logicalH: Float) {
     val time = cfg.timeHours
+    // 夜晚（18:00 后 / 06:00 前）不绘制太阳本体、光晕与镜头光斑：
+    // 这些天体元素只由夜空层（月亮）呈现，避免夜晚月亮与残留太阳圆/光晕叠加成两个天体。
+    if (time < 6f || time >= 18f) return
     val progress = (time - 6f) / 12f
     val sunX = w * (0.1f + progress * 0.8f)
     val sunY = h * 0.15f + abs(progress - 0.5f).times(2f).pow(2f) * (h * 0.3f)
