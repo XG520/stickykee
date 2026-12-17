@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * 给 WebView 页面提供原生 WebSocket 接管（旧 APK 同协议）：
+ * 给 WebView 页面提供原生 WebSocket 接管：
  *  - JS 调 startNativeWs(url) 后，连接由原生 Ktor 维护，后台不被冻结；
  *  - 文本帧经 window.__nativeWsFrame(text) 注入；
  *  - open/close 经 window.__nativeWsEvent(type) 注入；

@@ -324,7 +324,7 @@ class StickyKeeNativeBridge(
     fun downloadAndInstallApk(url: String, token: String, req: String) =
         ApkUpdater.downloadAndInstall(context, url, token, req, dispatchJs)
 
-    // ---- 原生 WebSocket 接管（旧 APK 同协议）----
+    // ---- 原生 WebSocket 接管 ----
 
     @JavascriptInterface
     fun startNativeWs(url: String) = nativeWs.start(url)

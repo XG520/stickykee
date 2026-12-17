@@ -51,7 +51,5 @@ APK="app/build/outputs/apk/release/app-release.apk"
 [[ -s "$APK" ]] || { echo "[native] 构建失败：未产出 $APK" >&2; exit 1; }
 mkdir -p /src/release
 cp -f "$APK" /src/release/stickykee-native.apk
-# 注意：不能写 release/app_version.txt —— 那是旧 APK 的 sidecar（且已入库），
-# 新原生客户端用独立 sidecar，避免污染旧下载口的版本检测。
-printf '%s\n' "$VERSION" > /src/release/app_version_native.txt
+printf '%s\n' "$VERSION" > /src/release/app_version.txt
 echo "[native] 完成：/src/release/stickykee-native.apk（版本 $VERSION）"

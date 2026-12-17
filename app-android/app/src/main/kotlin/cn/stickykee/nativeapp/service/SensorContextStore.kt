@@ -107,7 +107,7 @@ object SensorContextStore {
 
     fun runnable(context: Context): Boolean = complete(read(context))
 
-    /** 401/403（token 失效）：清理会话字段，保留 url/token（与旧壳行为一致）。 */
+    /** 401/403（token 失效）：清理会话字段，保留 url/token。 */
     fun clearSession(context: Context) {
         prefs(context).edit()
             .remove(KEY_INSTANCE)

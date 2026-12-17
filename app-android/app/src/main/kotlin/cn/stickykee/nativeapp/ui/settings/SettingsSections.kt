@@ -1122,7 +1122,7 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
         DeviceSection(
             title = "设备注册表",
             icon = Icons.Outlined.Devices,
-            hint = "同一客户端的原生与网页套壳各占一条记录",
+            hint = "同一客户端的原生与网页端各占一条记录",
             action = {
                 val n = devices?.size ?: 0
                 if (n > 0) Text(

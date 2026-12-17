@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1
 # 原生 Android 客户端（app-android/，KMP + Compose）容器打包工具链
-# JDK17 + Android SDK 34（纯原生，无需 Node/前端构建）。
-# 与旧 APK 的 Dockerfile.apk-builder 并存、互不影响；由 scripts/deploy.sh --new 调用。
+# JDK17 + Android SDK 34（纯原生，无需 Node/前端构建），由 scripts/deploy.sh 调用。
 # 用法：见 scripts/build-native.sh（容器内编译入口）。
 ARG BUILDER_BASE=ubuntu:22.04
 FROM ${BUILDER_BASE}

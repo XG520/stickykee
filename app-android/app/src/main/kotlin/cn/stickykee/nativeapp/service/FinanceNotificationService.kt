@@ -11,7 +11,7 @@ import kotlinx.serialization.json.put
 
 /**
  * 自动记账：监听微信 / 支付宝的支付通知并转入记账队列。
- * 移植自旧 APK FinanceNotificationService.java（同协议、同白名单包名）。
+ * 通知解析协议与白名单包名沿用自动记账约定。
  *
  * 只处理白名单包名，其他应用通知直接忽略；是否支付通知、金额解析由服务端 /finance/notification 决定。
  * 通知文本提取后封装成 JSON 入队，由 FinanceAutoUploader 在后台上传。
@@ -41,7 +41,7 @@ class FinanceNotificationService : NotificationListenerService() {
         }
         if (title.isEmpty() && text.isEmpty()) return
 
-        // 封装 JSON 入队（与旧 APK 同结构）
+        // 封装 JSON 入队
         val payload: JsonObject = buildJsonObject {
             put("package_name", pkg)
             put("app_name", if (pkg == PKG_WECHAT) "微信" else "支付宝")

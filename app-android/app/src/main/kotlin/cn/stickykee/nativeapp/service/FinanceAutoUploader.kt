@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 
 /**
- * 自动记账通知队列 + 后台上传（移植旧 APK FinanceAutoBridge 的入队 + flush 逻辑）：
+ * 自动记账通知队列 + 后台上传：
  *  - 通知文本入队（上限 200 条，超出丢弃最旧），持久化到 SharedPreferences
  *  - 单线程协程后台上传 POST /api/v1/finance/notification
  *  - 4xx（通知无法识别）直接丢弃；401/403（令牌失效）保留在队列等下次更新令牌

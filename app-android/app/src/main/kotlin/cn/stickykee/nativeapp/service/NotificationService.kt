@@ -20,7 +20,7 @@ import org.json.JSONObject
 import java.util.Calendar
 
 /**
- * IM 消息 / 来电通知 + 小米超级岛（移植旧壳 NativeBridge.showNotification2 与 MiIsland）。
+ * IM 消息 / 来电通知 + 小米超级岛（对应 Web 端 showNotification2 桥接口）。
  *
  * 岛的机制：在原通知 extras 里附加 miui.focus.param JSON。非小米 ROM / 未开焦点通知权限时
  * 系统忽略该参数，通知退化为普通通知，因此附加无副作用。
@@ -82,7 +82,7 @@ object NotificationService {
         manager(context).notify(CALL_NOTIFICATION_ID, notification)
     }
 
-    /** 旧壳 Web 来电横幅：保持常驻气泡 + 超级岛，不带全屏唤醒（由原生通话通道负责）。 */
+    /** Web 来电横幅：保持常驻气泡 + 超级岛，不带全屏唤醒（由原生通话通道负责）。 */
     fun buildCallBanner(context: Context, title: String, body: String): Notification =
         NotificationCompat.Builder(context, CHANNEL_CALL)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
@@ -505,7 +505,7 @@ object NotificationService {
         }
     }
 
-    /** 小米超级岛参数附加（移植自旧壳 MiIsland.java，JSON 结构必须完全一致）。 */
+    /** 小米超级岛参数附加（JSON 结构必须与协议一致）。 */
     private object MiIsland {
 
         private var supportedCache: Boolean? = null
