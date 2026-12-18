@@ -73,17 +73,17 @@ class MainActivity : ComponentActivity() {
             NavGraph(repo = repo, store = store, vault = vault, kv = kvStore)
         }
 
-        if (savedInstanceState == null) handleIncomingWatchface(intent)
+        if (savedInstanceState == null) handleIncomingResource(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingWatchface(intent)
+        handleIncomingResource(intent)
     }
 
-    /** 接收从文件管理器/米坛 App 分享过来的表盘 BIN（ACTION_SEND）。 */
-    private fun handleIncomingWatchface(intent: Intent?) {
+    /** 接收从文件管理器/米坛 App 分享过来的表盘 BIN 或快应用 RPK（ACTION_SEND）。 */
+    private fun handleIncomingResource(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
         val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         if (uri == null) return
         // 防止 Activity 重建时重复触发安装
         intent.removeExtra(Intent.EXTRA_STREAM)
-        Thread { MiBandRuntime.installWatchfaceFromUri(applicationContext, uri) }.start()
+        Thread { MiBandRuntime.importBandResourceFromUri(applicationContext, uri) }.start()
     }
 
     override fun onResume() {

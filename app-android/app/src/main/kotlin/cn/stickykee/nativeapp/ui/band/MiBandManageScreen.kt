@@ -195,7 +195,7 @@ fun MiBandManageScreen(
     var section by remember { mutableStateOf(BandSection.Health) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { MiBandRuntime.installWatchfaceFromUri(context, it) }
+        uri?.let { MiBandRuntime.importBandResourceFromUri(context, it) }
     }
 
     val connected = state.phase == MiBandRuntime.Phase.CONNECTED
@@ -236,7 +236,7 @@ fun MiBandManageScreen(
                 onlineLoadingTail = onlineLoadingTail,
                 onlineError = catalogError,
                 onlineTailError = catalogTailError,
-                installing = state.watchfaceInstalling,
+                installing = state.watchfaceInstalling || state.quickAppInstalling,
                 installingCatalogId = installingCatalogId,
                 onSync = { MiBandRuntime.syncNow(context) },
                 onLoadMore = ::loadMoreOnline,
@@ -829,17 +829,25 @@ private fun DeviceSection(
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SkButton(text = "刷新表盘", onClick = { MiBandRuntime.refreshWatchfaces() }, enabled = connected, fillWidth = false, style = SkButtonStyle.Secondary)
-            SkButton(text = "安装本地表盘", onClick = onInstallLocal, enabled = connected && !installing, fillWidth = false, style = SkButtonStyle.Secondary)
+            SkButton(text = "安装本地文件", onClick = onInstallLocal, enabled = connected && !installing, fillWidth = false, style = SkButtonStyle.Secondary)
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "支持米坛下载的 .bin 表盘：可分享到糯米，或点「安装本地表盘」选择文件",
+            "支持米坛下载的 .bin 表盘与 .rpk 快应用：可分享到糯米，或点「安装本地文件」选择",
             style = SkType.sub,
             color = p.textLow,
         )
         if (state.watchfaceInstalling) {
             Spacer(Modifier.height(8.dp))
             Text("正在安装… ${state.watchfaceInstallProgress}%", style = SkType.sub, color = p.accent)
+        }
+        if (state.quickAppInstalling) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "正在安装快应用… ${state.quickAppInstallMessage.ifBlank { "${state.quickAppInstallProgress}%" }}",
+                style = SkType.sub,
+                color = p.accent,
+            )
         }
     }
 

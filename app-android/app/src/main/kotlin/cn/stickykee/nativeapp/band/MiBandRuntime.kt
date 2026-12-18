@@ -31,6 +31,7 @@ import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
 import cn.stickykee.nativeapp.band.protocol.BandRawTransport
 import cn.stickykee.nativeapp.band.protocol.BandV1Channel
+import cn.stickykee.nativeapp.band.protocol.MiBandQuickAppFile
 import cn.stickykee.nativeapp.band.protocol.MiBandSession
 import cn.stickykee.nativeapp.band.protocol.MiBandWatchfaceFile
 import cn.stickykee.nativeapp.service.BandSensorReporter
@@ -92,6 +93,9 @@ object MiBandRuntime {
         val watchfaceInstalling: Boolean = false,
         val watchfaceInstallProgress: Int = 0,
         val watchfaceInstallMessage: String = "",
+        val quickAppInstalling: Boolean = false,
+        val quickAppInstallProgress: Int = 0,
+        val quickAppInstallMessage: String = "",
         val heartSamples: List<Pair<Long, Int>> = emptyList(),
         val logs: List<String> = emptyList(),
     )
@@ -120,8 +124,15 @@ object MiBandRuntime {
     private var connectingAddress = ""
     @Volatile private var mtu = 23
     @Volatile private var authenticated = false
-    private data class PendingWatchface(val id: String, val name: String, val bytes: ByteArray)
-    private var pendingWatchface: PendingWatchface? = null
+    private enum class ResourceKind { WATCHFACE, QUICK_APP }
+    private data class PendingResource(
+        val kind: ResourceKind,
+        val id: String,
+        val name: String,
+        val bytes: ByteArray,
+        val versionCode: Int = 0,
+    )
+    private var pendingResource: PendingResource? = null
     private var manualDisconnect = false
     @Volatile private var closed = false
     private var reconnectAttempts = 0
@@ -698,12 +709,13 @@ object MiBandRuntime {
             .onFailure { log("删除表盘失败：${it.message}") }
     }
 
-    fun installWatchfaceFromUri(context: Context, uri: Uri) {
+    /** 从文件选择器/系统分享导入资源文件，自动识别表盘 .bin 或快应用 .rpk。 */
+    fun importBandResourceFromUri(context: Context, uri: Uri) {
         appContext = context.applicationContext
         val bytes = runCatching { readUriBytes(context, uri) }.getOrNull()
         if (bytes == null || bytes.isEmpty()) {
-            log(context, "读取表盘文件失败")
-            toast("读取表盘文件失败")
+            log(context, "读取资源文件失败")
+            toast("读取资源文件失败")
             return
         }
         val displayName = runCatching {
@@ -711,22 +723,62 @@ object MiBandRuntime {
                 val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                 if (idx >= 0) c.getString(idx) else null
             }
-        }.getOrNull() ?: uri.lastPathSegment ?: "watchface.bin"
-        val meta = MiBandWatchfaceFile.parse(bytes, displayName)
-        if (meta == null) {
-            log(context, "不是有效的小米表盘文件（需 5A A5 头的 BIN）")
-            toast("不是有效的小米表盘文件")
+        }.getOrNull() ?: uri.lastPathSegment ?: "resource"
+        val watchface = MiBandWatchfaceFile.parse(bytes, displayName)
+        if (watchface != null) {
+            val s = session
+            if (s == null || !authenticated) {
+                pendingResource = PendingResource(ResourceKind.WATCHFACE, watchface.id, watchface.name, bytes)
+                log(context, "已选择表盘 ${watchface.name}，连接手环后自动安装")
+                toast("连接手环后自动安装 ${watchface.name}")
+                return
+            }
+            log(context, "导入本地表盘 ${watchface.name}（ID ${watchface.id}，${bytes.size}B）")
+            startInstall(context, s, watchface.id, watchface.name, bytes)
             return
         }
-        val s = session
-        if (s == null || !authenticated) {
-            pendingWatchface = PendingWatchface(meta.id, meta.name, bytes)
-            log(context, "已选择表盘 ${meta.name}，连接手环后自动安装")
-            toast("连接手环后自动安装 ${meta.name}")
+        val app = MiBandQuickAppFile.parse(bytes)
+        if (app != null) {
+            val s = session
+            if (s == null || !authenticated) {
+                pendingResource = PendingResource(
+                    ResourceKind.QUICK_APP,
+                    app.packageName,
+                    app.name,
+                    bytes,
+                    app.versionCode,
+                )
+                log(context, "已选择快应用 ${app.name}，连接手环后自动安装")
+                toast("连接手环后自动安装 ${app.name}")
+                return
+            }
+            log(context, "导入本地快应用 ${app.name}（${app.packageName} v${app.versionName}，${bytes.size}B）")
+            startQuickAppInstall(context, s, app.packageName, app.name, app.versionCode, bytes)
             return
         }
-        log(context, "导入本地表盘 ${meta.name}（ID ${meta.id}，${bytes.size}B）")
-        startInstall(context, s, meta.id, meta.name, bytes)
+        log(context, "无法识别的资源文件（需要表盘 .bin 或快应用 .rpk）")
+        toast("无法识别的资源文件")
+    }
+
+    /** 安装本地快应用（.rpk）。 */
+    private fun startQuickAppInstall(
+        context: Context,
+        s: MiBandSession,
+        packageName: String,
+        name: String,
+        versionCode: Int,
+        bytes: ByteArray,
+    ) {
+        _state.value = _state.value.copy(
+            quickAppInstalling = true,
+            quickAppInstallProgress = 0,
+            quickAppInstallMessage = "正在上传 $name",
+        )
+        runCatching { s.installQuickApp(packageName, versionCode, bytes) }
+            .onFailure {
+                log(context, "安装快应用失败：${it.message}")
+                _state.value = _state.value.copy(quickAppInstalling = false, quickAppInstallMessage = "安装失败")
+            }
     }
 
     private fun toast(message: String) {
@@ -1057,11 +1109,26 @@ object MiBandRuntime {
                     runCatching { s.requestWorkoutTypes() }
                     runCatching { s.startRealtimeStats() }
                     scheduleAutoSync()
-                    pendingWatchface?.let { pending ->
-                        pendingWatchface = null
+                    pendingResource?.let { pending ->
+                        pendingResource = null
                         appContext?.let { ctx ->
-                            log(ctx, "安装待处理的表盘 ${pending.name}")
-                            startInstall(ctx, s, pending.id, pending.name, pending.bytes)
+                            when (pending.kind) {
+                                ResourceKind.WATCHFACE -> {
+                                    log(ctx, "安装待处理的表盘 ${pending.name}")
+                                    startInstall(ctx, s, pending.id, pending.name, pending.bytes)
+                                }
+                                ResourceKind.QUICK_APP -> {
+                                    log(ctx, "安装待处理的快应用 ${pending.name}")
+                                    startQuickAppInstall(
+                                        ctx,
+                                        s,
+                                        pending.id,
+                                        pending.name,
+                                        pending.versionCode,
+                                        pending.bytes,
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
@@ -1135,6 +1202,24 @@ object MiBandRuntime {
                 watchfaceInstalling = !success,
                 watchfaceInstallProgress = if (success) 100 else _state.value.watchfaceInstallProgress,
                 watchfaceInstallMessage = message,
+            )
+            log(message)
+            toast(message)
+        }
+
+        override fun onQuickAppInstallProgress(percent: Int) {
+            _state.value = _state.value.copy(
+                quickAppInstalling = true,
+                quickAppInstallProgress = percent,
+                quickAppInstallMessage = "快应用上传中 $percent%",
+            )
+        }
+
+        override fun onQuickAppInstallFinished(success: Boolean, message: String) {
+            _state.value = _state.value.copy(
+                quickAppInstalling = false,
+                quickAppInstallProgress = if (success) 100 else _state.value.quickAppInstallProgress,
+                quickAppInstallMessage = message,
             )
             log(message)
             toast(message)

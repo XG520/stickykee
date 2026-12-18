@@ -202,11 +202,6 @@ class MiBandSession(
     private var quickAppTimeout: Timer? = null
     private var uploadChunkSize = 2048
 
-    private companion object {
-        /** AstroBox 安装快应用时固定下发的版本标记。 */
-        private const val QUICK_APP_INSTALL_VERSION = 114514
-    }
-
     private class Batch {
         val writes = ArrayList<Pair<ByteArray, BandV1Channel>>()
         val events = ArrayList<() -> Unit>()
@@ -933,7 +928,7 @@ class MiBandSession(
         val watchface = command.message(6) ?: return
         val status = watchface.varint(5) ?: 0L
         val pending = pendingInstall
-        if (pending == null) {
+        if (pending == null || pending.kind != InstallKind.WATCHFACE) {
             log(batch, "← 表盘安装回执，但本地无待安装任务")
             return
         }
@@ -944,7 +939,69 @@ class MiBandSession(
             return
         }
         log(batch, "← 表盘安装准备完成，开始上传资源")
-        requestUploadWatchface(pending, batch)
+        requestUpload(pending, batch)
+    }
+
+    private fun handleQuickAppPrepare(command: PbReader, batch: Batch) {
+        val pending = pendingInstall
+        if (pending == null || pending.kind != InstallKind.QUICK_APP) {
+            log(batch, "← 快应用安装准备响应，但本地无待安装任务")
+            return
+        }
+        val response = command.message(22)?.message(3)
+        val status = response?.varint(1) ?: 0L
+        val slice = response?.varint(2)
+        if (status != 0L) {
+            log(batch, "← 快应用安装准备失败，status=$status")
+            pendingInstall = null
+            batch.event { listener.onQuickAppInstallFinished(false, "快应用安装被拒绝（status=$status）") }
+            return
+        }
+        log(batch, "← 快应用安装准备完成" + (slice?.let { "，slice=$it" } ?: ""))
+        requestUpload(pending, batch)
+    }
+
+    private fun handleQuickAppInstallResult(command: PbReader, batch: Batch) {
+        val pending = pendingInstall
+        if (pending == null || pending.kind != InstallKind.QUICK_APP) {
+            log(batch, "← 快应用安装结果，但本地无待安装任务")
+            return
+        }
+        val code = command.message(22)?.message(4)?.varint(1)
+        quickAppTimeout?.cancel()
+        quickAppTimeout = null
+        pendingInstall = null
+        if (code == 0L) {
+            log(batch, "← 快应用安装成功 ${pending.id}")
+            batch.event { listener.onQuickAppInstallFinished(true, "快应用安装完成") }
+        } else {
+            log(batch, "← 快应用安装失败 code=$code")
+            batch.event { listener.onQuickAppInstallFinished(false, "快应用安装失败（code=$code）") }
+        }
+    }
+
+    private fun handleQuickAppList(command: PbReader, batch: Batch) {
+        val thirdparty = command.message(22)
+        val list = thirdparty?.message(1)
+        val packages = list?.messages(1)?.mapNotNull { it.string(1)?.takeIf { s -> s.isNotBlank() } } ?: emptyList()
+        if (list == null) {
+            log(batch, "← 20/0 响应（非快应用列表）")
+            return
+        }
+        log(batch, "← 快应用列表 ${packages.size} 个" + if (packages.isNotEmpty()) "：${packages.joinToString()}" else "")
+        val pending = pendingInstall
+        if (pending != null && pending.kind == InstallKind.QUICK_APP) {
+            quickAppTimeout?.cancel()
+            quickAppTimeout = null
+            pendingInstall = null
+            if (pending.id in packages) {
+                log(batch, "← 已确认快应用安装：${pending.id}")
+                batch.event { listener.onQuickAppInstallFinished(true, "快应用安装完成") }
+            } else {
+                log(batch, "← 快应用列表未包含 ${pending.id}")
+                batch.event { listener.onQuickAppInstallFinished(false, "快应用未安装成功") }
+            }
+        }
     }
 
     private fun handleUploadAck(command: PbReader, batch: Batch) {
@@ -959,12 +1016,19 @@ class MiBandSession(
         uploadChunkSize = ack.varint(5)?.toInt()?.coerceIn(256, 4096) ?: 2048
         if (unknown2 != 0L || resumePosition != 0L) {
             log(batch, "← 上传回执异常：unknown2=$unknown2 resume=$resumePosition")
+            val kind = pending.kind
             pendingInstall = null
-            batch.event { listener.onWatchfaceInstallFinished(false, "上传握手失败") }
+            batch.event {
+                if (kind == InstallKind.QUICK_APP) {
+                    listener.onQuickAppInstallFinished(false, "上传握手失败")
+                } else {
+                    listener.onWatchfaceInstallFinished(false, "上传握手失败")
+                }
+            }
             return
         }
         log(batch, "← 上传握手完成，chunkSize=$uploadChunkSize")
-        doUploadWatchface(pending, batch)
+        doUpload(pending, batch)
     }
 
     private fun handleFindPhone(command: PbReader, batch: Batch) {
@@ -975,10 +1039,10 @@ class MiBandSession(
         batch.event { listener.onFindPhone(start) }
     }
 
-    private fun requestUploadWatchface(pending: PendingInstall, batch: Batch) {
+    private fun requestUpload(pending: PendingInstall, batch: Batch) {
         val md5 = MessageDigest.getInstance("MD5").digest(pending.bytes)
         val request = PbWriter()
-            .varint(1, 16)
+            .varint(1, pending.dataType)
             .bytes(2, md5)
             .varint(3, pending.bytes.size)
         val upload = PbWriter().message(1, request)
@@ -986,15 +1050,16 @@ class MiBandSession(
             .varint(1, 22)
             .varint(2, 0)
             .message(24, upload)
-        log(batch, "→ 请求上传表盘资源 ${pending.bytes.size}B")
+        val label = if (pending.kind == InstallKind.WATCHFACE) "表盘" else "快应用"
+        log(batch, "→ 请求上传${label}资源 ${pending.bytes.size}B（type=${pending.dataType}）")
         sendCommand(command.toByteArray(), encrypted = true, batch)
     }
 
-    private fun doUploadWatchface(pending: PendingInstall, batch: Batch) {
+    private fun doUpload(pending: PendingInstall, batch: Batch) {
         val md5 = MessageDigest.getInstance("MD5").digest(pending.bytes)
         val inner = ByteArray(2 + 16 + 4 + pending.bytes.size)
         inner[0] = 0
-        inner[1] = 16
+        inner[1] = pending.dataType.toByte()
         System.arraycopy(md5, 0, inner, 2, 16)
         writeLe32(inner, 18, pending.bytes.size)
         System.arraycopy(pending.bytes, 0, inner, 22, pending.bytes.size)
@@ -1014,16 +1079,48 @@ class MiBandSession(
             System.arraycopy(payload, start, chunk, 4, end - start)
             sendDataChunk(chunk, batch)
             val percent = ((index + 1) * 100 / totalParts).coerceIn(0, 100)
-            batch.event { listener.onWatchfaceInstallProgress(percent) }
+            batch.event {
+                if (pending.kind == InstallKind.WATCHFACE) {
+                    listener.onWatchfaceInstallProgress(percent)
+                } else {
+                    listener.onQuickAppInstallProgress(percent)
+                }
+            }
         }
 
-        log(batch, "← 表盘资源上传完成 ${totalParts}/${totalParts}")
-        pendingInstall = null
-        batch.event { listener.onWatchfaceInstallFinished(true, "表盘上传完成") }
-        runBatch { finishBatch ->
-            setWatchfaceLocked(pending.id, finishBatch)
-            requestWatchfaceListLocked(finishBatch)
+        if (pending.kind == InstallKind.WATCHFACE) {
+            log(batch, "← 表盘资源上传完成 ${totalParts}/${totalParts}")
+            pendingInstall = null
+            batch.event { listener.onWatchfaceInstallFinished(true, "表盘上传完成") }
+            runBatch { finishBatch ->
+                setWatchfaceLocked(pending.id, finishBatch)
+                requestWatchfaceListLocked(finishBatch)
+            }
+            return
         }
+
+        log(batch, "← 快应用资源上传完成 ${totalParts}/${totalParts}，等待手环确认")
+        scheduleQuickAppListFallback(pending.id)
+    }
+
+    private fun scheduleQuickAppListFallback(packageName: String) {
+        quickAppTimeout?.cancel()
+        val timer = Timer("MiBandQuickAppResult", true)
+        quickAppTimeout = timer
+        timer.schedule(
+            object : TimerTask() {
+                override fun run() {
+                    runBatch { batch ->
+                        val pending = pendingInstall
+                        if (pending != null && pending.kind == InstallKind.QUICK_APP && pending.id == packageName) {
+                            log(batch, "未收到快应用安装结果，查询已安装快应用列表")
+                            enqueueOrSend(PbWriter().varint(1, 20).varint(2, 0).toByteArray(), batch)
+                        }
+                    }
+                }
+            },
+            10_000L,
+        )
     }
 
     private fun setWatchfaceLocked(id: String, batch: Batch) {
@@ -1340,5 +1437,8 @@ class MiBandSession(
         const val CHANNEL_ACTIVITY = 5
         const val OPCODE_PLAIN = 1
         const val OPCODE_ENCRYPTED = 2
+
+        /** AstroBox 安装快应用时固定下发的版本标记。 */
+        const val QUICK_APP_INSTALL_VERSION = 114514
     }
 }

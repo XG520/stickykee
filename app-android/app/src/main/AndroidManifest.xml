@@ -99,11 +99,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 接收从米坛/文件管理器分享的 .bin 表盘，导入后走手环直连安装 -->
+            <!-- 接收从米坛/文件管理器分享的 .bin 表盘或 .rpk 快应用，导入后走手环直连安装 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
             </intent-filter>
         </activity>
 
