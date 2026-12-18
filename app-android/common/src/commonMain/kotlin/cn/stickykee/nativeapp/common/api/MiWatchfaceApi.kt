@@ -1,7 +1,12 @@
 package cn.stickykee.nativeapp.common.api
 
-import io.ktor.client.call.body
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpMethod
+import cn.stickykee.nativeapp.common.model.stickyJson
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -13,7 +18,7 @@ import kotlinx.serialization.json.longOrNull
  * 小米表盘商店目录项。
  *
  * 参考 `get-mi-watchface`：详情接口返回 `recommend_list`，`config_file` 为旧版 BIN，
- * `config_file_v2` 为新版 MWZ；新版优先用于 8 Pro / 9 Pro。
+ * `config_file_v2` 为新版 MWZ；当前直连协议优先 BIN，MWZ 作为兜底。
  */
 data class WatchfaceCatalogItem(
     val id: String,
@@ -40,13 +45,43 @@ data class WatchfaceCatalogItem(
 class MiWatchfaceApi(
     private val client: ApiClient = ApiClient(DEFAULT_BASE_URL),
 ) {
-    /** 拉取指定机型的推荐表盘。[anchorId] 仅作为详情锚点，接口会返回推荐列表。 */
-    suspend fun catalog(model: String, anchorId: String = "366260000"): List<WatchfaceCatalogItem> {
-        val root = client.exec(
+    /**
+     * 拉取指定机型的在线表盘。
+     *
+     * 小米详情接口本身没有全量商店分页；每个锚点详情只返回约 4 条推荐，因此并行遍历多个锚点并按 ID 去重。
+     */
+    suspend fun catalog(model: String): List<WatchfaceCatalogItem> {
+        val responses = coroutineScope {
+            ANCHOR_IDS.map { anchor ->
+                async { runCatching { detail(model, anchor) } }
+            }.awaitAll()
+        }
+        val failures = responses.mapNotNull { it.exceptionOrNull() }
+        val merged = LinkedHashMap<String, WatchfaceCatalogItem>()
+        responses.forEach { result ->
+            result.getOrNull().orEmpty().forEach { item ->
+                val key = item.id.ifBlank { "${item.iconUrl}|${item.name}" }
+                if (!merged.containsKey(key)) merged[key] = item
+            }
+        }
+        val items = merged.values.filter { it.hasFile || it.iconUrl.isNotBlank() }
+        if (items.isEmpty() && failures.isNotEmpty()) {
+            throw failures.first()
+        }
+        return items
+    }
+
+    private suspend fun detail(model: String, anchorId: String): List<WatchfaceCatalogItem> {
+        val text = client.exec(
             HttpMethod.Get,
             "/api/watchface/prize/detail",
             mapOf("model" to model, "id" to anchorId),
-        ).body<JsonObject>()
+        ).bodyAsText()
+        val root = try {
+            stickyJson.decodeFromString(JsonObject.serializer(), text)
+        } catch (e: SerializationException) {
+            throw ApiException.Data("表盘目录解析失败", e)
+        }
 
         val code = root["code"]?.jsonPrimitive?.longOrNull ?: 200L
         if (code != 200L) {
@@ -54,10 +89,10 @@ class MiWatchfaceApi(
             throw ApiException.Server("watchface_$code", message, 200)
         }
         val data = root["data"]?.jsonObject ?: throw ApiException.Data("表盘详情缺少 data 字段")
-        val list = data["recommend_list"]?.jsonArray.orEmpty()
+        return data["recommend_list"]?.jsonArray.orEmpty()
             .mapNotNull { it as? JsonObject }
             .map(::itemFrom)
-        return list.ifEmpty { listOfNotNull(itemFrom(data)) }.filter { it.hasFile || it.iconUrl.isNotBlank() }
+            .ifEmpty { listOfNotNull(itemFrom(data)) }
     }
 
     /** 下载表盘文件字节。 */
@@ -83,5 +118,19 @@ class MiWatchfaceApi(
 
     private companion object {
         const val DEFAULT_BASE_URL = "https://watch-appstore.iot.mi.com"
+
+        /** 参考仓库的 ID 分段；这里取少量锚点，避免一次性遍历过多编号。 */
+        val ANCHOR_IDS = listOf(
+            "366260000",
+            "366261000",
+            "366262000",
+            "366263000",
+            "366264000",
+            "366265000",
+            "120917300000",
+            "120917340000",
+            "120917341000",
+            "120917342000",
+        )
     }
 }

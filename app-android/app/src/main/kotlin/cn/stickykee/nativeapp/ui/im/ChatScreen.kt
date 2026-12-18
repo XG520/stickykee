@@ -1,9 +1,11 @@
 ﻿package cn.stickykee.nativeapp.ui.im
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.Image
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultCallback
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,10 +76,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -128,6 +133,7 @@ fun ChatScreen(
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val avatars by AvatarRepository.avatars.collectAsState()
     val myAvatar = avatars[currentUser].orEmpty()
 
@@ -217,6 +223,14 @@ fun ChatScreen(
     // 键盘底部 insets：键盘弹出会让消息区视口变小，需重新滚到底，避免最后一条气泡被裁成半截
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
 
+    // 键盘弹出时收起扩展面板，避免键盘和「+」面板同时占据底部空间
+    LaunchedEffect(imeBottom) {
+        if (imeBottom > 0) {
+            showMore = false
+            showEmoji = false
+        }
+    }
+
     // 新消息到达 / 键盘弹出收起后滚到底部；解析失败的旧数据不参与滚动计算
     LaunchedEffect(messages.size, imeBottom) {
         if (messages.isNotEmpty()) {
@@ -243,22 +257,32 @@ fun ChatScreen(
         sending = false
     }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val bytes = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            }.getOrNull()
-            if (bytes == null) {
-                snackbar?.showSnackbar("读取图片失败")
-                return@launch
-            }
-            val result = runCatching { api.sendImage(otherUser, bytes, "image.jpg") }
-            result.fold(
-                onSuccess = { showMore = false; refresh(silent = true) },
-                onFailure = { snackbar?.showSnackbar("发送图片失败：${it.imErrorMessage()}") },
-            )
-        }
+    val imagePicker = remember { mutableStateOf<ActivityResultLauncher<String>?>(null) }
+    DisposableEffect(context, otherUser) {
+        val registry = (context as? ComponentActivity)?.activityResultRegistry
+        val launcher = registry?.register(
+            "chat-image-picker",
+            ActivityResultContracts.GetContent(),
+            ActivityResultCallback<Uri?> { uri ->
+                if (uri == null) return@ActivityResultCallback
+                scope.launch {
+                    val bytes = runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    }.getOrNull()
+                    if (bytes == null) {
+                        snackbar?.showSnackbar("读取图片失败")
+                        return@launch
+                    }
+                    val result = runCatching { api.sendImage(otherUser, bytes, "image.jpg") }
+                    result.fold(
+                        onSuccess = { showMore = false; refresh(silent = true) },
+                        onFailure = { snackbar?.showSnackbar("发送图片失败：${it.imErrorMessage()}") },
+                    )
+                }
+            },
+        )
+        imagePicker.value = launcher
+        onDispose { launcher?.unregister() }
     }
 
     // 接受/拒绝共享布局：成功后立即拉取服务端过滤后的布局覆盖本机
@@ -438,83 +462,112 @@ fun ChatScreen(
             }
         }
 
-        // ---------- 底部输入栏（v2：胶囊输入 + 圆形发送） ----------
+        // ---------- 底部输入栏（微信结构：输入框 + 表情 +「+」/发送） ----------
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .background(c.bar),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .background(c.inputBg, CircleShape)
-                        .padding(start = 18.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.bubbleIn)
+                        .onFocusChanged { focusState ->
+                            if (focusState.isFocused) {
+                                showMore = false
+                                showEmoji = false
+                            }
+                        }
+                        .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         BasicTextField(
                             value = input,
                             onValueChange = { input = it },
-                            textStyle = SkType.body.copy(color = p.textHi),
-                            cursorBrush = SolidColor(p.accent),
+                            textStyle = SkType.body.copy(color = c.bubbleInInk),
+                            cursorBrush = SolidColor(c.green),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { scope.launch { send() } }),
                             modifier = Modifier.weight(1f),
                             decorationBox = { inner ->
                                 Box(contentAlignment = Alignment.CenterStart) {
-                                    if (input.isEmpty()) Text("写点什么吧…", style = SkType.body, color = p.textLow)
+                                    if (input.isEmpty()) {
+                                        Text("写点什么吧…", style = SkType.body, color = c.hint)
+                                    }
                                     inner()
                                 }
                             },
                         )
-                        SkIconButton(
+                        PlainChatAction(
                             icon = if (showEmoji) Icons.Rounded.Keyboard else Icons.Outlined.SentimentSatisfied,
-                            contentDescription = "表情",
-                            onClick = { showEmoji = !showEmoji; showMore = false },
+                            description = "表情",
+                            onClick = {
+                                val next = !showEmoji
+                                showEmoji = next
+                                showMore = false
+                                if (next) keyboardController?.hide()
+                            },
                         )
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                SkIconButton(
-                    icon = Icons.Outlined.PhotoLibrary,
-                    contentDescription = "相册",
-                    onClick = { imagePicker.launch("image/*") },
-                )
-                SkIconButton(
-                    icon = Icons.Outlined.PhotoCamera,
-                    contentDescription = "拍摄",
-                    onClick = { scope.launch { snackbar?.showSnackbar("拍摄暂未开放") } },
-                )
-                if (input.isNotBlank()) {
-                    Spacer(Modifier.width(4.dp))
-                    SkIconButton(
-                        icon = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "发送",
-                        onClick = { if (!sending) scope.launch { send() } },
-                        tint = p.onAccent,
-                        filled = true,
+
+                Spacer(Modifier.width(6.dp))
+
+                if (input.isBlank()) {
+                    PlainChatAction(
+                        icon = Icons.Rounded.Add,
+                        description = "更多功能",
+                        onClick = {
+                            val next = !showMore
+                            showMore = next
+                            showEmoji = false
+                            if (next) keyboardController?.hide()
+                        },
+                    )
+                } else {
+                    WeChatSendButton(
+                        enabled = !sending,
+                        onClick = { scope.launch { send() } },
                     )
                 }
             }
 
             if (showEmoji) {
-                Spacer(Modifier.height(6.dp))
                 EmojiPanel { input += it }
             }
             if (showMore) {
-                Spacer(Modifier.height(6.dp))
                 MorePanel(
-                    onPickImage = { imagePicker.launch("image/*") },
-                    onCall = { showMore = false; onStartCall(otherUser) },
+                    onPickImage = {
+                        showMore = false
+                        imagePicker.value?.launch("image/*")
+                    },
+                    onTakePhoto = {
+                        showMore = false
+                        scope.launch { snackbar?.showSnackbar("拍摄暂未开放") }
+                    },
+                    onCall = {
+                        showMore = false
+                        onStartCall(otherUser)
+                    },
                     onShareLayout = if (!isAssistant && onShareLayout != null) {
-                        { showMore = false; onShareLayout() }
+                        {
+                            showMore = false
+                            onShareLayout()
+                        }
                     } else null,
-                    onTodo = { label -> scope.launch { snackbar?.showSnackbar("$label 暂未开放") } },
+                    onTodo = { label ->
+                        showMore = false
+                        scope.launch { snackbar?.showSnackbar("$label 暂未开放") }
+                    },
                 )
             }
         }
@@ -807,17 +860,56 @@ private fun RecalledHint(text: String) {
 }
 
 @Composable
+private fun PlainChatAction(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val c = weChatPalette()
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = c.icon, modifier = Modifier.size(26.dp))
+    }
+}
+
+@Composable
+private fun WeChatSendButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val c = weChatPalette()
+    Box(
+        modifier = Modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (enabled) c.green else c.green.copy(alpha = 0.45f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("发送", color = Color.White, style = SkType.body)
+    }
+}
+
+@Composable
 private fun EmojiPanel(onPick: (String) -> Unit) {
-    SkSurface(radius = 26.dp, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            listOf("\uD83D\uDE00", "\uD83D\uDE02", "\uD83E\uDD70", "\uD83D\uDC4D",
-                "\uD83C\uDF89", "❤️", "\uD83D\uDE2D", "\uD83D\uDE4F").forEach { emoji ->
-                IconButton(onClick = { onPick(emoji) }) {
-                    Text(emoji, fontSize = 22.sp)
-                }
+    val c = weChatPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(c.bar)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        listOf("\uD83D\uDE00", "\uD83D\uDE02", "\uD83E\uDD70", "\uD83D\uDC4D",
+            "\uD83C\uDF89", "❤️", "\uD83D\uDE2D", "\uD83D\uDE4F").forEach { emoji ->
+            IconButton(onClick = { onPick(emoji) }) {
+                Text(emoji, fontSize = 22.sp)
             }
         }
     }
@@ -826,46 +918,53 @@ private fun EmojiPanel(onPick: (String) -> Unit) {
 @Composable
 private fun MorePanel(
     onPickImage: () -> Unit,
+    onTakePhoto: () -> Unit,
     onCall: () -> Unit,
     onShareLayout: (() -> Unit)?,
     onTodo: (String) -> Unit,
 ) {
-    SkSurface(radius = 26.dp, contentPadding = PaddingValues(vertical = 18.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            MoreItem(Icons.Outlined.PhotoLibrary, "相册", onPickImage)
-            MoreItem(Icons.Outlined.PhotoCamera, "拍摄") { onTodo("拍摄") }
-            MoreItem(Icons.Outlined.Call, "语音通话", onCall)
-            if (onShareLayout != null) {
-                MoreItem(Icons.Outlined.Share, "共享布局", onShareLayout)
-            } else {
-                MoreItem(Icons.Outlined.Description, "文件") { onTodo("文件") }
-            }
+    val c = weChatPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(c.bar)
+            .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 22.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MoreItem(Icons.Outlined.PhotoLibrary, "相册", onPickImage, Modifier.weight(1f))
+        MoreItem(Icons.Outlined.PhotoCamera, "拍摄", onTakePhoto, Modifier.weight(1f))
+        MoreItem(Icons.Outlined.Call, "语音通话", onCall, Modifier.weight(1f))
+        if (onShareLayout != null) {
+            MoreItem(Icons.Outlined.Share, "共享布局", onShareLayout, Modifier.weight(1f))
+        } else {
+            MoreItem(Icons.Outlined.Description, "文件", { onTodo("文件") }, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
 private fun MoreItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val p = LocalPalette.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val c = weChatPalette()
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
             modifier = Modifier
-                .size(50.dp)
-                .background(p.accent.copy(alpha = 0.14f), Sk.shape(16.dp))
-                .clip(Sk.shape(16.dp))
+                .size(58.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(c.bubbleIn)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, label, tint = p.accentInk, modifier = Modifier.size(24.dp))
+            Icon(icon, label, tint = c.icon, modifier = Modifier.size(27.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Text(label, color = p.textMid, style = SkType.sub)
+        Text(label, color = c.summary, style = SkType.sub, maxLines = 1)
     }
 }
