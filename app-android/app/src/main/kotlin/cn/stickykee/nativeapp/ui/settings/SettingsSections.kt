@@ -996,6 +996,7 @@ private fun DevicesSection(ctx: SettingsContext, onBack: () -> Unit) {
     }
 
     fun toggleSensor(key: String, on: Boolean) = scope.launch {
+        android.util.Log.d("SettingsSensor", "toggle $key=$on enter")
         sensorOn = sensorOn + (key to on)
         runCatching {
             sensorApi.update { all ->
@@ -1875,6 +1876,7 @@ private fun ToggleRow(
     SkRow(
         title = title,
         sub = sub,
+        onClick = { onChange(!checked) },
         trailing = { SkSwitch(checked = checked, onCheckedChange = onChange) },
     )
 }

@@ -1076,6 +1076,12 @@ class MiBandSession(
 
     private fun handleTodayList(command: PbReader, batch: Batch) {
         todayIds = MiBandActivity.parseFileIdList(activityFileIdBytes(command))
+        todayIds.forEachIndexed { index, id ->
+            log(
+                batch,
+                "← today #${index} id=${id.hex} kind=${MiBandActivity.kindOf(id)} type=${id.type} subtype=${id.subtype} detail=${id.detailType} version=${id.version} ts=${id.timestampSec}",
+            )
+        }
         log(batch, "← today ${todayIds.size} file(s); → past list")
         syncStage = SyncStage.LISTING_PAST
         sendCommand(activityListCommand(today = false), encrypted = true, batch)
@@ -1083,6 +1089,12 @@ class MiBandSession(
 
     private fun handlePastList(command: PbReader, batch: Batch) {
         val past = MiBandActivity.parseFileIdList(activityFileIdBytes(command))
+        past.forEachIndexed { index, id ->
+            log(
+                batch,
+                "← past #${index} id=${id.hex} kind=${MiBandActivity.kindOf(id)} type=${id.type} subtype=${id.subtype} detail=${id.detailType} version=${id.version} ts=${id.timestampSec}",
+            )
+        }
         val all = LinkedHashSet<ActivityFileId>()
         all.addAll(todayIds)
         all.addAll(past)
@@ -1111,30 +1123,44 @@ class MiBandSession(
         sendCommand(activityFetchCommand(file.raw), encrypted = true, batch)
     }
 
+    private fun acceptActivityFile(data: ByteArray, batch: Batch): ActivityFileId? {
+        val got = MiBandActivity.parseFileIdPrefix(data) ?: return null
+        log(batch, "← file ${got.hex} (${data.size} bytes)")
+        fileQueue.removeAll { it == got }
+        if (!receivedFiles.add(got)) return got
+        val parsed = MiBandActivity.parseFile(data)
+        val sleepSummary = parsed.toBandSleep()
+        if (parsed.error != null) {
+            log(batch, "file ${got.hex} not parsed: ${parsed.error}; warnings=${parsed.warnings}")
+        } else {
+            log(
+                batch,
+                "file ${got.hex} parsed: kind=${parsed.kind} body=${parsed.payloadLength} sleepStages=${parsed.sleepStages != null} sleepDetails=${parsed.sleepDetails != null} sleepMinutes=${sleepSummary?.totalMinutes} warnings=${parsed.warnings}",
+            )
+            parsed.toBandDaily()?.let { dailySummaries.add(it) }
+            sleepSummary?.let { sleepSummaries.add(it) }
+            manualHeartRates.addAll(parsed.manualHeartRates())
+        }
+        return got
+    }
+
     private fun receiveActivityChunk(packet: ByteArray, batch: Batch) {
         if (syncStage != SyncStage.FETCHING) {
-            log(batch, "← activity packet outside sync (${packet.size} bytes), ignored")
+            val total = if (packet.size >= 2) (packet[0].toUByte().toInt() or (packet[1].toUByte().toInt() shl 8)) else -1
+            val num = if (packet.size >= 4) (packet[2].toUByte().toInt() or (packet[3].toUByte().toInt() shl 8)) else -1
+            val prefix = packet.copyOfRange(0, minOf(11, packet.size)).toHex()
+            if (total == 1 && num == 1 && packet.size >= 8) {
+                acceptActivityFile(packet.copyOfRange(4, packet.size), batch)
+            } else {
+                log(batch, "← activity packet outside sync (${packet.size}B) chunk=$num/$total prefix=$prefix")
+            }
             return
         }
         val expected = currentFile ?: return
         when (val result = assembler.add(packet)) {
             is MiBandActivity.AssemblyResult.NeedMore -> {}
             is MiBandActivity.AssemblyResult.Complete -> {
-                val data = result.file
-                // 以内容开头自身的 7 字节 id 为准（手环可能晚到/乱序）
-                val got = MiBandActivity.parseFileIdPrefix(data) ?: expected
-                log(batch, "← file ${got.hex} (${data.size} bytes)")
-                fileQueue.removeAll { it == got }
-                if (receivedFiles.add(got)) {
-                    val parsed = MiBandActivity.parseFile(data)
-                    if (parsed.error != null) {
-                        log(batch, "file ${got.hex} not parsed: ${parsed.error}")
-                    } else {
-                        parsed.toBandDaily()?.let { dailySummaries.add(it) }
-                        parsed.toBandSleep()?.let { sleepSummaries.add(it) }
-                        manualHeartRates.addAll(parsed.manualHeartRates())
-                    }
-                }
+                val got = acceptActivityFile(result.file, batch) ?: expected
                 if (got == expected) {
                     currentFile = null
                     fetchNextFile(batch)

@@ -18,14 +18,26 @@ import kotlinx.serialization.json.put
 class SensorApi(private val api: ApiClient) {
 
     /** 一条传感器定义（icon 为 mdi:xxx 名称，原生端按 key 映射 material 图标）。 */
-    data class Def(val key: String, val label: String, val desc: String, val icon: String)
+    data class Def(
+        val key: String,
+        val label: String,
+        val desc: String,
+        val icon: String,
+        val virtual: Boolean = false,
+    )
 
     suspend fun definitions(): List<Def> {
         val arr = api.getJson("sensors/definitions").jsonArray
         return arr.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val k = o.str("key") ?: return@mapNotNull null
-            Def(k, o.str("label") ?: k, o.str("desc").orEmpty(), o.str("icon").orEmpty())
+            Def(
+                key = k,
+                label = o.str("label") ?: k,
+                desc = o.str("desc").orEmpty(),
+                icon = o.str("icon").orEmpty(),
+                virtual = o["virtual"]?.let { it is kotlinx.serialization.json.JsonPrimitive && it.contentOrNull == "true" } == true,
+            )
         }
     }
 
