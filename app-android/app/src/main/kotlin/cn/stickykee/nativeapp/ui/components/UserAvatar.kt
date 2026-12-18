@@ -41,14 +41,24 @@ fun UserAvatar(
     modifier: Modifier = Modifier,
 ) {
     val data = avatar ?: ""
+    val entityId = AvatarRepository.entitiesFor(username).firstOrNull().orEmpty()
     // 缓存命中直接渲染（无 IO hop，不会先闪默认头像）；未命中才在 IO 线程解码
     val cached = AvatarRepository.decodeIfCached(data)
     var bitmap by remember(username, data) { mutableStateOf(cached) }
-    LaunchedEffect(username, data) {
-        if (data.isEmpty() || cached != null) return@LaunchedEffect
-        bitmap = withContext(Dispatchers.IO) { AvatarRepository.decode(data) }
+    var entityBitmap by remember(username, entityId) {
+        mutableStateOf(AvatarRepository.cachedEntityPicture(entityId))
     }
-    val bm = bitmap
+    LaunchedEffect(username, data, entityId) {
+        if (data.isNotEmpty() && cached == null) {
+            bitmap = withContext(Dispatchers.IO) { AvatarRepository.decode(data) }
+        }
+        if (bitmap == null && entityId.isNotEmpty()) {
+            entityBitmap = withContext(Dispatchers.IO) {
+                AvatarRepository.loadEntityPicture(entityId)
+            }
+        }
+    }
+    val bm = bitmap ?: entityBitmap
     if (bm != null) {
         Image(
             bitmap = bm.asImageBitmap(),

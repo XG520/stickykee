@@ -41,6 +41,13 @@ data class WatchfaceCatalogItem(
     val hasFile: Boolean get() = installUrl.isNotBlank()
 }
 
+/** 在线表盘分页结果；这里的“页”是一组推荐锚点，而不是小米接口原生页码。 */
+data class WatchfaceCatalogPage(
+    val items: List<WatchfaceCatalogItem>,
+    val page: Int,
+    val hasMore: Boolean,
+)
+
 /** 小米表盘详情/推荐目录接口；不依赖本 App 服务端登录态。 */
 class MiWatchfaceApi(
     private val client: ApiClient = ApiClient(DEFAULT_BASE_URL),
@@ -50,9 +57,25 @@ class MiWatchfaceApi(
      *
      * 小米详情接口本身没有全量商店分页；每个锚点详情只返回约 4 条推荐，因此并行遍历多个锚点并按 ID 去重。
      */
-    suspend fun catalog(model: String): List<WatchfaceCatalogItem> {
+    suspend fun catalog(model: String): List<WatchfaceCatalogItem> =
+        catalogPage(model = model, page = 0, pageSize = ANCHOR_IDS.size).items
+
+    /** 按锚点批次拉取目录，供横滑到尾部时增量追加。 */
+    suspend fun catalogPage(
+        model: String,
+        page: Int,
+        pageSize: Int = DEFAULT_PAGE_SIZE,
+    ): WatchfaceCatalogPage {
+        if (page < 0 || pageSize <= 0) {
+            throw ApiException.Data("表盘分页参数错误")
+        }
+        val start = page * pageSize
+        if (start >= ANCHOR_IDS.size) {
+            return WatchfaceCatalogPage(emptyList(), page, false)
+        }
+        val anchors = ANCHOR_IDS.drop(start).take(pageSize)
         val responses = coroutineScope {
-            ANCHOR_IDS.map { anchor ->
+            anchors.map { anchor ->
                 async { runCatching { detail(model, anchor) } }
             }.awaitAll()
         }
@@ -68,7 +91,8 @@ class MiWatchfaceApi(
         if (items.isEmpty() && failures.isNotEmpty()) {
             throw failures.first()
         }
-        return items
+        val hasMore = start + anchors.size < ANCHOR_IDS.size
+        return WatchfaceCatalogPage(items = items, page = page, hasMore = hasMore)
     }
 
     private suspend fun detail(model: String, anchorId: String): List<WatchfaceCatalogItem> {
@@ -118,19 +142,13 @@ class MiWatchfaceApi(
 
     private companion object {
         const val DEFAULT_BASE_URL = "https://watch-appstore.iot.mi.com"
+        const val DEFAULT_PAGE_SIZE = 6
 
-        /** 参考仓库的 ID 分段；这里取少量锚点，避免一次性遍历过多编号。 */
-        val ANCHOR_IDS = listOf(
-            "366260000",
-            "366261000",
-            "366262000",
-            "366263000",
-            "366264000",
-            "366265000",
-            "120917300000",
-            "120917340000",
-            "120917341000",
-            "120917342000",
-        )
+        /** 参考 get-mi-watchface 的编号分段；每个分段起点作为推荐接口锚点。 */
+        val ANCHOR_IDS = buildList {
+            for (range in 366260..366270) add("${range}000")
+            add("120917300000")
+            for (range in 120917340..120917355) add("${range}000")
+        }
     }
 }

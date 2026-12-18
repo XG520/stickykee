@@ -89,6 +89,9 @@ class SensorApi(private val api: ApiClient) {
         osName: String,
         osVersion: String,
         sensors: Map<String, JsonElement>,
+        bandDeviceId: String = "",
+        bandDeviceName: String = "",
+        bandModel: String = "",
     ) {
         api.postUnit(
             "instances/$instanceId/sensors/report",
@@ -100,6 +103,11 @@ class SensorApi(private val api: ApiClient) {
                 put("os_name", osName)
                 put("os_version", osVersion)
                 put("sensors", JsonObject(sensors))
+                if (bandDeviceId.isNotBlank()) {
+                    put("band_device_id", bandDeviceId)
+                    put("band_device_name", bandDeviceName)
+                    put("band_model", bandModel)
+                }
             },
         )
     }

@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -143,6 +145,8 @@ fun ChatScreen(
     val assistantAvatar by AssistantPrefs.avatar.collectAsState()
     val otherAvatar = if (isAssistant) assistantAvatar.ifBlank { avatars[otherUser].orEmpty() }
     else avatars[otherUser].orEmpty()
+
+    LaunchedEffect(otherUser) { AvatarRepository.load() }
 
     // TTS：引擎 + 音色 + 语速；edge 需拼成 edge:<voice> 传服务端，system 只走本机引擎
     val ttsEngine by AssistantPrefs.ttsEngine.collectAsState()
@@ -331,7 +335,7 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            // 根背景透明，让全局主题背景与顶栏自然衔接；气泡和输入栏保留各自配色
+            // 根背景透明，让全局主题背景与顶栏自然衔接；仅气泡和扩展面板保留各自配色
             .background(Color.Transparent)
             .windowInsetsPadding(
                 WindowInsets.ime
@@ -423,7 +427,7 @@ fun ChatScreen(
 
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f).background(c.chatBg),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -466,7 +470,7 @@ fun ChatScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.bar),
+                .background(Color.Transparent),
         ) {
             Row(
                 modifier = Modifier
@@ -479,7 +483,6 @@ fun ChatScreen(
                         .weight(1f)
                         .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(c.bubbleIn)
                         .onFocusChanged { focusState ->
                             if (focusState.isFocused) {
                                 showMore = false
@@ -899,17 +902,67 @@ private fun WeChatSendButton(
 @Composable
 private fun EmojiPanel(onPick: (String) -> Unit) {
     val c = weChatPalette()
-    Row(
+    val pages = remember {
+        listOf(
+            "😀", "😁", "😂", "🤣", "😃", "😄", "😅", "😆",
+            "😉", "😊", "😋", "😎", "😍", "😘", "🥰", "😗",
+            "🤗", "🤔", "😐", "😶", "🙄", "😏", "😴", "😌",
+            "😛", "😜", "😝", "🤤", "😒", "😔", "😢", "😭",
+            "😤", "😠", "😡", "🤯", "😱", "🥵", "🥶", "😨",
+            "👍", "👎", "👏", "🙌", "🤝", "🙏", "💪", "✌️",
+            "🎉", "🎁", "🌹", "🔥", "⭐", "❤️", "💔", "💯",
+        ).chunked(8)
+    }
+    val pagerState = rememberPagerState(pageCount = { pages.size })
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(c.bar)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+            .padding(top = 14.dp, bottom = 10.dp),
     ) {
-        listOf("\uD83D\uDE00", "\uD83D\uDE02", "\uD83E\uDD70", "\uD83D\uDC4D",
-            "\uD83C\uDF89", "❤️", "\uD83D\uDE2D", "\uD83D\uDE4F").forEach { emoji ->
-            IconButton(onClick = { onPick(emoji) }) {
-                Text(emoji, fontSize = 22.sp)
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                pages[page].forEach { emoji ->
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { onPick(emoji) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(emoji, fontSize = 22.sp)
+                    }
+                }
+            }
+        }
+
+        if (pages.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(pages.size) { index ->
+                    val selected = index == pagerState.currentPage
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(if (selected) 6.dp else 5.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) c.icon else c.divider),
+                    )
+                }
             }
         }
     }

@@ -29,7 +29,6 @@ import cn.stickykee.nativeapp.ui.theme.LocalPalette
 data class WeChatPalette(
     val bar: Color,
     val listBg: Color,
-    val chatBg: Color,
     val bubbleIn: Color,
     val bubbleOut: Color,
     val bubbleInInk: Color,
@@ -62,7 +61,6 @@ fun weChatPalette(): WeChatPalette {
         WeChatPalette(
             bar = Color(0xFF1E1E20),
             listBg = Color(0xFF161618),
-            chatBg = Color(0xFF18181B),
             bubbleIn = Color(0xFF2A2A2D),
             bubbleOut = Color(0xFF6E6A99),
             bubbleInInk = p.textHi,
@@ -81,7 +79,6 @@ fun weChatPalette(): WeChatPalette {
         WeChatPalette(
             bar = Color(0xFFF7F7F7),
             listBg = Color(0xFFFFFFFF),
-            chatBg = Color(0xFFF4F4F7),
             bubbleIn = Color(0xFFFFFFFF),
             bubbleOut = Color(0xFF8E8BB8),
             bubbleInInk = Color(0xFF191A1C),

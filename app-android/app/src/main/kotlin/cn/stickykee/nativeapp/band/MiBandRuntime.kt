@@ -32,6 +32,7 @@ import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
 import cn.stickykee.nativeapp.band.protocol.BandRawTransport
 import cn.stickykee.nativeapp.band.protocol.BandV1Channel
 import cn.stickykee.nativeapp.band.protocol.MiBandSession
+import cn.stickykee.nativeapp.service.BandSensorReporter
 import cn.stickykee.nativeapp.service.MiBandService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1051,6 +1052,7 @@ object MiBandRuntime {
             val ctx = appContext ?: return
             MiBandStore.putBattery(ctx, battery.level, battery.charging)
             refreshFromStore()
+            notifyBandSensorChange(ctx)
         }
 
         override fun onDeviceInfo(info: BandDeviceInfo) {
@@ -1059,18 +1061,21 @@ object MiBandRuntime {
             MiBandStore.putDeviceInfo(ctx, text, info.model, info.firmware, info.serialNumber)
             log("设备信息：$text")
             refreshFromStore()
+            notifyBandSensorChange(ctx)
         }
 
         override fun onDeviceState(state: BandDeviceState) {
             val ctx = appContext ?: return
             MiBandStore.putDeviceState(ctx, state.worn, state.asleep)
             refreshFromStore()
+            notifyBandSensorChange(ctx)
         }
 
         override fun onLiveStats(stats: BandLiveStats) {
             val ctx = appContext ?: return
             MiBandStore.putLiveStats(ctx, stats.steps, stats.calories, stats.heartRate, stats.standingHours)
             _state.value = _state.value.copy(cache = MiBandStore.cache(ctx))
+            notifyBandSensorChange(ctx)
         }
 
         override fun onWatchfaces(watchfaces: List<BandWatchface>) {
@@ -1134,7 +1139,12 @@ object MiBandRuntime {
         _state.value = _state.value.copy(
             heartSamples = data.manualHeartRates.sortedByDescending { it.first },
         )
+        notifyBandSensorChange(ctx)
         updatePhase(Phase.CONNECTED, "已连接")
+    }
+
+    private fun notifyBandSensorChange(ctx: Context) {
+        BandSensorReporter.schedule(ctx, "band_update")
     }
 
     private fun scheduleAutoSync() {

@@ -117,6 +117,7 @@ fun ConversationsScreen(
 
     suspend fun reload() {
         state = ConvState(loading = true)
+        AvatarRepository.load()
         val result = runCatching { api.conversations() }
         state = result.fold(
             onSuccess = { ConvState(items = it) },

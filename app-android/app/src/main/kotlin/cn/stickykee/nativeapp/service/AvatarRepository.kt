@@ -59,6 +59,12 @@ object AvatarRepository {
         return _profiles.value.values.firstOrNull { entityId in it.entities }?.avatar.orEmpty()
     }
 
+    /** 返回某个账号关联的 HA 实体 ID，供聊天头像在缺少自定义头像时回退到实体头像。 */
+    fun entitiesFor(username: String): List<String> {
+        if (username.isEmpty()) return emptyList()
+        return _profiles.value[username]?.entities.orEmpty()
+    }
+
     /** 写入/更新单个用户头像（上传成功、收到单条资料时用）。 */
     fun put(username: String, avatar: String) {
         _avatars.value = _avatars.value + (username to avatar)

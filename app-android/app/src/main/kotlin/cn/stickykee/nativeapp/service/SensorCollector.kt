@@ -87,6 +87,12 @@ object SensorCollector {
     private const val ANCHOR_PERSIST_THROTTLE_MS = 60 * 1000L
     private const val IP_SOURCES = "https://api.ipify.org,https://ifconfig.me/ip,https://ipecho.net/plain,https://ipinfo.io/ip"
 
+    /** 手环传感器 key 清单：采集与即时上报共用，不按 8 Pro / 9 Pro 型号分支。 */
+    val BAND_SENSOR_KEYS: Set<String> = setOf(
+        "band_battery", "band_charging", "band_steps", "band_calories", "band_distance",
+        "band_heart_rate", "band_hr_resting", "band_standing", "band_sleep",
+    )
+
     /**
      * 采集启用项：key → `{state, attributes?}`（SensorApi.report 的 sensors 结构）。
      * 每项独立 runCatching，任何一项失败只跳过该项，不中断整批。
@@ -97,6 +103,15 @@ object SensorCollector {
         syncLocationTracking(context)
         val out = LinkedHashMap<String, JsonElement>()
         for (key in keys) {
+            runCatching { collectOne(context, key, trigger) }.getOrNull()?.let { out[key] = it }
+        }
+        return out
+    }
+
+    /** 只采集手环缓存；连接/无数据时对应项自然跳过，供手环数据变更后即时上报。 */
+    fun collectBand(context: Context, trigger: String): Map<String, JsonElement> {
+        val out = LinkedHashMap<String, JsonElement>()
+        for (key in BAND_SENSOR_KEYS) {
             runCatching { collectOne(context, key, trigger) }.getOrNull()?.let { out[key] = it }
         }
         return out

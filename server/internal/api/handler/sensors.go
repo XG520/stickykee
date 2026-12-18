@@ -132,13 +132,16 @@ type sensorValue struct {
 
 // sensorReport 上报请求体。
 type sensorReport struct {
-	DeviceID     string                 `json:"device_id"`
-	DeviceName   string                 `json:"device_name,omitempty"`
-	Sensors      map[string]sensorValue `json:"sensors"`
-	Manufacturer string                 `json:"manufacturer,omitempty"`
-	Model        string                 `json:"model,omitempty"`
-	OSName       string                 `json:"os_name,omitempty"`
-	OSVersion    string                 `json:"os_version,omitempty"`
+	DeviceID       string                 `json:"device_id"`
+	DeviceName     string                 `json:"device_name,omitempty"`
+	Sensors        map[string]sensorValue `json:"sensors"`
+	Manufacturer   string                 `json:"manufacturer,omitempty"`
+	Model          string                 `json:"model,omitempty"`
+	OSName         string                 `json:"os_name,omitempty"`
+	OSVersion      string                 `json:"os_version,omitempty"`
+	BandDeviceID   string                 `json:"band_device_id,omitempty"`
+	BandDeviceName string                 `json:"band_device_name,omitempty"`
+	BandModel      string                 `json:"band_model,omitempty"`
 }
 
 // mobileReg 已注册的 mobile_app 设备信息（persist 到 prefs 复用）。
@@ -237,7 +240,60 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 502, "ha_unreachable", "HA 连接失败: "+err.Error())
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"registered": true, "reported": reported})
+
+	// 手环是外设：按 MAC/序列号注册成独立 HA 设备，同一账号下其他手机绑定同一手环时更新同一设备。
+	// 手环传感器由连接数据自动携带，不读取手机设备的 sensor_config 开关。
+	bandReported, bandErr := h.reportBandSensors(ctx, username, rest, body)
+	if bandErr != nil {
+		slog.Warn("mobile_app band sensors report failed", "instance", id, "device", body.BandDeviceID, "err", bandErr.Error())
+	}
+	WriteJSON(w, 200, map[string]any{"registered": true, "reported": reported, "band_reported": bandReported})
+}
+
+// reportBandSensors 把手环传感器登记到独立手环设备并推送状态。
+// 手环 key 直接以本次上报值为准，不沿用手机设备的开关配置。
+func (h *Sensors) reportBandSensors(ctx context.Context, username string, rest *client.Rest, body sensorReport) (int, error) {
+	if body.BandDeviceID == "" {
+		return 0, nil
+	}
+	bandSensors := make(map[string]sensorValue)
+	for key, value := range body.Sensors {
+		if strings.HasPrefix(key, "band_") {
+			bandSensors[key] = value
+		}
+	}
+	if len(bandSensors) == 0 {
+		return 0, nil
+	}
+
+	bandDev := h.lookupDevice(ctx, username, body.BandDeviceID)
+	if bandDev == nil {
+		d, err := (&Devices{repo: h.repo, userPrefs: h.userPrefs}).upsert(ctx, username, body.BandDeviceID, body.BandDeviceName)
+		if err != nil {
+			return 0, err
+		}
+		bandDev = &d
+	}
+
+	bandBody := sensorReport{
+		DeviceID:     body.BandDeviceID,
+		DeviceName:   body.BandDeviceName,
+		Sensors:      bandSensors,
+		Manufacturer: "小米",
+		Model:        body.BandModel,
+		OSName:       "band",
+		OSVersion:    body.OSVersion,
+	}
+	bandReg, err := h.ensureRegistration(ctx, username, rest, bandDev, bandBody)
+	if err != nil {
+		return 0, err
+	}
+
+	bandEnabled := make(map[string]bool, len(bandSensors))
+	for key := range bandSensors {
+		bandEnabled[key] = true
+	}
+	return h.pushStates(ctx, username, rest, bandReg, bandBody, bandEnabled)
 }
 
 // virtualSensorValues 服务端计算型传感器的当前值。
