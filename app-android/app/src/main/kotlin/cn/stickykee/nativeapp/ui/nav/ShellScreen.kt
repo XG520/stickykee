@@ -670,6 +670,7 @@ fun ShellScreen(
             Detail.MiBand -> MiBandScreen(onBack = ::pop)
             Detail.MiBandManage -> MiBandManageScreen(
                 onOpenConnection = { push(Detail.MiBand) },
+                onOpenAssistant = { push(Detail.Chat(cn.stickykee.nativeapp.common.api.AssistantUser)) },
             )
             Detail.FinanceShell -> FinanceShellScreen(
                 api = financeApi,

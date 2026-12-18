@@ -36,8 +36,11 @@ import cn.stickykee.nativeapp.band.protocol.MiBandSession
 import cn.stickykee.nativeapp.band.protocol.MiBandWatchfaceFile
 import cn.stickykee.nativeapp.service.BandSensorReporter
 import cn.stickykee.nativeapp.service.MiBandService
+import cn.stickykee.nativeapp.ui.weather.WeatherRepository
+import cn.stickykee.nativeapp.ui.weather.WeatherThemeStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
 import android.net.Uri
 import android.media.AudioManager
 import android.media.RingtoneManager
@@ -689,6 +692,49 @@ object MiBandRuntime {
             .onFailure { log(context, "同步手环时间失败：${it.message}") }
     }
 
+    fun syncWeatherNow(context: Context) {
+        appContext = context.applicationContext
+        val s = session ?: run {
+            log(context, "未连接手环，无法同步天气")
+            return
+        }
+        if (!authenticated) {
+            log(context, "未连接手环，无法同步天气")
+            return
+        }
+        Thread {
+            val snapshot = runBlocking {
+                runCatching {
+                    WeatherRepository.refreshBackground(context)
+                        ?: WeatherThemeStore.loadSnapshot(context)
+                }.getOrNull()
+            }
+            if (snapshot == null) {
+                log(context, "暂无天气缓存，无法同步到手环")
+                return@Thread
+            }
+            val place = snapshot.placeName.ifBlank { "当前位置" }
+            val sunrise = snapshot.sunrise.afterT()
+            val sunset = snapshot.sunset.afterT()
+            runCatching {
+                s.syncWeather(
+                    place = place,
+                    temperatureC = snapshot.temperature,
+                    humidity = snapshot.humidity,
+                    windSpeedMs = snapshot.windSpeed,
+                    windDirection = snapshot.windDirection.toInt(),
+                    wmoCode = snapshot.weatherCode,
+                    tempMax = snapshot.tempMax,
+                    tempMin = snapshot.tempMin,
+                    sunrise = sunrise,
+                    sunset = sunset,
+                )
+            }.onFailure { log(context, "同步手环天气失败：${it.message}") }
+        }.start()
+    }
+
+    private fun String.afterT(): String = split("T").getOrNull(1)?.take(5) ?: this
+
     fun refreshWatchfaces() {
         val s = session ?: return
         if (!authenticated) return
@@ -1109,6 +1155,7 @@ object MiBandRuntime {
                     runCatching { s.requestWorkoutTypes() }
                     runCatching { s.startRealtimeStats() }
                     scheduleAutoSync()
+                    appContext?.let { syncWeatherNow(it) }
                     pendingResource?.let { pending ->
                         pendingResource = null
                         appContext?.let { ctx ->

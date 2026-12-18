@@ -4,6 +4,7 @@ package cn.stickykee.nativeapp.band.protocol
 import android.os.Build
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Instant
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -338,6 +339,97 @@ class MiBandSession(
             log(batch, "→ 同步手环时间")
             enqueueOrSend(command.toByteArray(), batch)
         }
+    }
+
+    /**
+     * 向手环推送当前天气与今日高低温（type 10，Weather 字段 12）。
+     * 条件码按 Open-Meteo WMO 映射到小米手环内置天气图标。
+     */
+    fun syncWeather(
+        place: String,
+        temperatureC: Double,
+        humidity: Int,
+        windSpeedMs: Double,
+        windDirection: Int,
+        wmoCode: Int,
+        tempMax: Double,
+        tempMin: Double,
+        sunrise: String,
+        sunset: String,
+        uv: Int = 0,
+        aqi: Int = 0,
+    ) {
+        runBatch { batch ->
+            val condition = mapWmoCondition(wmoCode)
+            val metadata = PbWriter()
+                .string(1, Instant.now().toString())
+                .string(2, "")
+                .string(3, place)
+                .bool(5, true)
+            val temperature = PbWriter().string(1, "℃").sint(2, temperatureC.toLong())
+            val humidityValue = PbWriter().string(1, "%").sint(2, humidity.toLong())
+            val wind = PbWriter()
+                .string(1, beaufortScale(windSpeedMs).toString())
+                .sint(2, windDirection.toLong())
+            val uvValue = PbWriter().string(1, "").sint(2, uv.toLong())
+            val aqiValue = PbWriter().string(1, "Unknown").sint(2, aqi.toLong())
+            val current = PbWriter()
+                .message(1, metadata)
+                .varint(2, condition)
+                .message(3, temperature)
+                .message(4, humidityValue)
+                .message(5, wind)
+                .message(6, uvValue)
+                .message(7, aqiValue)
+
+            val range = PbWriter().sint(1, tempMin.toLong()).sint(2, tempMax.toLong())
+            val sun = PbWriter().string(1, sunrise).string(2, sunset)
+            val entry = PbWriter().message(3, range).message(5, sun)
+            val entries = PbWriter().message(1, entry)
+            val forecast = PbWriter().message(1, metadata).message(2, entries)
+            val weather = PbWriter().message(1, current).message(2, forecast)
+
+            enqueueOrSend(
+                PbWriter().varint(1, 10).varint(2, 0).message(12, weather).toByteArray(),
+                batch,
+            )
+            enqueueOrSend(
+                PbWriter().varint(1, 10).varint(2, 1).message(12, weather).toByteArray(),
+                batch,
+            )
+            log(batch, "→ 推送天气：$place ${temperatureC.toInt()}℃ · 湿度 $humidity% · 风 ${beaufortScale(windSpeedMs)} 级")
+        }
+    }
+
+    private fun mapWmoCondition(code: Int): Int = when (code) {
+        0 -> 0 // 晴
+        1, 2 -> 1 // 多云
+        3 -> 2 // 阴
+        45, 48 -> 18 // 雾/霾
+        51, 53, 55, 56, 57 -> 7 // 小雨/冻雨
+        61, 63, 65, 66, 67 -> 8 // 中到大雨
+        71, 73, 75, 77 -> 15 // 降雪
+        80, 81, 82 -> 3 // 阵雨
+        85, 86 -> 13 // 阵雪
+        95 -> 4 // 雷暴
+        96, 99 -> 5 // 冰雹
+        else -> 1
+    }
+
+    private fun beaufortScale(windSpeedMs: Double): Int = when {
+        windSpeedMs < 0.3 -> 0
+        windSpeedMs < 1.6 -> 1
+        windSpeedMs < 3.4 -> 2
+        windSpeedMs < 5.5 -> 3
+        windSpeedMs < 8.0 -> 4
+        windSpeedMs < 10.8 -> 5
+        windSpeedMs < 13.9 -> 6
+        windSpeedMs < 17.2 -> 7
+        windSpeedMs < 20.8 -> 8
+        windSpeedMs < 24.5 -> 9
+        windSpeedMs < 28.5 -> 10
+        windSpeedMs < 32.7 -> 11
+        else -> 12
     }
 
     fun requestWatchfaceList() {
