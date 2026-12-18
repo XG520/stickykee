@@ -177,6 +177,8 @@ class MiBandSession(
     private var keys: SessionKeys? = null
     private var sppV1Serial = 0
     private var sppV1EncCounter = 0
+    private var mmaSn = 0
+    private var heartbeatLogged = false
 
     // 认证前请求的排队命令（认证成功后按顺序加密发送）
     private val pendingCommands = ArrayList<ByteArray>()
@@ -206,6 +208,7 @@ class MiBandSession(
     private var quickAppTimeout: Timer? = null
     private var deletingQuickAppId: String? = null
     private var lastVoicePreview: String? = null
+    private var voiceChunkCount = 0
     private var uploadChunkSize = 2048
 
     private class Batch {
@@ -784,23 +787,129 @@ class MiBandSession(
                 return
             }
             body = decryptSppV1(k, packet.payload) ?: run {
-                log(batch, "← SPP V1 encrypted reply did not decrypt (${packet.payload.size}B)")
-                return
+                log(batch, "← SPP V1 encrypted reply did not decrypt (${packet.payload.size}B, ch=${packet.channel})，回退原始帧")
+                packet.payload
             }
         }
         when (packet.channel) {
             MiBandSppV1.CHANNEL_FITNESS -> receiveActivityChunk(body, batch)
-            MiBandSppV1.CHANNEL_PROTO_RX, MiBandSppV1.CHANNEL_PROTO_TX -> handleCommandBytes(body, batch)
-            MiBandSppV1.CHANNEL_VOICE -> {
-                val preview = hexPreview(body, 32)
-                if (preview != lastVoicePreview) {
-                    log(batch, "← 语音通道 ${body.size}B，dataType=${packet.dataType}：$preview")
-                    lastVoicePreview = preview
-                }
-                handleCommandBytes(body, batch)
+            MiBandSppV1.CHANNEL_PROTO_RX, MiBandSppV1.CHANNEL_PROTO_TX -> {
+                if (isMmaControlCommand(body)) handleVoicePacket(body, packet.channel, packet.dataType, batch)
+                else handleCommandBytes(body, batch)
             }
+            MiBandSppV1.CHANNEL_VOICE -> handleVoicePacket(body, packet.channel, packet.dataType, batch)
             else -> log(batch, "← SPP V1 未处理通道 ${packet.channel}，dataType=${packet.dataType}")
         }
+    }
+
+    private fun mmaKnownOpcode(opcode: Int): Boolean = opcode in setOf(
+        0x01, 0x02, 0x04, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10,
+        0x30, 0x32, 0x34, 0x40, 0x41,
+    ) || opcode in 0xD0..0xD3
+
+    private fun isMmaControlCommand(body: ByteArray): Boolean {
+        if (body.size < 4) return false
+        val opcode = body[1].toInt() and 0xFF
+        val length = ((body[2].toInt() and 0xFF) shl 8) or (body[3].toInt() and 0xFF)
+        // 短命令才按 MMA 控制帧处理；400B 级语音/数据分片不回 ACK，避免蓝牙栈被响应刷屏。
+        return mmaKnownOpcode(opcode) && length <= body.size - 4 && body.size <= 16
+    }
+
+    /**
+     * 语音通道上既有 MMA 语音控制命令，也有 16kHz 录音数据流。
+     * 控制短帧按 MMA 头解析；大段音频流只计数并保留首帧/抽样预览，避免误判成 protobuf。
+     */
+    private fun handleVoicePacket(body: ByteArray, channel: Int, dataType: Int, batch: Batch) {
+        if (body.isEmpty()) return
+        val preview = hexPreview(body, 24)
+        if (isMmaControlCommand(body)) {
+            val header = ((body[0].toInt() and 0xFF) shl 8) or (body[1].toInt() and 0xFF)
+            val opcode = header and 0xFF
+            val length = ((body[2].toInt() and 0xFF) shl 8) or (body[3].toInt() and 0xFF)
+            val isResponse = header and 0x8000 != 0
+            val sn = body.getOrNull(4)?.toInt()?.and(0xFF) ?: 0
+            val relatedOp = body.getOrNull(5)?.toInt()?.and(0xFF) ?: 0
+            log(
+                batch,
+                "← MMA ${body.size}B ch=$channel type=$dataType resp=$isResponse opcode=0x${opcode.toString(16)} len=$length sn=$sn related=0x${relatedOp.toString(16)}：$preview",
+            )
+            // 手环固件部分帧的命令/响应位未严格按协议置位；已知命令先回 Success，避免侧端 2 秒超时。
+            sendVoiceMmaResponse(
+                opcode = opcode,
+                channel = channel,
+                sn = sn,
+                status = 0,
+                relatedOp = relatedOp,
+                batch = batch,
+            )
+            if (opcode in 0xD0..0xD3 || opcode == 0x40 || opcode in setOf(0x30, 0x32, 0x34)) {
+                batch.event { listener.onBandRequest("assistant", "voice=0x${opcode.toString(16)} $preview") }
+            }
+            return
+        }
+        voiceChunkCount++
+        if (voiceChunkCount == 1 || voiceChunkCount % 10 == 0) {
+            log(batch, "← 语音流 ${body.size}B ch=$channel type=$dataType（第 $voiceChunkCount 帧）：$preview")
+        }
+    }
+
+    /** MMA 0x41 心跳：5 秒级间隔保活，避免设备把主机判定为离线。 */
+    fun sendMmaHeartbeat() {
+        runBatch { batch ->
+            val sn = (mmaSn++ and 0xFF).toByte()
+            val header = byteArrayOf(0xC1.toByte(), 0x41.toByte())
+            val payload = byteArrayOf(sn)
+            val length = byteArrayOf((payload.size ushr 8).toByte(), payload.size.toByte())
+            val mma = header + length + payload
+            val k = keys
+            val body = if (k == null) mma else encryptSppV1(mma) ?: return@runBatch
+            batch.write(
+                MiBandSppV1.encode(
+                    channel = MiBandSppV1.CHANNEL_PROTO_TX,
+                    opCode = MiBandSppV1.OPCODE_SEND,
+                    serial = sppV1Serial++,
+                    dataType = if (k == null) MiBandSppV1.DATA_TYPE_PLAIN else MiBandSppV1.DATA_TYPE_ENCRYPTED,
+                    payload = body,
+                ),
+                BandV1Channel.CMD_WRITE,
+            )
+            if (!heartbeatLogged) {
+                heartbeatLogged = true
+                log(batch, "→ MMA 心跳已发出")
+            }
+        }
+    }
+
+    private fun sendVoiceMmaResponse(
+        opcode: Int,
+        channel: Int,
+        sn: Int,
+        status: Int,
+        relatedOp: Int = 0,
+        batch: Batch,
+    ) {
+        // MMA 响应头：bit15=0 响应、bit14=0 不需重传、App 类型 0、Opcode 保持原命令号。
+        val header = byteArrayOf(0x00, opcode.toByte())
+        val payload = if (opcode == 0x01) {
+            byteArrayOf(status.toByte(), sn.toByte(), relatedOp.toByte())
+        } else {
+            byteArrayOf(status.toByte(), sn.toByte())
+        }
+        val length = byteArrayOf((payload.size ushr 8).toByte(), payload.size.toByte())
+        val mma = header + length + payload
+        val k = keys
+        val body = if (k == null) mma else encryptSppV1(mma) ?: return
+        batch.write(
+            MiBandSppV1.encode(
+                channel = channel,
+                opCode = MiBandSppV1.OPCODE_SEND,
+                serial = sppV1Serial++,
+                dataType = if (k == null) MiBandSppV1.DATA_TYPE_PLAIN else MiBandSppV1.DATA_TYPE_ENCRYPTED,
+                payload = body,
+            ),
+            BandV1Channel.CMD_WRITE,
+        )
+        log(batch, "→ MMA 响应 opcode=0x${opcode.toString(16)} ch=$channel status=$status sn=$sn related=0x${relatedOp.toString(16)}")
     }
 
     private fun encryptSppV1(plain: ByteArray): ByteArray? {

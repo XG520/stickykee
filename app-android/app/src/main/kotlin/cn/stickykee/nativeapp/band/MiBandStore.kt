@@ -34,7 +34,7 @@ data class MiBandCache(
 object MiBandStore {
 
     private const val PREFS = "mi_band_prefs"
-    private const val MAX_LOGS = 80
+    private const val MAX_LOGS = 300
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

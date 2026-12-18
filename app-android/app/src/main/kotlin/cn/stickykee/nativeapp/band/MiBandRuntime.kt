@@ -143,10 +143,13 @@ object MiBandRuntime {
     @Volatile private var closed = false
     private var reconnectAttempts = 0
     private var autoSyncRunnable: Runnable? = null
+    private var heartbeatRunnable: Runnable? = null
     private var connectTimeout: Runnable? = null
     private var reconnectRunnable: Runnable? = null
     private var phoneRingtone: android.media.Ringtone? = null
     private var phoneRingStopRunnable: Runnable? = null
+    private var assistantFallback: (() -> Unit)? = null
+    private var lastAssistantAt = 0L
 
     // ---------- 写队列（GATT 一次只允许一个未完成操作） ----------
     private class PendingWrite(val characteristic: BluetoothGattCharacteristic, val data: ByteArray)
@@ -622,6 +625,7 @@ object MiBandRuntime {
     }
 
     private fun closeSpp() {
+        stopHeartbeat()
         sppConnecting = false
         sppReaderThread?.interrupt()
         sppWriterThread?.interrupt()
@@ -738,23 +742,44 @@ object MiBandRuntime {
 
     private fun String.afterT(): String = split("T").getOrNull(1)?.take(5) ?: this
 
-    fun openVoiceAssistant(context: Context, fallback: () -> Unit) {
+    fun setAssistantFallback(fallback: () -> Unit) {
+        assistantFallback = fallback
+    }
+
+    fun openVoiceAssistant(context: Context, fallback: (() -> Unit)? = assistantFallback) {
         val ctx = context.applicationContext
-        val candidates = listOf(
-            Intent().apply {
-                setClassName("com.miui.voiceassist", "com.xiaomi.voiceassistant.MiuiVoiceAssistActivity")
-            },
-            Intent(Intent.ACTION_VOICE_COMMAND),
-            Intent(Intent.ACTION_ASSIST),
-        )
+        val now = System.currentTimeMillis()
+        if (now - lastAssistantAt < 1200L) return
+        lastAssistantAt = now
+
+        val miuiMainPage = Intent(Intent.ACTION_VIEW, Uri.parse("voiceassist://mainpage")).apply {
+            setPackage("com.miui.voiceassist")
+        }
+        val miuiMainPageAlt = Intent(Intent.ACTION_VIEW, Uri.parse("xiaoai://mainpage")).apply {
+            setPackage("com.miui.voiceassist")
+        }
+        val miuiExplicit = Intent().apply {
+            setClassName("com.miui.voiceassist", "com.xiaomi.voiceassistant.CTAAlertActivity")
+        }
+        val voiceCommand = Intent(Intent.ACTION_VOICE_COMMAND).apply {
+            setPackage("com.miui.voiceassist")
+        }
+        val assist = Intent(Intent.ACTION_ASSIST)
+        val candidates = listOf(miuiMainPage, miuiMainPageAlt, miuiExplicit, voiceCommand, assist)
+
         for (intent in candidates) {
-            runCatching {
+            val resolvable = runCatching {
+                ctx.packageManager.resolveActivity(intent, 0) != null
+            }.getOrDefault(true)
+            if (!resolvable) continue
+            val launched = runCatching {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(intent)
-                return
-            }
+                true
+            }.getOrElse { false }
+            if (launched) return
         }
-        fallback()
+        fallback?.invoke() ?: run { log("未找到可用的语音助手") }
     }
 
     fun refreshWatchfaces() {
@@ -1325,6 +1350,9 @@ object MiBandRuntime {
 
         override fun onBandRequest(action: String, detail: String) {
             log("手环请求：$action $detail")
+            if (action == "assistant") {
+                appContext?.let { openVoiceAssistant(it) }
+            }
         }
 
         override fun onFindPhone(start: Boolean) {
@@ -1374,6 +1402,26 @@ object MiBandRuntime {
         }
         autoSyncRunnable = r
         main.postDelayed(r, 1500L)
+        scheduleHeartbeat()
+    }
+
+    private fun scheduleHeartbeat() {
+        heartbeatRunnable?.let { main.removeCallbacks(it) }
+        val r = object : Runnable {
+            override fun run() {
+                if (authenticated) {
+                    runCatching { session?.sendMmaHeartbeat() }
+                    main.postDelayed(this, 5_000L)
+                }
+            }
+        }
+        heartbeatRunnable = r
+        main.postDelayed(r, 2_000L)
+    }
+
+    private fun stopHeartbeat() {
+        heartbeatRunnable?.let { main.removeCallbacks(it) }
+        heartbeatRunnable = null
     }
 
     // ---------- 数据通路 ----------

@@ -441,6 +441,12 @@ fun ShellScreen(
         if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
     }
 
+    LaunchedEffect(Unit) {
+        MiBandRuntime.setAssistantFallback {
+            push(Detail.Chat(cn.stickykee.nativeapp.common.api.AssistantUser))
+        }
+    }
+
     // 主页与各设置二级页共享的状态 + 回调，避免参数爆炸；局部函数捕获 ShellScreen 依赖。
     fun buildSettingsCtx(
         onThemeStore: () -> Unit,
@@ -672,9 +678,7 @@ fun ShellScreen(
             Detail.MiBandManage -> MiBandManageScreen(
                 onOpenConnection = { push(Detail.MiBand) },
                 onOpenAssistant = {
-                    MiBandRuntime.openVoiceAssistant(context) {
-                        push(Detail.Chat(cn.stickykee.nativeapp.common.api.AssistantUser))
-                    }
+                    MiBandRuntime.openVoiceAssistant(context)
                 },
             )
             Detail.FinanceShell -> FinanceShellScreen(
