@@ -2,10 +2,13 @@
 package cn.stickykee.nativeapp.band.protocol
 
 import android.os.Build
+import android.os.SystemClock
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.Timer
@@ -179,6 +182,7 @@ class MiBandSession(
     private var sppV1EncCounter = 0
     private var mmaSn = 0
     private var heartbeatLogged = false
+    private var voiceReadyAt = 0L
 
     // 认证前请求的排队命令（认证成功后按顺序加密发送）
     private val pendingCommands = ArrayList<ByteArray>()
@@ -406,6 +410,32 @@ class MiBandSession(
                 batch,
             )
             log(batch, "→ 推送天气：$place ${temperatureC.toInt()}℃ · 湿度 $humidity% · 风 ${beaufortScale(windSpeedMs)} 级")
+        }
+    }
+
+    /**
+     * 向手环推送一条应用通知（type 7 / Notification 字段 9）。
+     * 用于把 HA 助手回复回显到手环通知中心；正文过长时由手环侧截断展示。
+     */
+    fun pushNotification(packageName: String, appName: String, title: String, body: String, epochSec: Long) {
+        runBatch { batch ->
+            val timestamp = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.getDefault()).format(Date(epochSec * 1000))
+            val notification3 = PbWriter()
+                .string(1, packageName)
+                .string(2, appName)
+                .string(3, title)
+                .string(4, "")
+                .string(5, body)
+                .string(6, timestamp)
+                .varint(7, epochSec)
+            val notification2 = PbWriter().message(1, notification3)
+            val notification = PbWriter().message(3, notification2)
+            val command = PbWriter()
+                .varint(1, 7)
+                .varint(2, 0)
+                .message(9, notification)
+            enqueueOrSend(command.toByteArray(), batch)
+            log(batch, "→ 推送助手通知：$title")
         }
     }
 
@@ -640,6 +670,9 @@ class MiBandSession(
             dailySummaries.clear()
             sleepSummaries.clear()
             manualHeartRates.clear()
+            lastVoicePreview = null
+            voiceChunkCount = 0
+            voiceReadyAt = 0L
             pendingInstall = null
             deletingQuickAppId = null
             quickAppTimeout?.cancel()
@@ -826,24 +859,33 @@ class MiBandSession(
             val header = ((body[0].toInt() and 0xFF) shl 8) or (body[1].toInt() and 0xFF)
             val opcode = header and 0xFF
             val length = ((body[2].toInt() and 0xFF) shl 8) or (body[3].toInt() and 0xFF)
-            val isResponse = header and 0x8000 != 0
+            val isResponse = header and 0x8000 == 0
             val sn = body.getOrNull(4)?.toInt()?.and(0xFF) ?: 0
             val relatedOp = body.getOrNull(5)?.toInt()?.and(0xFF) ?: 0
             log(
                 batch,
                 "← MMA ${body.size}B ch=$channel type=$dataType resp=$isResponse opcode=0x${opcode.toString(16)} len=$length sn=$sn related=0x${relatedOp.toString(16)}：$preview",
             )
-            // 手环固件部分帧的命令/响应位未严格按协议置位；已知命令先回 Success，避免侧端 2 秒超时。
-            sendVoiceMmaResponse(
-                opcode = opcode,
-                channel = channel,
-                sn = sn,
-                status = 0,
-                relatedOp = relatedOp,
-                batch = batch,
-            )
-            if (opcode in 0xD0..0xD3 || opcode == 0x40 || opcode in setOf(0x30, 0x32, 0x34)) {
+            val legacyVoiceFallback = opcode in 0x01..0x02 && SystemClock.elapsedRealtime() >= voiceReadyAt
+            val isAssistantCommand = (!isResponse && (
+                opcode in 0xD0..0xD3 ||
+                    opcode == 0x40 ||
+                    opcode in setOf(0x30, 0x32, 0x34)
+                )) || legacyVoiceFallback
+            if (isAssistantCommand) {
                 batch.event { listener.onBandRequest("assistant", "voice=0x${opcode.toString(16)} $preview") }
+            }
+            // 响应帧不再回响应；命令帧按 Success 回包，避免侧端 2 秒超时。
+            if (!isResponse || legacyVoiceFallback) {
+                sendVoiceMmaResponse(
+                    opcode = opcode,
+                    incomingChannel = channel,
+                    sn = sn,
+                    status = 0,
+                    relatedOp = relatedOp,
+                    includeRelatedOp = length >= 2,
+                    batch = batch,
+                )
             }
             return
         }
@@ -857,7 +899,7 @@ class MiBandSession(
     fun sendMmaHeartbeat() {
         runBatch { batch ->
             val sn = (mmaSn++ and 0xFF).toByte()
-            val header = byteArrayOf(0xC1.toByte(), 0x41.toByte())
+            val header = byteArrayOf(0xC0.toByte(), 0x41.toByte())
             val payload = byteArrayOf(sn)
             val length = byteArrayOf((payload.size ushr 8).toByte(), payload.size.toByte())
             val mma = header + length + payload
@@ -882,18 +924,20 @@ class MiBandSession(
 
     private fun sendVoiceMmaResponse(
         opcode: Int,
-        channel: Int,
+        incomingChannel: Int,
         sn: Int,
         status: Int,
         relatedOp: Int = 0,
+        includeRelatedOp: Boolean = true,
         batch: Batch,
     ) {
         // MMA 响应头：bit15=0 响应、bit14=0 不需重传、App 类型 0、Opcode 保持原命令号。
         val header = byteArrayOf(0x00, opcode.toByte())
-        val payload = if (opcode == 0x01) {
-            byteArrayOf(status.toByte(), sn.toByte(), relatedOp.toByte())
-        } else {
-            byteArrayOf(status.toByte(), sn.toByte())
+        val payload = when {
+            opcode == 0x01 && includeRelatedOp ->
+                byteArrayOf(status.toByte(), sn.toByte(), relatedOp.toByte())
+            else ->
+                byteArrayOf(status.toByte(), sn.toByte())
         }
         val length = byteArrayOf((payload.size ushr 8).toByte(), payload.size.toByte())
         val mma = header + length + payload
@@ -901,7 +945,7 @@ class MiBandSession(
         val body = if (k == null) mma else encryptSppV1(mma) ?: return
         batch.write(
             MiBandSppV1.encode(
-                channel = channel,
+                channel = MiBandSppV1.CHANNEL_PROTO_TX,
                 opCode = MiBandSppV1.OPCODE_SEND,
                 serial = sppV1Serial++,
                 dataType = if (k == null) MiBandSppV1.DATA_TYPE_PLAIN else MiBandSppV1.DATA_TYPE_ENCRYPTED,
@@ -909,7 +953,7 @@ class MiBandSession(
             ),
             BandV1Channel.CMD_WRITE,
         )
-        log(batch, "→ MMA 响应 opcode=0x${opcode.toString(16)} ch=$channel status=$status sn=$sn related=0x${relatedOp.toString(16)}")
+        log(batch, "→ MMA 响应 opcode=0x${opcode.toString(16)} ch=${MiBandSppV1.CHANNEL_PROTO_TX}（入站 ch=$incomingChannel） status=$status sn=$sn related=0x${relatedOp.toString(16)}")
     }
 
     private fun encryptSppV1(plain: ByteArray): ByteArray? {
@@ -1009,6 +1053,9 @@ class MiBandSession(
         sppV1Serial = 0
         sppV1EncCounter = 0
         v1Channels.clear()
+        lastVoicePreview = null
+        voiceChunkCount = 0
+        voiceReadyAt = 0L
     }
 
     private fun startAuth(batch: Batch) {
@@ -1065,6 +1112,7 @@ class MiBandSession(
             for (ch in v1Channels.values) ch.authenticated()
         }
         authed = true
+        voiceReadyAt = SystemClock.elapsedRealtime() + 5_000L
         log(batch, "auth ok")
         batch.event { listener.onAuthResult(true, "authenticated") }
         sendCommand(clockCommand(), encrypted = true, batch)

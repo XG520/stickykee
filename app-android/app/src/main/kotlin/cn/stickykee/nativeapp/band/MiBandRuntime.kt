@@ -15,12 +15,16 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import cn.stickykee.nativeapp.common.api.AssistantUser
+import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.band.protocol.BandActivityData
 import cn.stickykee.nativeapp.band.protocol.BandBattery
 import cn.stickykee.nativeapp.band.protocol.BandChannelKind
@@ -149,6 +153,8 @@ object MiBandRuntime {
     private var phoneRingtone: android.media.Ringtone? = null
     private var phoneRingStopRunnable: Runnable? = null
     private var assistantFallback: (() -> Unit)? = null
+    @Volatile private var assistantApi: ImApi? = null
+    @Volatile private var assistantRunning = false
     private var lastAssistantAt = 0L
 
     // ---------- 写队列（GATT 一次只允许一个未完成操作） ----------
@@ -746,40 +752,189 @@ object MiBandRuntime {
         assistantFallback = fallback
     }
 
+    /** 注入聊天/助手 API；手环语音统一走自有 HA Assist 链路，不再尝试拉起小米小爱服务。 */
+    fun setAssistantApi(api: ImApi?) {
+        assistantApi = api
+    }
+
     fun openVoiceAssistant(context: Context, fallback: (() -> Unit)? = assistantFallback) {
         val ctx = context.applicationContext
         val now = System.currentTimeMillis()
         if (now - lastAssistantAt < 1200L) return
         lastAssistantAt = now
 
-        val miuiMainPage = Intent(Intent.ACTION_VIEW, Uri.parse("voiceassist://mainpage")).apply {
-            setPackage("com.miui.voiceassist")
+        val api = assistantApi
+        if (api == null) {
+            log("手环助手链路未接入：打开聊天兜底页")
+            fallback?.invoke()
+            return
         }
-        val miuiMainPageAlt = Intent(Intent.ACTION_VIEW, Uri.parse("xiaoai://mainpage")).apply {
-            setPackage("com.miui.voiceassist")
+        if (!hasMicrophonePermission(ctx)) {
+            log("缺少麦克风权限，无法录音识别")
+            pushAssistantReply("智家助手", "缺少麦克风权限，请在系统设置中允许录音")
+            fallback?.invoke()
+            return
         }
-        val miuiExplicit = Intent().apply {
-            setClassName("com.miui.voiceassist", "com.xiaomi.voiceassistant.CTAAlertActivity")
+        if (assistantRunning) {
+            log("手环助手正在识别中，忽略重复触发")
+            return
         }
-        val voiceCommand = Intent(Intent.ACTION_VOICE_COMMAND).apply {
-            setPackage("com.miui.voiceassist")
-        }
-        val assist = Intent(Intent.ACTION_ASSIST)
-        val candidates = listOf(miuiMainPage, miuiMainPageAlt, miuiExplicit, voiceCommand, assist)
+        assistantRunning = true
+        Thread {
+            try {
+                runAssistantBridge(ctx, api)
+            } catch (e: Exception) {
+                log("手环助手链路失败：${e.message}")
+                pushAssistantReply("智家助手", "助手暂时不可用：${e.message ?: "未知错误"}")
+            } finally {
+                assistantRunning = false
+            }
+        }.start()
+    }
 
-        for (intent in candidates) {
-            val resolvable = runCatching {
-                ctx.packageManager.resolveActivity(intent, 0) != null
-            }.getOrDefault(true)
-            if (!resolvable) continue
-            val launched = runCatching {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ctx.startActivity(intent)
-                true
-            }.getOrElse { false }
-            if (launched) return
+    private fun hasMicrophonePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun runAssistantBridge(ctx: Context, api: ImApi) {
+        log("手环语音：开始手机侧录音")
+        val wav = recordAssistantWav(ctx) ?: run {
+            pushAssistantReply("智家助手", "未识别到语音，请再试一次")
+            return
         }
-        fallback?.invoke() ?: run { log("未找到可用的语音助手") }
+        val durationSec = (((wav.size - 44) / 32_000.0).toInt()).coerceIn(1, 60)
+        runBlocking {
+            val upload = api.sendAudio(AssistantUser, wav, "band-assistant.wav", durationSec)
+            val history = api.history(AssistantUser, limit = 20)
+            val reply = history
+                .filter { it.from == AssistantUser && it.type == "text" && it.status != "recalled" && it.content.isNotBlank() }
+                .let { messages ->
+                    upload.replyId?.let { id -> messages.firstOrNull { it.id == id } }
+                        ?: messages.maxByOrNull { it.id }
+                }
+                ?.content
+                ?: "已发送语音，但未收到助手回复"
+            pushAssistantReply("智家助手", reply)
+            log("手环语音：HA 助手回复已推送到手环")
+        }
+    }
+
+    private fun pushAssistantReply(title: String, body: String) {
+        val session = session ?: run {
+            log("手环未连接，无法推送助手回复")
+            return
+        }
+        val safeTitle = title.take(20)
+        val safeBody = body.take(160)
+        runCatching {
+            session.pushNotification(
+                packageName = "cn.stickykee.nativeapp",
+                appName = "智家助手",
+                title = safeTitle,
+                body = safeBody,
+                epochSec = System.currentTimeMillis() / 1000,
+            )
+        }.onFailure { log("手环推送助手回复失败：${it.message}") }
+    }
+
+    /** 手机侧录制 16kHz / 16bit / 单声道 PCM，封装为 HA Assist pipeline 可直接解析的 WAV。 */
+    private fun recordAssistantWav(context: Context): ByteArray? {
+        val sampleRate = 16_000
+        val channelConfig = AudioFormat.CHANNEL_IN_MONO
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+        val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, encoding)
+            .coerceAtLeast(sampleRate * 2 * 2)
+        val recorder = runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                sampleRate,
+                channelConfig,
+                encoding,
+                minBuf,
+            )
+        }.getOrNull() ?: runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                channelConfig,
+                encoding,
+                minBuf,
+            )
+        }.getOrNull() ?: return null
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { recorder.release() }
+            return null
+        }
+
+        val pcm = ByteArrayOutputStream()
+        val chunk = ShortArray(1024)
+        val maxRecordMs = 8_000L
+        val startedAt = System.currentTimeMillis()
+        var voiced = false
+        var lastVoiceAt = 0L
+
+        runCatching { recorder.startRecording() }.onFailure {
+            runCatching { recorder.release() }
+            return null
+        }
+
+        while (System.currentTimeMillis() - startedAt < maxRecordMs) {
+            val read = recorder.read(chunk, 0, chunk.size)
+            if (read < 0) break
+            if (read == 0) continue
+            val bytes = ByteArray(read * 2)
+            var peak = 0
+            for (i in 0 until read) {
+                val sample = chunk[i].toInt()
+                val offset = i * 2
+                bytes[offset] = (sample and 0xFF).toByte()
+                bytes[offset + 1] = ((sample ushr 8) and 0xFF).toByte()
+                peak = maxOf(peak, kotlin.math.abs(sample))
+            }
+            pcm.write(bytes)
+            val isVoice = peak > 80
+            if (isVoice) {
+                voiced = true
+                lastVoiceAt = System.currentTimeMillis()
+            } else if (voiced && System.currentTimeMillis() - lastVoiceAt > 1_200L) {
+                break
+            }
+        }
+        runCatching { recorder.stop() }
+        runCatching { recorder.release() }
+
+        if (!voiced || pcm.size() < sampleRate * 2 * 350 / 1000) return null
+        return pcmToWav(pcm.toByteArray(), sampleRate)
+    }
+
+    private fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
+        val header = ByteArrayOutputStream()
+        fun writeLittleInt(value: Int) {
+            header.write(byteArrayOf(
+                (value and 0xFF).toByte(),
+                ((value ushr 8) and 0xFF).toByte(),
+                ((value ushr 16) and 0xFF).toByte(),
+                ((value ushr 24) and 0xFF).toByte(),
+            ))
+        }
+        fun writeLittleShort(value: Int) {
+            header.write(byteArrayOf((value and 0xFF).toByte(), ((value ushr 8) and 0xFF).toByte()))
+        }
+
+        header.write("RIFF".toByteArray())
+        writeLittleInt(36 + pcm.size)
+        header.write("WAVE".toByteArray())
+        header.write("fmt ".toByteArray())
+        writeLittleInt(16)
+        writeLittleShort(1)
+        writeLittleShort(1)
+        writeLittleInt(sampleRate)
+        writeLittleInt(sampleRate * 2)
+        writeLittleShort(2)
+        writeLittleShort(16)
+        header.write("data".toByteArray())
+        writeLittleInt(pcm.size)
+        header.write(pcm)
+        return header.toByteArray()
     }
 
     fun refreshWatchfaces() {

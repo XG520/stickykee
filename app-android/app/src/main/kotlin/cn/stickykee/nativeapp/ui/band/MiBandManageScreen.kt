@@ -1013,7 +1013,7 @@ private fun DeviceSection(
         BandActionRow(Icons.Outlined.Phone, "查找手机", "从手环端触发手机响铃", connected, onRingPhone)
         BandActionRow(Icons.Outlined.Schedule, "同步时间", "将手机日期、时间与时区写入手环", connected, onSyncClock)
         BandActionRow(Icons.Outlined.Cloud, "同步天气", "把当前位置天气、高低温和日出日落写入手环", connected, onSyncWeather)
-        BandActionRow(Icons.Outlined.Mic, "小爱同学", "打开语音助手对话，控制家中设备", true, onOpenAssistant)
+        BandActionRow(Icons.Outlined.Mic, "智家助手", "手机录音识别后交给 HA 助手，回复回显到手环", true, onOpenAssistant)
         BandActionRow(Icons.Outlined.Settings, "连接设置", "蓝牙权限、配对地址与认证密钥", true, onOpenConnection)
         Spacer(Modifier.height(6.dp))
         SkButton(text = "停止响铃", onClick = onStopAll, enabled = connected, fillWidth = false, style = SkButtonStyle.Ghost)

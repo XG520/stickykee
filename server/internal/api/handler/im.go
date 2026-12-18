@@ -299,9 +299,15 @@ func (h *Im) chatAssistantVoice(w http.ResponseWriter, r *http.Request, me strin
 		WriteErr(w, 500, "internal", err.Error())
 		return
 	}
-	rest, err := h.ha.Rest(r.Context(), 0)
-	if err != nil {
-		haErr(w, err)
+	rest, restErr := h.ha.Rest(r.Context(), 0)
+	if restErr != nil {
+		id2, cerr := h.msgs.Create(r.Context(), AssistantUser, me, "text", haUnavailableReply(restErr), "", "")
+		if cerr != nil {
+			WriteErr(w, 500, "internal", cerr.Error())
+			return
+		}
+		h.notify(me)
+		_ = writeEnvelope(h.keys, w, r, map[string]any{"id": id1, "reply_id": id2})
 		return
 	}
 	cid := h.userPrefs.Get(r.Context(), me, "ha_chat_cid")
@@ -793,7 +799,7 @@ func (h *Im) SendAudio(w http.ResponseWriter, r *http.Request) {
 	head := make([]byte, 512)
 	n, _ := f.Read(head)
 	ctype := http.DetectContentType(head[:n])
-	okAudio := strings.HasPrefix(ctype, "audio/") || strings.Contains(ctype, "webm") || ctype == "video/mp4"
+	okAudio := strings.HasPrefix(ctype, "audio/") || strings.Contains(ctype, "webm") || ctype == "video/mp4" || ext == ".wav"
 	if !okAudio {
 		WriteErr(w, 400, "bad_request", "文件内容不是受支持的语音")
 		return

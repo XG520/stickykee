@@ -90,6 +90,8 @@ func wavPCM(b []byte) (int, []byte, error) {
 // PipelineVoice 把一段 WAV 语音交给 HA Assist 管道：STT → intent，
 // 返回 (回复文本, conversation_id, 错误)。HA 侧需已配置 STT（如 Whisper）。
 func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	sampleRate, pcm, err := wavPCM(wav)
 	if err != nil {
 		return "", "", err
@@ -111,8 +113,8 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 		return "", "", fmt.Errorf("connect ha websocket: %w", err)
 	}
 	defer conn.Close()
-	_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
-	_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+	_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 
 	// ---- 鉴权：auth_required → auth → auth_ok ----
 	if err := expectType(conn, "auth_required"); err != nil {
@@ -132,7 +134,7 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 		"start_stage": "stt",
 		"end_stage":   "intent",
 		"input":       map[string]any{"sample_rate": sampleRate},
-		"timeout":     60,
+		"timeout":     15,
 	}
 	if conversationID != "" {
 		run["conversation_id"] = conversationID
@@ -141,7 +143,7 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 		return "", "", err
 	}
 
-	// ---- 读事件流：run-start 拿二进制通道 id；stt-start 后发音频；intent-end 拿回复 ----
+	// ---- 读事件流：run-start 拿二进制通道 id 并立即发音频；intent-end 拿回复 ----
 	var handlerID byte
 	var reply, cid string
 	sentAudio := false
@@ -206,25 +208,30 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 			if env.Event.Data.RunnerData != nil {
 				handlerID = byte(env.Event.Data.RunnerData.STTBinaryHandlerID)
 			}
+			if handlerID == 0 {
+				handlerID = 1
+			}
+			if !sentAudio {
+				// HA 文档要求拿到 run-start 后立即分块发送 PCM；每块前置 1 字节 handler id，末尾单字节表示结束。
+				for off := 0; off < len(pcm); off += chunk {
+					end := off + chunk
+					if end > len(pcm) {
+						end = len(pcm)
+					}
+					frame := make([]byte, 0, end-off+1)
+					frame = append(frame, handlerID)
+					frame = append(frame, pcm[off:end]...)
+					if err := conn.WriteMessage(websocket.BinaryMessage, frame); err != nil {
+						return "", "", fmt.Errorf("send audio: %w", err)
+					}
+				}
+				if err := conn.WriteMessage(websocket.BinaryMessage, []byte{handlerID}); err != nil {
+					return "", "", fmt.Errorf("send audio end: %w", err)
+				}
+				sentAudio = true
+			}
 		case "stt-start":
-			// 分块发送 PCM：每块前置 1 字节 handler id；末尾单字节表示结束
-			for off := 0; off < len(pcm); off += chunk {
-				end := off + chunk
-				if end > len(pcm) {
-					end = len(pcm)
-				}
-				frame := make([]byte, 0, end-off+1)
-				frame = append(frame, handlerID)
-				frame = append(frame, pcm[off:end]...)
-				if err := conn.WriteMessage(websocket.BinaryMessage, frame); err != nil {
-					return "", "", fmt.Errorf("send audio: %w", err)
-				}
-			}
-			if err := conn.WriteMessage(websocket.BinaryMessage, []byte{handlerID}); err != nil {
-				return "", "", fmt.Errorf("send audio end: %w", err)
-			}
-			sentAudio = true
-			_ = conn.SetWriteDeadline(time.Time{})
+			// 仅表示 STT 引擎与音频元数据就绪；音频已在 run-start 后发送，这里不重复发送。
 		case "stt-end":
 			if env.Event.Data.STTOutput != nil && strings.TrimSpace(env.Event.Data.STTOutput.Text) == "" {
 				return "", "", fmt.Errorf("没有听清语音内容")

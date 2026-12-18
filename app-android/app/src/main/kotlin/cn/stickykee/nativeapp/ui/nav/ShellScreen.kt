@@ -64,6 +64,7 @@ import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.service.DeviceSensorReporter
+import cn.stickykee.nativeapp.service.GpsTracker
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.service.SensorContextStore
@@ -302,6 +303,18 @@ fun ShellScreen(
     // ---- 语音通话：信令与来电唤醒由后台实时服务统一托管 CallManager ----
     val callApi = remember(apiClient) { CallApi(apiClient) }
 
+    val locationSensorKeys = setOf(
+        "location", "geocoded_location", "car_speed", "car_heading", "driving",
+        "trip_today", "altitude", "gps_accuracy", "gps_satellites",
+    )
+    var pendingSensorAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val locPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        pendingSensorAction?.invoke()
+        pendingSensorAction = null
+    }
+
     // 麦克风权限：通话前请求，授权后执行挂起的通话动作（拨打/接听）
     var pendingCallAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -318,6 +331,17 @@ fun ShellScreen(
         } else {
             pendingCallAction = action
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun withLocationPermission(action: suspend () -> Unit) {
+        if (GpsTracker.hasPermission(context)) {
+            scope.launch { action() }
+        } else {
+            pendingSensorAction = { scope.launch { action() } }
+            locPermissionLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            )
         }
     }
 
@@ -441,6 +465,10 @@ fun ShellScreen(
         if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
     }
 
+    LaunchedEffect(imApi) {
+        MiBandRuntime.setAssistantApi(imApi)
+    }
+
     LaunchedEffect(Unit) {
         MiBandRuntime.setAssistantFallback {
             push(Detail.Chat(cn.stickykee.nativeapp.common.api.AssistantUser))
@@ -481,12 +509,19 @@ fun ShellScreen(
                     snackbar.showSnackbar("请先启用至少一个本机传感器")
                     return@launch
                 }
-                // 设置页保存/切换开关后重排后台心跳（这里已经即时上报，服务不再重复上报一次）
-                SensorHeartbeatService.start(context, immediate = false)
-                sensorReporter.reportNow(enabled, name, trigger).fold(
-                    onSuccess = { snackbar.showSnackbar("已上报 $it 项到 HA（设备：$name）") },
-                    onFailure = { snackbar.showSnackbar("上报失败：${it.message ?: "网络错误"}") },
-                )
+                val report: suspend () -> Unit = {
+                    // 设置页保存/切换开关后重排后台心跳（这里已经即时上报，服务不再重复上报一次）
+                    SensorHeartbeatService.start(context, immediate = false)
+                    sensorReporter.reportNow(enabled, name, trigger).fold(
+                        onSuccess = { snackbar.showSnackbar("已上报 $it 项到 HA（设备：$name）") },
+                        onFailure = { snackbar.showSnackbar("上报失败：${it.message ?: "网络错误"}") },
+                    )
+                }
+                if (enabled.any { it in locationSensorKeys } && !GpsTracker.hasPermission(context)) {
+                    withLocationPermission(report)
+                } else {
+                    report()
+                }
             }
         },
         onSessionRefresh = onSessionRefresh,
@@ -507,7 +542,12 @@ fun ShellScreen(
     // 登录 / 实例切换后落盘上下文并启动（或重排）服务；无启用项时不启动、不采集。
     LaunchedEffect(apiClient, instanceId, sensorDeviceId, session.token) {
         if (instanceId <= 0L) return@LaunchedEffect
-        if (persistSensorContext().first.isEmpty()) return@LaunchedEffect
+        val enabled = persistSensorContext().first
+        if (enabled.isEmpty()) return@LaunchedEffect
+        if (enabled.any { it in locationSensorKeys } && !GpsTracker.hasPermission(context)) {
+            withLocationPermission { SensorHeartbeatService.start(context) }
+            return@LaunchedEffect
+        }
         SensorHeartbeatService.start(context)
     }
 
@@ -678,7 +718,7 @@ fun ShellScreen(
             Detail.MiBandManage -> MiBandManageScreen(
                 onOpenConnection = { push(Detail.MiBand) },
                 onOpenAssistant = {
-                    MiBandRuntime.openVoiceAssistant(context)
+                    withMicPermission { MiBandRuntime.openVoiceAssistant(context) }
                 },
             )
             Detail.FinanceShell -> FinanceShellScreen(

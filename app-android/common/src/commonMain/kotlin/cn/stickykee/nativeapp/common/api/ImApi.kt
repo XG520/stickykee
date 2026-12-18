@@ -35,7 +35,7 @@ const val AssistantName = "智家助手"
  * 加密契约（与 Web @noble seal、服务端 secure 包一致）：
  *  - 会话列表 / 历史消息：响应 data 本身是密文信封，需 [SealCipher.openEnvelope] 解密；
  *  - 发文本：请求体是 {"content":...} 的密文信封，响应也是密文信封（内含 {"id":N}）；
- *  - 图片 / 语音：multipart 上传，响应为明文 {"id":N}。
+ *  - 图片 / 语音：multipart 上传；普通语音响应为明文 {"id":N}，HA 助手语音响应为密文信封。
  *  - 服务端密钥丢失（no_session_key）由 [SealCipher.withCrypto] 自动重握手重试。
  */
 class ImApi(
@@ -133,22 +133,28 @@ class ImApi(
             ?: throw ApiException.Network("图片上传响应缺少消息 id")
     }
 
-    /** 发送语音（multipart），返回消息 id。 */
-    suspend fun sendAudio(user: String, bytes: ByteArray, filename: String, duration: Int): Long {
-        val resp = api.postMultipart("messages/${user.encodeURLParameter()}") {
-            append(
-                "file",
-                bytes,
-                Headers.build {
-                    append(HttpHeaders.ContentType, mimeFor(filename))
-                    append(HttpHeaders.ContentDisposition, "filename=\"$filename\"")
-                },
-            )
-            append("duration", duration.toString())
+    /** 语音上传结果：本人音频消息 id；发给 HA 助手时附带助手回复消息 id。 */
+    data class AudioUploadResult(val id: Long, val replyId: Long? = null)
+
+    /** 发送语音（multipart），返回消息 id；HA 助手响应为密文信封，需要解密。 */
+    suspend fun sendAudio(user: String, bytes: ByteArray, filename: String, duration: Int): AudioUploadResult =
+        cipher.withCrypto {
+            val resp = api.postMultipart("messages/${user.encodeURLParameter()}/audio") {
+                append(
+                    "file",
+                    bytes,
+                    Headers.build {
+                        append(HttpHeaders.ContentType, mimeFor(filename))
+                        append(HttpHeaders.ContentDisposition, "filename=\"$filename\"")
+                    },
+                )
+                append("duration", duration.toString())
+            }
+            val plain = if (user == AssistantUser) cipher.openEnvelope(resp).jsonObject else resp.jsonObject
+            val id = plain["id"]?.jsonPrimitive?.longOrNull
+                ?: throw ApiException.Network("语音上传响应缺少消息 id")
+            AudioUploadResult(id, plain["reply_id"]?.jsonPrimitive?.longOrNull)
         }
-        return resp.jsonObject["id"]?.jsonPrimitive?.longOrNull
-            ?: throw ApiException.Network("语音上传响应缺少消息 id")
-    }
 
     /** 读取聊天图片/语音字节：服务端 payload 存 `/api/v1/im-files/...` 相对路径。 */
     suspend fun mediaBytes(path: String): ByteArray {

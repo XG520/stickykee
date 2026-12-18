@@ -6,6 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.background
@@ -63,7 +68,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.service.AvatarRepository
@@ -166,6 +170,27 @@ fun MapScreen(
     var myGcj by remember { mutableStateOf<LatLng?>(null) }
     // 定位过程中的可见提示（空 = 无提示）
     var mineError by remember { mutableStateOf<String?>(null) }
+    var locPermGranted by remember { mutableStateOf(GpsTracker.hasPermission(context)) }
+    val locationPermissions = arrayOf(
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+    )
+    val locPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        locPermGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                locPermGranted = GpsTracker.hasPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     // 待地图加载完成后应用的初始镜头落点（GCJ-02）；进页面时地图尚未布局，
     // 直接 moveCamera 会被忽略，需等 onMapLoaded 回调再归位。
     var focusTarget by remember { mutableStateOf<LatLng?>(null) }
@@ -212,13 +237,7 @@ fun MapScreen(
             uiSettings.isMyLocationButtonEnabled = false
             uiSettings.isZoomControlsEnabled = false
             uiSettings.isCompassEnabled = true
-            val locPerm = ContextCompat.checkSelfPermission(
-                context, Manifest.permission.ACCESS_FINE_LOCATION,
-            ) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(
-                    context, Manifest.permission.ACCESS_COARSE_LOCATION,
-                ) == PackageManager.PERMISSION_GRANTED
-            isMyLocationEnabled = locPerm
+            isMyLocationEnabled = locPermGranted
             // 蓝点定位回调：缓存我的位置（GCJ-02）作路线规划起点。
             // 定位未就绪 / 鉴权异常时可能回传 0,0 或越界坐标，必须过滤，否则点「回到我的位置」会飞到海上。
             setOnMyLocationChangeListener { loc ->
@@ -233,6 +252,10 @@ fun MapScreen(
         }
     }
 
+    LaunchedEffect(locPermGranted) {
+        runCatching { amap.isMyLocationEnabled = locPermGranted }
+    }
+
     // WGS-84 → GCJ-02 转换器（复用实例）
     val converter = remember { CoordinateConverter(context).from(CoordinateConverter.CoordType.GPS) }
     fun toGcj(lat: Double, lng: Double): LatLng = converter.coord(LatLng(lat, lng)).convert()
@@ -240,18 +263,20 @@ fun MapScreen(
     // 进页面主动预热一次系统定位，填充我的位置（蓝点回调迟迟不来时也有兜底起点）。
     // 系统 LocationManager 返回 WGS-84，必须经 toGcj 转 GCJ-02 再上高德底图。
     LaunchedEffect(Unit) {
-        if (myGcj == null && GpsTracker.hasPermission(context)) {
-            // 先用最近一次已知定位兜底镜头，再拉一次新鲜定位，避免等不到 GPS 时一直停在默认城市。
-            GpsTracker.cachedLocation(context)?.let { last ->
-                if (isValidGeo(last.latitude, last.longitude)) {
-                    myGcj = toGcj(last.latitude, last.longitude)
-                }
+        if (!locPermGranted) locPermLauncher.launch(locationPermissions)
+    }
+    LaunchedEffect(locPermGranted, myGcj) {
+        if (!locPermGranted || myGcj != null) return@LaunchedEffect
+        // 先用最近一次已知定位兜底镜头，再拉一次新鲜定位，避免等不到 GPS 时一直停在默认城市。
+        GpsTracker.cachedLocation(context)?.let { last ->
+            if (isValidGeo(last.latitude, last.longitude)) {
+                myGcj = toGcj(last.latitude, last.longitude)
             }
-            GpsTracker.gpsOnce(context, "warmup", 10_000) { _, ok, lat, lng, _, _ ->
-                if (ok && isValidGeo(lat, lng)) {
-                    myGcj = toGcj(lat, lng)
-                    Log.i("MapScreen", "预热系统定位: $lat,$lng")
-                }
+        }
+        GpsTracker.gpsOnce(context, "warmup", 10_000) { _, ok, lat, lng, _, _ ->
+            if (ok && isValidGeo(lat, lng)) {
+                myGcj = toGcj(lat, lng)
+                Log.i("MapScreen", "预热系统定位: $lat,$lng")
             }
         }
     }
@@ -633,6 +658,11 @@ fun MapScreen(
     }
 
     fun focusMine() {
+        if (!locPermGranted) {
+            mineError = "需要定位权限"
+            locPermLauncher.launch(locationPermissions)
+            return
+        }
         val cur = myGcj
         if (cur != null && isValidGeo(cur.latitude, cur.longitude)) {
             mineError = null
