@@ -60,7 +60,7 @@ var SENSOR_DEFS = []SensorDef{
 	{Key: "gps_satellites", Name: "GPS 卫星数", Icon: "mdi:satellite-variant", StateClass: "measurement", Category: "diagnostic", Label: "GPS 卫星数", Desc: "当前参与定位的在搜卫星数量"},
 	// 服务端计算型（虚拟）传感器：值由后端按北京时间算好随上报一起推给 HA，
 	// 设备端不需要采集、也不在 sensors 里出现——启用开关打开后即自动注册并持续更新。
-	{Key: "holiday", Name: "今日是否休假", Icon: "mdi:calendar-star", Label: "节假日", Desc: "按国务院办公厅公布的放假与调休安排判断今天是否休假（法定节假日 / 周末 / 调休上班）", Virtual: true},
+	{Key: "holiday", Name: "今日是否休假", Icon: "mdi:calendar-star", Label: "节假日", Desc: "按法定节假日 / 周末 / 调休上班判断；当天有日程安排时按日程显示", Virtual: true},
 	{Key: "holiday_next", Name: "下个节假日", Icon: "mdi:calendar-clock", Unit: "天", Label: "节假日倒计时", Desc: "距离下一个法定节假日还有几天（属性含节日名称与日期）", Virtual: true},
 	// 小米手环直连（原生 App 模拟小米运动健康作为 BLE 中心直连手环，数据由手机采集上报）
 	{Key: "band_battery", Name: "手环电量", Icon: "mdi:watch-variant", Unit: "%", DeviceClass: "battery", StateClass: "measurement", Category: "diagnostic", Label: "手环电量", Desc: "小米手环当前剩余电量百分比"},
@@ -78,7 +78,7 @@ var SENSOR_DEFS = []SensorDef{
 // 就 +1。HA 侧实体注册信息只在首次注册时落库，后续不会再校验；版本升级后由 registerSensors
 // 对已登记项重发一次 register_sensor，让 HA 按「更新」覆盖为新定义（含显式 null 清理旧字段），
 // 否则历史误标 state_class 的字符串传感器会持续在 HA 日志刷 ValueError。
-const sensorDefVersion = 6
+const sensorDefVersion = 7
 
 // sensorDefByKey 按 key 查传感器注册表项；未命中返回空项（icon 默认 mdi:cellphone）。
 func sensorDefByKey(key string) SensorDef {
@@ -215,7 +215,7 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 	// 4. 按 sensor_config 过滤：仅登记/上报已启用的传感器。
 	enabled := h.enabledSensors(ctx, username, body.DeviceID)
 	// 服务端计算型传感器（节假日等）：设备不采集，这里补值再走同一套注册/上报流程。
-	injectVirtualSensors(&body, enabled, time.Now())
+	injectVirtualSensors(ctx, h.userPrefs, username, &body, enabled, time.Now())
 	if len(enabled) == 0 {
 		slog.Info("mobile_app report: no enabled sensors", "instance", id, "device", dev.DevID)
 		WriteJSON(w, 200, map[string]any{"registered": true, "reported": 0})
@@ -297,8 +297,9 @@ func (h *Sensors) reportBandSensors(ctx context.Context, username string, rest *
 }
 
 // virtualSensorValues 服务端计算型传感器的当前值。
-// 全部按北京时间计算：节假日来自 calendar 包的官方年历（含调休补班）。
-func virtualSensorValues(now time.Time) map[string]sensorValue {
+// 全部按北京时间计算：节假日来自 calendar 包的官方年历（含调休补班）；
+// 当天有用户日程时，holiday 传感器按日程安排显示，同时保留官方节假日兜底属性。
+func virtualSensorValues(ctx context.Context, userPrefs *store.UserPrefs, username string, now time.Time) map[string]sensorValue {
 	info := calendar.Lookup(now)
 	state := "工作"
 	if info.Holiday {
@@ -320,6 +321,31 @@ func virtualSensorValues(now time.Time) map[string]sensorValue {
 			"年历已录入":   info.Covered,
 		},
 	}
+
+	scheduleRaw := ""
+	if userPrefs != nil && username != "" {
+		scheduleRaw = userPrefs.Get(ctx, username, schedulePrefKey)
+	}
+	if schedules := todaySchedules(scheduleRaw, now); len(schedules) > 0 {
+		first := schedules[0]
+		holiday.State = scheduleState(first)
+		holiday.Attributes["类型"] = "日程安排"
+		holiday.Attributes["节假日类型"] = info.Kind
+		holiday.Attributes["节假日名称"] = info.Name
+		holiday.Attributes["节假日说明"] = info.Note
+		holiday.Attributes["节日"] = first.Title
+		holiday.Attributes["说明"] = strings.TrimSpace(first.Note)
+		if holiday.Attributes["说明"] == "" {
+			titles := make([]string, 0, len(schedules))
+			for _, item := range schedules {
+				titles = append(titles, item.Title)
+			}
+			holiday.Attributes["说明"] = strings.Join(titles, "；")
+		}
+		holiday.Attributes["日程安排"] = scheduleAttributeList(schedules)
+		holiday.Attributes["日程数量"] = len(schedules)
+	}
+
 	next := sensorValue{
 		State: info.NextInDays,
 		Attributes: map[string]any{
@@ -334,11 +360,11 @@ func virtualSensorValues(now time.Time) map[string]sensorValue {
 // injectVirtualSensors 把服务端计算型传感器合并进本次上报。
 // 设备自己报了同名 key 时以设备值为准（保留调试/覆盖余地），
 // 这样 registerSensors / pushStates 无需区分虚拟与真机采集的传感器。
-func injectVirtualSensors(body *sensorReport, enabled map[string]bool, now time.Time) {
+func injectVirtualSensors(ctx context.Context, userPrefs *store.UserPrefs, username string, body *sensorReport, enabled map[string]bool, now time.Time) {
 	if len(enabled) == 0 {
 		return
 	}
-	for key, sv := range virtualSensorValues(now) {
+	for key, sv := range virtualSensorValues(ctx, userPrefs, username, now) {
 		if !enabled[key] {
 			continue
 		}

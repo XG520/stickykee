@@ -49,6 +49,7 @@ class PrefsApi(private val api: ApiClient) {
         const val TTS_RATE = "tts_rate"
         const val ASSISTANT_AVATAR = "assistant_avatar"
         const val ASSISTANT_NAME = "assistant_name"
+        const val SCHEDULES = "schedules"
     }
 
     companion object {

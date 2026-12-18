@@ -667,6 +667,7 @@ fun ShellScreen(
                 canOperateFinance = canOperateFinance,
                 financeApi = financeApi,
                 inventoryApi = inventoryApi,
+                prefsApi = prefsApi,
                 onFinanceClick = { push(Detail.FinanceShell) },
                 onLedgerClick = { push(Detail.FinanceShell) },
                 onStockClick = { action -> push(Detail.Stock(action)) },

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
@@ -12,7 +13,7 @@ var cst8 = time.FixedZone("CST", 8*60*60)
 // 虚拟传感器取值：周六判休假、周一判工作，倒计时按官方年历给天数。
 func TestVirtualSensorValues(t *testing.T) {
 	sat := time.Date(2026, 12, 12, 10, 0, 0, 0, cst8)
-	vals := virtualSensorValues(sat)
+	vals := virtualSensorValues(context.Background(), nil, "", sat)
 
 	h, ok := vals["holiday"]
 	if !ok {
@@ -37,17 +38,17 @@ func TestVirtualSensorValues(t *testing.T) {
 	}
 
 	mon := time.Date(2026, 12, 14, 9, 0, 0, 0, cst8)
-	if got := virtualSensorValues(mon)["holiday"].State; got != "工作" {
+	if got := virtualSensorValues(context.Background(), nil, "", mon)["holiday"].State; got != "工作" {
 		t.Fatalf("周一应为工作，实际 %v", got)
 	}
 
 	// 调休补班的周日必须判上班，且带出调换的节日
 	makeup := time.Date(2026, 12, 20, 9, 0, 0, 0, cst8) // 周日，普通周末
-	if got := virtualSensorValues(makeup)["holiday"].State; got != "休假" {
+	if got := virtualSensorValues(context.Background(), nil, "", makeup)["holiday"].State; got != "休假" {
 		t.Fatalf("普通周日应为休假，实际 %v", got)
 	}
 	makeupDay := time.Date(2026, 10, 10, 9, 0, 0, 0, cst8) // 周六调休上班（国庆）
-	v := virtualSensorValues(makeupDay)["holiday"]
+	v := virtualSensorValues(context.Background(), nil, "", makeupDay)["holiday"]
 	if v.State != "工作" || v.Attributes["类型"] != "调休上班" || v.Attributes["节日"] != "国庆节" {
 		t.Fatalf("调休上班判定错误: %+v", v)
 	}
@@ -59,23 +60,64 @@ func TestInjectVirtualSensors(t *testing.T) {
 
 	// 未启用：不注入
 	body := sensorReport{}
-	injectVirtualSensors(&body, map[string]bool{"battery_level": true}, now)
+	injectVirtualSensors(context.Background(), nil, "", &body, map[string]bool{"battery_level": true}, now)
 	if _, ok := body.Sensors["holiday"]; ok {
 		t.Fatal("未启用时不应注入 holiday")
 	}
 
 	// 启用：注入
 	body = sensorReport{}
-	injectVirtualSensors(&body, map[string]bool{"holiday": true, "holiday_next": true}, now)
+	injectVirtualSensors(context.Background(), nil, "", &body, map[string]bool{"holiday": true, "holiday_next": true}, now)
 	if body.Sensors["holiday"].State != "休假" || body.Sensors["holiday_next"].State != 20 {
 		t.Fatalf("注入结果错误: %+v", body.Sensors)
 	}
 
 	// 设备自报优先
 	body = sensorReport{Sensors: map[string]sensorValue{"holiday": {State: "设备值"}}}
-	injectVirtualSensors(&body, map[string]bool{"holiday": true}, now)
+	injectVirtualSensors(context.Background(), nil, "", &body, map[string]bool{"holiday": true}, now)
 	if body.Sensors["holiday"].State != "设备值" {
 		t.Fatalf("设备值应优先，实际 %v", body.Sensors["holiday"].State)
+	}
+}
+
+// 日程解析与状态映射：工作/休假映射为既有节假日状态，其他日程用标题作为状态。
+func TestScheduleParsingAndState(t *testing.T) {
+	raw := `[
+		{"id":"1","date":"2026-12-14","start":"09:00","title":"项目评审","kind":"work","note":"评审方案"},
+		{"id":"2","date":"2026-12-14","start":"14:00","title":"朋友聚会","kind":"其他"},
+		{"id":"3","date":"2026-02-30","title":"无效日期"},
+		{"date":"2026-12-16"}
+	]`
+	items := readSchedules(raw)
+	if len(items) != 2 {
+		t.Fatalf("应保留两条有效日程，实际 %d", len(items))
+	}
+	if items[0].Title != "项目评审" || scheduleState(items[0]) != "工作" {
+		t.Fatalf("工作日程映射错误: %+v", items[0])
+	}
+	if items[1].Title != "朋友聚会" || scheduleState(items[1]) != "朋友聚会" {
+		t.Fatalf("其他日程状态映射错误: %+v", items[1])
+	}
+
+	off := scheduleItem{Title: "年假", Kind: "休假"}
+	if scheduleState(off) != "休假" {
+		t.Fatalf("休假日程状态错误: %+v", off)
+	}
+}
+
+// 当天日程按北京时间过滤；非法 JSON 不污染节假日兜底。
+func TestTodaySchedulesFilter(t *testing.T) {
+	now := time.Date(2026, 12, 14, 23, 0, 0, 0, cst8)
+	raw := `[
+		{"date":"2026-12-14","start":"09:00","title":"项目评审","kind":"work"},
+		{"date":"2026-12-15","start":"10:00","title":"明天会议","kind":"other"}
+	]`
+	out := todaySchedules(raw, now)
+	if len(out) != 1 || out[0].Title != "项目评审" {
+		t.Fatalf("当天日程过滤错误: %+v", out)
+	}
+	if len(todaySchedules("not-json", now)) != 0 {
+		t.Fatal("非法日程 JSON 应按空列表处理")
 	}
 }
 

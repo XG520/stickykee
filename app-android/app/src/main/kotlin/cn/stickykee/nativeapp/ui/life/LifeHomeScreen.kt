@@ -60,8 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.InventoryApi
+import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.common.model.FinStats
 import cn.stickykee.nativeapp.common.model.FinTransaction
+import cn.stickykee.nativeapp.common.model.ScheduleItem
 import cn.stickykee.nativeapp.ui.components.ProgressBar
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkIconBadge
@@ -77,6 +79,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.supervisorScope
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.time.LocalDate
 
 /**
@@ -92,6 +96,7 @@ fun LifeHomeScreen(
     canOperateFinance: Boolean,
     financeApi: FinanceApi,
     inventoryApi: InventoryApi,
+    prefsApi: PrefsApi,
     onFinanceClick: () -> Unit,
     onLedgerClick: () -> Unit,
     onStockClick: (String) -> Unit,
@@ -115,6 +120,7 @@ fun LifeHomeScreen(
     var recent by remember { mutableStateOf(emptyList<FinTransaction>()) }
     var inventory by remember { mutableStateOf(InventoryOverview()) }
     var shopCount by remember { mutableStateOf(0) }
+    var todaySchedules by remember { mutableStateOf(emptyList<ScheduleItem>()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var refreshTick by remember { mutableStateOf(0) }
@@ -135,10 +141,15 @@ fun LifeHomeScreen(
                 if (financeVisible) runCatching { financeApi.listTransactions(page = 1, pageSize = 5) }
                 else Result.success(emptyList())
             }
+            val prefsJob = async { runCatching { prefsApi.all() } }
             invJob.await().onSuccess { inventory = it }.onFailure { failed += "库存" }
             shopJob.await().onSuccess { shopCount = it }.onFailure { failed += "购物清单" }
             statsJob.await().onSuccess { stats = it }.onFailure { failed += "账本" }
             recentJob.await().onSuccess { recent = it }.onFailure { failed += "最近账目" }
+            prefsJob.await().onSuccess { prefs ->
+                val raw = (prefs[PrefsApi.Keys.SCHEDULES] as? JsonPrimitive)?.contentOrNull
+                todaySchedules = ScheduleItem.parseToday(raw, todayKey)
+            }
         }
         error = if (failed.isEmpty()) "" else "${failed.joinToString("、")}加载失败，点击上方刷新或此提示重试"
         loading = false
@@ -196,6 +207,10 @@ fun LifeHomeScreen(
                     onStocktake = { onStockClick("stocktake") },
                     onAddShopping = { onShoppingClick(true) },
                 )
+            }
+
+            item {
+                ScheduleCard(todaySchedules)
             }
 
             item {
@@ -596,6 +611,69 @@ private fun StatCard(
         tone = if (alert) p.err else null,
         onClick = onClick,
     )
+}
+
+// ---------------- 今日日程 ----------------
+
+@Composable
+private fun ScheduleCard(items: List<ScheduleItem>) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    LifeCard(modifier = Modifier.fillMaxWidth(), pad = t.space3) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "今日日程",
+                style = SkType.title,
+                color = p.textHi,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (items.isEmpty()) "暂无日程" else "${items.size} 项",
+                style = t.fontXS,
+                color = p.textMid,
+            )
+        }
+        if (items.isEmpty()) {
+            Spacer(Modifier.height(t.space2))
+            Text(
+                text = "无日程时按法定节假日、周末与调休规则显示",
+                style = t.fontXS,
+                color = p.textLow,
+            )
+            return@LifeCard
+        }
+        items.forEachIndexed { index, item ->
+            Spacer(Modifier.height(if (index == 0) t.space2 else t.space1))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = t.fontMD.copy(fontWeight = FontWeight.Medium),
+                        color = p.textHi,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = buildList {
+                        if (item.timeText.isNotBlank()) add(item.timeText)
+                        add(item.kindText)
+                        if (item.note.isNotBlank()) add(item.note)
+                    }.joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            style = t.fontXS,
+                            color = p.textMid,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------------- 收支日历 ----------------

@@ -51,6 +51,7 @@
         <!-- 副行优先级：生日 > 节气 > 农历月名/农历日 -->
         <div v-if="c.inMonth" class="am-below">
           <span v-if="c.birthday" class="am-tag am-tag-bd"><span class="material-symbols-outlined">cake</span>{{ c.birthday }}</span>
+          <span v-else-if="c.schedule.length" class="am-tag am-tag-schedule">{{ c.schedule[0].title }}</span>
           <span v-else-if="c.solarTerm" class="am-tag am-tag-term">{{ c.solarTerm }}</span>
           <span v-else-if="c.lunarDay === '初一'" class="am-lunar-month">{{ c.lunarMonthText }}</span>
           <span v-else class="am-lunar">{{ c.lunarDay }}</span>
@@ -120,6 +121,43 @@
                 </div>
               </div>
 
+              <!-- 日程安排：当天日程会覆盖节假日传感器状态；无日程时仍按法定节假日/周末/调休显示 -->
+              <div class="am-schedule-section">
+                <div class="am-schedule-head">
+                  <span>日程安排</span>
+                  <button class="am-schedule-add" @click.stop="showScheduleForm = !showScheduleForm">
+                    <span class="material-symbols-outlined">{{ showScheduleForm ? 'close' : 'add' }}</span>
+                    {{ showScheduleForm ? '取消' : '添加' }}
+                  </button>
+                </div>
+                <div v-if="detail.schedules.length" class="am-schedule-list">
+                  <div v-for="item in detail.schedules" :key="item.id" class="am-schedule-item">
+                    <div class="am-schedule-main">
+                      <div class="am-schedule-title">{{ item.title }}</div>
+                      <div class="am-schedule-meta">{{ formatScheduleTime(item) }} · {{ scheduleKindText(item.kind) }}<span v-if="item.note"> · {{ item.note }}</span></div>
+                    </div>
+                    <button class="am-schedule-del" @click.stop="removeSchedule(item.id)" title="删除">
+                      <span class="material-symbols-outlined">delete</span>
+                    </button>
+                  </div>
+                </div>
+                <div v-else class="am-schedule-empty">当天暂无日程</div>
+                <form v-if="showScheduleForm" class="am-schedule-form" @submit.prevent="saveSchedule">
+                  <input v-model="scheduleForm.title" class="am-schedule-input" placeholder="日程标题" maxlength="80" required />
+                  <div class="am-schedule-row">
+                    <input v-model="scheduleForm.start" class="am-schedule-input" type="time" />
+                    <input v-model="scheduleForm.end" class="am-schedule-input" type="time" />
+                    <select v-model="scheduleForm.kind" class="am-schedule-input">
+                      <option value="work">工作</option>
+                      <option value="off">休假</option>
+                      <option value="other">其他</option>
+                    </select>
+                  </div>
+                  <input v-model="scheduleForm.note" class="am-schedule-input" placeholder="备注（可选）" maxlength="120" />
+                  <button class="am-schedule-save" type="submit">保存日程</button>
+                </form>
+              </div>
+
               <!-- 宜 / 忌 -->
               <div class="am-yiji-row">
                 <div class="am-yiji am-yi">
@@ -158,8 +196,9 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Solar } from 'lunar-javascript'
-import { getPrefs } from '@/utils/prefs'
+import { getPrefs, putPrefs } from '@/utils/prefs'
 import { birthdaySolarInYear, readBirthdays } from '@/utils/birthday'
+import { readSchedules, scheduleKindText, formatScheduleTime } from '@/utils/schedule'
 
 // ================= 公共常量 =================
 const WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六']
@@ -184,9 +223,21 @@ const detail = ref(null)        // 计算后的详情对象
 
 // ================= 生日联动（prefs 键 birthdays，由生日卡维护） =================
 const birthdays = ref([])
+const schedules = ref([])
 onMounted(async () => {
   const { data } = await getPrefs()
   birthdays.value = readBirthdays(data?.birthdays)
+  schedules.value = readSchedules(data?.schedules)
+})
+
+// 日程按日期聚合：同一天可有多条；日历格与详情弹窗共用。
+const scheduleMap = computed(() => {
+  const map = new Map()
+  for (const item of schedules.value) {
+    if (!map.has(item.date)) map.set(item.date, [])
+    map.get(item.date).push(item)
+  }
+  return map
 })
 // key "YYYY-MM-DD" → 生日称呼；农历生日换算成当年/次年公历后匹配
 const birthdayMap = computed(() => {
@@ -286,6 +337,7 @@ function buildCell(s, inMonth, todaySolar) {
     festival,
     // 生日标记（生日优先于节日水印/副行显示）
     birthday: inMonth ? (birthdayMap.value.get(keyOf(s)) || null) : null,
+    schedule: inMonth ? (scheduleMap.value.get(keyOf(s)) || []) : [],
     isToday: keyOf(s) === keyOf(todaySolar),
   }
 }
@@ -326,6 +378,7 @@ function buildDetail(s) {
     solarTerm: l.getCurrentJieQi() || null,
     festival: ([...s.getFestivals(), ...s.getOtherFestivals(), ...l.getFestivals()].filter(Boolean)[0]) || null,
     birthday: birthdayMap.value.get(keyOf(s)) || null,
+    schedules: scheduleMap.value.get(keyOf(s)) || [],
     wuxing: l.getDayWuXing ? l.getDayWuXing() : '',
     chongSha,
     xiu, xiuLuck,
@@ -341,11 +394,17 @@ function buildDetail(s) {
   }
 }
 
+const emptyScheduleForm = () => ({ title: '', start: '', end: '', kind: 'other', note: '' })
+const scheduleForm = ref(emptyScheduleForm())
+const showScheduleForm = ref(false)
+
 function pickDay(c) {
   if (!c || !c.inMonth) return // 只能选当月（上月/下月只作填充）
   active.value = c.key
   const [y, m, d] = c.key.split('-').map(Number)
   detail.value = buildDetail(Solar.fromYmd(y, m, d))
+  scheduleForm.value = emptyScheduleForm()
+  showScheduleForm.value = false
 }
 function close() { active.value = null; detail.value = null }
 function goToday() {
@@ -353,6 +412,33 @@ function goToday() {
   viewMonth.value = new Date(now.getFullYear(), now.getMonth(), 1)
   const c = cells.value.find((x) => x.isToday)
   if (c) pickDay(c)
+}
+
+async function saveSchedule() {
+  const key = detail.value?.key
+  if (!key) return
+  const title = scheduleForm.value.title.trim()
+  if (!title) return
+  const item = {
+    id: `${Date.now()}-${Math.random()}`,
+    date: key,
+    title,
+    start: scheduleForm.value.start.trim(),
+    end: scheduleForm.value.end.trim(),
+    kind: scheduleForm.value.kind,
+    note: scheduleForm.value.note.trim(),
+  }
+  const next = [...schedules.value, item]
+  schedules.value = next
+  await putPrefs({ schedules: JSON.stringify(next) })
+  pickDay({ key, inMonth: true })
+}
+
+async function removeSchedule(id) {
+  const next = schedules.value.filter((x) => x.id !== id)
+  schedules.value = next
+  await putPrefs({ schedules: JSON.stringify(next) })
+  if (detail.value) pickDay({ key: detail.value.key, inMonth: true })
 }
 
 function prevMonth() {
@@ -640,6 +726,24 @@ onBeforeUnmount(() => {
 .am-other { display: flex; flex-direction: column; gap: 4px; padding: 0 2px; color: rgb(var(--c-muted)); font-size: 12px; line-height: 1.55; }
 .am-other-row { word-break: break-word; }
 .am-other-lb { color: rgb(var(--c-faint)); font-weight: 700; }
+
+/* 日程安排 */
+.am-tag-schedule { background: var(--hc-color, var(--hc-primary)); color: #fff; }
+.am-schedule-section { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 10px; border-bottom: 1px dashed rgb(var(--c-border)); }
+.am-schedule-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+.am-schedule-add { display: inline-flex; align-items: center; gap: 2px; border: none; background: transparent; color: rgb(var(--c-primary)); cursor: pointer; font-size: 12px; }
+.am-schedule-add .material-symbols-outlined { font-size: 16px; }
+.am-schedule-list { display: flex; flex-direction: column; gap: 6px; }
+.am-schedule-item { display: flex; gap: 8px; align-items: center; padding: 8px; border: 1px solid rgb(var(--c-border)); border-radius: 8px; background: rgb(var(--c-surface-alt)); }
+.am-schedule-main { flex: 1 1 auto; min-width: 0; }
+.am-schedule-title { font-weight: 600; color: rgb(var(--c-on-surface)); }
+.am-schedule-meta { font-size: 11px; color: rgb(var(--c-muted)); word-break: break-word; }
+.am-schedule-del { border: none; background: transparent; color: rgb(var(--c-muted)); cursor: pointer; }
+.am-schedule-empty { font-size: 12px; color: rgb(var(--c-muted)); }
+.am-schedule-form { display: flex; flex-direction: column; gap: 6px; }
+.am-schedule-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.am-schedule-input { min-width: 0; border: 1px solid rgb(var(--c-border)); border-radius: 8px; background: rgb(var(--c-surface-alt)); color: rgb(var(--c-on-surface)); padding: 7px 8px; font-size: 13px; }
+.am-schedule-save { border: none; border-radius: 8px; background: rgb(var(--c-primary)); color: #fff; padding: 8px; cursor: pointer; font-weight: 700; }
 
 /* 小屏弹窗优化 */
 @media (max-width: 400px) {
