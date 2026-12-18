@@ -32,6 +32,7 @@ import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
 import cn.stickykee.nativeapp.band.protocol.BandRawTransport
 import cn.stickykee.nativeapp.band.protocol.BandV1Channel
 import cn.stickykee.nativeapp.band.protocol.MiBandSession
+import cn.stickykee.nativeapp.band.protocol.MiBandWatchfaceFile
 import cn.stickykee.nativeapp.service.BandSensorReporter
 import cn.stickykee.nativeapp.service.MiBandService
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,6 +120,8 @@ object MiBandRuntime {
     private var connectingAddress = ""
     @Volatile private var mtu = 23
     @Volatile private var authenticated = false
+    private data class PendingWatchface(val id: String, val name: String, val bytes: ByteArray)
+    private var pendingWatchface: PendingWatchface? = null
     private var manualDisconnect = false
     @Volatile private var closed = false
     private var reconnectAttempts = 0
@@ -697,14 +700,10 @@ object MiBandRuntime {
 
     fun installWatchfaceFromUri(context: Context, uri: Uri) {
         appContext = context.applicationContext
-        val s = session
-        if (s == null || !authenticated) {
-            log(context, "未连接手环，无法安装表盘")
-            return
-        }
         val bytes = runCatching { readUriBytes(context, uri) }.getOrNull()
         if (bytes == null || bytes.isEmpty()) {
             log(context, "读取表盘文件失败")
+            toast("读取表盘文件失败")
             return
         }
         val displayName = runCatching {
@@ -712,9 +711,29 @@ object MiBandRuntime {
                 val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                 if (idx >= 0) c.getString(idx) else null
             }
-        }.getOrNull() ?: uri.lastPathSegment ?: "watchface"
-        val numericId = displayName.replace(Regex("\\D"), "").padStart(13, '0').take(13)
-        startInstall(context, s, numericId, displayName, bytes)
+        }.getOrNull() ?: uri.lastPathSegment ?: "watchface.bin"
+        val meta = MiBandWatchfaceFile.parse(bytes, displayName)
+        if (meta == null) {
+            log(context, "不是有效的小米表盘文件（需 5A A5 头的 BIN）")
+            toast("不是有效的小米表盘文件")
+            return
+        }
+        val s = session
+        if (s == null || !authenticated) {
+            pendingWatchface = PendingWatchface(meta.id, meta.name, bytes)
+            log(context, "已选择表盘 ${meta.name}，连接手环后自动安装")
+            toast("连接手环后自动安装 ${meta.name}")
+            return
+        }
+        log(context, "导入本地表盘 ${meta.name}（ID ${meta.id}，${bytes.size}B）")
+        startInstall(context, s, meta.id, meta.name, bytes)
+    }
+
+    private fun toast(message: String) {
+        main.post {
+            val ctx = appContext ?: return@post
+            android.widget.Toast.makeText(ctx, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** 安装已下载的表盘文件；[watchfaceId] 使用小米目录返回的数字 ID。 */
@@ -1038,6 +1057,13 @@ object MiBandRuntime {
                     runCatching { s.requestWorkoutTypes() }
                     runCatching { s.startRealtimeStats() }
                     scheduleAutoSync()
+                    pendingWatchface?.let { pending ->
+                        pendingWatchface = null
+                        appContext?.let { ctx ->
+                            log(ctx, "安装待处理的表盘 ${pending.name}")
+                            startInstall(ctx, s, pending.id, pending.name, pending.bytes)
+                        }
+                    }
                 } else {
                     authenticated = false
                     log("认证失败：$message")
@@ -1111,6 +1137,7 @@ object MiBandRuntime {
                 watchfaceInstallMessage = message,
             )
             log(message)
+            toast(message)
         }
 
         override fun onFindPhone(start: Boolean) {

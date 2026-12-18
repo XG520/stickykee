@@ -1,7 +1,9 @@
 package cn.stickykee.nativeapp
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import cn.stickykee.nativeapp.band.MiBandRuntime
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
 import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
@@ -69,6 +72,29 @@ class MainActivity : ComponentActivity() {
             // 主题（含持久化）与统一背景在 NavGraph 内注入
             NavGraph(repo = repo, store = store, vault = vault, kv = kvStore)
         }
+
+        if (savedInstanceState == null) handleIncomingWatchface(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingWatchface(intent)
+    }
+
+    /** 接收从文件管理器/米坛 App 分享过来的表盘 BIN（ACTION_SEND）。 */
+    private fun handleIncomingWatchface(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        } ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        if (uri == null) return
+        // 防止 Activity 重建时重复触发安装
+        intent.removeExtra(Intent.EXTRA_STREAM)
+        Thread { MiBandRuntime.installWatchfaceFromUri(applicationContext, uri) }.start()
     }
 
     override fun onResume() {

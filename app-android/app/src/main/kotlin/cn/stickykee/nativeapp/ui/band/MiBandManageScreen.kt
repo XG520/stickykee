@@ -831,6 +831,12 @@ private fun DeviceSection(
             SkButton(text = "刷新表盘", onClick = { MiBandRuntime.refreshWatchfaces() }, enabled = connected, fillWidth = false, style = SkButtonStyle.Secondary)
             SkButton(text = "安装本地表盘", onClick = onInstallLocal, enabled = connected && !installing, fillWidth = false, style = SkButtonStyle.Secondary)
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "支持米坛下载的 .bin 表盘：可分享到糯米，或点「安装本地表盘」选择文件",
+            style = SkType.sub,
+            color = p.textLow,
+        )
         if (state.watchfaceInstalling) {
             Spacer(Modifier.height(8.dp))
             Text("正在安装… ${state.watchfaceInstallProgress}%", style = SkType.sub, color = p.accent)

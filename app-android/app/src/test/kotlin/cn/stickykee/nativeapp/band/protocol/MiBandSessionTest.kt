@@ -72,6 +72,20 @@ class MiBandSessionTest {
         override fun onActivityData(data: BandActivityData) {
             activity.add(data)
         }
+
+        override fun onDeviceState(state: BandDeviceState) {}
+
+        override fun onWatchfaces(watchfaces: List<BandWatchface>) {}
+
+        override fun onWorkoutTypes(types: List<BandWorkoutType>) {}
+
+        override fun onWorkoutStatus(status: BandWorkoutStatus) {}
+
+        override fun onWatchfaceInstallProgress(percent: Int) {}
+
+        override fun onWatchfaceInstallFinished(success: Boolean, message: String) {}
+
+        override fun onFindPhone(start: Boolean) {}
     }
 
     private class AuthFixture(
