@@ -31,6 +31,8 @@ data class BandBattery(val level: Int, val charging: Boolean?)
 
 data class BandDeviceInfo(val serialNumber: String, val firmware: String, val model: String)
 
+data class BandDeviceState(val worn: Boolean?, val asleep: Boolean?)
+
 data class BandLiveStats(val steps: Int, val calories: Int, val heartRate: Int, val standingHours: Int)
 
 data class BandWatchface(
@@ -132,6 +134,7 @@ class MiBandSession(
         fun onAuthResult(ok: Boolean, message: String)
         fun onBattery(battery: BandBattery)
         fun onDeviceInfo(info: BandDeviceInfo)
+        fun onDeviceState(state: BandDeviceState)
         fun onLiveStats(stats: BandLiveStats)
         fun onWatchfaces(watchfaces: List<BandWatchface>)
         fun onWorkoutTypes(types: List<BandWorkoutType>)
@@ -291,6 +294,38 @@ class MiBandSession(
 
     fun requestDeviceState() {
         runBatch { batch -> enqueueOrSend(simpleCommand(2, 78), batch) }
+    }
+
+    /** 将手机当前日期、时间与时区写入手环（type 2 / subtype 3，System.clock）。 */
+    fun syncClock() {
+        runBatch { batch ->
+            val now = Calendar.getInstance()
+            val tz = TimeZone.getDefault()
+            val date = PbWriter()
+                .varint(1, now[Calendar.YEAR])
+                .varint(2, now[Calendar.MONTH] + 1)
+                .varint(3, now[Calendar.DAY_OF_MONTH])
+            val time = PbWriter()
+                .varint(1, now[Calendar.HOUR_OF_DAY])
+                .varint(2, now[Calendar.MINUTE])
+                .varint(3, now[Calendar.SECOND])
+            val tzWriter = PbWriter()
+                .sint(1, tz.rawOffset / (15 * 60_000L))
+                .sint(2, tz.dstSavings / (15 * 60_000L))
+                .string(3, tz.id)
+            val clock = PbWriter()
+                .message(1, date)
+                .message(2, time)
+                .message(3, tzWriter)
+                .bool(4, false)
+            val system = PbWriter().message(4, clock)
+            val command = PbWriter()
+                .varint(1, 2)
+                .varint(2, 3)
+                .message(4, system)
+            log(batch, "→ 同步手环时间")
+            enqueueOrSend(command.toByteArray(), batch)
+        }
     }
 
     fun requestWatchfaceList() {
@@ -807,6 +842,12 @@ class MiBandSession(
             "← 2/79 状态：充电=$charging 佩戴=$worn 睡眠=$asleep" +
                 (battery?.let { " 电量=$it" } ?: ""),
         )
+        batch.event {
+            listener.onDeviceState(BandDeviceState(
+                worn = worn?.let { it == 1L },
+                asleep = asleep?.let { it == 1L },
+            ))
+        }
     }
 
     private fun handleWatchfaceList(command: PbReader, batch: Batch) {

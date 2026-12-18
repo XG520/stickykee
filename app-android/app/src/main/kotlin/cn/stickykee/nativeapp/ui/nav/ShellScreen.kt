@@ -388,6 +388,8 @@ fun ShellScreen(
     }
 
     val stack = remember { mutableStateListOf<Detail>() }
+    // 记账外壳页签由导航层持有：从「我的」进入二级页返回后，仍停留在「我的」。
+    var financeTab by remember { mutableStateOf("ledger") }
     val snackbar = remember { SnackbarHostState() }
     // 设置主页的滚动位置：放在导航层持有，进二级页再返回时停在原处（小米设置同款手感）
     val settingsScroll = rememberScrollState()
@@ -683,6 +685,8 @@ fun ShellScreen(
                 onAuto = { push(Detail.FinanceAuto) },
                 onCalc = { push(Detail.FinanceCalc) },
                 onExit = ::pop,
+                initialTab = financeTab,
+                onTabChange = { financeTab = it },
             )
 
             Detail.FinanceCharts -> ChartsScreen(

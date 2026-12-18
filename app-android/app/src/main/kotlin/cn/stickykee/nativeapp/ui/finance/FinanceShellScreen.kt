@@ -71,8 +71,11 @@ fun FinanceShellScreen(
     onAuto: () -> Unit,
     onCalc: () -> Unit,
     onExit: () -> Unit,
+    initialTab: String = "ledger",
+    onTabChange: (String) -> Unit = {},
 ) {
-    var tab by rememberSaveable { mutableStateOf(FinanceTab.Ledger) }
+    val initial = FinanceTab.entries.firstOrNull { it.name == initialTab } ?: FinanceTab.Ledger
+    var tab by rememberSaveable { mutableStateOf(initial) }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -80,7 +83,7 @@ fun FinanceShellScreen(
             FinanceTabBar(
                 selected = tab,
                 canOperate = canOperate,
-                onSelect = { tab = it },
+                onSelect = { tab = it; onTabChange(it.name) },
                 onAdd = onAdd,
             )
         },

@@ -24,6 +24,7 @@ import cn.stickykee.nativeapp.band.protocol.BandActivityData
 import cn.stickykee.nativeapp.band.protocol.BandBattery
 import cn.stickykee.nativeapp.band.protocol.BandChannelKind
 import cn.stickykee.nativeapp.band.protocol.BandDeviceInfo
+import cn.stickykee.nativeapp.band.protocol.BandDeviceState
 import cn.stickykee.nativeapp.band.protocol.BandLiveStats
 import cn.stickykee.nativeapp.band.protocol.BandWatchface
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
@@ -89,6 +90,7 @@ object MiBandRuntime {
         val watchfaceInstalling: Boolean = false,
         val watchfaceInstallProgress: Int = 0,
         val watchfaceInstallMessage: String = "",
+        val heartSamples: List<Pair<Long, Int>> = emptyList(),
         val logs: List<String> = emptyList(),
     )
 
@@ -658,6 +660,20 @@ object MiBandRuntime {
         }, 20_000L)
     }
 
+    fun syncClockNow(context: Context) {
+        appContext = context.applicationContext
+        val s = session ?: run {
+            log(context, "未连接手环，无法同步时间")
+            return
+        }
+        if (!authenticated) {
+            log(context, "未连接手环，无法同步时间")
+            return
+        }
+        runCatching { s.syncClock() }
+            .onFailure { log(context, "同步手环时间失败：${it.message}") }
+    }
+
     fun refreshWatchfaces() {
         val s = session ?: return
         if (!authenticated) return
@@ -991,6 +1007,7 @@ object MiBandRuntime {
                     runCatching { s.requestBattery() }
                     runCatching { s.requestDeviceInfo() }
                     runCatching { s.requestDeviceState() }
+                    runCatching { s.syncClock() }
                     runCatching { s.requestWatchfaceList() }
                     runCatching { s.requestWorkoutTypes() }
                     runCatching { s.startRealtimeStats() }
@@ -1014,8 +1031,14 @@ object MiBandRuntime {
         override fun onDeviceInfo(info: BandDeviceInfo) {
             val ctx = appContext ?: return
             val text = listOf(info.model, info.firmware, info.serialNumber).filter { it.isNotBlank() }.joinToString(" · ")
-            MiBandStore.putDeviceInfo(ctx, text)
+            MiBandStore.putDeviceInfo(ctx, text, info.model, info.firmware, info.serialNumber)
             log("设备信息：$text")
+            refreshFromStore()
+        }
+
+        override fun onDeviceState(state: BandDeviceState) {
+            val ctx = appContext ?: return
+            MiBandStore.putDeviceState(ctx, state.worn, state.asleep)
             refreshFromStore()
         }
 
@@ -1083,6 +1106,9 @@ object MiBandRuntime {
         }
         log("活动数据：日汇总 ${data.daily.size} 条，睡眠 ${data.sleep.size} 条，手动心率 ${data.manualHeartRates.size} 条")
         refreshFromStore()
+        _state.value = _state.value.copy(
+            heartSamples = data.manualHeartRates.sortedByDescending { it.first },
+        )
         updatePhase(Phase.CONNECTED, "已连接")
     }
 

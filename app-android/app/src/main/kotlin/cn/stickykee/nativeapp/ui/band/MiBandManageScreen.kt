@@ -22,8 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
@@ -48,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.band.MiBandCache
 import cn.stickykee.nativeapp.band.MiBandRuntime
+import cn.stickykee.nativeapp.band.MiBandStore
 import cn.stickykee.nativeapp.band.protocol.BandWatchface
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
@@ -59,6 +59,7 @@ import cn.stickykee.nativeapp.ui.design.SkRow
 import cn.stickykee.nativeapp.ui.design.SkSectionLabel
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.design.skGlow
 import cn.stickykee.nativeapp.ui.design.skPressable
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -82,8 +83,8 @@ fun MiBandManageScreen(
     LaunchedEffect(Unit) { MiBandRuntime.load(context) }
 
     var showWatchfaces by remember { mutableStateOf(false) }
-    var showWorkout by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
+    var section by remember { mutableStateOf(BandSection.Health) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { MiBandRuntime.installWatchfaceFromUri(context, it) }
@@ -102,46 +103,21 @@ fun MiBandManageScreen(
             .padding(top = 6.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-            PageHeader()
+        PageHeader()
 
-            DeviceHeroCard(
-                state = state,
-                connected = connected,
-                onSync = { MiBandRuntime.syncNow(context) },
-            )
+        SegmentedControl(
+            options = BandSection.entries.map { it.label },
+            selectedIndex = BandSection.entries.indexOf(section),
+            onSelect = { index -> section = BandSection.entries[index] },
+        )
 
-            HealthSummaryCard(cache = state.cache)
+        when (section) {
+            BandSection.Health -> {
+                HealthSummaryCard(cache = state.cache)
+                HealthDetailsCard(cache = state.cache, samples = state.heartSamples)
+            }
 
-            WatchfaceMarketCard(
-                connected = connected,
-                installing = state.watchfaceInstalling,
-                watchfaces = state.watchfaces,
-                showAll = showWatchfaces,
-                onToggleAll = { showWatchfaces = !showWatchfaces },
-                onRefresh = { MiBandRuntime.refreshWatchfaces() },
-                onInstall = { filePicker.launch(arrayOf("*/*")) },
-                installMessage = state.watchfaceInstallMessage,
-                installProgress = state.watchfaceInstallProgress,
-                onApply = { id -> MiBandRuntime.applyWatchface(id) },
-                onDelete = { id -> MiBandRuntime.removeWatchface(id) },
-            )
-
-            FunctionCard(
-                connected = connected,
-                workoutStatus = state.workoutStatus,
-                workoutCount = state.workoutTypes.size,
-                onFindWatch = { MiBandRuntime.findWatch(true) },
-                onStopFindWatch = { MiBandRuntime.findWatch(false) },
-                onRingPhone = { MiBandRuntime.ringPhoneNow() },
-                onStopRingPhone = { MiBandRuntime.stopPhoneRingNow() },
-                onOpenWatchfaces = {
-                    showWatchfaces = true
-                },
-                onOpenWorkout = { showWorkout = true },
-                onOpenConnection = onOpenConnection,
-            )
-
-            if (showWorkout) {
+            BandSection.Workout -> {
                 WorkoutCard(
                     connected = connected,
                     status = state.workoutStatus,
@@ -150,15 +126,57 @@ fun MiBandManageScreen(
                 )
             }
 
-            HealthDetailsCard(cache = state.cache)
+            BandSection.Device -> {
+                DeviceHeroCard(
+                    state = state,
+                    connected = connected,
+                    onSync = { MiBandRuntime.syncNow(context) },
+                )
 
-            DebugLogCard(
-                logs = state.logs,
-                expanded = showLogs,
-                onToggle = { showLogs = !showLogs },
-                onClear = { MiBandRuntime.clearLogs(context) },
-            )
+                DeviceDetailsCard(
+                    state = state,
+                    address = MiBandStore.deviceAddress(context),
+                )
+
+                WatchfaceMarketCard(
+                    connected = connected,
+                    installing = state.watchfaceInstalling,
+                    watchfaces = state.watchfaces,
+                    showAll = showWatchfaces,
+                    onToggleAll = { showWatchfaces = !showWatchfaces },
+                    onRefresh = { MiBandRuntime.refreshWatchfaces() },
+                    onInstall = { filePicker.launch(arrayOf("*/*")) },
+                    installMessage = state.watchfaceInstallMessage,
+                    installProgress = state.watchfaceInstallProgress,
+                    onApply = { id -> MiBandRuntime.applyWatchface(id) },
+                    onDelete = { id -> MiBandRuntime.removeWatchface(id) },
+                )
+
+                DeviceFunctionCard(
+                    connected = connected,
+                    onFindWatch = { MiBandRuntime.findWatch(true) },
+                    onStopFindWatch = { MiBandRuntime.findWatch(false) },
+                    onRingPhone = { MiBandRuntime.ringPhoneNow() },
+                    onStopRingPhone = { MiBandRuntime.stopPhoneRingNow() },
+                    onSyncClock = { MiBandRuntime.syncClockNow(context) },
+                    onOpenConnection = onOpenConnection,
+                )
+
+                DebugLogCard(
+                    logs = state.logs,
+                    expanded = showLogs,
+                    onToggle = { showLogs = !showLogs },
+                    onClear = { MiBandRuntime.clearLogs(context) },
+                )
+            }
+        }
     }
+}
+
+private enum class BandSection(val label: String) {
+    Health("健康"),
+    Workout("运动"),
+    Device("设备"),
 }
 
 @Composable
@@ -246,22 +264,44 @@ private fun DeviceHeroCard(
 }
 
 @Composable
+private fun DeviceDetailsCard(
+    state: MiBandRuntime.UiState,
+    address: String,
+) {
+    val p = LocalPalette.current
+    val c = state.cache
+    val rows = buildList {
+        add("型号" to (c.model.ifBlank { "—" }))
+        add("固件" to (c.firmware.ifBlank { "—" }))
+        add("序列号" to (c.serialNumber.ifBlank { "—" }))
+        add("蓝牙地址" to (address.ifBlank { "—" }))
+        add("佩戴" to when (c.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "—" })
+        add("状态" to when (c.asleep) { true -> "睡眠中"; false -> "清醒"; null -> "—" })
+    }
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        SkSectionLabel(text = "设备信息")
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rows.forEach { (label, value) ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = SkType.body, color = p.textMid, modifier = Modifier.weight(1f))
+                    Text(value, style = SkType.body, color = p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HealthSummaryCard(cache: MiBandCache) {
     val p = LocalPalette.current
     val calories = cache.liveCalories ?: cache.todayCalories
     val steps = cache.liveSteps ?: cache.todaySteps
     val hours = cache.liveStandingHours
+    val heart = cache.liveHeartRate?.takeIf { it > 0 } ?: cache.todayHrResting?.takeIf { it > 0 }
 
     SkSurface(modifier = Modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryStat(
-                icon = Icons.Outlined.Bolt,
-                label = "卡路里",
-                value = calories?.toString() ?: "—",
-                unit = "千卡",
-                tone = p.warn,
-                modifier = Modifier.weight(1f),
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SummaryStat(
                 icon = Icons.AutoMirrored.Outlined.DirectionsRun,
                 label = "步数",
@@ -271,8 +311,24 @@ private fun HealthSummaryCard(cache: MiBandCache) {
                 modifier = Modifier.weight(1f),
             )
             SummaryStat(
+                icon = Icons.Outlined.Bolt,
+                label = "热量",
+                value = calories?.toString() ?: "—",
+                unit = "千卡",
+                tone = p.warn,
+                modifier = Modifier.weight(1f),
+            )
+            SummaryStat(
+                icon = Icons.Outlined.Favorite,
+                label = "心率",
+                value = heart?.toString() ?: "—",
+                unit = "bpm",
+                tone = p.err,
+                modifier = Modifier.weight(1f),
+            )
+            SummaryStat(
                 icon = Icons.Outlined.Schedule,
-                label = "活动时长",
+                label = "活动",
                 value = hours?.takeIf { it > 0 }?.toString() ?: "—",
                 unit = "小时",
                 tone = p.info,
@@ -296,7 +352,7 @@ private fun SummaryStat(
         modifier = modifier
             .clip(Sk.shape(18.dp))
             .background(Sk.surfaceHigh())
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
@@ -457,16 +513,13 @@ private fun WatchfaceThumb(
 }
 
 @Composable
-private fun FunctionCard(
+private fun DeviceFunctionCard(
     connected: Boolean,
-    workoutStatus: BandWorkoutStatus?,
-    workoutCount: Int,
     onFindWatch: () -> Unit,
     onStopFindWatch: () -> Unit,
     onRingPhone: () -> Unit,
     onStopRingPhone: () -> Unit,
-    onOpenWatchfaces: () -> Unit,
-    onOpenWorkout: () -> Unit,
+    onSyncClock: () -> Unit,
     onOpenConnection: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -488,21 +541,11 @@ private fun FunctionCard(
             onClick = onRingPhone,
         )
         BandActionRow(
-            icon = Icons.AutoMirrored.Outlined.DirectionsRun,
-            title = "运动管理",
-            sub = buildString {
-                append("$workoutCount 种运动")
-                workoutStatus?.let { append(" · ${workoutName(it.sport)} · ${workoutStateText(it.state)}") }
-            },
+            icon = Icons.Outlined.Schedule,
+            title = "同步时间",
+            sub = "将手机日期、时间与时区写入手环",
             enabled = connected,
-            onClick = onOpenWorkout,
-        )
-        BandActionRow(
-            icon = Icons.Outlined.Download,
-            title = "表盘设置",
-            sub = "应用、删除或安装本地表盘",
-            enabled = true,
-            onClick = onOpenWatchfaces,
+            onClick = onSyncClock,
         )
         BandActionRow(
             icon = Icons.Outlined.Settings,
@@ -579,11 +622,31 @@ private fun WorkoutCard(
 }
 
 @Composable
-private fun HealthDetailsCard(cache: MiBandCache) {
+private fun HealthDetailsCard(
+    cache: MiBandCache,
+    samples: List<Pair<Long, Int>>,
+) {
+    val p = LocalPalette.current
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         SkSectionLabel(text = "健康数据", count = formatTime(cache.syncedAt))
         Spacer(Modifier.height(8.dp))
         DataRows(cache)
+        if (samples.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            SkSectionLabel(text = "近期心率", count = "${samples.size} 条")
+            Spacer(Modifier.height(6.dp))
+            samples.take(5).forEach { (ts, bpm) ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        formatTime(ts * 1000L),
+                        style = SkType.body,
+                        color = p.textMid,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("$bpm bpm", style = SkType.body, color = p.textHi)
+                }
+            }
+        }
     }
 }
 
@@ -631,7 +694,6 @@ private fun DebugLogCard(
 private fun DataRows(c: MiBandCache) {
     val p = LocalPalette.current
     val rows = buildList {
-        add("充电状态" to when (c.charging) { true -> "充电中"; false -> "未充电"; null -> "—" })
         add("活动小时" to (c.liveStandingHours?.let { "$it 小时" } ?: "—"))
         add("今日步数" to (c.todaySteps?.toString() ?: "—"))
         add("今日卡路里" to (c.todayCalories?.let { "$it kcal" } ?: "—"))
@@ -736,7 +798,12 @@ private fun WorkoutStatusRow(status: BandWorkoutStatus?) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(workoutName(status.sport), style = SkType.body, color = p.textHi, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(workoutName(status.sport), style = SkType.body, color = p.textHi)
+            if (status.timestampSec > 0) {
+                Text(formatTime(status.timestampSec * 1000L), style = SkType.sub, color = p.textLow)
+            }
+        }
         Text(workoutStateText(status.state), style = SkType.body, color = p.accent)
     }
 }

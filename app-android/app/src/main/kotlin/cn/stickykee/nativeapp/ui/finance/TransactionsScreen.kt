@@ -384,7 +384,12 @@ fun TransactionsScreen(
                         }
                     }
                     item(key = "card-${group.date}") {
-                        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 0.dp) {
+                        GlassCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = t.space3),
+                            contentPadding = 0.dp,
+                        ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 group.items.forEach { tx ->
                                     LedgerRow(tx, canOperate) { menuTx = tx }

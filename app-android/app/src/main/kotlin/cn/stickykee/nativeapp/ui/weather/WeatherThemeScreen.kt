@@ -140,13 +140,12 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = Sk.pageH)
                     .padding(top = 6.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // ---------- 实时预览 ----------
+                // ---------- 实时预览（固定，不随下方设置项滚动） ----------
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -219,6 +218,12 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                     }
                 }
 
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                 // ---------- 模式与全局开关 ----------
                 SkSurface(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
                     SkRow(
@@ -417,6 +422,7 @@ fun WeatherThemeScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+                }
                 }
             }
         }

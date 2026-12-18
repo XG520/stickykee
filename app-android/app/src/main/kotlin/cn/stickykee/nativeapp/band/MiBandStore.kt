@@ -23,6 +23,11 @@ data class MiBandCache(
     val sleepAwakeMinutes: Int? = null,
     val syncedAt: Long = 0L,
     val deviceInfo: String = "",
+    val model: String = "",
+    val firmware: String = "",
+    val serialNumber: String = "",
+    val worn: Boolean? = null,
+    val asleep: Boolean? = null,
 )
 
 /** 小米手环直连的本地持久化：认证密钥、设备地址、连接开关与最近一次数据缓存。 */
@@ -90,6 +95,11 @@ object MiBandStore {
             sleepAwakeMinutes = p.intOrNull("sleep_awake_min"),
             syncedAt = p.getLong("synced_at", 0L),
             deviceInfo = p.getString("device_info", "") ?: "",
+            model = p.getString("device_model", "") ?: "",
+            firmware = p.getString("device_firmware", "") ?: "",
+            serialNumber = p.getString("device_serial", "") ?: "",
+            worn = if (p.contains("device_worn")) p.getBoolean("device_worn", false) else null,
+            asleep = if (p.contains("device_asleep")) p.getBoolean("device_asleep", false) else null,
         )
     }
 
@@ -108,8 +118,20 @@ object MiBandStore {
             .apply()
     }
 
-    fun putDeviceInfo(context: Context, info: String) {
-        prefs(context).edit().putString("device_info", info).apply()
+    fun putDeviceInfo(context: Context, info: String, model: String, firmware: String, serial: String) {
+        prefs(context).edit()
+            .putString("device_info", info)
+            .putString("device_model", model)
+            .putString("device_firmware", firmware)
+            .putString("device_serial", serial)
+            .apply()
+    }
+
+    fun putDeviceState(context: Context, worn: Boolean?, asleep: Boolean?) {
+        val e = prefs(context).edit()
+        if (worn != null) e.putBoolean("device_worn", worn)
+        if (asleep != null) e.putBoolean("device_asleep", asleep)
+        e.apply()
     }
 
     fun putToday(context: Context, date: String, steps: Int?, calories: Int?, distance: Int?, hrResting: Int?) {
