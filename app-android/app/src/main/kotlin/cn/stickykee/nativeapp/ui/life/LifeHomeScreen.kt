@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -79,6 +80,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.supervisorScope
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.time.LocalDate
@@ -108,6 +110,7 @@ fun LifeHomeScreen(
     onAutomationClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onBandClick: () -> Unit,
+    onScheduleClick: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -147,7 +150,11 @@ fun LifeHomeScreen(
             statsJob.await().onSuccess { stats = it }.onFailure { failed += "账本" }
             recentJob.await().onSuccess { recent = it }.onFailure { failed += "最近账目" }
             prefsJob.await().onSuccess { prefs ->
-                val raw = (prefs[PrefsApi.Keys.SCHEDULES] as? JsonPrimitive)?.contentOrNull
+                val raw = when (val element = prefs[PrefsApi.Keys.SCHEDULES]) {
+                    is JsonPrimitive -> element.contentOrNull
+                    is JsonArray -> element.toString()
+                    else -> null
+                }
                 todaySchedules = ScheduleItem.parseToday(raw, todayKey)
             }
         }
@@ -210,7 +217,7 @@ fun LifeHomeScreen(
             }
 
             item {
-                ScheduleCard(todaySchedules)
+                ScheduleCard(todaySchedules, onScheduleClick)
             }
 
             item {
@@ -260,6 +267,7 @@ fun LifeHomeScreen(
                     onAutomationClick = onAutomationClick,
                     onSettingsClick = onSettingsClick,
                     onBandClick = onBandClick,
+                    onScheduleClick = onScheduleClick,
                 )
             }
 
@@ -616,10 +624,10 @@ private fun StatCard(
 // ---------------- 今日日程 ----------------
 
 @Composable
-private fun ScheduleCard(items: List<ScheduleItem>) {
+private fun ScheduleCard(items: List<ScheduleItem>, onClick: () -> Unit) {
     val p = LocalPalette.current
     val t = DesignTokens
-    LifeCard(modifier = Modifier.fillMaxWidth(), pad = t.space3) {
+    LifeCard(modifier = Modifier.fillMaxWidth(), pad = t.space3, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "今日日程",
@@ -659,6 +667,7 @@ private fun ScheduleCard(items: List<ScheduleItem>) {
                     val meta = buildList {
                         if (item.timeText.isNotBlank()) add(item.timeText)
                         add(item.kindText)
+                        if (item.canonicalRepeat == "yearly") add(item.repeatText)
                         if (item.note.isNotBlank()) add(item.note)
                     }.joinToString(" · ")
                     if (meta.isNotBlank()) {
@@ -785,6 +794,7 @@ private fun MoreEntriesCard(
     onAutomationClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onBandClick: () -> Unit,
+    onScheduleClick: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
@@ -804,6 +814,7 @@ private fun MoreEntriesCard(
         }
         Spacer(Modifier.height(t.space2))
         Row(modifier = Modifier.fillMaxWidth()) {
+            MoreEntry(Icons.Outlined.Event, "日程", onScheduleClick, Modifier.weight(1f))
             MoreEntry(Icons.Outlined.Watch, "手环", onBandClick, Modifier.weight(1f))
         }
     }

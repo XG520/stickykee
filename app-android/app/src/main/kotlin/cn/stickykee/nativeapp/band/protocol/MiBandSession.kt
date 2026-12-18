@@ -123,6 +123,7 @@ data class BandActivityData(
     val daily: List<BandDailySummary>,
     val sleep: List<BandSleepSummary>,
     val manualHeartRates: List<Pair<Long, Int>>, // epochSec -> bpm
+    val dailyHeartRates: List<Pair<Long, Int>> = emptyList(),
 )
 
 /**
@@ -199,6 +200,7 @@ class MiBandSession(
     private val dailySummaries = ArrayList<BandDailySummary>()
     private val sleepSummaries = ArrayList<BandSleepSummary>()
     private val manualHeartRates = ArrayList<Pair<Long, Int>>()
+    private val dailyHeartRates = ArrayList<Pair<Long, Int>>()
 
     private enum class InstallKind { WATCHFACE, QUICK_APP }
     private data class PendingInstall(
@@ -1650,6 +1652,7 @@ class MiBandSession(
             parsed.toBandDaily()?.let { dailySummaries.add(it) }
             sleepSummary?.let { sleepSummaries.add(it) }
             manualHeartRates.addAll(parsed.manualHeartRates())
+            dailyHeartRates.addAll(parsed.dailyHeartRates())
         }
         return got
     }
@@ -1692,10 +1695,12 @@ class MiBandSession(
             daily = dailySummaries.toList(),
             sleep = sleepSummaries.toList(),
             manualHeartRates = manualHeartRates.toList(),
+            dailyHeartRates = dailyHeartRates.toList(),
         )
         dailySummaries.clear()
         sleepSummaries.clear()
         manualHeartRates.clear()
+        dailyHeartRates.clear()
         batch.event { listener.onActivityData(data) }
     }
 

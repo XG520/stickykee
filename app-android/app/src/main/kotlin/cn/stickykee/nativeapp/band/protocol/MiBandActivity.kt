@@ -291,9 +291,9 @@ object MiBandActivity {
                         warnings = w,
                     )
                 }
-                // DailyDetails 每分钟明细不要求解析：只确认封装与 CRC。
                 ActivityFileKind.DAILY_DETAILS -> ParsedActivityFile(
                     id, pad, crcOk, body.size,
+                    dailyDetails = parseDailyDetailsOrThrow(body, id),
                     warnings = warnings,
                 )
                 else -> ParsedActivityFile(
@@ -414,6 +414,65 @@ object MiBandActivity {
             stages = stages,
             trailingBytes = r.remaining,
         )
+    }
+
+    // ---- Daily details ----
+
+    private fun parseDailyDetailsOrThrow(body: ByteArray, id: ActivityFileId): List<DailyDetailSample> {
+        val headerLen = when (id.version) {
+            1, 2 -> 4
+            3 -> 5
+            4 -> 6
+            else -> throw ActivityParseFailure("daily details version ${id.version} unsupported")
+        }
+        if (body.size < headerLen) return emptyList()
+        val header = body.copyOfRange(0, headerLen)
+        val reader = ByteReader(body, headerLen, body.size)
+        val out = ArrayList<DailyDetailSample>()
+
+        fun groupPresent(group: Int): Boolean {
+            val byte = header[group / 2].toInt() and 0xFF
+            val nibble = if (group % 2 == 0) byte ushr 4 else byte and 0x0F
+            return (nibble and 0x8) != 0
+        }
+
+        while (reader.remaining > 0) {
+            val recordIndex = out.size
+            try {
+                fun readGroup(group: Int): Long? {
+                    if (!groupPresent(group)) return null
+                    val width = if (group in setOf(0, 3, 6, 9, 10)) 2 else 1
+                    return reader.uintLE(width)
+                }
+
+                val g0 = readGroup(0)
+                val extraFlag = ((g0 ?: 0L) ushr 14) and 1L == 1L
+                readGroup(1)
+                readGroup(2)
+                readGroup(3)
+                val g4 = readGroup(4)
+                readGroup(5)
+                readGroup(6)
+
+                if (id.version <= 2) {
+                    if (extraFlag) reader.take(1)
+                } else {
+                    readGroup(7)
+                    readGroup(8)
+                    if (extraFlag) reader.take(1)
+                    if (id.version == 4) {
+                        readGroup(9)
+                        readGroup(10)
+                    }
+                }
+
+                val heartRate = g4?.toInt()?.takeIf { it in 1..250 }
+                out.add(DailyDetailSample(id.timestampSec + 60L * recordIndex.toLong(), heartRate))
+            } catch (_: ActivityParseFailure) {
+                break
+            }
+        }
+        return out
     }
 
     // ---- Sleep details ----
@@ -1047,6 +1106,12 @@ class SleepStagesParsed(
 
 enum class ManualSampleKind { HEART_RATE, SPO2, STRESS, TEMPERATURE }
 
+/** 每日明细中的一条分钟级心率记录（文件 ID 时间 + 60 秒序号）。 */
+class DailyDetailSample(
+    val timestampSec: Long,
+    val heartRate: Int?,
+)
+
 class ManualSampleData(
     val timestampSec: Long,
     val type: Int,
@@ -1081,6 +1146,7 @@ class ParsedActivityFile(
     val sleepStages: SleepStagesParsed? = null,
     val sleepDetails: SleepDetailsParsed? = null,
     val manualSamples: ManualSamplesParsed? = null,
+    val dailyDetails: List<DailyDetailSample>? = null,
     val warnings: List<String> = emptyList(),
     val error: String? = null,
 ) {
@@ -1095,6 +1161,14 @@ class ParsedActivityFile(
     }
 
     fun manualHeartRates(): List<Pair<Long, Int>> = manualSamples?.heartRates() ?: emptyList()
+
+    /** 每日明细中的有效心率样本（1..250 bpm）。 */
+    fun dailyHeartRates(): List<Pair<Long, Int>> = dailyDetails
+        ?.mapNotNull { sample ->
+            val hr = sample.heartRate ?: return@mapNotNull null
+            if (hr in 1..250) sample.timestampSec to hr else null
+        }
+        .orEmpty()
 }
 
 private class ActivityParseFailure(message: String) : Exception(message)

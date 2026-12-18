@@ -330,6 +330,8 @@ func virtualSensorValues(ctx context.Context, userPrefs *store.UserPrefs, userna
 		first := schedules[0]
 		holiday.State = scheduleState(first)
 		holiday.Attributes["类型"] = "日程安排"
+		holiday.Attributes["日程类型"] = scheduleKindText(first.Kind)
+		holiday.Attributes["重复"] = scheduleRepeatText(first.Repeat)
 		holiday.Attributes["节假日类型"] = info.Kind
 		holiday.Attributes["节假日名称"] = info.Name
 		holiday.Attributes["节假日说明"] = info.Note

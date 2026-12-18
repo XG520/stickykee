@@ -134,7 +134,7 @@
                   <div v-for="item in detail.schedules" :key="item.id" class="am-schedule-item">
                     <div class="am-schedule-main">
                       <div class="am-schedule-title">{{ item.title }}</div>
-                      <div class="am-schedule-meta">{{ formatScheduleTime(item) }} · {{ scheduleKindText(item.kind) }}<span v-if="item.note"> · {{ item.note }}</span></div>
+                      <div class="am-schedule-meta">{{ formatScheduleTime(item) }} · {{ scheduleKindText(item.kind) }} · {{ scheduleRepeatText(item.repeat) }}<span v-if="item.note"> · {{ item.note }}</span></div>
                     </div>
                     <button class="am-schedule-del" @click.stop="removeSchedule(item.id)" title="删除">
                       <span class="material-symbols-outlined">delete</span>
@@ -150,7 +150,14 @@
                     <select v-model="scheduleForm.kind" class="am-schedule-input">
                       <option value="work">工作</option>
                       <option value="off">休假</option>
+                      <option value="anniversary">纪念日</option>
+                      <option value="birthday">生日</option>
+                      <option value="festival">节日</option>
                       <option value="other">其他</option>
+                    </select>
+                    <select v-model="scheduleForm.repeat" class="am-schedule-input">
+                      <option value="once">一次</option>
+                      <option value="yearly">每年</option>
                     </select>
                   </div>
                   <input v-model="scheduleForm.note" class="am-schedule-input" placeholder="备注（可选）" maxlength="120" />
@@ -198,7 +205,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Solar } from 'lunar-javascript'
 import { getPrefs, putPrefs } from '@/utils/prefs'
 import { birthdaySolarInYear, readBirthdays } from '@/utils/birthday'
-import { readSchedules, scheduleKindText, formatScheduleTime } from '@/utils/schedule'
+import { readSchedules, scheduleKindText, scheduleRepeatText, formatScheduleTime } from '@/utils/schedule'
 
 // ================= 公共常量 =================
 const WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六']
@@ -394,7 +401,7 @@ function buildDetail(s) {
   }
 }
 
-const emptyScheduleForm = () => ({ title: '', start: '', end: '', kind: 'other', note: '' })
+const emptyScheduleForm = () => ({ title: '', start: '', end: '', kind: 'other', repeat: 'once', note: '' })
 const scheduleForm = ref(emptyScheduleForm())
 const showScheduleForm = ref(false)
 
@@ -426,6 +433,7 @@ async function saveSchedule() {
     start: scheduleForm.value.start.trim(),
     end: scheduleForm.value.end.trim(),
     kind: scheduleForm.value.kind,
+    repeat: scheduleForm.value.repeat,
     note: scheduleForm.value.note.trim(),
   }
   const next = [...schedules.value, item]

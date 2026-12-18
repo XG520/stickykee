@@ -334,7 +334,14 @@ private fun HealthSection(
     SkSectionLabel(text = "心率曲线")
     HrCurveCard(samples = samples, cache = cache)
 
-    SkSectionLabel(text = "近期心率 · 折线", count = if (samples.isEmpty()) "暂无样本" else "${samples.size} 条")
+    val latestHeart = samples.maxByOrNull { it.first }?.second
+    SkSectionLabel(
+        text = "近期心率 · 折线",
+        count = if (samples.isEmpty()) "暂无样本" else buildString {
+            append("${samples.size} 条")
+            latestHeart?.let { append(" · $it bpm") }
+        },
+    )
     RecentHrLineCard(samples = samples)
 
     SkSectionLabel(text = "睡眠分析")
@@ -445,7 +452,7 @@ private fun RecentHrLineCard(samples: List<Pair<Long, Int>>) {
         if (samples.isEmpty()) {
             Text("连接后自动拉取心率样本", style = SkType.sub, color = p.textMid)
         } else {
-            val pts = samples.takeLast(5)
+            val pts = samples.sortedBy { it.first }.takeLast(5)
             val bps = pts.map { it.second.toFloat() }
             val lo = (bps.minOrNull() ?: 60f) - 10f
             val hi = (bps.maxOrNull() ?: 100f) + 10f
@@ -458,8 +465,8 @@ private fun RecentHrLineCard(samples: List<Pair<Long, Int>>) {
             )
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                pts.forEach { (ts, bpm) ->
-                    Text("${formatTime(ts * 1000L).takeLast(5)} · $bpm", style = SkType.sub, color = p.textLow)
+                pts.forEach { (ts, _) ->
+                    Text(formatTime(ts * 1000L).takeLast(5), style = SkType.sub, color = p.textLow)
                 }
             }
         }

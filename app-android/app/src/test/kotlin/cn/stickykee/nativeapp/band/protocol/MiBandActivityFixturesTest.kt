@@ -775,6 +775,22 @@ class MiBandActivityFixturesTest {
     }
 
     @Test
+    fun dailyDetailsHeartRateFixture() {
+        val v4 = MiBandActivity.parseFile(caseBytes("synthetic.json", "daily details v4"))
+        assertNull(v4.error)
+        assertEquals(
+            listOf(1760389200L to 72, 1760389260L to 180),
+            v4.dailyHeartRates(),
+        )
+        val v3 = MiBandActivity.parseFile(caseBytes("synthetic.json", "daily details v3"))
+        assertNull(v3.error)
+        assertEquals(listOf(1760475600L to 88), v3.dailyHeartRates())
+        val v2 = MiBandActivity.parseFile(caseBytes("synthetic.json", "daily details v2"))
+        assertNull(v2.error)
+        assertEquals(listOf(1760389200L to 95), v2.dailyHeartRates())
+    }
+
+    @Test
     fun manualSamplesHeartRateV2() {
         // 类型 0x11（HR）映射到 manualHeartRates：epochSec -> bpm
         val id = MiBandActivity.encodeFileId(ActivityFileId(ByteArray(0), 1700000000L, 0, 2, 0, 6, 0))

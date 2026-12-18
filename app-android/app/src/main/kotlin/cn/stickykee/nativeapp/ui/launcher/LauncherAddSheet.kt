@@ -722,6 +722,7 @@ private val APP_HINTS = mapOf(
     "scan_stock" to "扫码入库",
     "stocktake" to "清点库存",
     "add_shopping" to "添加待购",
+    "schedule" to "日程安排",
     "map" to "定位与轨迹",
     "floorplan" to "房间与设备",
     "devices" to "设备与场景",

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Map
@@ -24,6 +25,7 @@ val APP_ENTRIES = listOf(
     AppEntry("scan_stock", "扫码入库", Icons.Outlined.QrCodeScanner, quick = true),
     AppEntry("stocktake", "盘点", Icons.AutoMirrored.Outlined.FactCheck, quick = true),
     AppEntry("add_shopping", "加购物项", Icons.Outlined.AddShoppingCart, quick = true),
+    AppEntry("schedule", "日程", Icons.Outlined.Event, quick = true),
     // 应用入口
     AppEntry("map", "地图", Icons.Outlined.Map),
     AppEntry("floorplan", "户型图", Icons.Outlined.Layers),

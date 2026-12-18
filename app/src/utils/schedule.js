@@ -29,7 +29,8 @@ export function normalizeSchedules(list) {
       end: normalizeTime(String(item.end || '')),
       title,
       note: cleanText(String(item.note || ''), 120),
-      kind: String(item.kind || 'other'),
+      kind: normalizeScheduleKind(String(item.kind || 'other')),
+      repeat: normalizeScheduleRepeat(String(item.repeat || 'once')),
     })
   }
   out.sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title))
@@ -40,12 +41,36 @@ export function scheduleKey(date) {
   return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
 }
 
+export function normalizeScheduleKind(raw) {
+  switch (String(raw || '').trim().toLowerCase()) {
+    case 'work', '工作', '上班', '工作日', '出差': return 'work'
+    case 'off', '休假', '休息', '请假', '调休': return 'off'
+    case 'anniversary', '纪念日', '周年', '结婚纪念日': return 'anniversary'
+    case 'birthday', '生日', '诞辰': return 'birthday'
+    case 'festival', '节日', '假日': return 'festival'
+    case 'special', '特殊', '特殊日子': return 'special'
+    default: return 'other'
+  }
+}
+
+export function normalizeScheduleRepeat(raw) {
+  return ['yearly', 'annual', '每年', '年', '周年'].includes(String(raw || '').trim().toLowerCase()) ? 'yearly' : 'once'
+}
+
 export function scheduleKindText(kind) {
-  switch (String(kind || '')) {
+  switch (normalizeScheduleKind(kind)) {
     case 'work': return '工作'
     case 'off': return '休假'
+    case 'anniversary': return '纪念日'
+    case 'birthday': return '生日'
+    case 'festival': return '节日'
+    case 'special': return '特殊'
     default: return '其他'
   }
+}
+
+export function scheduleRepeatText(repeat) {
+  return normalizeScheduleRepeat(repeat) === 'yearly' ? '每年' : '一次'
 }
 
 export function formatScheduleTime(item) {

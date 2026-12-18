@@ -72,5 +72,7 @@ sealed interface Detail {
     data object AutomationEditor : Detail
     /** 数据挖掘：HA 传感器趋势折线 + 股票/基金/黄金 K 线分析，可配置实体或回退模拟数据 */
     data object DataMining : Detail
+    /** 原生日程：读写账号级 schedules 偏好，联动节假日传感器 */
+    data object Schedule : Detail
     data class Chat(val user: String) : Detail
 }

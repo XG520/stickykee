@@ -108,6 +108,7 @@ import cn.stickykee.nativeapp.ui.weather.WeatherThemeScreen
 import cn.stickykee.nativeapp.ui.band.MiBandManageScreen
 import cn.stickykee.nativeapp.ui.band.MiBandScreen
 import cn.stickykee.nativeapp.ui.settings.ThemeStudioScreen
+import cn.stickykee.nativeapp.ui.schedule.ScheduleScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -605,6 +606,7 @@ fun ShellScreen(
                                 "scan_stock" -> push(Detail.Stock("scan"))
                                 "stocktake" -> push(Detail.Stock("stocktake"))
                                 "add_shopping" -> push(Detail.Shopping(true))
+                                "schedule" -> push(Detail.Schedule)
                             }
                         },
                     )
@@ -679,6 +681,7 @@ fun ShellScreen(
                 onAutomationClick = { push(Detail.AutomationEditor) },
                 onSettingsClick = { push(Detail.Settings) },
                 onBandClick = { push(Detail.MiBandManage) },
+                onScheduleClick = { push(Detail.Schedule) },
             )
             Detail.Settings -> SettingsScreen(
                 ctx = buildSettingsCtx(
@@ -845,6 +848,11 @@ fun ShellScreen(
             Detail.DataMining -> DataMiningScreen(
                 entities = store.states.collectAsState().value,
                 entityApi = entityApi,
+            )
+
+            Detail.Schedule -> ScheduleScreen(
+                prefsApi = prefsApi,
+                onBack = ::pop,
             )
 
             is Detail.Chat -> ChatScreen(

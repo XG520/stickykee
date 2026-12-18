@@ -84,6 +84,7 @@ object MiBandRuntime {
     private const val CONNECT_TIMEOUT_MS = 15_000L
     private const val SCAN_TIMEOUT_MS = 20_000L
     private const val SYNC_INTERVAL_MS = 30 * 60 * 1000L
+    private const val MAX_HEART_SAMPLES = 30
 
     enum class Phase { IDLE, SCANNING, CONNECTING, AUTHENTICATING, CONNECTED, SYNCING, ERROR }
 
@@ -1442,7 +1443,12 @@ object MiBandRuntime {
         override fun onLiveStats(stats: BandLiveStats) {
             val ctx = appContext ?: return
             MiBandStore.putLiveStats(ctx, stats.steps, stats.calories, stats.heartRate, stats.standingHours)
-            _state.value = _state.value.copy(cache = MiBandStore.cache(ctx))
+            val heartSamples = if (stats.heartRate in 1..250) {
+                mergeHeartSamples(_state.value.heartSamples, listOf(Instant.now().epochSecond to stats.heartRate))
+            } else {
+                _state.value.heartSamples
+            }
+            _state.value = _state.value.copy(cache = MiBandStore.cache(ctx), heartSamples = heartSamples)
             notifyBandSensorChange(ctx)
         }
 
@@ -1537,13 +1543,28 @@ object MiBandRuntime {
             val date = sleep.dateEpochSec?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate().format(fmt) } ?: todayStr
             MiBandStore.putSleep(ctx, date, sleep.totalMinutes, sleep.deepMinutes, sleep.lightMinutes, sleep.remMinutes, sleep.awakeMinutes)
         }
-        log("活动数据：日汇总 ${data.daily.size} 条，睡眠 ${data.sleep.size} 条，手动心率 ${data.manualHeartRates.size} 条")
+        log("活动数据：日汇总 ${data.daily.size} 条，睡眠 ${data.sleep.size} 条，手动心率 ${data.manualHeartRates.size} 条，明细心率 ${data.dailyHeartRates.size} 条")
         refreshFromStore()
         _state.value = _state.value.copy(
-            heartSamples = data.manualHeartRates.sortedByDescending { it.first },
+            heartSamples = mergeHeartSamples(
+                _state.value.heartSamples,
+                data.manualHeartRates + data.dailyHeartRates,
+            ),
         )
         notifyBandSensorChange(ctx)
         updatePhase(Phase.CONNECTED, "已连接")
+    }
+
+    private fun mergeHeartSamples(
+        current: List<Pair<Long, Int>>,
+        incoming: List<Pair<Long, Int>>,
+    ): List<Pair<Long, Int>> {
+        val byTime = LinkedHashMap<Long, Int>()
+        (current + incoming)
+            .filter { it.first > 0 && it.second in 1..250 }
+            .sortedBy { it.first }
+            .forEach { byTime[it.first] = it.second }
+        return byTime.map { (ts, value) -> ts to value }.takeLast(MAX_HEART_SAMPLES)
     }
 
     private fun notifyBandSensorChange(ctx: Context) {
