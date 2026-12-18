@@ -7,6 +7,8 @@ import java.security.SecureRandom
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.Timer
+import java.util.TimerTask
 
 enum class BandChannelKind { V1, V2, SPP_V1, SPP_V2 }
 
@@ -142,6 +144,8 @@ class MiBandSession(
         fun onActivityData(data: BandActivityData)
         fun onWatchfaceInstallProgress(percent: Int)
         fun onWatchfaceInstallFinished(success: Boolean, message: String)
+        fun onQuickAppInstallProgress(percent: Int) {}
+        fun onQuickAppInstallFinished(success: Boolean, message: String) {}
         fun onFindPhone(start: Boolean)
     }
 
@@ -186,9 +190,22 @@ class MiBandSession(
     private val sleepSummaries = ArrayList<BandSleepSummary>()
     private val manualHeartRates = ArrayList<Pair<Long, Int>>()
 
-    private data class PendingInstall(val id: String, val bytes: ByteArray)
+    private enum class InstallKind { WATCHFACE, QUICK_APP }
+    private data class PendingInstall(
+        val kind: InstallKind,
+        val id: String,
+        val bytes: ByteArray,
+        val dataType: Int = 16,
+        val versionCode: Int = 0,
+    )
     private var pendingInstall: PendingInstall? = null
+    private var quickAppTimeout: Timer? = null
     private var uploadChunkSize = 2048
+
+    private companion object {
+        /** AstroBox 安装快应用时固定下发的版本标记。 */
+        private const val QUICK_APP_INSTALL_VERSION = 114514
+    }
 
     private class Batch {
         val writes = ArrayList<Pair<ByteArray, BandV1Channel>>()
@@ -361,7 +378,12 @@ class MiBandSession(
                 log(batch, "安装表盘参数无效")
                 return@runBatch
             }
-            pendingInstall = PendingInstall(id, bytes)
+            if (pendingInstall != null) {
+                log(batch, "正在安装其他资源，请稍候")
+                batch.event { listener.onWatchfaceInstallFinished(false, "正在安装其他资源") }
+                return@runBatch
+            }
+            pendingInstall = PendingInstall(InstallKind.WATCHFACE, id, bytes)
             val installStart = PbWriter()
                 .string(1, id)
                 .varint(2, bytes.size)
@@ -371,6 +393,40 @@ class MiBandSession(
                 .varint(2, 4)
                 .message(6, watchface)
             log(batch, "→ 请求安装表盘 $id（${bytes.size}B）")
+            enqueueOrSend(command.toByteArray(), batch)
+        }
+    }
+
+    /** 向手环请求安装 Vela 快应用（.rpk）：ThirdpartyApp 准备 → MASS(type=64) 上传 → 等待安装结果。 */
+    fun installQuickApp(packageName: String, versionCode: Int, bytes: ByteArray) {
+        runBatch { batch ->
+            if (closed || packageName.isBlank() || bytes.isEmpty()) {
+                log(batch, "安装快应用参数无效")
+                batch.event { listener.onQuickAppInstallFinished(false, "快应用参数无效") }
+                return@runBatch
+            }
+            if (pendingInstall != null) {
+                log(batch, "正在安装其他资源，请稍候")
+                batch.event { listener.onQuickAppInstallFinished(false, "正在安装其他资源") }
+                return@runBatch
+            }
+            pendingInstall = PendingInstall(
+                kind = InstallKind.QUICK_APP,
+                id = packageName,
+                bytes = bytes,
+                dataType = 64,
+                versionCode = versionCode,
+            )
+            val install = PbWriter()
+                .string(1, packageName)
+                .varint(2, QUICK_APP_INSTALL_VERSION)
+                .varint(3, bytes.size)
+            val thirdparty = PbWriter().message(2, install)
+            val command = PbWriter()
+                .varint(1, 20)
+                .varint(2, 1)
+                .message(22, thirdparty)
+            log(batch, "→ 请求安装快应用 $packageName（v$versionCode，${bytes.size}B）")
             enqueueOrSend(command.toByteArray(), batch)
         }
     }
@@ -449,6 +505,8 @@ class MiBandSession(
             sleepSummaries.clear()
             manualHeartRates.clear()
             pendingInstall = null
+            quickAppTimeout?.cancel()
+            quickAppTimeout = null
             syncStage = SyncStage.IDLE
             seq = 0
             log(batch, "session closed")
@@ -792,6 +850,9 @@ class MiBandSession(
                 requestWatchfaceList()
             }
             type == 4L && subtype == 4L -> handleWatchfaceInstallStatus(command, batch)
+            type == 20L && subtype == 0L -> handleQuickAppList(command, batch)
+            type == 20L && subtype == 1L -> handleQuickAppPrepare(command, batch)
+            type == 20L && subtype == 2L -> handleQuickAppInstallResult(command, batch)
             type == 22L && subtype == 0L -> handleUploadAck(command, batch)
             type == 2L && subtype == 17L -> handleFindPhone(command, batch)
             type == 2L && subtype == 39L -> handleWorkoutTypes(command, batch)
