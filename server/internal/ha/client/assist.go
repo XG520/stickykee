@@ -88,16 +88,16 @@ func wavPCM(b []byte) (int, []byte, error) {
 }
 
 // PipelineVoice 把一段 WAV 语音交给 HA Assist 管道：STT → intent，
-// 返回 (回复文本, conversation_id, 错误)。HA 侧需已配置 STT（如 Whisper）。
-func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID string) (string, string, error) {
+// 返回 (识别文本, 回复文本, conversation_id, 错误)。HA 侧需已配置 STT（如 Whisper）。
+func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID string) (string, string, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	sampleRate, pcm, err := wavPCM(wav)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if len(pcm) == 0 {
-		return "", "", fmt.Errorf("语音内容为空")
+		return "", "", "", fmt.Errorf("语音内容为空")
 	}
 
 	wsAddr := c.wsURL()
@@ -110,7 +110,7 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 	}
 	conn, _, err := dialer.DialContext(ctx, wsAddr, hdr)
 	if err != nil {
-		return "", "", fmt.Errorf("connect ha websocket: %w", err)
+		return "", "", "", fmt.Errorf("connect ha websocket: %w", err)
 	}
 	defer conn.Close()
 	_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
@@ -118,13 +118,13 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 
 	// ---- 鉴权：auth_required → auth → auth_ok ----
 	if err := expectType(conn, "auth_required"); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err := conn.WriteJSON(map[string]string{"type": "auth", "access_token": c.token}); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err := expectType(conn, "auth_ok"); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	// ---- 启动管道：stt → intent ----
@@ -140,18 +140,18 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 		run["conversation_id"] = conversationID
 	}
 	if err := conn.WriteJSON(run); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	// ---- 读事件流：run-start 拿二进制通道 id 并立即发音频；intent-end 拿回复 ----
 	var handlerID byte
-	var reply, cid string
+	var transcript, reply, cid string
 	sentAudio := false
 	chunk := 4096
 	for {
 		mt, msg, err := conn.ReadMessage()
 		if err != nil {
-			return "", "", fmt.Errorf("ha pipeline read: %w", err)
+			return "", "", "", fmt.Errorf("ha pipeline read: %w", err)
 		}
 		if mt != websocket.TextMessage {
 			continue
@@ -196,7 +196,7 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 				if env.Error != nil {
 					code, detail = env.Error.Code, env.Error.Message
 				}
-				return "", "", fmt.Errorf("%s: %s", code, detail)
+				return "", "", "", fmt.Errorf("%s: %s", code, detail)
 			}
 			continue
 		}
@@ -222,19 +222,22 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 					frame = append(frame, handlerID)
 					frame = append(frame, pcm[off:end]...)
 					if err := conn.WriteMessage(websocket.BinaryMessage, frame); err != nil {
-						return "", "", fmt.Errorf("send audio: %w", err)
+						return "", "", "", fmt.Errorf("send audio: %w", err)
 					}
 				}
 				if err := conn.WriteMessage(websocket.BinaryMessage, []byte{handlerID}); err != nil {
-					return "", "", fmt.Errorf("send audio end: %w", err)
+					return "", "", "", fmt.Errorf("send audio end: %w", err)
 				}
 				sentAudio = true
 			}
 		case "stt-start":
 			// 仅表示 STT 引擎与音频元数据就绪；音频已在 run-start 后发送，这里不重复发送。
 		case "stt-end":
-			if env.Event.Data.STTOutput != nil && strings.TrimSpace(env.Event.Data.STTOutput.Text) == "" {
-				return "", "", fmt.Errorf("没有听清语音内容")
+			if env.Event.Data.STTOutput != nil {
+				transcript = strings.TrimSpace(env.Event.Data.STTOutput.Text)
+			}
+			if transcript == "" {
+				return "", "", "", fmt.Errorf("没有听清语音内容")
 			}
 		case "intent-end":
 			if out := env.Event.Data.IntentOutput; out != nil {
@@ -242,12 +245,12 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 				reply = strings.TrimSpace(out.Speech.Plain.Speech)
 			}
 		case "error":
-			return "", "", fmt.Errorf("%s: %s", env.Event.Data.Code, env.Event.Data.Message)
+			return "", "", "", fmt.Errorf("%s: %s", env.Event.Data.Code, env.Event.Data.Message)
 		case "run-end":
 			if reply == "" && !sentAudio {
-				return "", "", fmt.Errorf("pipeline 未完成")
+				return "", "", "", fmt.Errorf("pipeline 未完成")
 			}
-			return reply, cid, nil
+			return transcript, reply, cid, nil
 		}
 	}
 }

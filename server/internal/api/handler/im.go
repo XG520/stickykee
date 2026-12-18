@@ -1,4 +1,4 @@
-﻿package handler
+package handler
 
 import (
 	"crypto/rand"
@@ -312,9 +312,9 @@ func (h *Im) chatAssistantVoice(w http.ResponseWriter, r *http.Request, me strin
 	}
 	cid := h.userPrefs.Get(r.Context(), me, "ha_chat_cid")
 
-	var reply, newCID string
+	var transcript, reply, newCID string
 	if mime == "audio/wav" {
-		reply, newCID, err = rest.PipelineVoice(r.Context(), audio, cid)
+		transcript, reply, newCID, err = rest.PipelineVoice(r.Context(), audio, cid)
 	} else {
 		err = fmt.Errorf("语音识别需要 WAV 格式，请更新客户端后重试")
 	}
@@ -334,7 +334,7 @@ func (h *Im) chatAssistantVoice(w http.ResponseWriter, r *http.Request, me strin
 		return
 	}
 	h.notify(me)
-	_ = writeEnvelope(h.keys, w, r, map[string]any{"id": id1, "reply_id": id2})
+	_ = writeEnvelope(h.keys, w, r, map[string]any{"id": id1, "reply_id": id2, "transcript": transcript})
 }
 
 // mimeFromExt 根据扩展名推断 MIME（HA conversation input.audio 需要）。

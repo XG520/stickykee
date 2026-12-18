@@ -804,6 +804,7 @@ object MiBandRuntime {
         val durationSec = (((wav.size - 44) / 32_000.0).toInt()).coerceIn(1, 60)
         runBlocking {
             val upload = api.sendAudio(AssistantUser, wav, "band-assistant.wav", durationSec)
+            val transcript = upload.transcript?.trim().orEmpty()
             val history = api.history(AssistantUser, limit = 20)
             val reply = history
                 .filter { it.from == AssistantUser && it.type == "text" && it.status != "recalled" && it.content.isNotBlank() }
@@ -813,7 +814,12 @@ object MiBandRuntime {
                 }
                 ?.content
                 ?: "已发送语音，但未收到助手回复"
-            pushAssistantReply("智家助手", reply)
+            val bandBody = when {
+                transcript.isNotBlank() && reply.isNotBlank() -> "你说：$transcript\n$reply"
+                transcript.isNotBlank() -> transcript
+                else -> reply
+            }
+            pushAssistantReply("智家助手", bandBody)
             log("手环语音：HA 助手回复已推送到手环")
         }
     }
