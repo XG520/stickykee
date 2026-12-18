@@ -1018,7 +1018,7 @@ fun LauncherScreen(
                                     },
                             ) {
                                 entries.forEach { e ->
-                                    AnimatedSlot(e, entities, clockNow, canvas, cardLookup, editing, e.key in group.selected, transitioning, onRemoteKey = ::execRemoteKey, onRegisterRect = { _, keyId, rect -> reg.setKeyRect(e.key, keyId, rect) })
+                                    AnimatedSlot(e, entities, if (itemNeedsLiveNow(e.item)) clockNow else 0L, canvas, cardLookup, editing, e.key in group.selected, transitioning, onRemoteKey = ::execRemoteKey, onRegisterRect = { _, keyId, rect -> reg.setKeyRect(e.key, keyId, rect) })
                                 }
                             }
                         }
@@ -1117,7 +1117,7 @@ fun LauncherScreen(
                 LauncherIcon(
                     entry = overlay,
                     entities = entities,
-                    now = clockNow,
+                    now = if (itemNeedsLiveNow(overlay.item)) clockNow else 0L,
                     canvas = canvas,
                     cardOf = cardLookup,
                     editing = editing,

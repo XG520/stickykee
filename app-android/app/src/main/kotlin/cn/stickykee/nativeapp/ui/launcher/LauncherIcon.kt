@@ -269,7 +269,7 @@ internal fun GroupStack(
                         .zIndex(6f + i),
                     contentAlignment = Alignment.Center,
                 ) {
-                    IconVisual(item, entities[itemEntityId(item)], entities, blockW, blockH, now, canvas, cardOf, selected = true)
+                    IconVisual(item, entities[itemEntityId(item)], entities, blockW, blockH, if (itemNeedsLiveNow(item)) now else 0L, canvas, cardOf, selected = true)
                 }
             }
         }

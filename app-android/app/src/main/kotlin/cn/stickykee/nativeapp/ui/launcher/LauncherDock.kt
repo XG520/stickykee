@@ -952,7 +952,8 @@ internal fun AnimatedSlot(
         val ax by animateFloatAsState(entry.x, if (transitioning) holdSpec else spec, label = "slotX")
         val ay by animateFloatAsState(entry.y, if (transitioning) holdSpec else spec, label = "slotY")
         val pos = Offset(ax, ay)
-        LauncherIcon(entry, entities, now, canvas, cardOf, editing, 0f, pos, selected = selected, onRemoteKey = onRemoteKey, onRegisterRect = onRegisterRect)
+        val effectiveNow = if (itemNeedsLiveNow(entry.item)) now else 0L
+        LauncherIcon(entry, entities, effectiveNow, canvas, cardOf, editing, 0f, pos, selected = selected, onRemoteKey = onRemoteKey, onRegisterRect = onRegisterRect)
     }
 }
 

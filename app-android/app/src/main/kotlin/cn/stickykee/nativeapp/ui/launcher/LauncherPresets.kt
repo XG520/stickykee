@@ -196,6 +196,18 @@ fun presetItem(presetId: String): LauncherItem? =
     presetEntry(presetId)
         ?.let { LauncherItem(kind = "preset", presetId = it.presetId, w = it.w, h = it.h) }
 
+/**
+ * 只有显示时间/日期/主题动效的卡片需要跟随秒级 tick；
+ * 其余卡片收到固定时间戳后可被 Compose 跳过重组，避免一屏卡片每秒全部刷新。
+ */
+internal fun itemNeedsLiveNow(item: LauncherItem): Boolean {
+    if (item.kind != "preset") return false
+    val entry = presetEntry(item.presetId) ?: return false
+    return entry.renderer == "signature" || item.presetId in setOf(
+        "clock", "greeting", "date", "flipclock", "weather", "almanac", "user_status",
+    )
+}
+
 /** 按 presetId 取注册表条目（内置 preset 或已加载的卡片包；未知 id 返回 null）。 */
 internal fun presetEntry(presetId: String): PresetEntry? =
     PRESET_ENTRIES.firstOrNull { it.presetId == presetId }

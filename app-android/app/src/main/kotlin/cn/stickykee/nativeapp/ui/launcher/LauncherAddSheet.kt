@@ -230,6 +230,7 @@ internal fun AddSheet(
                     presetEntries = presetEntries,
                     entities = entities,
                     now = now,
+                    searching = query.isNotBlank(),
                     onPickPreset = { pe ->
                         if (pe.needEntity) {
                             compactToggle = true
@@ -611,45 +612,102 @@ private fun WidgetBody(
     presetEntries: List<PresetEntry>,
     entities: Map<String, DisplayEntity>,
     now: Long,
+    searching: Boolean,
     onPickPreset: (PresetEntry) -> Unit,
 ) {
+    val p = LocalPalette.current
     val t = DesignTokens
     if (presetEntries.isEmpty()) {
         EmptyGraphic(Icons.Outlined.Widgets, "没有可添加的小组件", "它们都已经在桌面上了，或换个关键词找找")
         return
     }
+
+    var activeGroup by remember { mutableStateOf("") }
+    val grouped = presetEntries.groupBy { it.group }
+    val activeGroupValid = grouped.containsKey(activeGroup)
+    val showCategory = !activeGroupValid && !searching
+
+    if (showCategory) {
+        Column(verticalArrangement = Arrangement.spacedBy(t.space2), modifier = Modifier.padding(top = t.space3)) {
+            grouped.forEach { (group, entries) ->
+                CategoryRow(
+                    label = group,
+                    count = entries.size,
+                    icon = presetGlyph(entries.first().presetId) ?: Icons.Outlined.Widgets,
+                    onClick = { activeGroup = group },
+                )
+            }
+        }
+        return
+    }
+
+    val shown = if (searching) presetEntries else grouped[activeGroup].orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(t.space3), modifier = Modifier.padding(top = t.space3)) {
-        presetEntries.groupBy { it.group }.forEach { (group, entries) ->
-            GroupHeader(group, entries.size, null)
-            // 宽卡（≥3 格）独占整行，窄卡两列：版面有节奏，也不把宽卡挤成一条缝
-            var i = 0
-            while (i < entries.size) {
-                val pe = entries[i]
-                if (pe.w >= 3) {
-                    WidgetTile(
-                        item = LauncherItem(kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h),
-                        label = pe.label,
-                        entities = entities,
-                        now = now,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { onPickPreset(pe) }
-                    i += 1
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                        val pair = entries.drop(i).take(2).filter { it.w < 3 }
-                        pair.forEach { p ->
-                            WidgetTile(
-                                item = LauncherItem(kind = "preset", presetId = p.presetId, w = p.w, h = p.h),
-                                label = p.label,
-                                entities = entities,
-                                now = now,
-                                modifier = Modifier.weight(1f),
-                            ) { onPickPreset(p) }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+        if (!searching) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(t.radiusCard))
+                    .background(p.accentPale)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = { activeGroup = "" })
+                    .padding(horizontal = t.space2, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(Icons.Outlined.ChevronLeft, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(16.dp))
+                Text(
+                    "返回分类",
+                    style = t.fontSM.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        GroupHeader(
+            title = if (searching) "搜索结果" else activeGroup,
+            count = shown.size,
+            icon = presetGlyph(shown.firstOrNull()?.presetId ?: ""),
+        )
+        WidgetGrid(shown, entities, now, onPickPreset)
+    }
+}
+
+@Composable
+private fun WidgetGrid(
+    entries: List<PresetEntry>,
+    entities: Map<String, DisplayEntity>,
+    now: Long,
+    onPickPreset: (PresetEntry) -> Unit,
+) {
+    val t = DesignTokens
+    Column(verticalArrangement = Arrangement.spacedBy(t.space3)) {
+        var i = 0
+        while (i < entries.size) {
+            val pe = entries[i]
+            if (pe.w >= 3) {
+                WidgetTile(
+                    item = LauncherItem(kind = "preset", presetId = pe.presetId, w = pe.w, h = pe.h),
+                    label = pe.label,
+                    entities = entities,
+                    now = now,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { onPickPreset(pe) }
+                i += 1
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                    val pair = entries.drop(i).take(2).filter { it.w < 3 }
+                    pair.forEach { p ->
+                        WidgetTile(
+                            item = LauncherItem(kind = "preset", presetId = p.presetId, w = p.w, h = p.h),
+                            label = p.label,
+                            entities = entities,
+                            now = now,
+                            modifier = Modifier.weight(1f),
+                        ) { onPickPreset(p) }
                     }
-                    i += 2
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
+                i += 2
             }
         }
     }
