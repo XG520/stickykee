@@ -175,6 +175,7 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 					STTOutput *struct {
 						Text string `json:"text"`
 					} `json:"stt_output"`
+					IntentInput  string `json:"intent_input"`
 					IntentOutput *struct {
 						ConversationID string `json:"conversation_id"`
 						Speech         struct {
@@ -236,8 +237,9 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 			if env.Event.Data.STTOutput != nil {
 				transcript = strings.TrimSpace(env.Event.Data.STTOutput.Text)
 			}
+		case "intent-start":
 			if transcript == "" {
-				return "", "", "", fmt.Errorf("没有听清语音内容")
+				transcript = strings.TrimSpace(env.Event.Data.IntentInput)
 			}
 		case "intent-end":
 			if out := env.Event.Data.IntentOutput; out != nil {
@@ -247,8 +249,8 @@ func (c *Rest) PipelineVoice(ctx context.Context, wav []byte, conversationID str
 		case "error":
 			return "", "", "", fmt.Errorf("%s: %s", env.Event.Data.Code, env.Event.Data.Message)
 		case "run-end":
-			if reply == "" && !sentAudio {
-				return "", "", "", fmt.Errorf("pipeline 未完成")
+			if !sentAudio || (transcript == "" && reply == "") {
+				return "", "", "", fmt.Errorf("没有听清语音内容")
 			}
 			return transcript, reply, cid, nil
 		}

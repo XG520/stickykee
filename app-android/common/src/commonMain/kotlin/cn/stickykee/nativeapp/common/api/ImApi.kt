@@ -1,6 +1,7 @@
 package cn.stickykee.nativeapp.common.api
 
 import cn.stickykee.nativeapp.common.crypto.SealCipher
+import cn.stickykee.nativeapp.common.crypto.SessionKeyMismatch
 import cn.stickykee.nativeapp.common.model.Conversation
 import cn.stickykee.nativeapp.common.model.Message
 import cn.stickykee.nativeapp.common.model.stickyJson
@@ -136,28 +137,55 @@ class ImApi(
     /** 语音上传结果：本人音频消息 id；发给 HA 助手时附带助手回复消息 id 和 STT 文本。 */
     data class AudioUploadResult(val id: Long, val replyId: Long? = null, val transcript: String? = null)
 
-    /** 发送语音（multipart），返回消息 id；HA 助手响应为密文信封，需要解密。 */
-    suspend fun sendAudio(user: String, bytes: ByteArray, filename: String, duration: Int): AudioUploadResult =
-        cipher.withKeyRecovery {
-            cipher.withCrypto {
-                val resp = api.postMultipart("messages/${user.encodeURLParameter()}/audio") {
-                    append(
-                        "file",
-                        bytes,
-                        Headers.build {
-                            append(HttpHeaders.ContentType, mimeFor(filename))
-                            append(HttpHeaders.ContentDisposition, "filename=\"$filename\"")
-                        },
-                    )
-                    append("duration", duration.toString())
-                }
-                val plain = if (user == AssistantUser) cipher.openEnvelope(resp).jsonObject else resp.jsonObject
-                val id = plain["id"]?.jsonPrimitive?.longOrNull
-                    ?: throw ApiException.Network("语音上传响应缺少消息 id")
-                val transcript = plain["transcript"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                AudioUploadResult(id, plain["reply_id"]?.jsonPrimitive?.longOrNull, transcript.ifBlank { null })
+    /**
+     * 发送语音（multipart），返回消息 id；HA 助手响应为密文信封，需要解密。
+     * 密钥失配时只强制重握手并改读最新助手回复，不重发语音，避免重复落库音频消息。
+     */
+    suspend fun sendAudio(user: String, bytes: ByteArray, filename: String, duration: Int): AudioUploadResult {
+        suspend fun upload() = api.postMultipart("messages/${user.encodeURLParameter()}/audio") {
+            append(
+                "file",
+                bytes,
+                Headers.build {
+                    append(HttpHeaders.ContentType, mimeFor(filename))
+                    append(HttpHeaders.ContentDisposition, "filename=\"$filename\"")
+                },
+            )
+            append("duration", duration.toString())
+        }
+
+        val resp = try {
+            upload()
+        } catch (e: ApiException.Server) {
+            if (e.code == "no_session_key") {
+                cipher.handshake(force = true)
+                upload()
+            } else {
+                throw e
             }
         }
+
+        if (user == AssistantUser) {
+            val plain = try {
+                cipher.openEnvelope(resp).jsonObject
+            } catch (_: SessionKeyMismatch) {
+                cipher.handshake(force = true)
+                val latest = history(AssistantUser, limit = 20)
+                    .filter { it.from == AssistantUser && it.type == "text" && it.status != "recalled" && it.content.isNotBlank() }
+                    .maxByOrNull { it.id }
+                return AudioUploadResult(latest?.id ?: 0, latest?.id, null)
+            }
+            val id = plain["id"]?.jsonPrimitive?.longOrNull
+                ?: throw ApiException.Network("语音上传响应缺少消息 id")
+            val transcript = plain["transcript"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            return AudioUploadResult(id, plain["reply_id"]?.jsonPrimitive?.longOrNull, transcript.ifBlank { null })
+        }
+
+        val plain = resp.jsonObject
+        val id = plain["id"]?.jsonPrimitive?.longOrNull
+            ?: throw ApiException.Network("语音上传响应缺少消息 id")
+        return AudioUploadResult(id, plain["reply_id"]?.jsonPrimitive?.longOrNull, null)
+    }
 
     /** 读取聊天图片/语音字节：服务端 payload 存 `/api/v1/im-files/...` 相对路径。 */
     suspend fun mediaBytes(path: String): ByteArray {
