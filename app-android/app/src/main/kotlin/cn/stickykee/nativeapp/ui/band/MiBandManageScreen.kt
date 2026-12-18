@@ -3,7 +3,9 @@ package cn.stickykee.nativeapp.ui.band
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,28 +14,37 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.band.MiBandCache
 import cn.stickykee.nativeapp.band.MiBandRuntime
@@ -44,24 +55,24 @@ import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkButton
 import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkIconBadge
+import cn.stickykee.nativeapp.ui.design.SkRow
 import cn.stickykee.nativeapp.ui.design.SkSectionLabel
 import cn.stickykee.nativeapp.ui.design.SkSurface
-import cn.stickykee.nativeapp.ui.design.SkTopBar
-import cn.stickykee.nativeapp.ui.design.skPressable
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skGlow
+import cn.stickykee.nativeapp.ui.design.skPressable
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * 手环管理页：对齐官方 App 的设备概览 + 健康数据 + 表盘 + 运动管理。
+ * 手环管理页：参考小米运动健康的设备概览、健康摘要、表盘市场与功能入口。
+ * 页面只保留手环直连相关能力，不加入广告、新闻、营销活动等入口；
  * 连接、密钥、蓝牙选择仍在连接设置页 [MiBandScreen]。
  */
 @Composable
 fun MiBandManageScreen(
-    onBack: () -> Unit,
     onOpenConnection: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -70,249 +81,201 @@ fun MiBandManageScreen(
 
     LaunchedEffect(Unit) { MiBandRuntime.load(context) }
 
+    var showWatchfaces by remember { mutableStateOf(false) }
+    var showWorkout by remember { mutableStateOf(false) }
+    var showLogs by remember { mutableStateOf(false) }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { MiBandRuntime.installWatchfaceFromUri(context, it) }
     }
 
-    Scaffold(
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        topBar = { SkTopBar(title = "手环管理", onBack = onBack) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .skGlow(p.accentInk)
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(top = 6.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            HeroCard(
+    val connected = state.phase == MiBandRuntime.Phase.CONNECTED
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .skGlow(p.accentInk)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp)
+            .padding(top = 6.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+            PageHeader()
+
+            DeviceHeroCard(
                 state = state,
+                connected = connected,
                 onSync = { MiBandRuntime.syncNow(context) },
-                onOpenConnection = onOpenConnection,
             )
 
-            QuickActionsCard(
-                connected = state.phase == MiBandRuntime.Phase.CONNECTED,
+            HealthSummaryCard(cache = state.cache)
+
+            WatchfaceMarketCard(
+                connected = connected,
                 installing = state.watchfaceInstalling,
+                watchfaces = state.watchfaces,
+                showAll = showWatchfaces,
+                onToggleAll = { showWatchfaces = !showWatchfaces },
+                onRefresh = { MiBandRuntime.refreshWatchfaces() },
+                onInstall = { filePicker.launch(arrayOf("*/*")) },
+                installMessage = state.watchfaceInstallMessage,
+                installProgress = state.watchfaceInstallProgress,
+                onApply = { id -> MiBandRuntime.applyWatchface(id) },
+                onDelete = { id -> MiBandRuntime.removeWatchface(id) },
+            )
+
+            FunctionCard(
+                connected = connected,
+                workoutStatus = state.workoutStatus,
+                workoutCount = state.workoutTypes.size,
                 onFindWatch = { MiBandRuntime.findWatch(true) },
                 onStopFindWatch = { MiBandRuntime.findWatch(false) },
                 onRingPhone = { MiBandRuntime.ringPhoneNow() },
                 onStopRingPhone = { MiBandRuntime.stopPhoneRingNow() },
-                onInstallWatchface = { filePicker.launch(arrayOf("*/*")) },
+                onOpenWatchfaces = {
+                    showWatchfaces = true
+                },
+                onOpenWorkout = { showWorkout = true },
+                onOpenConnection = onOpenConnection,
             )
 
-            SkSurface(modifier = Modifier.fillMaxWidth()) {
-                SkSectionLabel(text = "健康数据", count = formatTime(state.cache.syncedAt))
-                Spacer(Modifier.height(8.dp))
-                DataRows(state.cache)
-            }
-
-            SkSurface(modifier = Modifier.fillMaxWidth()) {
-                SkSectionLabel(text = "表盘", count = "${state.watchfaces.size}")
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SkButton(
-                        text = "刷新表盘",
-                        onClick = { MiBandRuntime.refreshWatchfaces() },
-                        enabled = state.phase == MiBandRuntime.Phase.CONNECTED,
-                        fillWidth = false,
-                        style = SkButtonStyle.Secondary,
-                    )
-                    SkButton(
-                        text = "安装本地表盘",
-                        onClick = { filePicker.launch(arrayOf("*/*")) },
-                        enabled = state.phase == MiBandRuntime.Phase.CONNECTED && !state.watchfaceInstalling,
-                        fillWidth = false,
-                        style = SkButtonStyle.Secondary,
-                    )
-                }
-                if (state.watchfaceInstalling || state.watchfaceInstallMessage.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "${state.watchfaceInstallMessage} · ${state.watchfaceInstallProgress}%",
-                        style = SkType.sub,
-                        color = p.accent,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                if (state.watchfaces.isEmpty()) {
-                    Text("连接后自动拉取表盘列表", style = SkType.sub, color = p.textMid)
-                } else {
-                    state.watchfaces.forEach { watchface ->
-                        WatchfaceRow(
-                            watchface = watchface,
-                            connected = state.phase == MiBandRuntime.Phase.CONNECTED,
-                            onApply = { MiBandRuntime.applyWatchface(watchface.id) },
-                            onDelete = { MiBandRuntime.removeWatchface(watchface.id) },
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
-                }
-            }
-
-            SkSurface(modifier = Modifier.fillMaxWidth()) {
-                SkSectionLabel(text = "运动", count = "${state.workoutTypes.size} 种")
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SkButton(
-                        text = "刷新运动类型",
-                        onClick = { MiBandRuntime.refreshWorkoutTypes() },
-                        enabled = state.phase == MiBandRuntime.Phase.CONNECTED,
-                        fillWidth = false,
-                        style = SkButtonStyle.Secondary,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                WorkoutStatusRow(state.workoutStatus)
-                if (state.workoutTypes.isEmpty()) {
-                    Text("连接后自动拉取运动类型", style = SkType.sub, color = p.textMid)
-                } else {
-                    Spacer(Modifier.height(6.dp))
-                    state.workoutTypes.take(20).forEach { type ->
-                        WorkoutTypeRow(type)
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    if (state.workoutTypes.size > 20) {
-                        Text("仅预览前 20 项，共 ${state.workoutTypes.size} 种", style = SkType.sub, color = p.textLow)
-                    }
-                }
-            }
-
-            SkSurface(modifier = Modifier.fillMaxWidth()) {
-                SkSectionLabel(text = "调试日志", count = "${state.logs.size}")
-                Spacer(Modifier.height(8.dp))
-                if (state.logs.isEmpty()) {
-                    Text("暂无日志", style = SkType.sub, color = p.textMid)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        state.logs.takeLast(30).forEach { line ->
-                            Text(line, style = SkType.sub, color = p.textMid)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                SkButton(
-                    text = "清空日志",
-                    onClick = { MiBandRuntime.clearLogs(context) },
-                    style = SkButtonStyle.Ghost,
-                    fillWidth = false,
+            if (showWorkout) {
+                WorkoutCard(
+                    connected = connected,
+                    status = state.workoutStatus,
+                    types = state.workoutTypes,
+                    onRefresh = { MiBandRuntime.refreshWorkoutTypes() },
                 )
             }
-        }
+
+            HealthDetailsCard(cache = state.cache)
+
+            DebugLogCard(
+                logs = state.logs,
+                expanded = showLogs,
+                onToggle = { showLogs = !showLogs },
+                onClear = { MiBandRuntime.clearLogs(context) },
+            )
     }
 }
 
 @Composable
-private fun HeroCard(
+private fun PageHeader() {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth()) {
+        Text("穿戴设备", style = SkType.display, color = p.textHi)
+        Spacer(Modifier.height(4.dp))
+        Text("直连小米手环 8 Pro / 9 Pro · 本地管理", style = SkType.sub, color = p.textMid)
+    }
+}
+
+@Composable
+private fun DeviceHeroCard(
     state: MiBandRuntime.UiState,
+    connected: Boolean,
     onSync: () -> Unit,
-    onOpenConnection: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val connected = state.phase == MiBandRuntime.Phase.CONNECTED
+    val name = shortBandName(state.connectedName)
+    val batteryLine = buildString {
+        state.cache.batteryLevel?.let { append("电量 $it%") }
+        state.cache.charging?.let { charging ->
+            append(if (isNotEmpty()) " · " else "")
+            append(if (charging) "充电中" else "未充电")
+        }
+        if (isEmpty()) append("等待同步电量")
+    }
+    val statusText = state.statusText.ifBlank { if (connected) "已连接" else "未连接" }
+
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(width = 96.dp, height = 124.dp)
+                    .clip(Sk.shape(26.dp))
+                    .background(p.bgGlass1),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Watch,
+                    contentDescription = null,
+                    tint = p.textHi,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    state.connectedName.ifBlank { "未绑定手环" },
-                    style = SkType.rowTitle,
+                    name,
+                    style = SkType.heroTitle,
                     color = p.textHi,
-                )
-                Text(
-                    state.connectedAddress.ifBlank { "先在连接页选择并连接设备" },
-                    style = SkType.sub,
-                    color = p.textMid,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text("状态：${state.statusText}", style = SkType.sub, color = p.accent)
+                Text(
+                    statusText,
+                    style = SkType.body,
+                    color = if (connected) p.ok else p.textMid,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    batteryLine,
+                    style = SkType.sub,
+                    color = p.textMid,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SkButton(
+                        text = if (state.phase == MiBandRuntime.Phase.SYNCING) "同步中…" else "同步",
+                        onClick = onSync,
+                        enabled = connected,
+                        fillWidth = false,
+                        style = SkButtonStyle.Secondary,
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SkButton(
-                text = if (state.phase == MiBandRuntime.Phase.SYNCING) "同步中…" else "同步活动数据",
-                onClick = onSync,
-                enabled = connected,
-                fillWidth = false,
-                style = SkButtonStyle.Secondary,
-            )
-            SkButton(
-                text = "连接设置",
-                onClick = onOpenConnection,
-                fillWidth = false,
-                style = SkButtonStyle.Ghost,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HeroStat("电量", state.cache.batteryLevel?.let { "$it%" } ?: "—", Modifier.weight(1f))
-            HeroStat("步数", state.cache.liveSteps?.toString() ?: state.cache.todaySteps?.toString() ?: "—", Modifier.weight(1f))
-            HeroStat("心率", state.cache.liveHeartRate?.takeIf { it > 0 }?.let { "$it" } ?: "—", Modifier.weight(1f))
-            HeroStat("卡路里", state.cache.liveCalories?.let { "$it" } ?: "—", Modifier.weight(1f))
-        }
     }
 }
 
 @Composable
-private fun HeroStat(label: String, value: String, modifier: Modifier = Modifier) {
+private fun HealthSummaryCard(cache: MiBandCache) {
     val p = LocalPalette.current
-    Column(
-        modifier = modifier
-            .clip(Sk.shape(12.dp))
-            .background(Sk.surfaceHigh())
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Text(label, style = SkType.sub, color = p.textMid)
-        Spacer(Modifier.height(2.dp))
-        Text(value, style = SkType.rowTitle, color = p.textHi)
-    }
-}
+    val calories = cache.liveCalories ?: cache.todayCalories
+    val steps = cache.liveSteps ?: cache.todaySteps
+    val hours = cache.liveStandingHours
 
-@Composable
-private fun QuickActionsCard(
-    connected: Boolean,
-    installing: Boolean,
-    onFindWatch: () -> Unit,
-    onStopFindWatch: () -> Unit,
-    onRingPhone: () -> Unit,
-    onStopRingPhone: () -> Unit,
-    onInstallWatchface: () -> Unit,
-) {
-    val p = LocalPalette.current
     SkSurface(modifier = Modifier.fillMaxWidth()) {
-        SkSectionLabel(text = "快捷功能")
-        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickAction(
-                icon = Icons.Outlined.Watch,
-                label = "查找手环",
-                enabled = connected,
-                onClick = onFindWatch,
+            SummaryStat(
+                icon = Icons.Outlined.Bolt,
+                label = "卡路里",
+                value = calories?.toString() ?: "—",
+                unit = "千卡",
+                tone = p.warn,
                 modifier = Modifier.weight(1f),
             )
-            QuickAction(
-                icon = Icons.Outlined.Refresh,
-                label = "停止响铃",
-                enabled = connected,
-                onClick = { onStopFindWatch(); onStopRingPhone() },
+            SummaryStat(
+                icon = Icons.AutoMirrored.Outlined.DirectionsRun,
+                label = "步数",
+                value = steps?.toString() ?: "—",
+                unit = "步",
+                tone = p.ok,
                 modifier = Modifier.weight(1f),
             )
-            QuickAction(
-                icon = Icons.Outlined.Phone,
-                label = "查找手机",
-                enabled = connected,
-                onClick = onRingPhone,
-                modifier = Modifier.weight(1f),
-            )
-            QuickAction(
-                icon = Icons.Outlined.Download,
-                label = "安装表盘",
-                enabled = connected && !installing,
-                onClick = onInstallWatchface,
+            SummaryStat(
+                icon = Icons.Outlined.Schedule,
+                label = "活动时长",
+                value = hours?.takeIf { it > 0 }?.toString() ?: "—",
+                unit = "小时",
+                tone = p.info,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -320,33 +283,347 @@ private fun QuickActionsCard(
 }
 
 @Composable
-private fun QuickAction(
+private fun SummaryStat(
     icon: ImageVector,
     label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
+    value: String,
+    unit: String,
+    tone: Color,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
     Column(
         modifier = modifier
-            .clip(Sk.shape(Sk.radiusInner))
-            .skPressable(scaleTo = 0.96f, enabled = enabled, onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .clip(Sk.shape(18.dp))
+            .background(Sk.surfaceHigh())
+            .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
-        SkIconBadge(
-            icon = icon,
-            tone = if (enabled) p.textMid else p.textLow,
-            size = Sk.badgeSm,
-            glyphSize = Sk.glyphSm,
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
+            Text(
+                label,
+                style = SkType.sub,
+                color = p.textMid,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                value,
+                style = SkType.rowTitle,
+                color = p.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(unit, style = SkType.sub, color = p.textMid)
+        }
+    }
+}
+
+@Composable
+private fun WatchfaceMarketCard(
+    connected: Boolean,
+    installing: Boolean,
+    watchfaces: List<BandWatchface>,
+    showAll: Boolean,
+    onToggleAll: () -> Unit,
+    onRefresh: () -> Unit,
+    onInstall: () -> Unit,
+    installMessage: String,
+    installProgress: Int,
+    onApply: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    val p = LocalPalette.current
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        SkSectionLabel(
+            text = "表盘市场",
+            count = "${watchfaces.size}",
+            trailing = {
+                Text(
+                    if (showAll) "收起" else "全部",
+                    style = SkType.sub,
+                    color = p.accentInk,
+                    modifier = Modifier.clip(Sk.shape(12.dp)),
+                )
+            },
+        )
+        Spacer(Modifier.height(10.dp))
+
+        if (watchfaces.isEmpty()) {
+            Text("连接后自动拉取已安装表盘；也可以从本机选择表盘文件安装。", style = SkType.sub, color = p.textMid)
+        } else {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                watchfaces.forEach { watchface ->
+                    WatchfaceThumb(watchface = watchface, connected = connected, onApply = onApply)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SkButton(
+                text = "刷新表盘",
+                onClick = onRefresh,
+                enabled = connected,
+                fillWidth = false,
+                style = SkButtonStyle.Secondary,
+            )
+            SkButton(
+                text = "安装本地表盘",
+                onClick = onInstall,
+                enabled = connected && !installing,
+                fillWidth = false,
+                style = SkButtonStyle.Secondary,
+            )
+        }
+
+        if (installMessage.isNotBlank() || installing) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "${installMessage.ifBlank { "表盘处理中" }} · ${installProgress}%",
+                style = SkType.sub,
+                color = p.accent,
+            )
+        }
+
+        if (showAll) {
+            Spacer(Modifier.height(12.dp))
+            if (watchfaces.isEmpty()) {
+                Text("暂无表盘记录", style = SkType.sub, color = p.textLow)
+            } else {
+                watchfaces.forEach { watchface ->
+                    WatchfaceRow(
+                        watchface = watchface,
+                        connected = connected,
+                        onApply = { onApply(watchface.id) },
+                        onDelete = { onDelete(watchface.id) },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchfaceThumb(
+    watchface: BandWatchface,
+    connected: Boolean,
+    onApply: (String) -> Unit,
+) {
+    val p = LocalPalette.current
+    Column(
+        modifier = Modifier
+            .width(96.dp)
+            .clip(Sk.shape(18.dp))
+            .skPressable(enabled = connected && !watchface.active) { onApply(watchface.id) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 84.dp, height = 112.dp)
+                .clip(Sk.shape(18.dp))
+                .background(if (watchface.active) p.accent.copy(alpha = 0.14f) else Sk.surfaceHigh()),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Watch,
+                contentDescription = null,
+                tint = if (watchface.active) p.accent else p.textMid,
+                modifier = Modifier.size(34.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            watchface.name.ifBlank { watchface.id.ifBlank { "未命名表盘" } },
+            style = SkType.sub,
+            color = p.textHi,
+            maxLines = 1,
         )
         Text(
-            label,
+            if (watchface.active) "当前" else "点击应用",
             style = SkType.sub,
-            color = if (enabled) p.textHi else p.textLow,
+            color = if (watchface.active) p.accent else p.textLow,
+            maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun FunctionCard(
+    connected: Boolean,
+    workoutStatus: BandWorkoutStatus?,
+    workoutCount: Int,
+    onFindWatch: () -> Unit,
+    onStopFindWatch: () -> Unit,
+    onRingPhone: () -> Unit,
+    onStopRingPhone: () -> Unit,
+    onOpenWatchfaces: () -> Unit,
+    onOpenWorkout: () -> Unit,
+    onOpenConnection: () -> Unit,
+) {
+    val p = LocalPalette.current
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        SkSectionLabel(text = "设备功能")
+        Spacer(Modifier.height(4.dp))
+        BandActionRow(
+            icon = Icons.Outlined.Watch,
+            title = "查找手环",
+            sub = "让手环震动并发光提醒",
+            enabled = connected,
+            onClick = onFindWatch,
+        )
+        BandActionRow(
+            icon = Icons.Outlined.Phone,
+            title = "查找手机",
+            sub = "从手环端触发手机响铃",
+            enabled = connected,
+            onClick = onRingPhone,
+        )
+        BandActionRow(
+            icon = Icons.AutoMirrored.Outlined.DirectionsRun,
+            title = "运动管理",
+            sub = buildString {
+                append("$workoutCount 种运动")
+                workoutStatus?.let { append(" · ${workoutName(it.sport)} · ${workoutStateText(it.state)}") }
+            },
+            enabled = connected,
+            onClick = onOpenWorkout,
+        )
+        BandActionRow(
+            icon = Icons.Outlined.Download,
+            title = "表盘设置",
+            sub = "应用、删除或安装本地表盘",
+            enabled = true,
+            onClick = onOpenWatchfaces,
+        )
+        BandActionRow(
+            icon = Icons.Outlined.Settings,
+            title = "连接设置",
+            sub = "蓝牙权限、配对地址与认证密钥",
+            enabled = true,
+            onClick = onOpenConnection,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SkButton(
+                text = "停止响铃",
+                onClick = { onStopFindWatch(); onStopRingPhone() },
+                enabled = connected,
+                fillWidth = false,
+                style = SkButtonStyle.Ghost,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+    }
+}
+
+@Composable
+private fun BandActionRow(
+    icon: ImageVector,
+    title: String,
+    sub: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    SkRow(
+        title = title,
+        sub = sub,
+        icon = icon,
+        showChevron = true,
+        onClick = if (enabled) onClick else null,
+    )
+}
+
+@Composable
+private fun WorkoutCard(
+    connected: Boolean,
+    status: BandWorkoutStatus?,
+    types: List<BandWorkoutType>,
+    onRefresh: () -> Unit,
+) {
+    val p = LocalPalette.current
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SkSectionLabel(text = "运动", count = "${types.size} 种", modifier = Modifier.weight(1f))
+            SkButton(
+                text = "刷新",
+                onClick = onRefresh,
+                enabled = connected,
+                fillWidth = false,
+                style = SkButtonStyle.Secondary,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        WorkoutStatusRow(status)
+        if (types.isEmpty()) {
+            Text("连接后自动拉取运动类型", style = SkType.sub, color = p.textMid)
+        } else {
+            Spacer(Modifier.height(6.dp))
+            types.take(20).forEach { type ->
+                WorkoutTypeRow(type)
+                Spacer(Modifier.height(6.dp))
+            }
+            if (types.size > 20) {
+                Text("仅预览前 20 项，共 ${types.size} 种", style = SkType.sub, color = p.textLow)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthDetailsCard(cache: MiBandCache) {
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        SkSectionLabel(text = "健康数据", count = formatTime(cache.syncedAt))
+        Spacer(Modifier.height(8.dp))
+        DataRows(cache)
+    }
+}
+
+@Composable
+private fun DebugLogCard(
+    logs: List<String>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val p = LocalPalette.current
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SkSectionLabel(text = "调试日志", count = "${logs.size}", modifier = Modifier.weight(1f))
+            Text(
+                if (expanded) "收起" else "展开",
+                style = SkType.sub,
+                color = p.accentInk,
+                modifier = Modifier.clip(Sk.shape(12.dp)),
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            if (logs.isEmpty()) {
+                Text("暂无日志", style = SkType.sub, color = p.textMid)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    logs.takeLast(30).forEach { line ->
+                        Text(line, style = SkType.sub, color = p.textMid)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            SkButton(
+                text = "清空日志",
+                onClick = onClear,
+                style = SkButtonStyle.Ghost,
+                fillWidth = false,
+            )
+        }
     }
 }
 
@@ -451,13 +728,6 @@ private fun WorkoutTypeRow(type: BandWorkoutType) {
 private fun WorkoutStatusRow(status: BandWorkoutStatus?) {
     val p = LocalPalette.current
     if (status == null) return
-    val stateText = when (status.state) {
-        0 -> "已开始"
-        1 -> "已恢复"
-        2 -> "已暂停"
-        3 -> "已结束"
-        else -> "状态 ${status.state}"
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -466,9 +736,28 @@ private fun WorkoutStatusRow(status: BandWorkoutStatus?) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("当前运动 #${status.sport}", style = SkType.body, color = p.textHi, modifier = Modifier.weight(1f))
-        Text(stateText, style = SkType.body, color = p.accent)
+        Text(workoutName(status.sport), style = SkType.body, color = p.textHi, modifier = Modifier.weight(1f))
+        Text(workoutStateText(status.state), style = SkType.body, color = p.accent)
     }
+}
+
+private fun shortBandName(raw: String): String {
+    if (raw.isBlank()) return "小米手环 8 Pro"
+    return when {
+        raw.contains("9 Pro", ignoreCase = true) -> "小米手环 9 Pro"
+        raw.contains("8 Pro", ignoreCase = true) -> "小米手环 8 Pro"
+        raw.contains("9", ignoreCase = true) -> "小米手环 9"
+        raw.contains("8", ignoreCase = true) -> "小米手环 8"
+        else -> raw
+    }
+}
+
+private fun workoutStateText(state: Int): String = when (state) {
+    0 -> "已开始"
+    1 -> "已恢复"
+    2 -> "已暂停"
+    3 -> "已结束"
+    else -> "状态 $state"
 }
 
 private fun workoutName(code: Int): String = when (code) {

@@ -13,8 +13,10 @@ import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
@@ -58,7 +60,7 @@ class PrefsSyncTarget(
 
 /**
  * 同步参数（持久化在本地存储，用户可在设置中调整）。
- * [auto] 类行为默认关闭：不存在自动后台同步任务，网络只在用户主动触发时发生（§2）。
+ * 布局改动默认自动上传，冷启动/登录后自动拉取云端备份；手动按钮仍保留用于重试。
  */
 @Serializable
 data class SyncConfig(
@@ -66,10 +68,14 @@ data class SyncConfig(
     val policy: String = "local",
     /** 单次网络操作超时（ms），超时只报状态、不回滚本地内容 */
     val timeoutMs: Long = 15_000L,
-    /** 离线写入：网络不可达时改动先落本地并挂起，等待用户手动同步 */
+    /** 离线写入：网络不可达时改动先落本地并挂起，联网后自动重试上传 */
     val offlineWrites: Boolean = true,
-    /** 云端推送热刷新：收到 WS prefs 广播时才拉取（默认关闭，不跑后台同步） */
-    val remotePushRefresh: Boolean = false,
+    /** 本地布局改动自动上传到服务端 */
+    val autoUpload: Boolean = true,
+    /** 冷启动/登录后自动拉取云端布局备份 */
+    val autoDownload: Boolean = true,
+    /** 云端推送热刷新：收到 WS prefs 广播时自动拉取 */
+    val remotePushRefresh: Boolean = true,
 )
 
 /** 同步状态（供设置页查看）。status: idle / running / ok / error / skip */
@@ -81,7 +87,7 @@ data class SyncState(
 )
 
 /**
- * 手动同步服务：只在收到 [SyncRequested] 时执行网络上传 / 下载。
+ * 自动同步服务：布局改动防抖后上传；收到 [SyncRequested] 时执行手动上传 / 下载。
  *
  * 全部运行在独立协程作用域 + [Dispatchers.Default]（非 UI 线程），
  * 网络往返、JSON 解析、状态更新都不占用渲染帧，实体状态的毫秒级更新不受影响（§4）。
@@ -109,6 +115,7 @@ class SyncService(
     /** 各域最新的本地内容（由 LayoutSaved 喂入）与待同步集合 */
     private val latest = HashMap<String, String>()
     private val pending = LinkedHashSet<String>()
+    private val uploadJobs = HashMap<String, Job>()
 
     fun start() {
         scope.launch {
@@ -117,7 +124,10 @@ class SyncService(
                 when (e) {
                     is LayoutSaved -> {
                         latest[e.scope] = e.json
-                        if (e.pending) markPending(e.scope)
+                        if (e.pending) {
+                            markPending(e.scope)
+                            scheduleAutoUpload(e.scope)
+                        }
                     }
                     is SyncRequested -> runSync(e.scope, e.direction)
                     else -> Unit
@@ -144,6 +154,15 @@ class SyncService(
     private fun markPending(s: String) {
         if (!pending.add(s)) return
         stateFlow.value = stateFlow.value.copy(pending = pending.toList())
+    }
+
+    private fun scheduleAutoUpload(s: String) {
+        if (!configFlow.value.autoUpload) return
+        uploadJobs[s]?.cancel()
+        uploadJobs[s] = scope.launch {
+            delay(800L)
+            runSync(s, "upload")
+        }
     }
 
     private suspend fun runSync(s: String, request: String) {

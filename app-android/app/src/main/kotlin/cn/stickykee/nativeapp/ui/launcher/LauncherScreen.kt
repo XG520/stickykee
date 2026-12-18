@@ -1045,7 +1045,7 @@ fun LauncherScreen(
                     )
                     Text(
                         text = if (launcher.pendingSync || cardLayout.pendingSync)
-                            "当前离线：改动已保存在本机（本地为主，不会自动上传）"
+                            "当前离线：改动已保存在本机，联网后自动上传"
                         else "请检查网络连接，或确认服务已启动",
                         style = t.fontXS.copy(color = p.textLow),
                     )
@@ -1057,8 +1057,8 @@ fun LauncherScreen(
                         PillButton(text = "点击重试", onClick = { retryNow() })
                         Text(
                             text = if (launcher.pendingSync || cardLayout.pendingSync)
-                                "点击后手动同步"
-                            else "可继续整理，改动先存本机",
+                                "点击可立即重试同步"
+                            else "可继续整理，改动自动保存",
                             style = t.fontXS.copy(color = p.textLow),
                         )
                     }

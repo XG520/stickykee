@@ -1832,8 +1832,20 @@ private fun SyncSection(ctx: SettingsContext, onBack: () -> Unit) {
                 onChange = { ctx.onSyncConfig(cfg.copy(offlineWrites = it)) },
             )
             ToggleRow(
+                title = "自动上传",
+                sub = "布局改动后防抖自动同步到服务端",
+                checked = cfg.autoUpload,
+                onChange = { ctx.onSyncConfig(cfg.copy(autoUpload = it)) },
+            )
+            ToggleRow(
+                title = "自动下载",
+                sub = "登录或进入 App 后自动拉取云端布局备份",
+                checked = cfg.autoDownload,
+                onChange = { ctx.onSyncConfig(cfg.copy(autoDownload = it)) },
+            )
+            ToggleRow(
                 title = "云端推送热刷新",
-                sub = "收到服务端广播才拉取（默认关闭）",
+                sub = "收到服务端广播时自动拉取最新布局",
                 checked = cfg.remotePushRefresh,
                 onChange = { ctx.onSyncConfig(cfg.copy(remotePushRefresh = it)) },
             )
@@ -1845,7 +1857,7 @@ private fun SyncSection(ctx: SettingsContext, onBack: () -> Unit) {
                 fillWidth = true,
             )
             Text(
-                text = "本地是主存储，云端只是辅助备份：只有点击按钮时才发生网络请求；同步失败不会回滚本地布局，可直接重试。",
+                text = "本地改动会自动上传，登录后自动拉取云端备份；同步失败不会回滚本地布局，可直接手动重试。",
                 style = t.fontXS.copy(color = p.textLow),
             )
         }

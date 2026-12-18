@@ -38,7 +38,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -139,42 +138,30 @@ fun Modifier.skPressable(
 
 // ---------------------------------------------------------------- 顶栏 / 页头
 
-/** 详情页顶栏：40dp 圆形返回键 + 17sp 标题 + 右侧动作 */
+private val skEmptyActions: @Composable RowScope.() -> Unit = {}
+
+/**
+ * 详情页顶栏：不再渲染网页式标题栏和返回箭头，返回由系统全屏手势/系统返回键处理；
+ * 仅保留状态栏占位与右上角必要操作。无操作时不预留固定顶栏高度。
+ */
 @Composable
 fun SkTopBar(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     statusBarPadding: Boolean = true,
-    actions: @Composable RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = skEmptyActions,
 ) {
-    val p = LocalPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .then(if (statusBarPadding) Modifier.statusBarsPadding() else Modifier)
-            .height(Sk.topBarH)
+            .then(if (actions !== skEmptyActions) Modifier.height(Sk.topBarH) else Modifier)
             .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (onBack != null) {
-            SkIconButton(icon = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", onClick = onBack)
-            Spacer(Modifier.width(10.dp))
-        }
-        Text(
-            text = title,
-            style = SkType.title,
-            color = p.textHi,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions,
-        )
-    }
+        content = actions,
+    )
 }
 
 /**
@@ -193,26 +180,20 @@ fun SkHero(
     val p = LocalPalette.current
     Column(
         modifier.fillMaxWidth().padding(
-            start = if (onBack != null) 12.dp else Sk.pageH,
+            start = Sk.pageH,
             end = Sk.pageH,
             top = Sk.pageTop + 6.dp,
         ),
     ) {
         if (overline != null) {
-            // 有返回键时，微标签与标题文字左对齐（让出 42dp 按钮 + 10dp 间距）
             Text(
                 text = overline,
                 style = SkType.label,
                 color = p.accentInk,
-                modifier = Modifier.padding(start = if (onBack != null) 52.dp else 0.dp),
             )
             Spacer(Modifier.height(6.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                SkIconButton(icon = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", onClick = onBack)
-                Spacer(Modifier.width(10.dp))
-            }
             Column(Modifier.weight(1f)) {
                 Text(text = title, style = SkType.display, color = p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) {

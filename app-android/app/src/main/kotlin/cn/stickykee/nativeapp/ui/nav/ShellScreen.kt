@@ -281,7 +281,7 @@ fun ShellScreen(
     val launcherLayout = remember(kv, gate, bus) { LauncherLayoutStore(kv, gate, bus) }
 
     // 同步服务只面向 SyncTarget 工作（不引用布局状态类型），跑在独立协程作用域 + 非 UI 线程（§4）。
-    // 网络只在用户主动触发（SyncRequested）时发生：这里没有任何自动后台同步任务（§2）。
+    // 本地布局改动防抖后自动上传；登录/冷启动后按配置自动拉取云端备份。
     val syncTargets = remember(apiClient) {
         listOf(
             PrefsSyncTarget(LauncherLayoutStore.SCOPE, launcherApi.layoutKey, apiClient),
@@ -355,8 +355,7 @@ fun ShellScreen(
         }
     }
 
-    // 布局热刷新：默认关闭（无自动后台同步）。只有用户在设置里开启「云端推送热刷新」后，
-    // 收到 prefs 帧才通过事件总线请求一次下载；本端保存后窗口内跳过自触发回显，避免打断拖拽。
+    // 布局热刷新：收到 prefs 帧后通过事件总线请求一次下载；本端保存后窗口内跳过自触发回显，避免打断拖拽。
     LaunchedEffect(wsClient, bus, syncConfig) {
         if (!syncConfig.remotePushRefresh) return@LaunchedEffect
         wsClient.prefsKeys.collect { keys ->
@@ -393,19 +392,21 @@ fun ShellScreen(
     // 设置主页的滚动位置：放在导航层持有，进二级页再返回时停在原处（小米设置同款手感）
     val settingsScroll = rememberScrollState()
 
-    // 网络状态检测：不可达时界面给出引导（常驻提示条，不弹窗刷屏）。
-    // 恢复后不自动发请求——本地为主，同步仍由用户在设置里手动触发（§2）
+    // 网络状态检测：不可达时界面给出引导（常驻提示条，不弹窗刷屏）；联网后自动重试待上传布局。
     val online = rememberNetworkOnline()
     var reconnectNoticeShown by remember { mutableStateOf(false) }
     // 网络断开时不让 WS 继续盲重试；恢复后立即用当前代次重建，避免旧连接回调污染状态。
     LaunchedEffect(online, wsClient) {
         wsClient.onNetworkChange(online)
     }
-    LaunchedEffect(online, launcherLayout, cardLayout) {
+    LaunchedEffect(online, launcherLayout, cardLayout, syncConfig) {
         if (!online) return@LaunchedEffect
         launcherLayout.markOnline()
         cardLayout.markOnline()
-        if (!reconnectNoticeShown && (launcherLayout.pendingSync || cardLayout.pendingSync)) {
+        if (syncConfig.autoUpload && (launcherLayout.pendingSync || cardLayout.pendingSync)) {
+            if (launcherLayout.pendingSync) launcherLayout.requestSync("upload")
+            if (cardLayout.pendingSync) cardLayout.requestSync("upload")
+        } else if (!reconnectNoticeShown && (launcherLayout.pendingSync || cardLayout.pendingSync)) {
             reconnectNoticeShown = true
             snackbar.showSnackbar("网络已恢复：本地改动尚未上传，可在设置 → 布局同步 手动上传")
         }
@@ -504,10 +505,14 @@ fun ShellScreen(
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
     // 首次进入时加载布局（主页与编辑器共用同一份状态，避免重复请求）
-    // 先读本地缓存立刻渲染，再后台同步服务端；已有缓存则不闪 spinner
-    LaunchedEffect(cardLayout, launcherLayout, stack.size) {
+    // 先读本地缓存立刻渲染，再按配置后台拉取云端备份；已有缓存则不闪 spinner
+    LaunchedEffect(cardLayout, launcherLayout, syncConfig, stack.size) {
         if (cardLayout.layout == null) cardLayout.bootstrap()
         if (launcherLayout.layout == null) launcherLayout.bootstrap()
+        if (syncConfig.autoDownload) {
+            launcherLayout.requestSync("download")
+            cardLayout.requestSync("download")
+        }
     }
 
     val canViewFinance = session.isAdmin || session.financeView == true
@@ -662,7 +667,6 @@ fun ShellScreen(
             Detail.WeatherTheme -> WeatherThemeScreen(onBack = ::pop)
             Detail.MiBand -> MiBandScreen(onBack = ::pop)
             Detail.MiBandManage -> MiBandManageScreen(
-                onBack = ::pop,
                 onOpenConnection = { push(Detail.MiBand) },
             )
             Detail.FinanceShell -> FinanceShellScreen(
@@ -786,7 +790,6 @@ fun ShellScreen(
             Detail.DataMining -> DataMiningScreen(
                 entities = store.states.collectAsState().value,
                 entityApi = entityApi,
-                onBack = ::pop,
             )
 
             is Detail.Chat -> ChatScreen(

@@ -26,7 +26,7 @@ data class LayoutSaved(
     val pending: Boolean,
 ) : AppEvent
 
-/** 用户主动触发的同步请求（不存在自动后台同步任务）。direction = upload / download / auto */
+/** 用户主动触发的同步请求；自动上传由同步服务按布局改动防抖触发。direction = upload / download / auto */
 data class SyncRequested(
     override val scope: String,
     val direction: String,
