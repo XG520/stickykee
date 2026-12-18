@@ -713,12 +713,37 @@ object MiBandRuntime {
             }
         }.getOrNull() ?: uri.lastPathSegment ?: "watchface"
         val numericId = displayName.replace(Regex("\\D"), "").padStart(13, '0').take(13)
+        startInstall(context, s, numericId, displayName, bytes)
+    }
+
+    /** 安装已下载的表盘文件；[watchfaceId] 使用小米目录返回的数字 ID。 */
+    fun installWatchfaceBytes(context: Context, watchfaceId: String, name: String, bytes: ByteArray) {
+        appContext = context.applicationContext
+        val s = session
+        if (s == null || !authenticated) {
+            log(context, "未连接手环，无法安装表盘")
+            return
+        }
+        if (watchfaceId.isBlank() || bytes.isEmpty()) {
+            log(context, "表盘文件无效")
+            return
+        }
+        startInstall(context, s, watchfaceId, name, bytes)
+    }
+
+    private fun startInstall(
+        context: Context,
+        s: MiBandSession,
+        watchfaceId: String,
+        name: String,
+        bytes: ByteArray,
+    ) {
         _state.value = _state.value.copy(
             watchfaceInstalling = true,
             watchfaceInstallProgress = 0,
-            watchfaceInstallMessage = "正在上传 $displayName",
+            watchfaceInstallMessage = "正在上传 $name",
         )
-        runCatching { s.installWatchface(numericId, bytes) }
+        runCatching { s.installWatchface(watchfaceId, bytes) }
             .onFailure {
                 log(context, "安装表盘失败：${it.message}")
                 _state.value = _state.value.copy(watchfaceInstalling = false, watchfaceInstallMessage = "安装失败")

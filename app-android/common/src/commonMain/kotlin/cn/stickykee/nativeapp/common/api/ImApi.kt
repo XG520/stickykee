@@ -150,6 +150,16 @@ class ImApi(
             ?: throw ApiException.Network("语音上传响应缺少消息 id")
     }
 
+    /** 读取聊天图片/语音字节：服务端 payload 存 `/api/v1/im-files/...` 相对路径。 */
+    suspend fun mediaBytes(path: String): ByteArray {
+        val normalized = when {
+            path.startsWith("/api/v1/") -> path.removePrefix("/api/v1/")
+            path.startsWith("/im-files/") -> path.trimStart('/')
+            else -> path.trimStart('/')
+        }
+        return api.getBytes(normalized)
+    }
+
     suspend fun markRead(user: String) {
         api.postUnit("messages/${user.encodeURLParameter()}/read")
     }

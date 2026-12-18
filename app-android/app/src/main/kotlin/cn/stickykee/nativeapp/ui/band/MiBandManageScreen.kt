@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.band
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +44,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +57,8 @@ import cn.stickykee.nativeapp.band.MiBandStore
 import cn.stickykee.nativeapp.band.protocol.BandWatchface
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
+import cn.stickykee.nativeapp.common.api.MiWatchfaceApi
+import cn.stickykee.nativeapp.common.api.WatchfaceCatalogItem
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkButton
 import cn.stickykee.nativeapp.ui.design.SkButtonStyle
@@ -62,10 +70,15 @@ import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.design.skGlow
 import cn.stickykee.nativeapp.ui.design.skPressable
+import cn.stickykee.nativeapp.ui.stock.decodeScaled
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import android.util.LruCache
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val BAND_MODEL = "lchz.watch.m67"
 
 /**
  * 手环管理页：参考小米运动健康的设备概览、健康摘要、表盘市场与功能入口。
@@ -79,8 +92,41 @@ fun MiBandManageScreen(
     val p = LocalPalette.current
     val context = LocalContext.current
     val state by MiBandRuntime.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val catalogApi = remember { MiWatchfaceApi() }
+
+    var catalogItems by remember { mutableStateOf<List<WatchfaceCatalogItem>>(emptyList()) }
+    var catalogLoading by remember { mutableStateOf(false) }
+    var catalogError by remember { mutableStateOf("") }
+    var installingCatalogId by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { MiBandRuntime.load(context) }
+
+    fun loadCatalog() {
+        scope.launch {
+            catalogLoading = true
+            catalogError = ""
+            runCatching { catalogApi.catalog(BAND_MODEL) }
+                .onSuccess { catalogItems = it }
+                .onFailure { catalogError = it.message ?: "表盘目录加载失败" }
+            catalogLoading = false
+        }
+    }
+
+    fun installCatalog(item: WatchfaceCatalogItem) {
+        if (!item.hasFile) return
+        scope.launch {
+            installingCatalogId = item.id
+            runCatching { catalogApi.download(item.installUrl) }
+                .onSuccess { bytes ->
+                    MiBandRuntime.installWatchfaceBytes(context, item.id, item.name, bytes)
+                }
+                .onFailure { catalogError = "下载失败：${it.message ?: "网络错误"}" }
+            installingCatalogId = ""
+        }
+    }
+
+    LaunchedEffect(Unit) { loadCatalog() }
 
     var showWatchfaces by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
@@ -150,6 +196,18 @@ fun MiBandManageScreen(
                     installProgress = state.watchfaceInstallProgress,
                     onApply = { id -> MiBandRuntime.applyWatchface(id) },
                     onDelete = { id -> MiBandRuntime.removeWatchface(id) },
+                )
+
+                OnlineWatchfaceCard(
+                    api = catalogApi,
+                    connected = connected,
+                    installing = state.watchfaceInstalling,
+                    installingCatalogId = installingCatalogId,
+                    items = catalogItems,
+                    loading = catalogLoading,
+                    error = catalogError,
+                    onRefresh = ::loadCatalog,
+                    onInstall = ::installCatalog,
                 )
 
                 DeviceFunctionCard(
@@ -466,6 +524,150 @@ private fun WatchfaceMarketCard(
             }
         }
     }
+}
+
+@Composable
+private fun OnlineWatchfaceCard(
+    api: MiWatchfaceApi,
+    connected: Boolean,
+    installing: Boolean,
+    installingCatalogId: String,
+    items: List<WatchfaceCatalogItem>,
+    loading: Boolean,
+    error: String,
+    onRefresh: () -> Unit,
+    onInstall: (WatchfaceCatalogItem) -> Unit,
+) {
+    val p = LocalPalette.current
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SkSectionLabel(
+                text = "在线表盘",
+                count = "${items.size}",
+                modifier = Modifier.weight(1f),
+            )
+            SkButton(
+                text = "刷新",
+                onClick = onRefresh,
+                enabled = !loading,
+                fillWidth = false,
+                style = SkButtonStyle.Secondary,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+
+        when {
+            loading -> Text("表盘目录加载中…", style = SkType.sub, color = p.textMid)
+            error.isNotBlank() -> Text(error, style = SkType.sub, color = p.err)
+            items.isEmpty() -> Text("暂无可选表盘", style = SkType.sub, color = p.textLow)
+            else -> FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items.forEach { item ->
+                    OnlineWatchfaceItem(
+                        api = api,
+                        item = item,
+                        connected = connected,
+                        busy = installing || installingCatalogId == item.id,
+                        onInstall = { onInstall(item) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineWatchfaceItem(
+    api: MiWatchfaceApi,
+    item: WatchfaceCatalogItem,
+    connected: Boolean,
+    busy: Boolean,
+    onInstall: () -> Unit,
+) {
+    val p = LocalPalette.current
+    Column(
+        modifier = Modifier
+            .width(108.dp)
+            .clip(Sk.shape(18.dp))
+            .background(Sk.surfaceHigh())
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        OnlineWatchfaceThumb(api = api, item = item)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            item.name.ifBlank { "未命名表盘" },
+            style = SkType.sub,
+            color = p.textHi,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "${formatWatchfaceSize(item.installSize)} · ${item.installFormat}",
+            style = SkType.sub,
+            color = p.textLow,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(6.dp))
+        SkButton(
+            text = if (busy) "安装中" else "安装",
+            onClick = onInstall,
+            enabled = connected && !busy && item.hasFile,
+            fillWidth = false,
+            style = SkButtonStyle.Secondary,
+        )
+    }
+}
+
+@Composable
+private fun OnlineWatchfaceThumb(api: MiWatchfaceApi, item: WatchfaceCatalogItem) {
+    val p = LocalPalette.current
+    var bmp by remember(item.iconUrl) { mutableStateOf(WatchfaceIconCache.get(item.iconUrl)) }
+    LaunchedEffect(item.iconUrl) {
+        if (bmp == null && item.iconUrl.isNotBlank()) {
+            bmp = runCatching { decodeScaled(api.download(item.iconUrl), 240) }.getOrNull()
+            bmp?.let { WatchfaceIconCache.put(item.iconUrl, it) }
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(width = 92.dp, height = 116.dp)
+            .clip(Sk.shape(18.dp))
+            .background(Sk.surfaceHigh()),
+        contentAlignment = Alignment.Center,
+    ) {
+        val image = bmp
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                Icons.Outlined.Watch,
+                contentDescription = null,
+                tint = p.textMid,
+                modifier = Modifier.size(34.dp),
+            )
+        }
+    }
+}
+
+private object WatchfaceIconCache {
+    private val cache = LruCache<String, ImageBitmap>(16)
+    fun get(url: String): ImageBitmap? = cache.get(url)
+    fun put(url: String, bitmap: ImageBitmap) { cache.put(url, bitmap) }
+}
+
+private fun formatWatchfaceSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / 1024.0 / 1024.0)
+    bytes >= 1024L -> "${bytes / 1024L} KB"
+    bytes > 0L -> "${bytes} B"
+    else -> "未知大小"
 }
 
 @Composable

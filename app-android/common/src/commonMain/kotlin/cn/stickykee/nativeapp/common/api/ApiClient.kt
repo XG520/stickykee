@@ -36,8 +36,11 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
     /** 未授权：token 缺失/过期，需重新登录。 */
     class Unauthorized(msg: String) : ApiException(msg)
 
-    /** 网络/序列化/超时等本地错误。 */
+    /** 网络/超时等本地连接错误。 */
     class Network(msg: String, cause: Throwable? = null) : ApiException(msg, cause)
+
+    /** 响应/请求体序列化失败：服务可达，但数据格式与客户端预期不一致。 */
+    class Data(msg: String, cause: Throwable? = null) : ApiException(msg, cause)
 
     /**
      * 面向用户的文案：隐去接口地址、超时阈值等技术细节（原始信息仍在 [message] 里，供日志输出）。
@@ -158,7 +161,7 @@ class ApiClient(
                 }
             }
         } catch (e: SerializationException) {
-            throw ApiException.Network("请求序列化失败: ${e.message}", e)
+            throw ApiException.Data("响应数据解析失败: ${e.message}", e)
         } catch (e: Exception) {
             throw ApiException.Network(e.message ?: "网络错误", e)
         }
@@ -207,7 +210,7 @@ class ApiClient(
     ): T = unwrap(exec(HttpMethod.Delete, path, params).body<ApiEnvelope<T>>())
 
     suspend inline fun <reified T> unwrap(env: ApiEnvelope<T>): T =
-        env.data ?: throw ApiException.Network("响应 data 字段缺失")
+        env.data ?: throw ApiException.Data("响应 data 字段缺失")
 
     /** 结构不固定的 JSON 端点（如 /finance/recognize）：返回 data 的 JsonElement。 */
     suspend fun getJson(
@@ -272,6 +275,17 @@ class ApiClient(
         path: String,
         params: Map<String, String?> = emptyMap(),
     ): ByteArray = exec(HttpMethod.Get, path, params).body<ByteArray>()
+
+    /** 读取外部绝对 URL 的二进制资源（小米表盘 CDN 等），不带业务登录 token。 */
+    suspend fun fetchAbsolute(url: String): ByteArray {
+        val resp = try {
+            http.request(url) { method = HttpMethod.Get }
+        } catch (e: Exception) {
+            throw ApiException.Network(e.message ?: "下载失败", e)
+        }
+        if (!resp.status.isSuccess()) throw ApiException.Server("http_${resp.status.value}", "HTTP ${resp.status.value}", resp.status.value)
+        return resp.body<ByteArray>()
+    }
 
     companion object {
         /** 严格校验（系统默认）的客户端。 */

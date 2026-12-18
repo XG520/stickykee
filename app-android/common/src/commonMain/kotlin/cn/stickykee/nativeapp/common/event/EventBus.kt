@@ -39,11 +39,12 @@ data class SyncDone(
     val json: String?,
 ) : AppEvent
 
-/** 同步失败：只报状态异常，本地已完成的布局内容不回滚（§6）。 */
+/** 同步失败：只报状态异常，本地已完成的布局内容不回滚（§6）。[offline] 仅在确属网络/超时类故障时为 true。 */
 data class SyncFailed(
     override val scope: String,
     val error: String,
     val raw: String,
+    val offline: Boolean = true,
 ) : AppEvent
 
 /** 同步过程状态 / 结果说明，供 UI 展示与状态查看。 */

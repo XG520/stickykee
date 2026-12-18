@@ -22,10 +22,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,12 +55,9 @@ import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkEmpty
-import cn.stickykee.nativeapp.ui.design.SkHero
 import cn.stickykee.nativeapp.ui.design.SkIconBadge
-import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkPage
 import cn.stickykee.nativeapp.ui.design.SkSearchField
-import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skPressable
 import cn.stickykee.nativeapp.ui.notification.NOTIFICATION_DOMAIN
@@ -144,38 +144,34 @@ fun ConversationsScreen(
                     .contains(query, ignoreCase = true)
         }
     }
-    val unreadTotal = visible.sumOf { it.unread }
+    var searchOpen by remember { mutableStateOf(false) }
 
     SkPage {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            SkHero(
-                title = "消息",
-                subtitle = when {
-                    state.loading && state.items.isEmpty() -> "正在拉取会话…"
-                    visible.isEmpty() -> "还没有会话"
-                    unreadTotal > 0 -> "${visible.size} 个会话 · $unreadTotal 条未读"
-                    else -> "${visible.size} 个会话 · 全部已读"
-                },
-                onBack = onBack,
-                actions = {
-                    SkIconButton(
-                        icon = Icons.Rounded.Add,
-                        contentDescription = "发起聊天",
-                        filled = true,
-                        onClick = {
-                            showContacts = true
-                            scope.launch { loadContacts() }
-                        },
-                    )
-                },
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = Sk.pageH, end = Sk.pageH, top = Sk.pageTop),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { searchOpen = !searchOpen }) {
+                    Icon(Icons.Outlined.Search, contentDescription = "搜索会话", tint = p.textMid)
+                }
+                IconButton(onClick = {
+                    showContacts = true
+                    scope.launch { loadContacts() }
+                }) {
+                    Icon(Icons.Rounded.Add, contentDescription = "发起聊天", tint = p.textMid)
+                }
+            }
 
-            SkSearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = "搜索会话或消息内容",
-                modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 14.dp),
-            )
+            if (searchOpen) {
+                SkSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "搜索会话或消息内容",
+                    modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 10.dp),
+                )
+            }
 
             NotifyEntryRow(
                 count = notices.size,
@@ -210,22 +206,18 @@ fun ConversationsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = Sk.pageH, end = Sk.pageH, bottom = Sk.listBottom),
                 ) {
-                    item {
-                        SkSurface(contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
-                            visible.forEach { conv ->
-                                ConversationRow(
-                                    conv = conv,
-                                    name = displayName(conv.user),
-                                    avatar = displayAvatar(conv.user),
-                                    onClick = {
-                                        scope.launch {
-                                            runCatching { api.markRead(conv.user) }
-                                            onOpenChat(conv.user)
-                                        }
-                                    },
-                                )
-                            }
-                        }
+                    items(visible, key = { it.user }) { conv ->
+                        ConversationRow(
+                            conv = conv,
+                            name = displayName(conv.user),
+                            avatar = displayAvatar(conv.user),
+                            onClick = {
+                                scope.launch {
+                                    runCatching { api.markRead(conv.user) }
+                                    onOpenChat(conv.user)
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -300,19 +292,10 @@ private fun ConversationRow(
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            Box(Modifier.size(46.dp).clip(CircleShape)) {
-                UserAvatar(conv.user, avatar, 46.dp)
-            }
-            if (conv.unread > 0) {
-                Box(
-                    Modifier
-                        .size(11.dp)
-                        .background(p.err, CircleShape),
-                )
-            }
+        Box(Modifier.size(52.dp).clip(CircleShape)) {
+            UserAvatar(conv.user, avatar, 52.dp)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -345,7 +328,7 @@ private fun ConversationRow(
                 Box(
                     modifier = Modifier
                         .height(20.dp)
-                        .background(p.accent, CircleShape)
+                        .background(p.err, CircleShape)
                         .padding(horizontal = 7.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -418,7 +401,7 @@ private fun NotifyEntryRow(
             Box(
                 modifier = Modifier
                     .height(20.dp)
-                    .background(p.accent, CircleShape)
+                    .background(p.err, CircleShape)
                     .padding(horizontal = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {

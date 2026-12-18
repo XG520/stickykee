@@ -79,6 +79,8 @@ class LauncherLayoutStore(
     fun requestSync(direction: String = "auto") {
         reset()
         error = null
+        rawError = null
+        offline = false
         bus.publish(SyncRequested(SCOPE, direction))
     }
 
@@ -100,9 +102,16 @@ class LauncherLayoutStore(
             is SyncFailed -> {
                 error = e.error
                 rawError = e.raw
-                offline = true
+                offline = e.offline
             }
-            is SyncStatus -> syncState = e.detail
+            is SyncStatus -> {
+                syncState = e.detail
+                if (e.state != "error") {
+                    error = null
+                    rawError = null
+                    offline = false
+                }
+            }
             else -> Unit
         }
     }

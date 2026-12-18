@@ -127,13 +127,14 @@ fun LauncherScreen(
 
     val entities by store.states.collectAsState()
     val actions = remember(entityApi, store) { LauncherActions(entityApi, store) }
-    val widgetSizes = remember(cardLayout.layout) {
-        cardLayout.layout?.pages?.flatMap { it.cards }
-            ?.associate { card ->
-                val normalized = normalizeCard(card)
-                card.id to (normalized.w to normalized.h)
-            }
-            .orEmpty()
+    val cardLookupMap = remember(cardLayout.layout) {
+        cardLayout.layout?.pages?.flatMap { it.cards }?.associateBy { it.id }.orEmpty()
+    }
+    val widgetSizes = remember(cardLookupMap) {
+        cardLookupMap.values.associate { card ->
+            val normalized = normalizeCard(card)
+            card.id to (normalized.w to normalized.h)
+        }
     }
 
     val dark = theme.mode == "dark" || (theme.mode == "system" && isSystemInDarkTheme())
@@ -237,12 +238,12 @@ fun LauncherScreen(
         }
     }
 
-    val pages = launcher.layout?.pages.orEmpty()
+    val pages = remember(launcher.layout) { launcher.layout?.pages.orEmpty() }
     val pagerState = rememberPagerState(pageCount = { pages.size })
     // 实时读布局：手势是长生命期协程，用 pages 快照会在翻页/新增页后指到错的页
     fun currentPageId(): String =
         launcher.layout?.pages?.getOrNull(pagerState.currentPage)?.id.orEmpty()
-    val cardLookup: (String) -> NativeCard? = { cardOf(cardLayout, it) }
+    val cardLookup: (String) -> NativeCard? = remember(cardLookupMap) { { id -> cardLookupMap[id] } }
     // 面向用户的连接错误文案（接口地址 / 超时阈值只在日志里：store.rawError）
     val connErr = launcher.error ?: cardLayout.error
 
@@ -874,14 +875,18 @@ fun LauncherScreen(
                         // 拖拽中禁用滑动，避免 pager 和自定义拖拽同时跟手（整盘被横向拖走）；
                         // 编辑态同样允许左右横滑翻页，只在卡片被拖动 / 整组聚合时才锁页
                         userScrollEnabled = drag.key == null && !group.merged,
+                        // 预保留相邻一页：横滑起步时相邻页已完成组合，减少首帧卡顿
+                        beyondViewportPageCount = 1,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val page = pages[pageIndex.coerceIn(0, pages.lastIndex)]
                             val isCurrent = pageIndex == pagerState.currentPage
-                            val baseItems = page.items
-                                .filterNot { itemKey(it) in dockKeys }
-                                .map(::sized)
+                            val baseItems = remember(page.items, dockKeys, widgetSizes) {
+                                page.items
+                                    .filterNot { itemKey(it) in dockKeys }
+                                    .map(::sized)
+                            }
                             // 当前页有元素被抬起时走预览序：被拖元素钉在实时落点，其余元素让位。
                             // 回弹阶段不走预览序 —— 落点已被拒绝，任何让位都会让现有图标多走一步
                             val previewItems = if (isCurrent && drag.key != null && !drag.returning && drag.fromDock && drag.item != null) {
@@ -1723,9 +1728,6 @@ fun LauncherScreen(
         }
     }
 }
-
-private fun cardOf(store: CardLayoutStore, cardId: String): NativeCard? =
-    store.layout?.pages?.flatMap { it.cards }?.firstOrNull { it.id == cardId }
 
 /** 默认名称（忽略用户自定义）：重命名弹窗的占位提示、信息面板里对照「原名」用。 */
 internal fun defaultLabelOf(item: LauncherItem, entity: DisplayEntity?): String {

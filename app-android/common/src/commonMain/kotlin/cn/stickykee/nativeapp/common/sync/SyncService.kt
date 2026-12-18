@@ -184,6 +184,7 @@ class SyncService(
         }
 
         stateFlow.value = stateFlow.value.copy(status = "running")
+        publishStatus(s, "running", "正在同步…")
         val local = latest[s]
         val outcome: Result<String?> = runCatching {
             withTimeout(cfg.timeoutMs) {
@@ -196,17 +197,18 @@ class SyncService(
         }
         val err = outcome.exceptionOrNull()
         if (err != null) {
+            val isOffline = err is TimeoutCancellationException || err is ApiException.Network
             val msg = if (err is TimeoutCancellationException)
                 "同步超时（${cfg.timeoutMs}ms），请检查网络后重试"
             else target.friendly(err)
-            log("sync $direction $s FAILED raw=${err.message ?: err}")
-            // 只报状态异常，本地内容保持原样（不回滚）
+            log("sync $direction $s FAILED offline=$isOffline raw=${err.message ?: err}")
+            // 只报状态异常，本地内容保持原样（不回滚）；业务/解析类错误不标记离线
             stateFlow.value = stateFlow.value.copy(
                 status = "error",
                 lastSyncAt = clock(),
                 lastResult = msg,
             )
-            bus.publish(SyncFailed(s, msg, err.message.orEmpty()))
+            bus.publish(SyncFailed(s, msg, err.message.orEmpty(), offline = isOffline))
             return
         }
 

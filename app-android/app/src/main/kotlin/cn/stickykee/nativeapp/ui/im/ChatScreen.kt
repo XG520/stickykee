@@ -2,6 +2,7 @@
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.Image
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -30,10 +32,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.SentimentSatisfied
@@ -67,7 +72,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
@@ -79,6 +87,7 @@ import cn.stickykee.nativeapp.common.api.ImApi
 import cn.stickykee.nativeapp.common.model.Message
 import cn.stickykee.nativeapp.common.model.NativeLayoutShare
 import cn.stickykee.nativeapp.common.realtime.WsClient
+import cn.stickykee.nativeapp.ui.stock.decodeScaled
 import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.UserAvatar
@@ -86,10 +95,13 @@ import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkEmpty
 import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkSurface
-import cn.stickykee.nativeapp.ui.design.SkTopBar
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
  * 微信聊天页。
@@ -303,43 +315,62 @@ fun ChatScreen(
                     .only(WindowInsetsSides.Bottom)
             ),
     ) {
-        // ---------- 顶栏（v2：左对齐标题 + 圆形动作，与消息列表同一套顶栏） ----------
-        SkTopBar(
-            title = if (isAssistant) assistantName.ifBlank { AssistantName } else otherUser,
-            onBack = onBack,
-            actions = {
-                Box {
-                    SkIconButton(
-                        icon = Icons.Outlined.MoreVert,
-                        contentDescription = "更多",
-                        onClick = { showMenu = true },
+        // ---------- 顶栏：返回 + 居中头像/昵称 + 更多 ----------
+        val chatName = if (isAssistant) assistantName.ifBlank { AssistantName } else otherUser
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(66.dp)
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = p.textHi)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(Modifier.size(40.dp).clip(CircleShape)) {
+                    UserAvatar(otherUser, otherAvatar, 40.dp)
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(chatName, style = SkType.rowTitle, color = p.textHi, maxLines = 1)
+            }
+            Box {
+                SkIconButton(
+                    icon = Icons.Outlined.MoreVert,
+                    contentDescription = "更多",
+                    onClick = { showMenu = true },
+                )
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    containerColor = Sk.surface(),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("语音通话", style = SkType.body, color = p.textHi) },
+                        onClick = { showMenu = false; onStartCall(otherUser) },
                     )
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                        containerColor = Sk.surface(),
-                    ) {
+                    if (!isAssistant && onShareLayout != null) {
                         DropdownMenuItem(
-                            text = { Text("语音通话", style = SkType.body, color = p.textHi) },
-                            onClick = { showMenu = false; onStartCall(otherUser) },
-                        )
-                        if (!isAssistant && onShareLayout != null) {
-                            DropdownMenuItem(
-                                text = { Text("共享仪表盘布局", style = SkType.body, color = p.textHi) },
-                                onClick = {
-                                    showMenu = false
-                                    runCatching { onShareLayout() }
-                                },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("清空输入", style = SkType.body, color = p.textHi) },
-                            onClick = { showMenu = false; input = "" },
+                            text = { Text("共享仪表盘布局", style = SkType.body, color = p.textHi) },
+                            onClick = {
+                                showMenu = false
+                                runCatching { onShareLayout() }
+                            },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("清空输入", style = SkType.body, color = p.textHi) },
+                        onClick = { showMenu = false; input = "" },
+                    )
                 }
-            },
-        )
+            }
+        }
 
         // ---------- 消息区 ----------
         when {
@@ -368,7 +399,7 @@ fun ChatScreen(
 
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f).background(c.chatBg),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -385,6 +416,7 @@ fun ChatScreen(
                         } else {
                             MessageRow(
                                 message = message,
+                                api = api,
                                 mine = message.from == currentUser,
                                 currentUser = currentUser,
                                 otherUser = otherUser,
@@ -420,7 +452,7 @@ fun ChatScreen(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .background(Sk.surfaceHigh(), CircleShape)
+                        .background(c.inputBg, CircleShape)
                         .padding(start = 18.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -433,6 +465,12 @@ fun ChatScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { scope.launch { send() } }),
                             modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (input.isEmpty()) Text("写点什么吧…", style = SkType.body, color = p.textLow)
+                                    inner()
+                                }
+                            },
                         )
                         SkIconButton(
                             icon = if (showEmoji) Icons.Rounded.Keyboard else Icons.Outlined.SentimentSatisfied,
@@ -442,19 +480,24 @@ fun ChatScreen(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
+                SkIconButton(
+                    icon = Icons.Outlined.PhotoLibrary,
+                    contentDescription = "相册",
+                    onClick = { imagePicker.launch("image/*") },
+                )
+                SkIconButton(
+                    icon = Icons.Outlined.PhotoCamera,
+                    contentDescription = "拍摄",
+                    onClick = { scope.launch { snackbar?.showSnackbar("拍摄暂未开放") } },
+                )
                 if (input.isNotBlank()) {
+                    Spacer(Modifier.width(4.dp))
                     SkIconButton(
                         icon = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = "发送",
                         onClick = { if (!sending) scope.launch { send() } },
                         tint = p.onAccent,
                         filled = true,
-                    )
-                } else {
-                    SkIconButton(
-                        icon = if (showMore) Icons.Rounded.Close else Icons.Rounded.Add,
-                        contentDescription = "更多",
-                        onClick = { showMore = !showMore; showEmoji = false },
                     )
                 }
             }
@@ -481,6 +524,7 @@ fun ChatScreen(
 @Composable
 private fun MessageRow(
     message: Message,
+    api: ImApi,
     mine: Boolean,
     currentUser: String,
     otherUser: String,
@@ -494,6 +538,7 @@ private fun MessageRow(
     onDeclineShare: () -> Unit,
 ) {
     val p = LocalPalette.current
+    val c = weChatPalette()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -515,19 +560,21 @@ private fun MessageRow(
                     onAccept = onAcceptShare,
                     onDecline = onDeclineShare,
                 )
-            } else {
-                Box(
+            } else when (message.type) {
+                "image" -> ChatImageBubble(api, message)
+                "audio" -> ChatAudioBubble(message, mine, c)
+                else -> Box(
                     modifier = Modifier
                         .widthIn(max = 268.dp)
                         .background(
-                            color = if (mine) p.accent else Sk.surfaceHigh(),
+                            color = if (mine) c.bubbleOut else c.bubbleIn,
                             shape = Sk.shape(22.dp),
                         )
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Text(
                         text = messageBody(message.type, message.content),
-                        color = if (mine) p.onAccent else p.textHi,
+                        color = if (mine) c.bubbleOutInk else c.bubbleInInk,
                         fontSize = 15.sp,
                         lineHeight = 21.sp,
                     )
@@ -551,6 +598,100 @@ private fun MessageRow(
                 UserAvatar(currentUser, currentAvatar, 38.dp)
             }
         }
+    }
+}
+
+private fun Message.imageUrl(): String =
+    image?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+
+private fun Message.audioDuration(): Long =
+    audio?.get("duration")?.jsonPrimitive?.longOrNull ?: 0L
+
+@Composable
+private fun ChatImageBubble(api: ImApi, message: Message) {
+    val p = LocalPalette.current
+    val url = remember(message.id) { message.imageUrl() }
+    var bitmap by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(url) {
+        if (url.isNotBlank()) {
+            bitmap = runCatching { decodeScaled(api.mediaBytes(url), 240) }.getOrNull()
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(132.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Sk.surfaceHigh()),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bm = bitmap
+        if (bm != null) {
+            Image(
+                bitmap = bm,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(message.image?.get("name")?.jsonPrimitive?.contentOrNull ?: "[图片]", style = SkType.sub, color = p.textLow)
+        }
+    }
+}
+
+@Composable
+private fun ChatAudioBubble(message: Message, mine: Boolean, c: WeChatPalette) {
+    val p = LocalPalette.current
+    val duration = message.audioDuration()
+    Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+        Box(
+            modifier = Modifier
+                .width(150.dp)
+                .clip(Sk.shape(18.dp))
+                .background(if (mine) c.bubbleOut else c.bubbleIn)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (mine) c.bubbleOutInk.copy(alpha = 0.18f) else c.bubbleOut.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.PlayArrow,
+                        contentDescription = "播放语音",
+                        tint = if (mine) c.bubbleOutInk else c.bubbleOut,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    repeat(18) { index ->
+                        val barHeight = 6.dp + ((index * 7) % 12).dp
+                        Box(
+                            Modifier
+                                .width(2.dp)
+                                .height(barHeight)
+                                .background(
+                                    if (mine) c.bubbleOutInk.copy(alpha = 0.72f)
+                                    else c.bubbleOut.copy(alpha = 0.55f),
+                                    CircleShape,
+                                ),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "%02d''".format(duration),
+            style = SkType.label,
+            color = p.textLow,
+            modifier = Modifier.padding(end = 4.dp),
+        )
     }
 }
 
