@@ -147,6 +147,8 @@ class MiBandSession(
         fun onWatchfaceInstallFinished(success: Boolean, message: String)
         fun onQuickAppInstallProgress(percent: Int) {}
         fun onQuickAppInstallFinished(success: Boolean, message: String) {}
+        fun onQuickApps(apps: List<BandInstalledApp>) {}
+        fun onQuickAppUninstallFinished(success: Boolean, id: String, message: String) {}
         fun onFindPhone(start: Boolean)
     }
 
@@ -201,6 +203,7 @@ class MiBandSession(
     )
     private var pendingInstall: PendingInstall? = null
     private var quickAppTimeout: Timer? = null
+    private var deletingQuickAppId: String? = null
     private var uploadChunkSize = 2048
 
     private class Batch {
@@ -518,6 +521,47 @@ class MiBandSession(
         }
     }
 
+    /** 查询手环内已安装的快应用列表（type=20 subtype=0）。 */
+    fun listQuickApps() {
+        runBatch { batch ->
+            if (closed) return@runBatch
+            log(batch, "→ 请求已安装快应用列表")
+            enqueueOrSend(listQuickAppsCommand(), batch)
+        }
+    }
+
+    /** 卸载手环内已安装的快应用（type=20 subtype=3，rpkDel{id, sha}）。 */
+    fun deleteQuickApp(id: String, sha: ByteArray) {
+        runBatch { batch ->
+            if (closed || id.isBlank()) {
+                batch.event { listener.onQuickAppUninstallFinished(false, id, "快应用卸载参数无效") }
+                return@runBatch
+            }
+            if (pendingInstall != null) {
+                log(batch, "正在安装其他资源，暂时无法卸载")
+                batch.event { listener.onQuickAppUninstallFinished(false, id, "正在安装其他资源") }
+                return@runBatch
+            }
+            if (deletingQuickAppId != null) {
+                log(batch, "已有快应用卸载任务进行中")
+                batch.event { listener.onQuickAppUninstallFinished(false, id, "正在卸载其他快应用") }
+                return@runBatch
+            }
+            deletingQuickAppId = id
+            val info = PbWriter()
+                .string(1, id)
+                .apply { if (sha.isNotEmpty()) bytes(2, sha) }
+            val rpk = PbWriter().message(5, info)
+            val command = PbWriter()
+                .varint(1, 20)
+                .varint(2, 3)
+                .message(22, rpk)
+            log(batch, "→ 请求卸载快应用 $id")
+            enqueueOrSend(command.toByteArray(), batch)
+            scheduleQuickAppListQuery(900L, "查询快应用列表确认卸载结果")
+        }
+    }
+
     /** 命令手环响铃查找手环；start=false 表示停止响铃。 */
     fun findWatch(start: Boolean) {
         runBatch { batch ->
@@ -592,6 +636,7 @@ class MiBandSession(
             sleepSummaries.clear()
             manualHeartRates.clear()
             pendingInstall = null
+            deletingQuickAppId = null
             quickAppTimeout?.cancel()
             quickAppTimeout = null
             syncStage = SyncStage.IDLE
@@ -940,6 +985,7 @@ class MiBandSession(
             type == 20L && subtype == 0L -> handleQuickAppList(command, batch)
             type == 20L && subtype == 1L -> handleQuickAppPrepare(command, batch)
             type == 20L && subtype == 2L -> handleQuickAppInstallResult(command, batch)
+            type == 20L && subtype == 3L -> log(batch, "← 快应用卸载应答")
             type == 22L && subtype == 0L -> handleUploadAck(command, batch)
             type == 2L && subtype == 17L -> handleFindPhone(command, batch)
             type == 2L && subtype == 39L -> handleWorkoutTypes(command, batch)
@@ -1066,6 +1112,7 @@ class MiBandSession(
         if (code == 0L) {
             log(batch, "← 快应用安装成功 ${pending.id}")
             batch.event { listener.onQuickAppInstallFinished(true, "快应用安装完成") }
+            enqueueOrSend(listQuickAppsCommand(), batch)
         } else {
             log(batch, "← 快应用安装失败 code=$code")
             batch.event { listener.onQuickAppInstallFinished(false, "快应用安装失败（code=$code）") }
@@ -1075,12 +1122,32 @@ class MiBandSession(
     private fun handleQuickAppList(command: PbReader, batch: Batch) {
         val thirdparty = command.message(22)
         val list = thirdparty?.message(1)
-        val packages = list?.messages(1)?.mapNotNull { it.string(1)?.takeIf { s -> s.isNotBlank() } } ?: emptyList()
         if (list == null) {
             log(batch, "← 20/0 响应（非快应用列表）")
             return
         }
-        log(batch, "← 快应用列表 ${packages.size} 个" + if (packages.isNotEmpty()) "：${packages.joinToString()}" else "")
+        val apps = list.messages(1).mapNotNull { info ->
+            val id = info.string(1)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = info.string(5)?.takeIf { it.isNotBlank() } ?: id
+            BandInstalledApp(id = id, name = name, sha = info.bytes(2) ?: ByteArray(0))
+        }
+        val packages = apps.map { it.id }
+        log(batch, "← 快应用列表 ${apps.size} 个" + if (packages.isNotEmpty()) "：${packages.joinToString()}" else "")
+        batch.event { listener.onQuickApps(apps) }
+        val deleting = deletingQuickAppId
+        if (deleting != null) {
+            quickAppTimeout?.cancel()
+            quickAppTimeout = null
+            deletingQuickAppId = null
+            val removed = deleting !in packages
+            if (removed) {
+                log(batch, "← 快应用已卸载 $deleting")
+                batch.event { listener.onQuickAppUninstallFinished(true, deleting, "快应用已卸载") }
+            } else {
+                log(batch, "← 卸载后列表仍包含 $deleting")
+                batch.event { listener.onQuickAppUninstallFinished(false, deleting, "快应用卸载失败") }
+            }
+        }
         val pending = pendingInstall
         if (pending != null && pending.kind == InstallKind.QUICK_APP) {
             quickAppTimeout?.cancel()
@@ -1206,7 +1273,7 @@ class MiBandSession(
                         val pending = pendingInstall
                         if (pending != null && pending.kind == InstallKind.QUICK_APP && pending.id == packageName) {
                             log(batch, "未收到快应用安装结果，查询已安装快应用列表")
-                            enqueueOrSend(PbWriter().varint(1, 20).varint(2, 0).toByteArray(), batch)
+                            enqueueOrSend(listQuickAppsCommand(), batch)
                         }
                     }
                 }
@@ -1214,6 +1281,28 @@ class MiBandSession(
             10_000L,
         )
     }
+
+    private fun scheduleQuickAppListQuery(delayMs: Long, label: String) {
+        quickAppTimeout?.cancel()
+        val timer = Timer("MiBandQuickAppList", true)
+        quickAppTimeout = timer
+        timer.schedule(
+            object : TimerTask() {
+                override fun run() {
+                    runBatch { batch ->
+                        if (!closed) {
+                            log(batch, label)
+                            enqueueOrSend(listQuickAppsCommand(), batch)
+                        }
+                    }
+                }
+            },
+            delayMs,
+        )
+    }
+
+    private fun listQuickAppsCommand(): ByteArray =
+        PbWriter().varint(1, 20).varint(2, 0).toByteArray()
 
     private fun setWatchfaceLocked(id: String, batch: Batch) {
         val watchface = PbWriter().string(2, id)

@@ -858,6 +858,61 @@ private fun DeviceSection(
         }
     }
 
+    // ---- 已安装快应用 ----
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SkSectionLabel(text = "已安装快应用", count = "${state.quickApps.size}", modifier = Modifier.weight(1f))
+            SkButton(
+                text = "刷新",
+                onClick = { MiBandRuntime.refreshQuickApps() },
+                enabled = connected,
+                fillWidth = false,
+                style = SkButtonStyle.Secondary,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        if (state.quickApps.isEmpty()) {
+            Text("暂未读取到快应用列表，连接后点击刷新", style = SkType.sub, color = p.textMid)
+        } else {
+            state.quickApps.forEach { app ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            app.name,
+                            style = SkType.body,
+                            color = p.textHi,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            app.id,
+                            style = SkType.sub,
+                            color = p.textLow,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    SkButton(
+                        text = "卸载",
+                        onClick = { MiBandRuntime.uninstallQuickApp(app.id, app.sha) },
+                        enabled = connected && !installing,
+                        fillWidth = false,
+                        style = SkButtonStyle.Ghost,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "卸载会直接删除手环内的快应用，安装/卸载期间请保持手环连接",
+            style = SkType.sub,
+            color = p.textLow,
+        )
+    }
+
     // ---- 在线表盘（横滑 + 懒加载）----
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -31,6 +31,7 @@ import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
 import cn.stickykee.nativeapp.band.protocol.BandRawTransport
 import cn.stickykee.nativeapp.band.protocol.BandV1Channel
+import cn.stickykee.nativeapp.band.protocol.BandInstalledApp
 import cn.stickykee.nativeapp.band.protocol.MiBandQuickAppFile
 import cn.stickykee.nativeapp.band.protocol.MiBandSession
 import cn.stickykee.nativeapp.band.protocol.MiBandWatchfaceFile
@@ -99,6 +100,7 @@ object MiBandRuntime {
         val quickAppInstalling: Boolean = false,
         val quickAppInstallProgress: Int = 0,
         val quickAppInstallMessage: String = "",
+        val quickApps: List<BandInstalledApp> = emptyList(),
         val heartSamples: List<Pair<Long, Int>> = emptyList(),
         val logs: List<String> = emptyList(),
     )
@@ -741,6 +743,25 @@ object MiBandRuntime {
         runCatching { s.requestWatchfaceList() }
     }
 
+    fun refreshQuickApps() {
+        val s = session ?: return
+        if (!authenticated) return
+        runCatching { s.listQuickApps() }
+    }
+
+    fun uninstallQuickApp(id: String, sha: ByteArray) {
+        val s = session ?: return
+        if (!authenticated) {
+            toast("未连接手环")
+            return
+        }
+        runCatching { s.deleteQuickApp(id, sha) }
+            .onFailure {
+                log("卸载快应用失败：${it.message}")
+                toast("卸载快应用失败")
+            }
+    }
+
     fun applyWatchface(id: String) {
         val s = session ?: return
         if (!authenticated || id.isBlank()) return
@@ -1152,6 +1173,7 @@ object MiBandRuntime {
                     runCatching { s.requestDeviceState() }
                     runCatching { s.syncClock() }
                     runCatching { s.requestWatchfaceList() }
+                    runCatching { s.listQuickApps() }
                     runCatching { s.requestWorkoutTypes() }
                     runCatching { s.startRealtimeStats() }
                     scheduleAutoSync()
@@ -1268,6 +1290,15 @@ object MiBandRuntime {
                 quickAppInstallProgress = if (success) 100 else _state.value.quickAppInstallProgress,
                 quickAppInstallMessage = message,
             )
+            log(message)
+            toast(message)
+        }
+
+        override fun onQuickApps(apps: List<BandInstalledApp>) {
+            _state.value = _state.value.copy(quickApps = apps)
+        }
+
+        override fun onQuickAppUninstallFinished(success: Boolean, id: String, message: String) {
             log(message)
             toast(message)
         }

@@ -10,6 +10,13 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 
+/** 手环内已安装的快应用信息。 */
+data class BandInstalledApp(
+    val id: String,
+    val name: String,
+    val sha: ByteArray,
+)
+
 /** Vela 快应用 RPK 包解析：读取 manifest.json 校验 watch 类型并提取包名/版本信息。 */
 object MiBandQuickAppFile {
 
