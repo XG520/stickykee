@@ -548,7 +548,7 @@ function unmountMap() {
 // data.js 会把 entity.attributes 拆解成 override 字段传入。 ----
 let almanacApp = null
 async function mountAlmanac() {
-  if (props.card.type !== 'almanac') return
+  if (!['almanac', 'schedule'].includes(props.card.type)) return
   await nextTick()
   const holder = root.value && root.value.querySelector('[data-almanac]')
   if (!holder || almanacApp) return
@@ -631,7 +631,7 @@ watch(renderedHtml, () => schedulePostRender())
 // 日历卡若绑定了天元历法实体，entity.attributes 的覆盖值需重新注入 AlmanacCard ——
 // AlmanacCard 自身没有 state（内部用 reactive），不能靠 createApp 的 props 更新，必须 unmount 后重挂。
 watch(liveData, () => {
-  if (props.card.type !== 'almanac' || props.freeze) return
+  if (!['almanac', 'schedule'].includes(props.card.type) || props.freeze) return
   nextTick(() => { unmountAlmanac(); mountAlmanac() })
 }, { deep: true })
 

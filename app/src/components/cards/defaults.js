@@ -42,6 +42,20 @@ export const cardDefaults = {
     css: '',
     js: '',
   },
+  // 日程：复用日历卡的月历与详情弹窗，快捷入口直接进入当天/指定日期日程管理
+  schedule: {
+    label: '日程',
+    icon: 'event',
+    colorCls: 'text-primary',
+    w: 2,
+    h: 2,
+    needEntity: false,
+    entityDomains: [],
+    group: '基础仪表盘',
+    html: '<div class="hc-almanac" data-almanac></div>',
+    css: '',
+    js: '',
+  },
   // 生日 / 生日倒计时：手动设置（prefs 键 birthdays，公历或农历），与日历卡联动标记
   birthday: {
     label: '生日',

@@ -1268,7 +1268,8 @@ export function computeData(type, ctx) {
     case 'plant': d = plantData(entity, hasData); break
     case 'lawn_mower': d = lawnMowerData(entity, hasData); break
     case 'image': d = imageData(entity, hasData); break
-    case 'almanac': d = almanacData(entity); break
+    case 'almanac':
+    case 'schedule': d = almanacData(entity); break
     // 生日 / 生日倒计时：数据全部由 BirthdayCard 组件自行读取 prefs（birthdays）
     case 'birthday': case 'birthdayCountdown': d = {}; break
     // 自定义卡：可选绑定实体。绑定时复用通用卡数据（名称/状态/图标/行），

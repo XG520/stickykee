@@ -177,7 +177,7 @@ export function upgradeWeatherCard(card) {
 // 3×2 统一版式不再在此强制：该迁移早已全量生效（存量卡都被重设过），持续强制会在每次加载
 // 把用户调整过的尺寸改回去——「改宽度保存后刷新又回 3×2」的根因；新卡由 defaults 默认 3×2。
 function upgradeAlmanacCard(card) {
-  if (!card || card.type !== 'almanac') return
+  if (!card || !['almanac', 'schedule'].includes(card.type)) return
   if (card.entity_id) card.entity_id = ''
   if (Array.isArray(card.entity_ids) && card.entity_ids.length) card.entity_ids = []
 }
