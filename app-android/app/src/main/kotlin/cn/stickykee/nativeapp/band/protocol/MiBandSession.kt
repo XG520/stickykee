@@ -149,6 +149,7 @@ class MiBandSession(
         fun onQuickAppInstallFinished(success: Boolean, message: String) {}
         fun onQuickApps(apps: List<BandInstalledApp>) {}
         fun onQuickAppUninstallFinished(success: Boolean, id: String, message: String) {}
+        fun onBandRequest(action: String, detail: String) {}
         fun onFindPhone(start: Boolean)
     }
 
@@ -204,6 +205,7 @@ class MiBandSession(
     private var pendingInstall: PendingInstall? = null
     private var quickAppTimeout: Timer? = null
     private var deletingQuickAppId: String? = null
+    private var lastVoicePreview: String? = null
     private var uploadChunkSize = 2048
 
     private class Batch {
@@ -789,6 +791,14 @@ class MiBandSession(
         when (packet.channel) {
             MiBandSppV1.CHANNEL_FITNESS -> receiveActivityChunk(body, batch)
             MiBandSppV1.CHANNEL_PROTO_RX, MiBandSppV1.CHANNEL_PROTO_TX -> handleCommandBytes(body, batch)
+            MiBandSppV1.CHANNEL_VOICE -> {
+                val preview = hexPreview(body, 32)
+                if (preview != lastVoicePreview) {
+                    log(batch, "← 语音通道 ${body.size}B，dataType=${packet.dataType}：$preview")
+                    lastVoicePreview = preview
+                }
+                handleCommandBytes(body, batch)
+            }
             else -> log(batch, "← SPP V1 未处理通道 ${packet.channel}，dataType=${packet.dataType}")
         }
     }
@@ -991,7 +1001,11 @@ class MiBandSession(
             type == 2L && subtype == 39L -> handleWorkoutTypes(command, batch)
             type == 8L && subtype == 26L -> handleWorkoutStatus(command, batch)
             type == 8L && subtype == 30L -> handleWorkoutOpen(command, batch)
-            else -> log(batch, "← $type/$subtype not handled")
+            else -> {
+                val detail = "$type/$subtype ${hexPreview(body)}"
+                log(batch, "← $detail not handled")
+                batch.event { listener.onBandRequest("unknown", detail) }
+            }
         }
     }
 

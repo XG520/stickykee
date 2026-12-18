@@ -15,6 +15,7 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
@@ -737,6 +738,25 @@ object MiBandRuntime {
 
     private fun String.afterT(): String = split("T").getOrNull(1)?.take(5) ?: this
 
+    fun openVoiceAssistant(context: Context, fallback: () -> Unit) {
+        val ctx = context.applicationContext
+        val candidates = listOf(
+            Intent().apply {
+                setClassName("com.miui.voiceassist", "com.xiaomi.voiceassistant.MiuiVoiceAssistActivity")
+            },
+            Intent(Intent.ACTION_VOICE_COMMAND),
+            Intent(Intent.ACTION_ASSIST),
+        )
+        for (intent in candidates) {
+            runCatching {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(intent)
+                return
+            }
+        }
+        fallback()
+    }
+
     fun refreshWatchfaces() {
         val s = session ?: return
         if (!authenticated) return
@@ -1301,6 +1321,10 @@ object MiBandRuntime {
         override fun onQuickAppUninstallFinished(success: Boolean, id: String, message: String) {
             log(message)
             toast(message)
+        }
+
+        override fun onBandRequest(action: String, detail: String) {
+            log("手环请求：$action $detail")
         }
 
         override fun onFindPhone(start: Boolean) {

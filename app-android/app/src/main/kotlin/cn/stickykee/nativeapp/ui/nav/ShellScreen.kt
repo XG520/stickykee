@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import cn.stickykee.nativeapp.band.MiBandRuntime
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -670,7 +671,11 @@ fun ShellScreen(
             Detail.MiBand -> MiBandScreen(onBack = ::pop)
             Detail.MiBandManage -> MiBandManageScreen(
                 onOpenConnection = { push(Detail.MiBand) },
-                onOpenAssistant = { push(Detail.Chat(cn.stickykee.nativeapp.common.api.AssistantUser)) },
+                onOpenAssistant = {
+                    MiBandRuntime.openVoiceAssistant(context) {
+                        push(Detail.Chat(cn.stickykee.nativeapp.common.api.AssistantUser))
+                    }
+                },
             )
             Detail.FinanceShell -> FinanceShellScreen(
                 api = financeApi,
