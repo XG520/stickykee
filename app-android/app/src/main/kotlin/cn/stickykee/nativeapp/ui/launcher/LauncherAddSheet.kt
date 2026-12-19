@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.PhoneIphone
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
@@ -73,6 +74,9 @@ import cn.stickykee.nativeapp.ui.energy.GridEnergyAccount
 import cn.stickykee.nativeapp.ui.energy.gridEnergyAccounts
 import cn.stickykee.nativeapp.ui.energy.isStateGridSensor
 import cn.stickykee.nativeapp.ui.energy.resolveGridEnergy
+import cn.stickykee.nativeapp.ui.telecom.TelecomAccount
+import cn.stickykee.nativeapp.ui.telecom.resolveTelecomAccount
+import cn.stickykee.nativeapp.ui.telecom.telecomAccounts
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
 import cn.stickykee.nativeapp.ui.card.defaultRemoteKeys
@@ -180,6 +184,23 @@ internal fun AddSheet(
         }
         .orEmpty()
 
+    // 话费流量：按手机号 / 运营商账户聚合，选一次自动绑定该组套餐传感器。
+    val pendingTelecomAccounts: List<TelecomAccount> = pendingPreset
+        ?.takeIf { it.renderer == "telecom_usage" }
+        ?.let { pe ->
+            telecomAccounts(entities)
+                .filter {
+                    query.isBlank() ||
+                        it.title.lowercase().contains(query) ||
+                        it.phone.lowercase().contains(query) ||
+                        it.accountSuffix.lowercase().contains(query) ||
+                        it.key.lowercase().contains(query) ||
+                        it.anchorEntityId.lowercase().contains(query)
+                }
+                .filterNot { pe.presetId to it.anchorEntityId in existingBound }
+        }
+        .orEmpty()
+
     GlassSheet(
         title = "添加到仪表盘",
         onDismissRequest = onDismiss,
@@ -210,6 +231,7 @@ internal fun AddSheet(
                     entry = pendingPreset!!,
                     entities = pendingEntities,
                     gridAccounts = pendingGridAccounts,
+                    telecomAccounts = pendingTelecomAccounts,
                     compact = compactToggle,
                     onCompactChange = { compactToggle = it },
                     onBack = { pendingPreset = null },
@@ -784,6 +806,7 @@ private fun BindingBody(
     entry: PresetEntry,
     entities: List<DisplayEntity>,
     gridAccounts: List<GridEnergyAccount> = emptyList(),
+    telecomAccounts: List<TelecomAccount> = emptyList(),
     compact: Boolean,
     onCompactChange: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -792,6 +815,7 @@ private fun BindingBody(
     val p = LocalPalette.current
     val t = DesignTokens
     val isGrid = entry.renderer == "grid_energy"
+    val isTelecom = entry.renderer == "telecom_usage"
     val compactToggle = entry.renderer == "toggle"
     val w = if (compactToggle && compact) 1 else entry.w
     val h = if (compactToggle && compact) 1 else if (entry.renderer == "toggle") 2 else entry.h
@@ -815,7 +839,11 @@ private fun BindingBody(
     ) {
         Icon(Icons.Outlined.ChevronLeft, contentDescription = null, tint = p.accentInk, modifier = Modifier.size(16.dp))
         Text(
-            if (isGrid) "选中国家电网设备" else "选一台设备绑定到「${entry.label}」",
+            when {
+                isGrid -> "选中国家电网设备"
+                isTelecom -> "选择话费设备"
+                else -> "选一台设备绑定到「${entry.label}」"
+            },
             style = t.fontSM.copy(color = p.accentInk, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -824,6 +852,12 @@ private fun BindingBody(
     if (isGrid) {
         Text(
             "选一次设备即可自动绑定该账户下全部传感器（电费 / 电量 / 分时 / 余额）",
+            style = t.fontXS.copy(color = p.textMid),
+            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+        )
+    } else if (isTelecom) {
+        Text(
+            "选择手机号账户后自动聚合话费、流量、语音、短信等套餐传感器",
             style = t.fontXS.copy(color = p.textMid),
             modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
         )
@@ -879,6 +913,50 @@ private fun BindingBody(
                     title = acc.title,
                     subtitle = "尾号 ${acc.accountSuffix} · 自动绑定 ${acc.sensorCount} 项传感器",
                     state = acc.balanceDisplay,
+                    entity = entities.firstOrNull { it.entityId == acc.anchorEntityId },
+                ) { onPick(item) }
+            }
+        }
+        Spacer(Modifier.height(t.space4))
+        return
+    }
+
+    if (isTelecom) {
+        if (telecomAccounts.isEmpty()) {
+            EmptyGraphic(Icons.Outlined.PhoneIphone, "没有找到话费设备", "请先在 Home Assistant 配置运营商话费流量集成")
+            return
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = t.space2)
+                .clip(RoundedCornerShape(t.radiusCard))
+                .background(p.bgGlass1)
+                .sheen().cornerGlow(LocalPalette.current.accent)
+                .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+        ) {
+            telecomAccounts.forEachIndexed { i, acc ->
+                if (i > 0) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 56.dp, end = t.space2)
+                            .height(1.dp)
+                            .background(p.divider),
+                    )
+                }
+                val item = LauncherItem(
+                    kind = "preset",
+                    presetId = entry.presetId,
+                    entityId = acc.anchorEntityId,
+                    w = entry.w,
+                    h = entry.h,
+                )
+                EntityRow(
+                    item = item,
+                    title = acc.title,
+                    subtitle = "尾号 ${acc.accountSuffix} · 自动绑定 ${acc.sensorCount} 项套餐数据",
+                    state = acc.summaryDisplay,
                     entity = entities.firstOrNull { it.entityId == acc.anchorEntityId },
                 ) { onPick(item) }
             }
@@ -961,7 +1039,9 @@ internal fun RebindSheet(
     var q by remember { mutableStateOf("") }
     val query = q.trim().lowercase()
     val isGrid = sampleItem.kind == "preset" && sampleItem.presetId == "grid_energy"
+    val isTelecom = sampleItem.kind == "preset" && sampleItem.presetId == "telecom_usage"
     val currentGridKey = if (isGrid) resolveGridEnergy(currentEntityId, entities)?.key else null
+    val currentTelecomKey = if (isTelecom) resolveTelecomAccount(currentEntityId, entities)?.key else null
 
     val gridAccounts = if (isGrid) {
         gridEnergyAccounts(entities)
@@ -977,6 +1057,21 @@ internal fun RebindSheet(
         emptyList()
     }
 
+    val telecomAccounts = if (isTelecom) {
+        telecomAccounts(entities)
+            .filter {
+                query.isBlank() ||
+                    it.title.lowercase().contains(query) ||
+                    it.phone.lowercase().contains(query) ||
+                    it.accountSuffix.lowercase().contains(query) ||
+                    it.key.lowercase().contains(query) ||
+                    it.anchorEntityId.lowercase().contains(query)
+            }
+            .sortedWith(compareByDescending<TelecomAccount> { it.key == currentTelecomKey }.thenBy { it.title })
+    } else {
+        emptyList()
+    }
+
     val candidates = entities.values
         .filter { it.entityId.isNotBlank() }
         .filter { domains.isEmpty() || domains.contains(it.domain) }
@@ -987,11 +1082,14 @@ internal fun RebindSheet(
         }
         .sortedWith(compareByDescending<DisplayEntity> { it.entityId == currentEntityId }.thenBy { displayName(it) })
 
-    val currentLabel = if (isGrid) {
-        resolveGridEnergy(currentEntityId, entities)?.let { "${it.title} · 尾号 ${it.accountSuffix}" }
+    val currentLabel = when {
+        isGrid -> resolveGridEnergy(currentEntityId, entities)
+            ?.let { "${it.title} · 尾号 ${it.accountSuffix}" }
             ?: currentEntityId.ifBlank { "未绑定" }
-    } else {
-        entities[currentEntityId]?.let(::displayName) ?: currentEntityId.ifBlank { "未绑定" }
+        isTelecom -> resolveTelecomAccount(currentEntityId, entities)
+            ?.let { "${it.title} · 尾号 ${it.accountSuffix}" }
+            ?: currentEntityId.ifBlank { "未绑定" }
+        else -> entities[currentEntityId]?.let(::displayName) ?: currentEntityId.ifBlank { "未绑定" }
     }
 
     GlassSheet(title = "更换绑定设备", onDismissRequest = onDismiss, scrollableContent = true) {
@@ -1044,6 +1142,50 @@ internal fun RebindSheet(
                         title = acc.title,
                         subtitle = (if (isCurrent) "当前绑定 · " else "") + "尾号 ${acc.accountSuffix} · 自动绑定 ${acc.sensorCount} 项传感器",
                         state = acc.balanceDisplay,
+                        entity = anchor,
+                    ) { onPick(acc.anchorEntityId) }
+                }
+            }
+            Spacer(Modifier.height(t.space4))
+            return@GlassSheet
+        }
+
+        if (isTelecom) {
+            if (telecomAccounts.isEmpty()) {
+                EmptyGraphic(Icons.Outlined.PhoneIphone, "没有找到话费设备", "请先在 Home Assistant 配置运营商话费流量集成")
+                return@GlassSheet
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = t.space2)
+                    .clip(RoundedCornerShape(t.radiusCard))
+                    .background(p.bgGlass1)
+                    .border(1.dp, p.hairline, RoundedCornerShape(t.radiusCard)),
+            ) {
+                telecomAccounts.forEachIndexed { i, acc ->
+                    if (i > 0) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 56.dp, end = t.space2)
+                                .height(1.dp)
+                                .background(p.divider),
+                        )
+                    }
+                    val isCurrent = acc.key == currentTelecomKey
+                    val anchor = entities[acc.anchorEntityId]
+                    val rowItem = sampleItem.copy(
+                        entityId = acc.anchorEntityId,
+                        w = if (sampleItem.w <= 0) 4 else sampleItem.w,
+                        h = if (sampleItem.h <= 0) 3 else sampleItem.h,
+                    )
+                    EntityRow(
+                        item = rowItem,
+                        title = acc.title,
+                        subtitle = (if (isCurrent) "当前绑定 · " else "") +
+                            "尾号 ${acc.accountSuffix} · 自动绑定 ${acc.sensorCount} 项套餐数据",
+                        state = acc.summaryDisplay,
                         entity = anchor,
                     ) { onPick(acc.anchorEntityId) }
                 }

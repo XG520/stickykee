@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PhoneIphone
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Schedule
@@ -45,6 +46,7 @@ import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
 import cn.stickykee.nativeapp.ui.energy.PresetGridEnergyCard
 import cn.stickykee.nativeapp.ui.mining.PresetLineChartCard
+import cn.stickykee.nativeapp.ui.telecom.PresetTelecomUsageCard
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
@@ -116,6 +118,9 @@ val PRESET_ENTRIES = listOf(
     // ---- 能源（国家电网：选中国家电网设备即自动绑定该账户全部 sgcc_power 传感器）----
     PresetEntry("grid_energy", "国家电网能源", 4, 3, renderer = "grid_energy", needEntity = true,
         domains = listOf("sensor"), group = "能源"),
+    // ---- 话费流量（选择手机号账户后自动聚合该组套餐传感器）----
+    PresetEntry("telecom_usage", "话费流量", 4, 3, renderer = "telecom_usage", needEntity = true,
+        domains = listOf("sensor"), group = "生活服务"),
     // ---- 数据分析（折线图卡片：可先以模拟数据添加，长按卡片可绑定数值传感器）----
     PresetEntry("line_chart", "折线图", 2, 2, renderer = "line_chart", needEntity = false,
         domains = listOf("sensor", "number", "input_number", "counter"), group = "数据分析"),
@@ -186,6 +191,7 @@ val PRESET_GLYPHS: Map<String, ImageVector> = mapOf(
     "ent_action" to Icons.Outlined.PlayCircle,
     "ent_generic" to Icons.Outlined.Widgets,
     "grid_energy" to Icons.Outlined.Bolt,
+    "telecom_usage" to Icons.Outlined.PhoneIphone,
     "line_chart" to Icons.Outlined.ShowChart,
     "ent_remote" to Icons.Outlined.Tv,
     "ent_heater" to Icons.Outlined.WaterDrop,
@@ -262,6 +268,7 @@ fun PresetWidgetView(
         "overview" -> PresetOverviewView(entities, modifier)
         "user_status" -> PresetUserStatusCard(entity, entities, now, modifier)
         "grid_energy" -> PresetGridEnergyCard(entity, entities, modifier)
+        "telecom_usage" -> PresetTelecomUsageCard(entity, entities, modifier)
         "line_chart" -> PresetLineChartCard(entity, modifier)
         "flipclock" -> PresetFlipClockView(now, modifier)
         "weather" -> PresetWeatherView(entities, modifier)

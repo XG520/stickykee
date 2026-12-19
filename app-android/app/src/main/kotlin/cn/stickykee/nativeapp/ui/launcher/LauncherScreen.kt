@@ -89,6 +89,7 @@ import cn.stickykee.nativeapp.ui.components.PillButton
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
 import cn.stickykee.nativeapp.ui.energy.GridEnergyDetailSheet
 import cn.stickykee.nativeapp.ui.mining.LineChartDetailSheet
+import cn.stickykee.nativeapp.ui.telecom.TelecomUsageDetailSheet
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.Dispatchers
@@ -166,6 +167,8 @@ fun LauncherScreen(
     var lineChartTarget by remember { mutableStateOf<LauncherItem?>(null) }
     // 国家电网能源卡片详情（分时图表 / 历史趋势 / 全部传感器）
     var gridEnergyTarget by remember { mutableStateOf<LauncherItem?>(null) }
+    // 话费流量卡片详情（账单 / 流量 / 语音 / 短信全部套餐指标）
+    var telecomTarget by remember { mutableStateOf<LauncherItem?>(null) }
     val context = LocalContext.current
     // 逐个图标的名称/字形/图片：启动读一次，之后读内存态
     LaunchedEffect(Unit) { ItemStyleStore.ensure(context) }
@@ -327,6 +330,7 @@ fun LauncherScreen(
     BackHandler(enabled = chartEntityId != null) { chartEntityId = null }
     BackHandler(enabled = lineChartTarget != null) { lineChartTarget = null }
     BackHandler(enabled = gridEnergyTarget != null) { gridEnergyTarget = null }
+    BackHandler(enabled = telecomTarget != null) { telecomTarget = null }
 
     // 同一故障只提示一次：断网时重复操作不再刷屏，状态由常驻引导条说明
     fun report(err: String?, prefix: String = "保存失败") {
@@ -409,6 +413,10 @@ fun LauncherScreen(
         }
         if (item.kind == "preset" && item.presetId == "grid_energy") {
             gridEnergyTarget = item
+            return
+        }
+        if (item.kind == "preset" && item.presetId == "telecom_usage") {
+            telecomTarget = item
             return
         }
         val eid = item.entityId
@@ -654,7 +662,7 @@ fun LauncherScreen(
                         // 根层手势都不再命中后方桌面元素，避免点击穿透到底下的图标 / 卡片
                         val overlayOpen = showAdd || drawerKey != null || menuEntry != null ||
                             rebindTarget != null || bindTarget != null || remoteConfigTarget != null || onlinePickTarget != null ||
-                            chartEntityId != null || lineChartTarget != null || gridEnergyTarget != null || confirmDelete || deleteTarget != null ||
+                            chartEntityId != null || lineChartTarget != null || gridEnergyTarget != null || telecomTarget != null || confirmDelete || deleteTarget != null ||
                             confirmDeletePage != null || itemDialog.isNotBlank()
                         if (overlayOpen) continue
                         val start = reg.rootOrigin + ch.position
@@ -1670,6 +1678,16 @@ fun LauncherScreen(
                 entities = entities,
                 entityApi = entityApi,
                 onDismiss = { gridEnergyTarget = null },
+            )
+        }
+
+        // 话费流量卡片详情：账单、流量分类、语音短信与全部套餐读数
+        val tuItem = telecomTarget
+        if (tuItem != null) {
+            TelecomUsageDetailSheet(
+                item = tuItem,
+                entities = entities,
+                onDismiss = { telecomTarget = null },
             )
         }
 
