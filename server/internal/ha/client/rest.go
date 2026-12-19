@@ -220,13 +220,22 @@ func (c *Rest) toggleLock(ctx context.Context, entityID string) error {
 	return c.CallService(ctx, "lock", svc, entityID, nil)
 }
 
+// historyPeriodPath 构造 HA History REST 路径。
+// 注意：HA 的开始时间是 /api/history/period/<timestamp> 路径参数；
+// 仅传 start_time 查询参数会被忽略并回退到默认时间窗口。
+func historyPeriodPath(start time.Time) string {
+	if start.IsZero() {
+		return "/api/history/period"
+	}
+	return "/api/history/period/" + url.PathEscape(start.UTC().Format(time.RFC3339))
+}
+
 // GetHistory 拉取某个实体的状态历史（HA 默认最多 1 天，可传 start）。
 func (c *Rest) GetHistory(ctx context.Context, entityIDs []string, start time.Time, end time.Time) ([]json.RawMessage, error) {
 	q := url.Values{}
 	if len(entityIDs) > 0 {
 		q.Set("filter_entity_id", strings.Join(entityIDs, ","))
 	}
-	q.Set("start_time", start.Format(time.RFC3339))
 	if !end.IsZero() {
 		q.Set("end_time", end.Format(time.RFC3339))
 	}
@@ -237,7 +246,7 @@ func (c *Rest) GetHistory(ctx context.Context, entityIDs []string, start time.Ti
 	q.Set("minimal_response", "true")
 	q.Set("significant_changes_only", "true")
 	var out []json.RawMessage
-	if err := c.do(ctx, http.MethodGet, "/api/history/period?"+q.Encode(), nil, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, historyPeriodPath(start)+"?"+q.Encode(), nil, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -254,7 +263,6 @@ func (c *Rest) GetTrackHistory(ctx context.Context, entityID string, start time.
 	if entityID != "" {
 		q.Set("filter_entity_id", entityID)
 	}
-	q.Set("start_time", start.Format(time.RFC3339))
 	if !end.IsZero() {
 		q.Set("end_time", end.Format(time.RFC3339))
 	}
@@ -262,7 +270,7 @@ func (c *Rest) GetTrackHistory(ctx context.Context, entityID string, start time.
 	q.Set("minimal_response", "false")
 	q.Set("significant_changes_only", "false")
 	var out []json.RawMessage
-	if err := c.do(ctx, http.MethodGet, "/api/history/period?"+q.Encode(), nil, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, historyPeriodPath(start)+"?"+q.Encode(), nil, &out); err != nil {
 		return nil, err
 	}
 	return out, nil

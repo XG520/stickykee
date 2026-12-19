@@ -188,6 +188,7 @@ func (h *Aggregate) Track(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Slice(pts, func(i, j int) bool { return pts[i].T < pts[j].T })
+	pts = dedupeTrackPoints(pts)
 	pts = decimateTrackPoints(pts, maxPoints)
 	var from, to int64
 	if len(pts) > 0 {
@@ -385,6 +386,7 @@ func extractTrackPoints(raw []json.RawMessage, entityID string) []trackPoint {
 			State       string         `json:"state"`
 			Attributes  map[string]any `json:"attributes"`
 			LastChanged string         `json:"last_changed"`
+			LastUpdated string         `json:"last_updated"`
 		}
 		if err := json.Unmarshal(groupRaw, &records); err != nil {
 			continue
@@ -403,7 +405,14 @@ func extractTrackPoints(raw []json.RawMessage, entityID string) []trackPoint {
 			if !okLat || !okLng || (lat == 0 && lng == 0) {
 				continue
 			}
-			pts = append(pts, trackPoint{T: parseTimeMs(rec.LastChanged), Lat: lat, Lng: lng})
+			// GPS 经纬度可能只改变 attributes，而位置文本 state 不变；此时 last_changed
+			// 不变、last_updated 才是本次定位更新时间。轨迹时间必须优先取 last_updated，
+			// 否则多个定位点会拥有完全相同的时间戳，回放引擎无法按时间展开路径。
+			timeValue := rec.LastUpdated
+			if timeValue == "" {
+				timeValue = rec.LastChanged
+			}
+			pts = append(pts, trackPoint{T: parseTimeMs(timeValue), Lat: lat, Lng: lng})
 		}
 	}
 	return pts
@@ -442,6 +451,24 @@ func sampleTrackByChunks(ctx context.Context, rst *client.Rest, entity string, s
 			lastT = p.T
 			out = append(out, p)
 		}
+	}
+	return out
+}
+
+// dedupeTrackPoints 去除分段查询或 HA 初始状态重复返回造成的完全相同点。
+// 只按“时间+经纬度”精确去重；同一位置在不同时间的停留点必须保留，不能按坐标去重。
+func dedupeTrackPoints(pts []trackPoint) []trackPoint {
+	if len(pts) < 2 {
+		return pts
+	}
+	out := make([]trackPoint, 0, len(pts))
+	seen := make(map[trackPoint]struct{}, len(pts))
+	for _, p := range pts {
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
 	}
 	return out
 }

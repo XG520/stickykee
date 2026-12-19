@@ -69,6 +69,34 @@ func TestExtractTrackPointsLocationSensor(t *testing.T) {
 	}
 }
 
+func TestExtractTrackPointsUsesLastUpdatedForAttributeOnlyGPSChanges(t *testing.T) {
+	raw := mkTrackGroup(`[
+		{"entity_id":"sensor.location","state":"当前位置","attributes":{"lat":30.69,"lng":104.03},"last_changed":"2026-12-19T10:00:00+00:00","last_updated":"2026-12-19T10:00:00+00:00"},
+		{"entity_id":"sensor.location","state":"当前位置","attributes":{"lat":30.70,"lng":104.04},"last_changed":"2026-12-19T10:00:00+00:00","last_updated":"2026-12-19T10:05:00+00:00"}
+	]`)
+	pts := extractTrackPoints(raw, "sensor.location")
+	if len(pts) != 2 {
+		t.Fatalf("expected 2 points, got %d", len(pts))
+	}
+	wantSecond := time.Date(2026, 12, 19, 10, 5, 0, 0, time.UTC).UnixMilli()
+	if pts[1].T != wantSecond {
+		t.Fatalf("attribute-only GPS update t = %d, want last_updated %d", pts[1].T, wantSecond)
+	}
+}
+
+func TestDedupeTrackPoints(t *testing.T) {
+	src := []trackPoint{
+		{T: 1, Lat: 30.69, Lng: 104.03},
+		{T: 1, Lat: 30.69, Lng: 104.03},
+		{T: 2, Lat: 30.69, Lng: 104.03}, // 同一坐标不同时间是停留点，不能去重
+		{T: 3, Lat: 30.70, Lng: 104.04},
+	}
+	out := dedupeTrackPoints(src)
+	if len(out) != 3 {
+		t.Fatalf("expected exact duplicate removed and dwell points kept, got %d: %+v", len(out), out)
+	}
+}
+
 func TestDecimateTrackPoints(t *testing.T) {
 	src := make([]trackPoint, 101)
 	for i := range src {
