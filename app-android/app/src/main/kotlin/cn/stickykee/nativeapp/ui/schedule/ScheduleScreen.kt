@@ -260,6 +260,20 @@ fun ScheduleScreen(
         }
     }
 
+    suspend fun remoteScheduleStillExists(item: ScheduleItem): Boolean {
+        val api = calendarApi ?: return false
+        val events = runCatching {
+            api.events(start = item.date, end = item.date, entity = item.calendarId)
+        }.getOrNull() ?: return true
+        return events.any { ev ->
+            ev.calendarId == item.calendarId && (
+                ev.id == item.externalId ||
+                    ev.localRef == item.id ||
+                    (item.externalId.isBlank() && ev.title == item.title)
+                )
+        }
+    }
+
     fun remove(item: ScheduleItem) {
         scope.launch {
             saving = true
@@ -273,9 +287,12 @@ fun ScheduleScreen(
                     )
                 }
                 deleteResult.onFailure {
-                    error = "HA 日程删除失败，本地日程已保留：${it.message ?: "未知错误"}"
-                    saving = false
-                    return@launch
+                    // HA 端已手动删除时，旧 UID 会让删除接口报 502；先回查，确认远端已不存在再清理本地残留。
+                    if (remoteScheduleStillExists(item)) {
+                        error = "HA 日程删除失败，本地日程已保留：${it.message ?: "未知错误"}"
+                        saving = false
+                        return@launch
+                    }
                 }
             }
             runCatching {

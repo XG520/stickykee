@@ -346,23 +346,30 @@ func (h *Calendar) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if uid == "" && localRef != "" {
+	// 删除前先回查当天事件：HA 端已经手动删除时，本地残留的旧 UID 不能再触发 WS 删除失败。
+	if isDateOnly(date) {
 		start, end := calendarRange(date, date)
-		list, err := rst.GetCalendarEvents(r.Context(), calendarID, start, end)
-		if err == nil {
+		list, lookupErr := rst.GetCalendarEvents(r.Context(), calendarID, start, end)
+		if lookupErr == nil {
+			found := false
 			for _, ev := range list {
-				desc := firstString(ev["description"], ev["description__plain"])
 				item := normalizeCalendarEvent(calendarID, calendarID, ev)
-				if item.LocalRef == localRef || strings.Contains(desc, "[stickykee:sched:"+localRef+"]") {
+				if calendarEventMatchesTarget(item, uid, localRef) {
 					uid = item.ID
+					found = true
 					break
 				}
+			}
+			if !found {
+				active, _ := h.manager.ActiveID(r.Context())
+				WriteMeta(w, 200, map[string]any{"deleted": false, "reason": "event_not_found"}, active)
+				return
 			}
 		}
 	}
 
 	// 找不到 HA 事件通常意味着它已被删除；按幂等成功处理，避免本地日程无法清理。
-	if uid == "" {
+	if uid == "" && localRef == "" {
 		active, _ := h.manager.ActiveID(r.Context())
 		WriteMeta(w, 200, map[string]any{"deleted": false, "reason": "event_not_found"}, active)
 		return
@@ -373,11 +380,39 @@ func (h *Calendar) Delete(w http.ResponseWriter, r *http.Request) {
 		"uid":       uid,
 	})
 	if err != nil {
+		if isCalendarMissingError(err) {
+			active, _ := h.manager.ActiveID(r.Context())
+			WriteMeta(w, 200, map[string]any{"deleted": false, "reason": "already_deleted"}, active)
+			return
+		}
 		WriteErr(w, 502, "ha_delete_failed", err.Error())
 		return
 	}
 	active, _ := h.manager.ActiveID(r.Context())
 	WriteMeta(w, 200, map[string]any{"deleted": true, "id": uid}, active)
+}
+
+func calendarEventMatchesTarget(item calendarEventOut, uid, localRef string) bool {
+	if uid != "" && item.ID == uid {
+		return true
+	}
+	return localRef != "" && item.LocalRef == localRef
+}
+
+func isCalendarMissingError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"not found", "no event", "event does not exist", "missing event",
+		"already deleted", "already removed", "cannot find event",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Calendar) resolveWritableCalendar(r *http.Request, rst *client.Rest, requested string) (string, string, error) {

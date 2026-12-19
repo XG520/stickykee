@@ -1,6 +1,9 @@
 package handler
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestSplitCalendarDisplayConvertsUTCTimeToChinaZone(t *testing.T) {
 	date, clock := splitCalendarDisplay("2026-12-19T17:30:00+00:00")
@@ -15,6 +18,30 @@ func TestSplitCalendarDisplayKeepsNaiveAndAllDayValues(t *testing.T) {
 	}
 	if date, clock := splitCalendarDisplay("2026-12-19"); date != "2026-12-19" || clock != "" {
 		t.Fatalf("all-day date changed: %s %s", date, clock)
+	}
+}
+
+func TestCalendarEventMatchesDeleteTarget(t *testing.T) {
+	item := calendarEventOut{ID: "uid-1", LocalRef: "ref-1"}
+	if !calendarEventMatchesTarget(item, "uid-1", "") {
+		t.Fatal("UID 匹配失败")
+	}
+	if !calendarEventMatchesTarget(item, "", "ref-1") {
+		t.Fatal("本地引用匹配失败")
+	}
+	if calendarEventMatchesTarget(item, "uid-2", "ref-2") {
+		t.Fatal("不应匹配旧 UID 或错误引用")
+	}
+}
+
+func TestCalendarMissingDeleteErrorIsIdempotent(t *testing.T) {
+	missing := fmt.Errorf("ha ws failed: event not found")
+	if !isCalendarMissingError(missing) {
+		t.Fatal("HA 已不存在事件应按幂等成功处理")
+	}
+	real := fmt.Errorf("ha ws failed: An error occurred while deleting the event")
+	if isCalendarMissingError(real) {
+		t.Fatal("普通删除失败不应被误判为已删除")
 	}
 }
 
