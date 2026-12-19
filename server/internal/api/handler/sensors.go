@@ -142,6 +142,8 @@ type sensorReport struct {
 	BandDeviceID   string                 `json:"band_device_id,omitempty"`
 	BandDeviceName string                 `json:"band_device_name,omitempty"`
 	BandModel      string                 `json:"band_model,omitempty"`
+	// BandOnly 表示本次请求只包含手环数据，不能顺带注册/更新手机 mobile_app 设备。
+	BandOnly bool `json:"band_only,omitempty"`
 }
 
 // mobileReg 已注册的 mobile_app 设备信息（persist 到 prefs 复用）。
@@ -183,6 +185,24 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 	rest, err := h.manager.Rest(ctx, id)
 	if err != nil {
 		haErr(w, err)
+		return
+	}
+
+	// 手环即时上报是独立设备链路：即使请求体复用 /sensors/report，也不能在手机
+	// mobile_app 设备下注册 battery 等手机实体，更不能用手环型号覆盖手机注册元数据。
+	bandValues := extractBandSensorValues(body.Sensors)
+	if body.BandOnly || isBandOnlyReport(body, bandValues) {
+		if body.BandDeviceID == "" || len(bandValues) == 0 {
+			WriteErr(w, 400, "bad_request", "band payload required")
+			return
+		}
+		bandReported, bandErr := h.reportBandSensors(ctx, username, rest, body, bandValues)
+		if bandErr != nil {
+			slog.Warn("band sensors report failed", "instance", id, "device", body.BandDeviceID, "err", bandErr.Error())
+			WriteErr(w, 502, "ha_unreachable", "HA 连接失败: "+bandErr.Error())
+			return
+		}
+		WriteJSON(w, 200, map[string]any{"registered": true, "reported": 0, "band_reported": bandReported})
 		return
 	}
 
@@ -243,26 +263,46 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 
 	// 手环是外设：按 MAC/序列号注册成独立 HA 设备，同一账号下其他手机绑定同一手环时更新同一设备。
 	// 手环传感器由连接数据自动携带，不读取手机设备的 sensor_config 开关。
-	bandReported, bandErr := h.reportBandSensors(ctx, username, rest, body)
-	if bandErr != nil {
-		slog.Warn("mobile_app band sensors report failed", "instance", id, "device", body.BandDeviceID, "err", bandErr.Error())
+	bandReported := 0
+	if body.BandDeviceID != "" && len(bandValues) > 0 {
+		var bandErr error
+		bandReported, bandErr = h.reportBandSensors(ctx, username, rest, body, bandValues)
+		if bandErr != nil {
+			slog.Warn("mobile_app band sensors report failed", "instance", id, "device", body.BandDeviceID, "err", bandErr.Error())
+		}
 	}
 	WriteJSON(w, 200, map[string]any{"registered": true, "reported": reported, "band_reported": bandReported})
 }
 
-// reportBandSensors 把手环传感器登记到独立手环设备并推送状态。
-// 手环 key 直接以本次上报值为准，不沿用手机设备的开关配置。
-func (h *Sensors) reportBandSensors(ctx context.Context, username string, rest *client.Rest, body sensorReport) (int, error) {
-	if body.BandDeviceID == "" {
-		return 0, nil
-	}
-	bandSensors := make(map[string]sensorValue)
-	for key, value := range body.Sensors {
+// extractBandSensorValues 从上报集合中拆出手环传感器，避免它们被注册到手机设备。
+func extractBandSensorValues(in map[string]sensorValue) map[string]sensorValue {
+	out := make(map[string]sensorValue)
+	for key, value := range in {
 		if strings.HasPrefix(key, "band_") {
-			bandSensors[key] = value
+			out[key] = value
 		}
 	}
-	if len(bandSensors) == 0 {
+	return out
+}
+
+// isBandOnlyReport 识别旧版 APK 的手环即时上报：带手环设备 ID，且本帧全部是 band_* 数据。
+// 这类请求不能再走手机 mobile_app 注册/开关逻辑，否则 HA 会出现型号为手环的“原生客户端”。
+func isBandOnlyReport(body sensorReport, bandValues map[string]sensorValue) bool {
+	return body.BandDeviceID != "" &&
+		len(body.Sensors) > 0 &&
+		len(bandValues) == len(body.Sensors)
+}
+
+// reportBandSensors 把手环传感器登记到独立手环设备并推送状态。
+// 手环 key 直接以本次上报值为准，不沿用手机设备的开关配置。
+func (h *Sensors) reportBandSensors(
+	ctx context.Context,
+	username string,
+	rest *client.Rest,
+	body sensorReport,
+	bandSensors map[string]sensorValue,
+) (int, error) {
+	if body.BandDeviceID == "" || len(bandSensors) == 0 {
 		return 0, nil
 	}
 
@@ -525,6 +565,11 @@ func (h *Sensors) enabledSensors(ctx context.Context, username, deviceID string)
 		return out
 	}
 	for _, def := range SENSOR_DEFS {
+		// 手环实体只注册到独立手环设备；即使旧版设置把 band_* 开关存在手机设备下，
+		// 也不能在手机 mobile_app 配置项里重复注册。
+		if strings.HasPrefix(def.Key, "band_") {
+			continue
+		}
 		if m[def.Key] {
 			out[def.Key] = true
 		}

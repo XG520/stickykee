@@ -42,6 +42,10 @@ class LauncherLayoutStore(
         private const val CACHE_KEY = "launcher_apk_cache"
         /** 挂起状态落盘：冷启动后仍能看出哪些本地改动尚未同步 */
         private const val PENDING_KEY = "sync_pending_launcher"
+        /** 解析失败 / 自动重排 / 云端覆盖前的原始布局，只保留最近一份用于人工恢复。 */
+        private const val PARSE_BACKUP_KEY = "launcher_apk_parse_failed_raw"
+        private const val NORMALIZE_BACKUP_KEY = "launcher_apk_pre_normalize_raw"
+        private const val REMOTE_BACKUP_KEY = "launcher_apk_before_remote_raw"
         /** 事件总线的域标识（与同步服务约定一致） */
         const val SCOPE = "launcher"
     }
@@ -126,27 +130,54 @@ class LauncherLayoutStore(
      */
     suspend fun loadFromCache() {
         if (layout != null) return
-        val raw = runCatching { kv.getString(CACHE_KEY) }.getOrNull()
-        val parsed = raw?.let {
-            runCatching { stickyJson.decodeFromString(LauncherLayout.serializer(), it) }.getOrNull()
-        } ?: LauncherLayout()
-        val (gCols, gRows) = gridCapacity()
-        val base = parsed.copy(
-            pages = repaginate(
-                parsed.pages.map { page ->
-                    page.copy(items = settle(page.items, gCols, gRows))
-                },
-            ),
-        )
-        layout = base
-        loading = false
-        // 布局在加载时会被夹回可见区 / 补上缺失槽位（历史脏数据、跨设备同步、网格预设变更）。
-        // 结果稳定但和磁盘里的原文不一致时回写一次，避免每次冷启动都重算，也避免脏槽位被再次同步出去。
-        if (raw != null && jsonOf(base) != raw) saveToCache()
-        Log.d(
-            "LauncherLayout",
-            "loadFromCache ${if (raw == null) "EMPTY（本地无数据）" else "ok"}: pages=${base.pages.size} items=${base.pages.sumOf { it.items.size }} dock=${base.dock.size}",
-        )
+        val rawResult = runCatching { kv.getString(CACHE_KEY) }
+        if (rawResult.isFailure) {
+            // DataStore 读取异常时不能按“空布局”处理，否则默认播种可能覆盖仍在磁盘上的真实布局。
+            loading = false
+            error = "本地桌面数据读取失败，未自动初始化或覆盖"
+            rawError = rawResult.exceptionOrNull()?.message
+            Log.w("LauncherLayout", "loadFromCache read failed", rawResult.exceptionOrNull())
+            return
+        }
+        val raw = rawResult.getOrNull()
+        if (!raw.isNullOrBlank()) {
+            val parsed = runCatching {
+                stickyJson.decodeFromString(LauncherLayout.serializer(), raw)
+            }.getOrNull()
+            if (parsed == null) {
+                // 绝不能把解析失败当成“空桌面”：先保留原文并阻止自动播种，避免默认布局继续上传覆盖云端。
+                runCatching { kv.putString(PARSE_BACKUP_KEY, raw) }
+                layout = null
+                loading = false
+                error = "本地桌面数据解析失败，原布局已保留，未自动覆盖"
+                Log.w("LauncherLayout", "loadFromCache parse failed; raw backed up to $PARSE_BACKUP_KEY")
+                return
+            }
+            val (gCols, gRows) = gridCapacity()
+            val base = parsed.copy(
+                pages = repaginate(
+                    parsed.pages.map { page ->
+                        page.copy(items = settle(page.items, gCols, gRows))
+                    },
+                ),
+            )
+            layout = base
+            loading = false
+            // 布局在加载时会被夹回可见区 / 补上缺失槽位（历史脏数据、跨设备同步、网格预设变更）。
+            // 结果稳定但和磁盘里的原文不一致时先留底再回写，避免分页算法变化后无法找回原顺序。
+            if (jsonOf(base) != raw) {
+                runCatching { kv.putString(NORMALIZE_BACKUP_KEY, raw) }
+                saveToCache()
+            }
+            Log.d(
+                "LauncherLayout",
+                "loadFromCache ok: pages=${base.pages.size} items=${base.pages.sumOf { it.items.size }} dock=${base.dock.size}",
+            )
+        } else {
+            layout = LauncherLayout()
+            loading = false
+            Log.d("LauncherLayout", "loadFromCache EMPTY（本地无数据）")
+        }
     }
 
     /** 把当前 [layout] 写入本地存储（主存储，下次冷启动立即可用）。 */
@@ -198,6 +229,11 @@ class LauncherLayoutStore(
                 },
             ),
         )
+        // 手动下载 / 共享布局覆盖前留底本机当前缓存，避免云端异常版本直接覆盖后无法找回。
+        val previousRaw = runCatching { kv.getString(CACHE_KEY) }.getOrNull()
+        if (!previousRaw.isNullOrBlank() && previousRaw != json) {
+            runCatching { kv.putString(REMOTE_BACKUP_KEY, previousRaw) }
+        }
         layout = base
         loading = false
         error = null
@@ -359,14 +395,27 @@ private fun stampPresetUids(items: List<LauncherItem>): List<LauncherItem> {
         }
     }
 
-    /** 仅在本地布局为空时一次性播种桌面默认入口，不覆盖已有用户排布。 */
+    /**
+     * 仅在本地布局为空时一次性播种桌面默认入口，不覆盖已有用户排布。
+     *
+     * 播种内容只落本机缓存且不标记 pending：新装 / 数据读取竞态产生的默认图标不能自动上传，
+     * 否则可能在云端下载前把账号里的真实布局覆盖成默认页。用户后续主动编辑时才进入正常上传链路。
+     */
     suspend fun seedEmptyPage(items: List<LauncherItem>): String? {
+        if (error != null) return error
         val base = layout ?: return "本地布局尚未读取"
         if (base.pages.any { it.items.isNotEmpty() }) return null
         val page = base.pages.firstOrNull() ?: LauncherPage("p1", "仪表盘", emptyList())
-        return mutate(page.id) { current ->
-            if (current.items.isEmpty()) current.copy(items = items) else current
+        val currentPage = base.pages.firstOrNull { it.id == page.id }
+        if (currentPage != null && currentPage.items.isNotEmpty()) return null
+        val nextPages = if (currentPage == null) {
+            listOf(page.copy(items = items)) + base.pages
+        } else {
+            base.pages.map { if (it.id == page.id) it.copy(items = items) else it }
         }
+        layout = base.copy(pages = nextPages)
+        saveToCache()
+        return null
     }
 
     /** 删除元素。返回错误信息，null 表示成功。删除后若该页空了且还有其他页，自动删掉空页。 */

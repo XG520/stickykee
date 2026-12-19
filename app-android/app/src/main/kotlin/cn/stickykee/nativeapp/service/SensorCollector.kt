@@ -103,6 +103,9 @@ object SensorCollector {
         syncLocationTracking(context)
         val out = LinkedHashMap<String, JsonElement>()
         for (key in keys) {
+            // 手环数据由 BandSensorReporter 按独立手环设备上报；手机心跳不采集 band_*，
+            // 避免同一批数据在手机 mobile_app 下再注册一份。
+            if (key in BAND_SENSOR_KEYS) continue
             runCatching { collectOne(context, key, trigger) }.getOrNull()?.let { out[key] = it }
         }
         return out

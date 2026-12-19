@@ -1,6 +1,7 @@
 package cn.stickykee.nativeapp.service
 
 import android.content.Context
+import android.os.Build
 import cn.stickykee.nativeapp.band.MiBandCache
 import cn.stickykee.nativeapp.band.MiBandStore
 import cn.stickykee.nativeapp.common.api.ApiClient
@@ -64,14 +65,17 @@ object BandSensorReporter {
                 instanceId = snap.instanceId,
                 deviceId = snap.deviceId,
                 deviceName = snap.deviceName.ifBlank { snap.deviceId },
-                manufacturer = "小米",
-                model = bandModel,
-                osName = "band",
-                osVersion = cache.firmware.ifBlank { "unknown" },
+                // 兼容旧后端时顶层仍描述上报手机；手环型号只放在 band_* 字段，
+                // 避免旧逻辑把手机 mobile_app 设备的型号/系统改成手环。
+                manufacturer = Build.MANUFACTURER.ifBlank { "android" },
+                model = Build.MODEL.ifBlank { "android" },
+                osName = "android",
+                osVersion = Build.VERSION.RELEASE.ifBlank { "unknown" },
                 sensors = sensors,
                 bandDeviceId = bandId,
                 bandDeviceName = bandName,
                 bandModel = bandModel,
+                bandOnly = true,
             )
             lastReportAt = now
             lastFingerprint = fingerprint

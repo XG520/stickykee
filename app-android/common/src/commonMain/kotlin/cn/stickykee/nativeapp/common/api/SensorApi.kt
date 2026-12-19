@@ -104,6 +104,7 @@ class SensorApi(private val api: ApiClient) {
         bandDeviceId: String = "",
         bandDeviceName: String = "",
         bandModel: String = "",
+        bandOnly: Boolean = false,
     ) {
         api.postUnit(
             "instances/$instanceId/sensors/report",
@@ -119,6 +120,7 @@ class SensorApi(private val api: ApiClient) {
                     put("band_device_id", bandDeviceId)
                     put("band_device_name", bandDeviceName)
                     put("band_model", bandModel)
+                    put("band_only", bandOnly)
                 }
             },
         )

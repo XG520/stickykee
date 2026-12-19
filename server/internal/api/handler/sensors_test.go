@@ -39,3 +39,34 @@ func TestParseSensorConfigBroken(t *testing.T) {
 		t.Fatalf("expected empty config, got %v", cfg)
 	}
 }
+
+// 手环帧必须从手机传感器集合中拆出；旧版 APK 纯手环上报也要能被识别为独立链路。
+func TestBandOnlyPayloadClassification(t *testing.T) {
+	body := sensorReport{
+		BandDeviceID: "band_abc",
+		Sensors: map[string]sensorValue{
+			"band_steps":   {State: 100},
+			"band_battery": {State: 80},
+		},
+	}
+	band := extractBandSensorValues(body.Sensors)
+	if len(band) != 2 {
+		t.Fatalf("band sensors = %d, want 2", len(band))
+	}
+	if !isBandOnlyReport(body, band) {
+		t.Fatal("pure band report should be classified as band-only")
+	}
+
+	mixed := body
+	mixed.Sensors["battery_level"] = sensorValue{State: 90}
+	bandMixed := extractBandSensorValues(mixed.Sensors)
+	if isBandOnlyReport(mixed, bandMixed) {
+		t.Fatal("mixed phone+band report must keep legacy phone processing path")
+	}
+
+	withoutTarget := body
+	withoutTarget.BandDeviceID = ""
+	if isBandOnlyReport(withoutTarget, band) {
+		t.Fatal("report without band device id cannot be band-only")
+	}
+}
