@@ -33,12 +33,21 @@ func TestClassifyCalendarKeepsBirthdayBeforeLunarAlmanac(t *testing.T) {
 	}{
 		{"calendar.tianyuan_nong_li_birthday_reminder", "TianYuan 农历 生日提醒", calendarCategoryBirthday},
 		{"calendar.tianyuan_nong_li_tianyuan_calendar", "TianYuan 农历 天元历法", calendarCategoryAlmanac},
-		{"calendar.zhong_guo_ri_li", "中国日历", calendarCategoryHoliday},
+		{"calendar.zhong_guo", "中国", calendarCategoryHoliday},
+		{"calendar.zhong_guo_ri_li", "中国日历", calendarCategoryUser},
 		{"calendar.personal", "个人日历", calendarCategoryUser},
 	}
 	for _, tc := range cases {
 		if got := classifyCalendar(tc.id, tc.name); got != tc.want {
 			t.Fatalf("%s/%s => %s, want %s", tc.id, tc.name, got, tc.want)
 		}
+	}
+
+	if got := classifyCalendarWithFeatures(
+		"calendar.zhong_guo_ri_li",
+		"中国日历",
+		calendarFeatureCreate|calendarFeatureDelete|calendarFeatureUpdate,
+	); got != calendarCategoryUser {
+		t.Fatalf("writable holiday-looking calendar => %s, want %s", got, calendarCategoryUser)
 	}
 }

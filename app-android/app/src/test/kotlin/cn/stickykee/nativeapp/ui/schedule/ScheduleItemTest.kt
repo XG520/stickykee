@@ -39,6 +39,18 @@ class ScheduleItemTest {
     }
 
     @Test
+    fun writableChineseCalendarIsNotTreatedAsHoliday() {
+        assertEquals(
+            "user",
+            ScheduleItem.inferHaCategory("calendar.zhong_guo_ri_li", "中国日历"),
+        )
+        assertEquals(
+            "holiday",
+            ScheduleItem.inferHaCategory("calendar.zhong_guo", "中国"),
+        )
+    }
+
+    @Test
     fun userHaEventCanShowDeleteEvenBeforeCapabilityFlag() {
         val item = ScheduleItem.fromHaEvent(
             eventId = "uid-1",

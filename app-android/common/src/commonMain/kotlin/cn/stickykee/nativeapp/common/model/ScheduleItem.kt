@@ -25,6 +25,8 @@ data class ScheduleItem(
     val calendarId: String = "",
     /** HA 原始事件 ID，用于去重与删除。 */
     val externalId: String = "",
+    /** HA 原始描述/地点，详情弹层使用；本地日程仍使用 note。 */
+    val description: String = "",
     /** user/birthday/holiday/almanac，用于折叠订阅型日历噪声。 */
     val category: String = "user",
     /** HA 服务端根据 supported_features 判断该事件是否可删除。 */
@@ -135,6 +137,7 @@ data class ScheduleItem(
                 calendar = calendar,
                 calendarId = calendarId,
                 externalId = eventId,
+                description = listOf(location, description).filter { it.isNotBlank() }.joinToString("\n"),
                 category = effectiveCategory,
                 haDeletable = haDeletable,
             )
@@ -158,9 +161,12 @@ data class ScheduleItem(
         fun inferHaCategory(calendarId: String, calendarName: String): String {
             val text = "$calendarId $calendarName".lowercase()
             fun containsAny(vararg keys: String): Boolean = keys.any { text.contains(it.lowercase()) }
+            val entitySuffix = calendarId.removePrefix("calendar.")
+            val holidayByText = containsAny("holiday", "festival", "jiejiari", "节假日", "法定假日", "放假安排")
+            val holidayByEntity = entitySuffix == "zhong_guo" || calendarName.trim() == "中国"
             return when {
                 containsAny("birthday", "anniversary", "生日", "纪念", "周年") -> "birthday"
-                containsAny("holiday", "festival", "jiejiari", "zhong_guo", "节假日", "法定假日", "放假安排") -> "holiday"
+                holidayByText || holidayByEntity -> "holiday"
                 containsAny("almanac", "huangli", "nong_li", "nongli", "农历", "黄历", "历法", "干支") -> "almanac"
                 else -> "user"
             }
@@ -201,6 +207,7 @@ data class ScheduleItem(
                 calendar = calendar.trim().take(120),
                 calendarId = calendarId.trim().take(120),
                 externalId = externalId.trim().take(256),
+                description = description.trim().take(2000),
                 category = category.trim().take(32).ifBlank { "user" },
                 haDeletable = haDeletable,
             )

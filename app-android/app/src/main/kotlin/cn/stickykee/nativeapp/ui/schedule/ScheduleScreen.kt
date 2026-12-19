@@ -91,10 +91,11 @@ fun ScheduleScreen(
     var showSubscribedCalendars by remember { mutableStateOf(false) }
 
     val hasSubscribedEvents = remember(haItems) { haItems.any { it.isInformationalCalendar } }
-    val visibleHaItems = remember(haItems, showSubscribedCalendars) {
-        if (showSubscribedCalendars) haItems else haItems.filterNot { it.isInformationalCalendar }
+    val scheduleHaItems = remember(haItems) { haItems.filterNot { it.isInformationalCalendar } }
+    val almanacItems = remember(haItems) {
+        haItems.filter { it.isInformationalCalendar || it.category == "birthday" }
     }
-    val items = remember(localItems, visibleHaItems) { localItems + visibleHaItems }
+    val items = remember(localItems, scheduleHaItems) { localItems + scheduleHaItems }
 
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ScheduleItem?>(null) }
@@ -421,40 +422,49 @@ fun ScheduleScreen(
                 item { Text("HA日历：$haError", style = SkType.label, color = p.textMid) }
             }
 
-            when {
-                loading -> item {
-                    SkEmpty(title = "正在读取日程", hint = "稍等，正在同步偏好", icon = Icons.Outlined.CalendarMonth)
-                }
-                groups.isEmpty() -> item {
-                    SkEmpty(
-                        title = "暂无日程",
-                        hint = if (hasSubscribedEvents && !showSubscribedCalendars) {
-                            "节假日和黄历订阅已折叠，可切换到“节假日/黄历”查看"
-                        } else {
-                            "添加后，当天日程会覆盖节假日传感器；无日程时按法定节假日规则显示"
-                        },
-                        icon = Icons.Outlined.Event,
+            if (showSubscribedCalendars && hasSubscribedEvents) {
+                item {
+                    ScheduleAlmanacPanel(
+                        events = almanacItems,
+                        onDeleteEvent = { deleteTarget = it },
                     )
                 }
-                else -> items(groups, key = { it.date }) { group ->
-                    Text(
-                        text = group.date,
-                        style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
-                        color = p.textHi,
-                        modifier = Modifier.padding(top = t.space1),
-                    )
-                    Spacer(Modifier.height(t.space1))
-                    group.items.forEach { item ->
-                        ScheduleRow(
-                            item = item,
-                            onEdit = if (item.isHaEvent) ({}) else ({ openForm(item) }),
-                            onDelete = if (!item.isHaEvent || item.canDeleteFromHa) {
-                                { deleteTarget = item }
+            } else {
+                when {
+                    loading -> item {
+                        SkEmpty(title = "正在读取日程", hint = "稍等，正在同步偏好", icon = Icons.Outlined.CalendarMonth)
+                    }
+                    groups.isEmpty() -> item {
+                        SkEmpty(
+                            title = "暂无日程",
+                            hint = if (hasSubscribedEvents) {
+                                "节假日和黄历已切换到日历视图，可点击上方“节假日/黄历”查看"
                             } else {
-                                {}
+                                "添加后，当天日程会覆盖节假日传感器；无日程时按法定节假日规则显示"
                             },
+                            icon = Icons.Outlined.Event,
+                        )
+                    }
+                    else -> items(groups, key = { it.date }) { group ->
+                        Text(
+                            text = group.date,
+                            style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                            color = p.textHi,
+                            modifier = Modifier.padding(top = t.space1),
                         )
                         Spacer(Modifier.height(t.space1))
+                        group.items.forEach { item ->
+                            ScheduleRow(
+                                item = item,
+                                onEdit = if (item.isHaEvent) ({}) else ({ openForm(item) }),
+                                onDelete = if (!item.isHaEvent || item.canDeleteFromHa) {
+                                    { deleteTarget = item }
+                                } else {
+                                    {}
+                                },
+                            )
+                            Spacer(Modifier.height(t.space1))
+                        }
                     }
                 }
             }

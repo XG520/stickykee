@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cottage
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material3.Icon
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cn.stickykee.nativeapp.common.model.ScheduleItem
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeRuntime
@@ -423,11 +425,13 @@ private fun FestivalWatermark(text: String, color: Color, fontSize: TextUnit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AlmanacDetailDialog(
+internal fun AlmanacDetailDialog(
     date: LocalDate,
     day: AlmanacDay,
     onDismiss: () -> Unit,
     onGoToday: () -> Unit,
+    events: List<ScheduleItem> = emptyList(),
+    onDeleteEvent: ((ScheduleItem) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(14.dp)
@@ -540,6 +544,19 @@ private fun AlmanacDetailDialog(
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider.copy(alpha = 0.6f)))
 
+                    if (events.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "日历事件",
+                                style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = p.textHi),
+                            )
+                            events.forEach { event ->
+                                AlmanacEventRow(event = event, onDelete = onDeleteEvent)
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider.copy(alpha = 0.6f)))
+                    }
+
                     // 五行 / 冲煞 / 方位星宿
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         InfoCell("五行", day.wuXing.ifEmpty { "—" }, p, Modifier.weight(1f))
@@ -568,6 +585,68 @@ private fun AlmanacDetailDialog(
                         if (day.nineStar.isNotEmpty()) OtherRow("九星：", day.nineStar, p)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlmanacEventRow(
+    event: ScheduleItem,
+    onDelete: ((ScheduleItem) -> Unit)?,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(p.bgGlass2.copy(alpha = 0.55f))
+            .border(1.dp, p.divider.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                event.title,
+                style = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = p.textHi),
+            )
+            val meta = buildList {
+                if (event.timeText.isNotBlank()) add(event.timeText)
+                add(event.sourceText)
+                if (event.calendar.isNotBlank()) add(event.calendar)
+            }.joinToString(" · ")
+            Text(
+                meta,
+                style = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, color = p.textMid),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (event.description.isNotBlank()) {
+                Text(
+                    event.description,
+                    style = TextStyle(fontSize = 11.sp, lineHeight = 17.sp, color = p.textLow),
+                    maxLines = 8,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (onDelete != null && event.canDeleteFromHa) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onDelete(event) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = "删除事件",
+                    tint = p.err,
+                    modifier = Modifier.size(17.dp),
+                )
             }
         }
     }

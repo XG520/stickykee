@@ -106,7 +106,7 @@ func (h *Calendar) List(w http.ResponseWriter, r *http.Request) {
 		out = append(out, calendarEntry{
 			EntityID:  entityID,
 			Name:      name,
-			Category:  classifyCalendar(entityID, name),
+			Category:  classifyCalendarWithFeatures(entityID, name, feature),
 			CanCreate: feature&calendarFeatureCreate == calendarFeatureCreate,
 			CanDelete: feature&calendarFeatureDelete == calendarFeatureDelete,
 			CanUpdate: feature&calendarFeatureUpdate == calendarFeatureUpdate,
@@ -156,7 +156,7 @@ func (h *Calendar) Events(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, ev := range list {
 			item := normalizeCalendarEvent(entityID, calName, ev)
-			item.Category = classifyCalendar(entityID, calName)
+			item.Category = classifyCalendarWithFeatures(entityID, calName, features[entityID])
 			item.CanDelete = features[entityID]&calendarFeatureDelete == calendarFeatureDelete
 			if item.Title == "" || item.StartDate == "" {
 				continue
@@ -406,7 +406,7 @@ func (h *Calendar) resolveWritableCalendar(r *http.Request, rst *client.Rest, re
 		if strings.Contains(name, "本地") || strings.Contains(strings.ToLower(name), "local") {
 			score += 5
 		}
-		switch classifyCalendar(entityID, name) {
+		switch classifyCalendarWithFeatures(entityID, name, features[entityID]) {
 		case calendarCategoryBirthday:
 			score += 8
 		case calendarCategoryHoliday, calendarCategoryAlmanac:
@@ -468,6 +468,15 @@ const (
 	calendarFeatureUpdate int64 = 4
 )
 
+func classifyCalendarWithFeatures(entityID, name string, features int64) string {
+	category := classifyCalendar(entityID, name)
+	mutable := features&(calendarFeatureCreate|calendarFeatureDelete|calendarFeatureUpdate) != 0
+	if mutable && category != calendarCategoryBirthday {
+		return calendarCategoryUser
+	}
+	return category
+}
+
 func classifyCalendar(entityID, name string) string {
 	text := strings.ToLower(entityID + " " + name)
 	containsAny := func(keys ...string) bool {
@@ -483,7 +492,9 @@ func classifyCalendar(entityID, name string) string {
 	if containsAny("birthday", "anniversary", "生日", "纪念", "周年") {
 		return calendarCategoryBirthday
 	}
-	if containsAny("holiday", "festivals", "festival", "jiejiari", "zhong_guo", "中国节假日", "节假日", "法定假日", "放假安排") {
+	entitySuffix := strings.TrimPrefix(strings.ToLower(entityID), "calendar.")
+	if containsAny("holiday", "festivals", "festival", "jiejiari", "中国节假日", "节假日", "法定假日", "放假安排") ||
+		entitySuffix == "zhong_guo" || strings.TrimSpace(name) == "中国" {
 		return calendarCategoryHoliday
 	}
 	if containsAny("almanac", "huangli", "laohuangli", "nong_li", "nongli", "农历", "黄历", "老黄历", "历法", "干支") {
