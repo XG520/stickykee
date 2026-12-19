@@ -19,9 +19,11 @@ data class ScheduleItem(
     val repeat: String = "once",
     /** ha 表示来自 HA 日历事件，本地只读展示；缺省为本地账号日程。 */
     val source: String = "local",
-    /** HA 日历事件所属日历名/实体。 */
+    /** HA 日历事件所属日历名称。 */
     val calendar: String = "",
-    /** HA 原始事件 ID，用于去重与展示。 */
+    /** HA 日历实体 ID，例如 calendar.personal。 */
+    val calendarId: String = "",
+    /** HA 原始事件 ID，用于去重与删除。 */
     val externalId: String = "",
 ) {
     val canonicalKind: String
@@ -113,8 +115,24 @@ data class ScheduleItem(
                 repeat = "once",
                 source = "ha",
                 calendar = calendar,
+                calendarId = calendarId,
                 externalId = eventId,
             )
+        }
+
+        /** 判断 HA 拉取到的事件是否就是已保存在本地、并已同步的同一条日程。 */
+        fun belongsToLocal(
+            local: ScheduleItem,
+            eventId: String,
+            calendarId: String,
+            localRef: String,
+        ): Boolean {
+            if (localRef.isNotBlank() && localRef == local.id) return true
+            if (eventId.isNotBlank() && eventId == local.externalId) return true
+            return calendarId.isNotBlank() &&
+                calendarId == local.calendarId &&
+                eventId.isNotBlank() &&
+                eventId == local.externalId
         }
 
         fun isValidDate(value: String): Boolean = dateRegex.matches(value.trim())
@@ -149,8 +167,9 @@ data class ScheduleItem(
                 kind = normalizeKind(kind),
                 repeat = normalizeRepeat(repeat),
                 source = if (source == "ha") "ha" else "local",
-                calendar = calendar.trim().take(60),
-                externalId = externalId.trim().take(80),
+                calendar = calendar.trim().take(120),
+                calendarId = calendarId.trim().take(120),
+                externalId = externalId.trim().take(256),
             )
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.CalendarApi
+import cn.stickykee.nativeapp.common.api.CalendarEventInput
 import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.common.model.ScheduleItem
 import cn.stickykee.nativeapp.common.model.stickyJson
@@ -117,6 +118,7 @@ fun ScheduleScreen(
                     }
                     ScheduleItem.parse(raw)
                 }
+            val local = localResult.getOrDefault(emptyList())
             localResult.onSuccess { localItems = it }.onFailure { error = it.message ?: "日程加载失败" }
 
             val haResult = runCatching {
@@ -125,22 +127,33 @@ fun ScheduleScreen(
                 val end = today.plusDays(60).toString()
                 calendarApi?.events(start = start, end = end).orEmpty()
             }.mapCatching { events ->
-                events.mapNotNull { ev ->
-                    if (!ScheduleItem.isValidDate(ev.startDate) || ev.title.isBlank()) return@mapNotNull null
-                    ScheduleItem.fromHaEvent(
-                        eventId = ev.id.ifBlank { ev.calendarId + "|" + ev.title + "|" + ev.start },
-                        calendarId = ev.calendarId,
-                        calendar = ev.calendar,
-                        title = ev.title,
-                        description = ev.description,
-                        location = ev.location,
-                        startDate = ev.startDate,
-                        startTime = ev.startTime,
-                        endDate = ev.endDate.ifBlank { ev.startDate },
-                        endTime = ev.endTime,
-                        allDay = ev.allDay,
-                    )
-                }
+                events
+                    .filterNot { ev ->
+                        local.any { localItem ->
+                            ScheduleItem.belongsToLocal(
+                                local = localItem,
+                                eventId = ev.id,
+                                calendarId = ev.calendarId,
+                                localRef = ev.localRef,
+                            )
+                        }
+                    }
+                    .mapNotNull { ev ->
+                        if (!ScheduleItem.isValidDate(ev.startDate) || ev.title.isBlank()) return@mapNotNull null
+                        ScheduleItem.fromHaEvent(
+                            eventId = ev.id.ifBlank { ev.calendarId + "|" + ev.title + "|" + ev.start },
+                            calendarId = ev.calendarId,
+                            calendar = ev.calendar,
+                            title = ev.title,
+                            description = ev.description,
+                            location = ev.location,
+                            startDate = ev.startDate,
+                            startTime = ev.startTime,
+                            endDate = ev.endDate.ifBlank { ev.startDate },
+                            endTime = ev.endTime,
+                            allDay = ev.allDay,
+                        )
+                    }
             }
             haResult.onSuccess { haItems = it }.onFailure { haError = it.message ?: "HA日历加载失败" }
             loading = false
@@ -191,11 +204,16 @@ fun ScheduleScreen(
         saving = true
         formError = ""
         scope.launch {
-            runCatching {
+            var saved: List<ScheduleItem>? = null
+            var savedItem: ScheduleItem? = null
+            val localSaved = runCatching {
                 val id = target?.id?.ifBlank { UUID.randomUUID().toString().replace("-", "") }
                     ?: UUID.randomUUID().toString().replace("-", "")
-                val next = if (target == null) {
-                    localItems + ScheduleItem(
+                val old = target?.let { editingTarget ->
+                    localItems.firstOrNull { it.id == editingTarget.id } ?: editingTarget
+                }
+                val next = if (target == null || old == null) {
+                    val created = ScheduleItem(
                         id = id,
                         date = date,
                         start = start,
@@ -205,27 +223,75 @@ fun ScheduleScreen(
                         kind = kind,
                         repeat = repeat,
                     )
+                    savedItem = created
+                    localItems + created
                 } else {
-                    localItems.map {
-                        if (it.id == target.id) it.copy(
-                            id = id,
-                            date = date,
-                            start = start,
-                            end = end,
-                            title = title,
-                            note = note,
-                            kind = kind,
-                            repeat = repeat,
-                        ) else it
-                    }
+                    val updated = old.copy(
+                        id = id,
+                        date = date,
+                        start = start,
+                        end = end,
+                        title = title,
+                        note = note,
+                        kind = kind,
+                        repeat = repeat,
+                    )
+                    savedItem = updated
+                    localItems.map { if (it.id == old.id) updated else it }
                 }
                 val json = stickyJson.encodeToString(ListSerializer(ScheduleItem.serializer()), next)
                 prefsApi.putJson(PrefsApi.Keys.SCHEDULES to JsonPrimitive(json))
                 localItems = next
-            }.onSuccess {
-                showForm = false
-                editing = null
-            }.onFailure { formError = it.message ?: "保存失败" }
+                saved = next
+            }
+            localSaved.onFailure {
+                formError = it.message ?: "保存失败"
+                saving = false
+                return@launch
+            }
+
+            showForm = false
+            editing = null
+            val itemToSync = savedItem
+            val oldToSync = target?.let { editingTarget ->
+                localItems.firstOrNull { current -> current.id == editingTarget.id }
+            }
+            if (calendarApi != null && itemToSync != null) {
+                runCatching {
+                    // 已同步事件先删旧值再创建，避免 HA 不支持 update 动作时产生无法追踪的重复事件。
+                    if (oldToSync != null && oldToSync.calendarId.isNotBlank()) {
+                        calendarApi.deleteEvent(
+                            calendarId = oldToSync.calendarId,
+                            eventId = oldToSync.externalId.takeUnless { it.startsWith("stickykee:") }.orEmpty(),
+                            localRef = oldToSync.id,
+                            date = oldToSync.date,
+                        )
+                    }
+                    val created = calendarApi.createEvent(
+                        CalendarEventInput(
+                            clientRef = itemToSync.id,
+                            title = itemToSync.title,
+                            description = itemToSync.note,
+                            startDate = itemToSync.date,
+                            startTime = itemToSync.start,
+                            endDate = itemToSync.date,
+                            endTime = itemToSync.end,
+                            allDay = itemToSync.start.isBlank(),
+                        )
+                    )
+                    val mapped = itemToSync.copy(
+                        calendarId = created.calendarId.ifBlank { itemToSync.calendarId },
+                        calendar = created.calendar.ifBlank { itemToSync.calendar },
+                        externalId = created.id.ifBlank { "stickykee:${itemToSync.id}" },
+                    )
+                    val next = saved.orEmpty().map { if (it.id == mapped.id) mapped else it }
+                    val json = stickyJson.encodeToString(ListSerializer(ScheduleItem.serializer()), next)
+                    prefsApi.putJson(PrefsApi.Keys.SCHEDULES to JsonPrimitive(json))
+                    localItems = next
+                }.onFailure {
+                    haError = "本地日程已保存，但同步到 HA 失败：${it.message ?: "未知错误"}"
+                }
+            }
             saving = false
         }
     }
@@ -233,6 +299,21 @@ fun ScheduleScreen(
     fun remove(item: ScheduleItem) {
         scope.launch {
             saving = true
+            if (calendarApi != null && item.calendarId.isNotBlank()) {
+                val deleteResult = runCatching {
+                    calendarApi.deleteEvent(
+                        calendarId = item.calendarId,
+                        eventId = item.externalId.takeUnless { it.startsWith("stickykee:") }.orEmpty(),
+                        localRef = item.id,
+                        date = item.date,
+                    )
+                }
+                deleteResult.onFailure {
+                    error = "HA 日程删除失败，本地日程已保留：${it.message ?: "未知错误"}"
+                    saving = false
+                    return@launch
+                }
+            }
             runCatching {
                 val next = localItems.filter { it.id != item.id }
                 val json = stickyJson.encodeToString(ListSerializer(ScheduleItem.serializer()), next)

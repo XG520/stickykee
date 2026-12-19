@@ -1,0 +1,26 @@
+package handler
+
+import "testing"
+
+func TestSplitCalendarDisplayConvertsUTCTimeToChinaZone(t *testing.T) {
+	date, clock := splitCalendarDisplay("2026-12-19T17:30:00+00:00")
+	if date != "2026-12-20" || clock != "01:30" {
+		t.Fatalf("unexpected local display: %s %s", date, clock)
+	}
+}
+
+func TestSplitCalendarDisplayKeepsNaiveAndAllDayValues(t *testing.T) {
+	if date, clock := splitCalendarDisplay("2026-12-19T09:30:00"); date != "2026-12-19" || clock != "09:30" {
+		t.Fatalf("naive datetime shifted: %s %s", date, clock)
+	}
+	if date, clock := splitCalendarDisplay("2026-12-19"); date != "2026-12-19" || clock != "" {
+		t.Fatalf("all-day date changed: %s %s", date, clock)
+	}
+}
+
+func TestExtractStickyEventRef(t *testing.T) {
+	desc := "备注\n[stickykee:sched:abc_123-XYZ]"
+	if got := extractStickyEventRef(desc); got != "abc_123-XYZ" {
+		t.Fatalf("unexpected ref: %q", got)
+	}
+}

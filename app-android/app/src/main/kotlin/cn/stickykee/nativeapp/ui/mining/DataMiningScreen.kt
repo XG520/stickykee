@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -105,7 +107,7 @@ private fun simUnitFor(sourceId: String): String = when {
 }
 
 /**
- * 数据挖掘工作台：
+ * 数据分析工作台：
  *  - 传感器趋势：HA 数值实体历史折线 + 区间统计 + 规则洞察；无实体/无历史时用模拟序列演示；
  *  - 行情 K 线：内置上证指数/沪深300/黄金/基金四类资产，支持把任意数值传感器配置为数据源，
  *    未配置则使用确定性模拟 K 线，并提供均线、支撑压力、波动率等分析。
@@ -142,58 +144,40 @@ fun DataMiningScreen(
                 .padding(top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-                // 工作台总览
-                SkSurface(modifier = Modifier.fillMaxWidth(), tint = p.accent, tintAlpha = 0.10f) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("数据挖掘分析台", style = t.title, color = p.textHi)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "把 HA 传感器与行情数据变成可读的趋势与 K 线洞察",
-                                style = t.sub, color = p.textMid, maxLines = 2,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                "${numericEntities.size} 个数值实体",
-                                style = t.label.copy(fontWeight = FontWeight.SemiBold),
-                                color = p.accentInk,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(p.accent.copy(alpha = 0.14f))
-                                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text("无实体自动模拟", style = t.label, color = p.textMid)
-                        }
-                    }
-                }
-
                 SegmentedControl(
-                    options = listOf("传感器分析", "行情K线"),
+                    options = listOf("实时数据", "趋势分析", "行情K线"),
                     selectedIndex = tab,
                     onSelect = { tab = it },
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (tab == 0) {
-                    SensorAnalysisSection(
+                when (tab) {
+                    0 -> DynamicSensorDashboard(
+                        numericEntities = numericEntities,
+                        onOpenEntity = { entityId ->
+                            sensorSource = entityId
+                            DataMiningPrefs.setSensorSource(context, entityId)
+                            tab = 1
+                        },
+                    )
+                    1 -> SensorAnalysisSection(
                         entities = entities,
                         numericEntities = numericEntities,
                         entityApi = entityApi,
                         sourceId = sensorSource,
                         onChangeSource = { sensorPickerOpen = true },
                     )
-                } else {
-                    val asset = MARKET_ASSETS.firstOrNull { it.id == assetId } ?: MARKET_ASSETS.first()
-                    MarketKlineSection(
-                        asset = asset,
-                        entities = entities,
-                        entityApi = entityApi,
-                        sourceEntityId = marketSource,
-                        onChangeSource = { marketPickerOpen = true },
-                        onSelectAsset = { assetId = it },
-                    )
+                    else -> {
+                        val asset = MARKET_ASSETS.firstOrNull { it.id == assetId } ?: MARKET_ASSETS.first()
+                        MarketKlineSection(
+                            asset = asset,
+                            entities = entities,
+                            entityApi = entityApi,
+                            sourceEntityId = marketSource,
+                            onChangeSource = { marketPickerOpen = true },
+                            onSelectAsset = { assetId = it },
+                        )
+                    }
                 }
             }
         }
@@ -552,6 +536,330 @@ private fun SensorAnalysisSection(
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// 实时传感器总览：不固定实体，HA 新增数值实体会随状态刷新自动加入。
+// ---------------------------------------------------------------------------
+
+private enum class MetricCategory(val label: String) {
+    HEALTH("健康"),
+    ENVIRONMENT("环境"),
+    AIR("空气"),
+    ENERGY("能耗"),
+    WATER("水燃气"),
+    DEVICE("设备"),
+    OTHER("其他"),
+}
+
+private data class MetricItem(
+    val entity: DisplayEntity,
+    val category: MetricCategory,
+)
+
+private fun metricCategory(e: DisplayEntity): MetricCategory {
+    val haystack = listOf(
+        e.deviceClass.orEmpty(),
+        e.unit.orEmpty(),
+        e.entityId,
+        e.friendlyName,
+        e.area.orEmpty(),
+    ).joinToString(" ").lowercase(Locale.ROOT)
+
+    fun containsAny(vararg keys: String): Boolean = keys.any { haystack.contains(it) }
+
+    val normalizedUnit = e.unit.orEmpty().trim().lowercase(Locale.ROOT)
+    val unitCategory = when (normalizedUnit) {
+        "°c", "℃", "k", "°f", "%rh", "hpa", "pa", "lux", "lx", "db" ->
+            MetricCategory.ENVIRONMENT
+        "ppm", "ppb", "μg/m³", "ug/m³", "mg/m³", "aqi" -> MetricCategory.AIR
+        "w", "kw", "wh", "kwh", "v", "a", "mah" -> MetricCategory.ENERGY
+        "l", "ml", "m³", "m³/h", "l/min", "gal" -> MetricCategory.WATER
+        "bpm", "spo2", "mmhg", "mg/dl", "kcal", "step" -> MetricCategory.HEALTH
+        "dbm" -> MetricCategory.DEVICE
+        else -> null
+    }
+
+    return unitCategory ?: when {
+        containsAny(
+            "heart_rate", "blood_pressure", "blood_glucose", "oxygen", "spo2", "body_temperature",
+            "weight", "steps", "sleep", "calorie", "心率", "血压", "血糖", "血氧", "体温",
+            "体重", "步数", "睡眠", "卡路里", "运动距离",
+        ) -> MetricCategory.HEALTH
+
+        containsAny(
+            "co2", "carbon_dioxide", "pm25", "pm10", "pm_", "voc", "aqi", "hcho",
+            "formaldehyde", "air_quality", "二氧化碳", "甲醛", "空气", "雾霾", "颗粒物",
+        ) -> MetricCategory.AIR
+
+        containsAny(
+            "temperature", "humidity", "pressure", "illuminance", "irradiance", "noise",
+            "uv_index", "温度", "湿度", "气压", "光照", "照度", "噪声", "噪音", "紫外线",
+        ) -> MetricCategory.ENVIRONMENT
+
+        containsAny(
+            "power", "energy", "voltage", "current", "battery", "electric", "watt",
+            "功率", "电量", "电能", "电压", "电流", "电池", "充电", "耗电", "用电",
+        ) -> MetricCategory.ENERGY
+
+        containsAny(
+            "water", "gas", "flow",
+            "用水", "水量", "水流", "燃气", "煤气", "流量",
+        ) -> MetricCategory.WATER
+
+        containsAny(
+            "signal", "rssi", "connectivity", "uptime", "counter", "count", "duration",
+            "信号", "在线时长", "运行时长", "计数", "次数",
+        ) -> MetricCategory.DEVICE
+
+        else -> MetricCategory.OTHER
+    }
+}
+
+private fun metricDecimals(entity: DisplayEntity, value: Double): Int {
+    val rawDecimals = entity.state.substringAfter('.', "").takeWhile { it.isDigit() }.length
+    return when {
+        rawDecimals > 0 -> rawDecimals.coerceAtMost(3)
+        value % 1.0 == 0.0 -> 0
+        else -> 2
+    }
+}
+
+private fun sensorUpdateLabel(raw: String): String {
+    if (raw.isBlank()) return "等待上报"
+    val time = raw.substringAfter('T', "").take(5)
+    return if (time.length == 5 && time[2] == ':') "更新 $time" else "已同步"
+}
+
+@Composable
+private fun DynamicSensorDashboard(
+    numericEntities: List<DisplayEntity>,
+    onOpenEntity: (String) -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf<MetricCategory?>(null) }
+    var visibleCount by remember { mutableStateOf(METRIC_PAGE_SIZE) }
+
+    val metrics = remember(numericEntities) {
+        numericEntities
+            .map { MetricItem(it, metricCategory(it)) }
+            .sortedWith(
+                compareBy<MetricItem> { it.category.ordinal }
+                    .thenBy { it.entity.area.orEmpty() }
+                    .thenBy { displayName(it.entity) },
+            )
+    }
+    val categoryCounts = remember(metrics) {
+        MetricCategory.entries.associateWith { c -> metrics.count { it.category == c } }
+    }
+    val filtered = remember(metrics, query, category) {
+        val q = query.trim()
+        metrics.filter { item ->
+            val categoryMatch = category == null || item.category == category
+            if (!categoryMatch) return@filter false
+            if (q.isBlank()) return@filter true
+            val e = item.entity
+            listOf(
+                displayName(e), e.entityId, e.area.orEmpty(), e.floor.orEmpty(),
+                e.deviceClass.orEmpty(), e.unit.orEmpty(), item.category.label,
+            ).any { it.contains(q, ignoreCase = true) }
+        }
+    }
+
+    LaunchedEffect(query, category) {
+        visibleCount = METRIC_PAGE_SIZE
+    }
+
+    SkSurface(modifier = Modifier.fillMaxWidth(), tint = p.accent, tintAlpha = 0.08f) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("实时数据", style = t.title, color = p.textHi)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "按设备与传感器名称自动归类，HA 新增实体无需额外配置",
+                    style = t.sub,
+                    color = p.textMid,
+                    maxLines = 2,
+                )
+            }
+            Text(
+                "${metrics.size}",
+                style = t.number.copy(fontSize = t.number.fontSize * 1.25f),
+                color = p.accentInk,
+            )
+        }
+    }
+
+    SkSearchField(
+        value = query,
+        onValueChange = { query = it },
+        placeholder = "搜索设备、传感器、区域或实体 ID",
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SkChip(
+            text = "全部 ${metrics.size}",
+            selected = category == null,
+            onClick = { category = null },
+        )
+        MetricCategory.entries.forEach { c ->
+            val count = categoryCounts[c] ?: 0
+            if (count > 0) {
+                SkChip(
+                    text = "${c.label} $count",
+                    selected = category == c,
+                    onClick = { category = if (category == c) null else c },
+                )
+            }
+        }
+    }
+
+    if (metrics.isEmpty()) {
+        SkSurface(modifier = Modifier.fillMaxWidth()) {
+            Text("暂无数值传感器", style = t.title, color = p.textHi)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "HA 中出现 sensor、number、input_number 或 counter 数值实体后，会自动显示在这里。",
+                style = t.body,
+                color = p.textMid,
+            )
+        }
+    } else if (filtered.isEmpty()) {
+        SkSurface(modifier = Modifier.fillMaxWidth()) {
+            Text("没有匹配的传感器", style = t.title, color = p.textHi)
+            Spacer(Modifier.height(6.dp))
+            Text("换个关键词，或切换分类筛选。", style = t.body, color = p.textMid)
+        }
+    } else {
+        filtered.take(visibleCount).chunked(2).forEach { rowItems ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rowItems.forEach { item ->
+                    MetricCard(
+                        item = item,
+                        onClick = { onOpenEntity(item.entity.entityId) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+
+        if (filtered.size > visibleCount) {
+            SkSurface(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                onClick = { visibleCount += METRIC_PAGE_SIZE },
+            ) {
+                Text(
+                    "显示剩余 ${filtered.size - visibleCount} 项",
+                    style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.accentInk,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricCard(
+    item: MetricItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    val e = item.entity
+    val value = e.state.toDoubleOrNull()
+    val valueText = if (value != null) {
+        DataMiningEngine.formatNum(value, metricDecimals(e, value))
+    } else {
+        e.state.ifBlank { "—" }
+    }
+    val tone = when (item.category) {
+        MetricCategory.HEALTH -> p.err
+        MetricCategory.ENVIRONMENT -> p.info
+        MetricCategory.AIR -> p.ok
+        MetricCategory.ENERGY -> p.warn
+        MetricCategory.WATER -> p.accentInk
+        MetricCategory.DEVICE -> p.textMid
+        MetricCategory.OTHER -> p.accent
+    }
+    val location = e.area?.takeIf { it.isNotBlank() }
+        ?: e.floor?.takeIf { it.isNotBlank() }
+        ?: e.entityId.substringAfter('.')
+    val footer = listOf(location, sensorUpdateLabel(e.lastUpdated))
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+
+    SkSurface(
+        modifier = modifier,
+        contentPadding = PaddingValues(13.dp),
+        tint = tone,
+        tintAlpha = 0.055f,
+        onClick = onClick,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(tone),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                item.category.label,
+                style = t.label.copy(fontWeight = FontWeight.SemiBold),
+                color = tone,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                e.unit.orEmpty(),
+                style = t.label,
+                color = p.textLow,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            valueText,
+            style = t.number.copy(fontSize = t.number.fontSize * 1.22f),
+            color = p.textHi,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(7.dp))
+        Text(
+            displayName(e),
+            style = t.body.copy(fontWeight = FontWeight.SemiBold),
+            color = p.textHi,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            footer,
+            style = t.label,
+            color = p.textLow,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private const val METRIC_PAGE_SIZE = 40
 
 // ---------------------------------------------------------------------------
 // 行情 K 线

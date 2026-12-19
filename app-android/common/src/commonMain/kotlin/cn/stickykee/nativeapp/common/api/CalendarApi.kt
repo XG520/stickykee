@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.common.api
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -7,6 +8,21 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+/** 创建/同步到 HA 的日程内容。 */
+@Serializable
+data class CalendarEventInput(
+    @SerialName("calendar_id") val calendarId: String? = null,
+    @SerialName("client_ref") val clientRef: String,
+    val title: String,
+    val description: String = "",
+    val location: String = "",
+    @SerialName("start_date") val startDate: String,
+    @SerialName("start_time") val startTime: String = "",
+    @SerialName("end_date") val endDate: String = "",
+    @SerialName("end_time") val endTime: String = "",
+    @SerialName("all_day") val allDay: Boolean = false,
+)
 
 /** HA 日历目录项。 */
 @Serializable
@@ -19,18 +35,19 @@ data class CalendarEntry(
 @Serializable
 data class CalendarEvent(
     val id: String = "",
-    val calendarId: String = "",
+    @SerialName("calendar_id") val calendarId: String = "",
     val calendar: String = "",
     val title: String = "",
     val description: String = "",
     val location: String = "",
     val start: String = "",
     val end: String = "",
-    val allDay: Boolean = false,
-    val startDate: String = "",
-    val startTime: String = "",
-    val endDate: String = "",
-    val endTime: String = "",
+    @SerialName("all_day") val allDay: Boolean = false,
+    @SerialName("start_date") val startDate: String = "",
+    @SerialName("start_time") val startTime: String = "",
+    @SerialName("end_date") val endDate: String = "",
+    @SerialName("end_time") val endTime: String = "",
+    @SerialName("local_ref") val localRef: String = "",
     val source: String = "ha",
 )
 
@@ -78,8 +95,31 @@ class CalendarApi(
                 startTime = o["start_time"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 endDate = o["end_date"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 endTime = o["end_time"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                localRef = o["local_ref"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 source = o["source"]?.jsonPrimitive?.contentOrNull ?: "ha",
             ).takeIf { it.title.isNotBlank() }
         }
+    }
+
+    /** 在 HA 中创建事件；服务端会写入本地稳定引用并回查 UID。 */
+    suspend fun createEvent(input: CalendarEventInput): CalendarEvent =
+        api.post("$base/calendar/events", input)
+
+    /** 删除 HA 事件；已有 UID 时直接删除，否则按本地引用和日期回查。 */
+    suspend fun deleteEvent(
+        calendarId: String,
+        eventId: String = "",
+        localRef: String = "",
+        date: String = "",
+    ) {
+        api.delete<kotlinx.serialization.json.JsonElement>(
+            "$base/calendar/events",
+            buildMap {
+                put("entity", calendarId)
+                if (eventId.isNotBlank()) put("uid", eventId)
+                if (localRef.isNotBlank()) put("local_ref", localRef)
+                if (date.isNotBlank()) put("date", date)
+            },
+        )
     }
 }

@@ -32,7 +32,7 @@ val APP_ENTRIES = listOf(
     AppEntry("devices", "设备·场景", Icons.Outlined.Devices),
     AppEntry("messages", "消息", Icons.Outlined.Sms),
     AppEntry("life", "生活", Icons.Outlined.Home),
-    AppEntry("data_mining", "数据挖掘", Icons.Outlined.ShowChart),
+    AppEntry("data_mining", "数据分析", Icons.Outlined.ShowChart),
     AppEntry("mi_band", "手环", Icons.Outlined.Watch, quick = true),
     AppEntry("settings", "设置", Icons.Outlined.Settings),
 )

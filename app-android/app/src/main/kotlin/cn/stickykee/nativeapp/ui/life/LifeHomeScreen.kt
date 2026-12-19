@@ -167,7 +167,18 @@ fun LifeHomeScreen(
                 }
                 ScheduleItem.parseToday(raw, todayKey)
             }.getOrDefault(emptyList())
-            val haSchedules = calendarJob.await().getOrDefault(emptyList()).mapNotNull { ev ->
+            val haSchedules = calendarJob.await().getOrDefault(emptyList())
+                .filterNot { ev ->
+                    localSchedules.any { local ->
+                        ScheduleItem.belongsToLocal(
+                            local = local,
+                            eventId = ev.id,
+                            calendarId = ev.calendarId,
+                            localRef = ev.localRef,
+                        )
+                    }
+                }
+                .mapNotNull { ev ->
                 if (!ScheduleItem.isValidDate(ev.startDate) || ev.title.isBlank()) return@mapNotNull null
                 ScheduleItem.fromHaEvent(
                     eventId = ev.id.ifBlank { ev.calendarId + "|" + ev.title + "|" + ev.start },

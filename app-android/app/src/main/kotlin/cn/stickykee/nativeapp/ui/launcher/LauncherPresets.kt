@@ -116,9 +116,9 @@ val PRESET_ENTRIES = listOf(
     // ---- 能源（国家电网：选中国家电网设备即自动绑定该账户全部 sgcc_power 传感器）----
     PresetEntry("grid_energy", "国家电网能源", 4, 3, renderer = "grid_energy", needEntity = true,
         domains = listOf("sensor"), group = "能源"),
-    // ---- 数据挖掘（折线图卡片：可先以模拟数据添加，长按卡片可绑定数值传感器）----
+    // ---- 数据分析（折线图卡片：可先以模拟数据添加，长按卡片可绑定数值传感器）----
     PresetEntry("line_chart", "折线图", 2, 2, renderer = "line_chart", needEntity = false,
-        domains = listOf("sensor", "number", "input_number", "counter"), group = "数据挖掘"),
+        domains = listOf("sensor", "number", "input_number", "counter"), group = "数据分析"),
     // ---- 遥控器 ----
     PresetEntry("ent_remote", "电视遥控器", 4, 4, renderer = "remote", needEntity = false,
         domains = listOf("remote"), group = "遥控器"),

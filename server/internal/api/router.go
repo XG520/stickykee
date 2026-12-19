@@ -190,6 +190,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 					r.Get("/logs", agg.Logs)
 					r.Get("/calendars", calendar.List)
 					r.Get("/calendar/events", calendar.Events)
+					r.Post("/calendar/events", calendar.Create)
+					r.Delete("/calendar/events", calendar.Delete)
 					r.Post("/sensors/report", sensors.Report)
 					r.Get("/registry/devices", registrations.List)
 					r.Put("/registry/entities/{entityID}/icon", registrations.UpdateIcon)

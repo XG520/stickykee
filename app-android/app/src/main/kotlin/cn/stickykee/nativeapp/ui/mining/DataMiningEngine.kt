@@ -21,7 +21,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/** 数据挖掘统一数据模型：折线图 / K 线 / 传感器洞察共用。 */
+/** 数据分析统一数据模型：折线图 / K 线 / 传感器洞察共用。 */
 data class ChartPoint(val t: Long, val v: Double)
 
 data class Candle(
@@ -509,7 +509,7 @@ object DataMiningEngine {
         SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
 }
 
-/** 数据挖掘本地偏好：实体绑定、上次查看的传感器。 */
+/** 数据分析本地偏好：实体绑定、上次查看的传感器。 */
 object DataMiningPrefs {
     private const val FILE = "stickykee_data_mining"
 
