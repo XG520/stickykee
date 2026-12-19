@@ -168,6 +168,7 @@ fun LifeHomeScreen(
                 ScheduleItem.parseToday(raw, todayKey)
             }.getOrDefault(emptyList())
             val haSchedules = calendarJob.await().getOrDefault(emptyList())
+                .filterNot { it.category == "holiday" || it.category == "almanac" }
                 .filterNot { ev ->
                     localSchedules.any { local ->
                         ScheduleItem.belongsToLocal(
@@ -192,6 +193,8 @@ fun LifeHomeScreen(
                     endDate = ev.endDate.ifBlank { ev.startDate },
                     endTime = ev.endTime,
                     allDay = ev.allDay,
+                    category = ev.category,
+                    haDeletable = ev.canDelete,
                 ).takeIf { it.matchesDay(todayKey) }
             }
             todaySchedules = (localSchedules + haSchedules)

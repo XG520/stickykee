@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -31,8 +32,12 @@ func NewCalendar(manager *ha.Manager) *Calendar {
 }
 
 type calendarEntry struct {
-	EntityID string `json:"entity_id"`
-	Name     string `json:"name"`
+	EntityID  string `json:"entity_id"`
+	Name      string `json:"name"`
+	Category  string `json:"category"`
+	CanCreate bool   `json:"can_create"`
+	CanDelete bool   `json:"can_delete"`
+	CanUpdate bool   `json:"can_update"`
 }
 
 type calendarEventOut struct {
@@ -50,6 +55,8 @@ type calendarEventOut struct {
 	EndDate     string `json:"end_date"`
 	EndTime     string `json:"end_time"`
 	LocalRef    string `json:"local_ref"`
+	Category    string `json:"category"`
+	CanDelete   bool   `json:"can_delete"`
 	Source      string `json:"source"`
 }
 
@@ -87,15 +94,22 @@ func (h *Calendar) List(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 502, "ha_unreachable", err.Error())
 		return
 	}
+	features := calendarSupportedFeatures(r.Context(), rst)
 	out := make([]calendarEntry, 0, len(calendars))
 	for _, c := range calendars {
 		entityID := strings.TrimSpace(firstString(c["entity_id"], c["id"]))
 		if entityID == "" {
 			continue
 		}
+		name := firstString(c["name"], c["friendly_name"], entityID)
+		feature := features[entityID]
 		out = append(out, calendarEntry{
-			EntityID: entityID,
-			Name:     firstString(c["name"], c["friendly_name"], entityID),
+			EntityID:  entityID,
+			Name:      name,
+			Category:  classifyCalendar(entityID, name),
+			CanCreate: feature&calendarFeatureCreate == calendarFeatureCreate,
+			CanDelete: feature&calendarFeatureDelete == calendarFeatureDelete,
+			CanUpdate: feature&calendarFeatureUpdate == calendarFeatureUpdate,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -123,6 +137,7 @@ func (h *Calendar) Events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wantEntity := strings.TrimSpace(r.URL.Query().Get("entity"))
+	features := calendarSupportedFeatures(r.Context(), rst)
 	events := make([]calendarEventOut, 0)
 	seen := make(map[string]struct{})
 
@@ -141,6 +156,8 @@ func (h *Calendar) Events(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, ev := range list {
 			item := normalizeCalendarEvent(entityID, calName, ev)
+			item.Category = classifyCalendar(entityID, calName)
+			item.CanDelete = features[entityID]&calendarFeatureDelete == calendarFeatureDelete
 			if item.Title == "" || item.StartDate == "" {
 				continue
 			}
@@ -374,6 +391,7 @@ func (h *Calendar) resolveWritableCalendar(r *http.Request, rst *client.Rest, re
 		score    int
 		createOK bool
 	}
+	features := calendarSupportedFeatures(r.Context(), rst)
 	items := make([]candidate, 0, len(calendars))
 	for _, c := range calendars {
 		entityID := strings.TrimSpace(firstString(c["entity_id"], c["id"]))
@@ -388,32 +406,27 @@ func (h *Calendar) resolveWritableCalendar(r *http.Request, rst *client.Rest, re
 		if strings.Contains(name, "本地") || strings.Contains(strings.ToLower(name), "local") {
 			score += 5
 		}
-		items = append(items, candidate{id: entityID, name: name, score: score})
+		switch classifyCalendar(entityID, name) {
+		case calendarCategoryBirthday:
+			score += 8
+		case calendarCategoryHoliday, calendarCategoryAlmanac:
+			// 订阅型节假日/黄历通常不应作为新建个人日程的默认落点。
+			score -= 20
+		default:
+			score += 15
+		}
+		if features[entityID]&calendarFeatureCreate == calendarFeatureCreate {
+			score += 100
+		}
+		items = append(items, candidate{
+			id:       entityID,
+			name:     name,
+			score:    score,
+			createOK: features[entityID]&calendarFeatureCreate == calendarFeatureCreate,
+		})
 	}
 	if len(items) == 0 {
 		return "", "", errNoCalendar
-	}
-
-	// supported_features 是位掩码；CalendarEntityFeature.CREATE_EVENT=1。
-	if states, err := rst.GetStates(r.Context()); err == nil {
-		features := make(map[string]float64, len(states))
-		for _, st := range states {
-			var attrs map[string]any
-			if len(st.Attributes) > 0 && json.Unmarshal(st.Attributes, &attrs) == nil {
-				switch n := attrs["supported_features"].(type) {
-				case float64:
-					features[st.EntityID] = n
-				case int:
-					features[st.EntityID] = float64(n)
-				}
-			}
-		}
-		for i := range items {
-			if f, ok := features[items[i].id]; ok && int64(f)&1 == 1 {
-				items[i].createOK = true
-				items[i].score += 100
-			}
-		}
 	}
 
 	if requested = strings.TrimSpace(requested); requested != "" {
@@ -442,6 +455,64 @@ func (h *Calendar) rest(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+const (
+	calendarCategoryUser     = "user"
+	calendarCategoryBirthday = "birthday"
+	calendarCategoryHoliday  = "holiday"
+	calendarCategoryAlmanac  = "almanac"
+
+	calendarFeatureCreate int64 = 1
+	calendarFeatureDelete int64 = 2
+	calendarFeatureUpdate int64 = 4
+)
+
+func classifyCalendar(entityID, name string) string {
+	text := strings.ToLower(entityID + " " + name)
+	containsAny := func(keys ...string) bool {
+		for _, key := range keys {
+			if strings.Contains(text, strings.ToLower(key)) {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 生日提醒也可能由农历集成生成，必须先于“农历/黄历”判断。
+	if containsAny("birthday", "anniversary", "生日", "纪念", "周年") {
+		return calendarCategoryBirthday
+	}
+	if containsAny("holiday", "festivals", "festival", "jiejiari", "zhong_guo", "中国节假日", "节假日", "法定假日", "放假安排") {
+		return calendarCategoryHoliday
+	}
+	if containsAny("almanac", "huangli", "laohuangli", "nong_li", "nongli", "农历", "黄历", "老黄历", "历法", "干支") {
+		return calendarCategoryAlmanac
+	}
+	return calendarCategoryUser
+}
+
+func calendarSupportedFeatures(ctx context.Context, rst *client.Rest) map[string]int64 {
+	features := make(map[string]int64)
+	states, err := rst.GetStates(ctx)
+	if err != nil {
+		return features
+	}
+	for _, st := range states {
+		var attrs map[string]any
+		if len(st.Attributes) == 0 || json.Unmarshal(st.Attributes, &attrs) != nil {
+			continue
+		}
+		switch n := attrs["supported_features"].(type) {
+		case float64:
+			features[st.EntityID] = int64(n)
+		case int:
+			features[st.EntityID] = int64(n)
+		case int64:
+			features[st.EntityID] = n
+		}
+	}
+	return features
 }
 
 func normalizeCalendarEvent(entityID, calendarName string, ev map[string]any) calendarEventOut {

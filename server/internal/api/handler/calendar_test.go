@@ -24,3 +24,21 @@ func TestExtractStickyEventRef(t *testing.T) {
 		t.Fatalf("unexpected ref: %q", got)
 	}
 }
+
+func TestClassifyCalendarKeepsBirthdayBeforeLunarAlmanac(t *testing.T) {
+	cases := []struct {
+		id   string
+		name string
+		want string
+	}{
+		{"calendar.tianyuan_nong_li_birthday_reminder", "TianYuan 农历 生日提醒", calendarCategoryBirthday},
+		{"calendar.tianyuan_nong_li_tianyuan_calendar", "TianYuan 农历 天元历法", calendarCategoryAlmanac},
+		{"calendar.zhong_guo_ri_li", "中国日历", calendarCategoryHoliday},
+		{"calendar.personal", "个人日历", calendarCategoryUser},
+	}
+	for _, tc := range cases {
+		if got := classifyCalendar(tc.id, tc.name); got != tc.want {
+			t.Fatalf("%s/%s => %s, want %s", tc.id, tc.name, got, tc.want)
+		}
+	}
+}

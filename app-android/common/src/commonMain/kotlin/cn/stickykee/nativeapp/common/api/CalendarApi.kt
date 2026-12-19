@@ -29,6 +29,10 @@ data class CalendarEventInput(
 data class CalendarEntry(
     val entityId: String = "",
     val name: String = "",
+    val category: String = "user",
+    val canCreate: Boolean = false,
+    val canDelete: Boolean = false,
+    val canUpdate: Boolean = false,
 )
 
 /** HA 日历事件；日期/时间保留服务端归一化后的展示字段。 */
@@ -48,6 +52,8 @@ data class CalendarEvent(
     @SerialName("end_date") val endDate: String = "",
     @SerialName("end_time") val endTime: String = "",
     @SerialName("local_ref") val localRef: String = "",
+    val category: String = "user",
+    @SerialName("can_delete") val canDelete: Boolean = false,
     val source: String = "ha",
 )
 
@@ -68,6 +74,10 @@ class CalendarApi(
             CalendarEntry(
                 entityId = o["entity_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                category = o["category"]?.jsonPrimitive?.contentOrNull ?: "user",
+                canCreate = o["can_create"]?.jsonPrimitive?.contentOrNull == "true",
+                canDelete = o["can_delete"]?.jsonPrimitive?.contentOrNull == "true",
+                canUpdate = o["can_update"]?.jsonPrimitive?.contentOrNull == "true",
             ).takeIf { it.entityId.isNotBlank() }
         }
     }
@@ -96,6 +106,8 @@ class CalendarApi(
                 endDate = o["end_date"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 endTime = o["end_time"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 localRef = o["local_ref"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                category = o["category"]?.jsonPrimitive?.contentOrNull ?: "user",
+                canDelete = o["can_delete"]?.jsonPrimitive?.contentOrNull == "true",
                 source = o["source"]?.jsonPrimitive?.contentOrNull ?: "ha",
             ).takeIf { it.title.isNotBlank() }
         }

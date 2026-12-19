@@ -25,6 +25,10 @@ data class ScheduleItem(
     val calendarId: String = "",
     /** HA 原始事件 ID，用于去重与删除。 */
     val externalId: String = "",
+    /** user/birthday/holiday/almanac，用于折叠订阅型日历噪声。 */
+    val category: String = "user",
+    /** HA 服务端根据 supported_features 判断该事件是否可删除。 */
+    val haDeletable: Boolean = false,
 ) {
     val canonicalKind: String
         get() = normalizeKind(kind)
@@ -55,10 +59,20 @@ data class ScheduleItem(
 
     val isHaEvent: Boolean get() = source == "ha"
 
+    val isInformationalCalendar: Boolean
+        get() = isHaEvent && (category == "holiday" || category == "almanac")
+
+    val canDeleteFromHa: Boolean
+        get() = isHaEvent && calendarId.isNotBlank() && externalId.isNotBlank() &&
+            (haDeletable || category == "user")
+
     val sourceText: String
         get() = when {
-            isHaEvent -> "HA日历"
-            else -> "本地"
+            !isHaEvent -> "本地"
+            category == "holiday" -> "HA节假日"
+            category == "almanac" -> "HA黄历"
+            category == "birthday" -> "HA生日"
+            else -> "HA日历"
         }
 
     fun matchesDay(day: String): Boolean {
@@ -102,7 +116,11 @@ data class ScheduleItem(
             endDate: String,
             endTime: String,
             allDay: Boolean,
+            category: String = "user",
+            haDeletable: Boolean = false,
         ): ScheduleItem {
+            val effectiveCategory = category.takeIf { it in listOf("birthday", "holiday", "almanac", "user") }
+                ?: inferHaCategory(calendarId, calendar)
             val note = listOf(calendar, location, description).filter { it.isNotBlank() }.joinToString(" · ")
             return ScheduleItem(
                 id = "ha-${calendarId}-$eventId",
@@ -117,6 +135,8 @@ data class ScheduleItem(
                 calendar = calendar,
                 calendarId = calendarId,
                 externalId = eventId,
+                category = effectiveCategory,
+                haDeletable = haDeletable,
             )
         }
 
@@ -133,6 +153,17 @@ data class ScheduleItem(
                 calendarId == local.calendarId &&
                 eventId.isNotBlank() &&
                 eventId == local.externalId
+        }
+
+        fun inferHaCategory(calendarId: String, calendarName: String): String {
+            val text = "$calendarId $calendarName".lowercase()
+            fun containsAny(vararg keys: String): Boolean = keys.any { text.contains(it.lowercase()) }
+            return when {
+                containsAny("birthday", "anniversary", "生日", "纪念", "周年") -> "birthday"
+                containsAny("holiday", "festival", "jiejiari", "zhong_guo", "节假日", "法定假日", "放假安排") -> "holiday"
+                containsAny("almanac", "huangli", "nong_li", "nongli", "农历", "黄历", "历法", "干支") -> "almanac"
+                else -> "user"
+            }
         }
 
         fun isValidDate(value: String): Boolean = dateRegex.matches(value.trim())
@@ -170,6 +201,8 @@ data class ScheduleItem(
                 calendar = calendar.trim().take(120),
                 calendarId = calendarId.trim().take(120),
                 externalId = externalId.trim().take(256),
+                category = category.trim().take(32).ifBlank { "user" },
+                haDeletable = haDeletable,
             )
         }
     }

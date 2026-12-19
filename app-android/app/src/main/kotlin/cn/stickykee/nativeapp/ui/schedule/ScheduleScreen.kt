@@ -88,8 +88,13 @@ fun ScheduleScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
+    var showSubscribedCalendars by remember { mutableStateOf(false) }
 
-    val items = remember(localItems, haItems) { localItems + haItems }
+    val hasSubscribedEvents = remember(haItems) { haItems.any { it.isInformationalCalendar } }
+    val visibleHaItems = remember(haItems, showSubscribedCalendars) {
+        if (showSubscribedCalendars) haItems else haItems.filterNot { it.isInformationalCalendar }
+    }
+    val items = remember(localItems, visibleHaItems) { localItems + visibleHaItems }
 
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ScheduleItem?>(null) }
@@ -152,6 +157,8 @@ fun ScheduleScreen(
                             endDate = ev.endDate.ifBlank { ev.startDate },
                             endTime = ev.endTime,
                             allDay = ev.allDay,
+                            category = ev.category,
+                            haDeletable = ev.canDelete,
                         )
                     }
             }
@@ -299,6 +306,28 @@ fun ScheduleScreen(
     fun remove(item: ScheduleItem) {
         scope.launch {
             saving = true
+            if (item.isHaEvent) {
+                if (calendarApi == null || !item.canDeleteFromHa) {
+                    error = "该日历为只读订阅源，不能直接删除；可在 HA 中取消对应日历订阅。"
+                    saving = false
+                    return@launch
+                }
+                val deleteResult = runCatching {
+                    calendarApi.deleteEvent(
+                        calendarId = item.calendarId,
+                        eventId = item.externalId,
+                        date = item.date,
+                    )
+                }
+                deleteResult.onSuccess {
+                    haItems = haItems.filterNot { it.id == item.id }
+                }.onFailure {
+                    error = "HA 事件删除失败：${it.message ?: "未知错误"}"
+                }
+                saving = false
+                return@launch
+            }
+
             if (calendarApi != null && item.calendarId.isNotBlank()) {
                 val deleteResult = runCatching {
                     calendarApi.deleteEvent(
@@ -374,6 +403,17 @@ fun ScheduleScreen(
                 }
             }
 
+            if (hasSubscribedEvents) {
+                item {
+                    SkSegmented(
+                        options = listOf("日程安排", "节假日/黄历"),
+                        selectedIndex = if (showSubscribedCalendars) 1 else 0,
+                        onSelect = { showSubscribedCalendars = it == 1 },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
             if (error.isNotEmpty()) {
                 item { Text(error, style = SkType.label, color = p.err) }
             }
@@ -388,7 +428,11 @@ fun ScheduleScreen(
                 groups.isEmpty() -> item {
                     SkEmpty(
                         title = "暂无日程",
-                        hint = "添加后，当天日程会覆盖节假日传感器；无日程时按法定节假日规则显示",
+                        hint = if (hasSubscribedEvents && !showSubscribedCalendars) {
+                            "节假日和黄历订阅已折叠，可切换到“节假日/黄历”查看"
+                        } else {
+                            "添加后，当天日程会覆盖节假日传感器；无日程时按法定节假日规则显示"
+                        },
                         icon = Icons.Outlined.Event,
                     )
                 }
@@ -404,7 +448,11 @@ fun ScheduleScreen(
                         ScheduleRow(
                             item = item,
                             onEdit = if (item.isHaEvent) ({}) else ({ openForm(item) }),
-                            onDelete = if (item.isHaEvent) ({}) else ({ deleteTarget = item }),
+                            onDelete = if (!item.isHaEvent || item.canDeleteFromHa) {
+                                { deleteTarget = item }
+                            } else {
+                                {}
+                            },
                         )
                         Spacer(Modifier.height(t.space1))
                     }
@@ -500,7 +548,11 @@ fun ScheduleScreen(
     deleteTarget?.let { target ->
         GlassConfirm(
             title = "删除日程",
-            text = "确定删除「${target.title}」吗？",
+            text = if (target.isHaEvent) {
+                "确定从 HA 日历删除「${target.title}」吗？"
+            } else {
+                "确定删除「${target.title}」吗？若已同步，也会删除 HA 中对应事件。"
+            },
             confirmText = "删除",
             dismissText = "取消",
             onConfirm = { remove(target); deleteTarget = null },
@@ -545,6 +597,8 @@ private fun ScheduleRow(
             }
             if (!item.isHaEvent) {
                 SkIconButton(icon = Icons.Outlined.Edit, contentDescription = "编辑", onClick = onEdit, tint = p.textMid)
+            }
+            if (!item.isHaEvent || item.canDeleteFromHa) {
                 SkIconButton(icon = Icons.Outlined.Delete, contentDescription = "删除", onClick = onDelete, tint = p.err)
             }
         }

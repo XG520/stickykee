@@ -28,4 +28,31 @@ class ScheduleItemTest {
         assertEquals("other", item.canonicalKind)
         assertEquals("一次", item.repeatText)
     }
+
+    @Test
+    fun lunarBirthdayIsNotClassifiedAsAlmanac() {
+        val category = ScheduleItem.inferHaCategory(
+            "calendar.tianyuan_nong_li_birthday_reminder",
+            "TianYuan 农历 生日提醒",
+        )
+        assertEquals("birthday", category)
+    }
+
+    @Test
+    fun userHaEventCanShowDeleteEvenBeforeCapabilityFlag() {
+        val item = ScheduleItem.fromHaEvent(
+            eventId = "uid-1",
+            calendarId = "calendar.personal",
+            calendar = "个人日历",
+            title = "会议",
+            description = "",
+            location = "",
+            startDate = "2026-12-19",
+            startTime = "10:00",
+            endDate = "2026-12-19",
+            endTime = "11:00",
+            allDay = false,
+        )
+        assertTrue(item.canDeleteFromHa)
+    }
 }
