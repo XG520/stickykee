@@ -2445,7 +2445,8 @@ private fun HeaterStatusLamp(
         modifier = modifier
             .size(24.dp)
             .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = { onKey(key) })
+            // 点击实际触发由根层手势按命中区统一执行；这里只保留按压反馈与命中区
+            .clickable(interactionSource = interaction, indication = null, onClick = {})
             .onGloballyPositioned { registerRect(entryKey, key.key, it.boundsInRoot()) }
             .background(color.copy(alpha = if (pressed) 0.32f else 0.18f)),
         contentAlignment = Alignment.Center,
