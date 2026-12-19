@@ -189,7 +189,11 @@ fun ScheduleAlmanacPanel(
                 viewMonth = YearMonth.from(today)
                 selectedDate = today
             },
-            onDeleteEvent = onDeleteEvent,
+            onDeleteEvent = { event ->
+                // 先关闭黄历详情层，避免删除确认 Dialog 被详情层压住。
+                selectedDate = null
+                onDeleteEvent(event)
+            },
         )
     }
 }
