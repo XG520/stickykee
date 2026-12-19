@@ -90,7 +90,7 @@ val PRESET_ENTRIES = listOf(
     PresetEntry("ent_light", "灯光", 1, 1, renderer = "toggle", needEntity = true,
         domains = listOf("light"), group = "开关设备"),
     PresetEntry("ent_switch", "开关", 1, 1, renderer = "toggle", needEntity = true,
-        domains = listOf("switch", "plug", "valve", "remote", "siren", "group"), group = "开关设备"),
+        domains = listOf("switch", "input_boolean", "plug", "valve", "remote", "siren", "group"), group = "开关设备"),
     PresetEntry("ent_fan", "风扇", 1, 1, renderer = "toggle", needEntity = true,
         domains = listOf("fan", "humidifier"), group = "开关设备"),
     // ---- 传感器（1×1 数值块，点击弹折线图）----

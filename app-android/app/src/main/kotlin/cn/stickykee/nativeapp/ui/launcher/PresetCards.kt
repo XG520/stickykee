@@ -1690,7 +1690,7 @@ private fun WxMetaCell(label: String, value: String, modifier: Modifier, fore: C
 
 private fun domainIcon(domain: String): ImageVector = when (domain) {
     "light" -> Icons.Outlined.Lightbulb
-    "switch", "plug", "valve", "remote", "siren", "group" -> Icons.Outlined.PowerSettingsNew
+    "switch", "input_boolean", "plug", "valve", "remote", "siren", "group" -> Icons.Outlined.PowerSettingsNew
     "fan", "humidifier" -> Icons.Outlined.Sensors
     "sensor", "number", "input_number", "counter" -> Icons.Outlined.Sensors
     "binary_sensor" -> Icons.Outlined.CheckCircle
@@ -1740,7 +1740,7 @@ private fun EntityShell(
 private fun EmptyEntityCard(modifier: Modifier, placeholderDomain: String = "") {
     val c = shellColors()
     val sample = when (placeholderDomain) {
-        "light", "switch", "fan", "humidifier", "plug", "valve" -> "关"
+        "light", "switch", "input_boolean", "fan", "humidifier", "plug", "valve" -> "关"
         "sensor", "number", "input_number", "counter" -> "23"
         "binary_sensor" -> "正常"
         "climate", "water_heater" -> "24°"

@@ -63,8 +63,9 @@ val REMOTE_KEY_DEFS: List<RemoteKeyDef> = listOf(
 
 val REMOTE_KEY_DEF_MAP: Map<String, RemoteKeyDef> = REMOTE_KEY_DEFS.associateBy { it.key }
 
-/** 浴霸出厂默认键位（6 键，均为点按触发）。实体留空，逐键绑定。 */
+/** 浴霸出厂默认键位：状态灯 + 6 个功能键。实体留空，逐键绑定。 */
 val HEATER_KEY_DEFS: List<RemoteKeyDef> = listOf(
+    RemoteKeyDef("status", "状态灯", Icons.Outlined.Lightbulb, "toggle", accent = true),
     RemoteKeyDef("fan", "吹风", Icons.Outlined.Air, "press"),
     RemoteKeyDef("light", "灯光", Icons.Outlined.Lightbulb, "press"),
     RemoteKeyDef("vent", "换气", Icons.Outlined.Refresh, "press"),
@@ -100,6 +101,10 @@ fun defaultHeaterKeys(): List<RemoteKey> = HEATER_KEY_DEFS.map { def ->
         command = def.defaultCommand,
     )
 }
+
+/** 旧布局恢复时可能缺少新默认键：以出厂默认键为骨架，回填已保存绑定。 */
+fun heaterKeysWithDefaults(keys: List<RemoteKey>): List<RemoteKey> =
+    defaultHeaterKeys().map { def -> keys.firstOrNull { it.key == def.key } ?: def }
 
 
 /**

@@ -455,7 +455,7 @@ internal fun iconLabel(item: LauncherItem, entity: DisplayEntity?, key: String):
 
 internal fun launcherImage(domain: String) = when (domain) {
     "light" -> Icons.Outlined.Lightbulb
-    "switch" -> Icons.Outlined.PowerSettingsNew
+    "switch", "input_boolean" -> Icons.Outlined.PowerSettingsNew
     "fan" -> Icons.Outlined.Air
     "climate" -> Icons.Outlined.Thermostat
     "humidifier" -> Icons.Outlined.WaterDrop
@@ -468,7 +468,7 @@ internal fun launcherImage(domain: String) = when (domain) {
 
 internal fun launcherTint(domain: String, palette: Palette) = when (domain) {
     "light" -> Color(0xFFE4A21A)
-    "switch" -> Color(0xFF7663D6)
+    "switch", "input_boolean" -> Color(0xFF7663D6)
     "fan", "climate" -> Color(0xFF4C91D8)
     "humidifier" -> Color(0xFF249C9B)
     "lock" -> Color(0xFF8C6BBE)

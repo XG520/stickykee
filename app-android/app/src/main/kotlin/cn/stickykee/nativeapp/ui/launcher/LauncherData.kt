@@ -10,12 +10,12 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** 桌面可展示的设备域（其余域不进桌面）。 */
 val LAUNCHER_DOMAINS = listOf(
-    "light", "switch", "fan", "humidifier", "climate",
+    "light", "switch", "input_boolean", "fan", "humidifier", "climate",
     "cover", "lock", "binary_sensor", "sensor", "weather",
 )
 
 /** 桌面以更明显的色底高亮这些可控域的激活状态；操作统一放在设备抽屉中。 */
-val CONTROL_DOMAINS = setOf("light", "switch", "fan", "humidifier", "lock")
+val CONTROL_DOMAINS = setOf("light", "switch", "input_boolean", "fan", "humidifier", "lock")
 
 /** 数值型传感器：单击打开历史折线图，而不是设备抽屉。 */
 val SENSOR_NUMERIC_DOMAINS = setOf("sensor", "number", "input_number", "counter")
@@ -24,7 +24,7 @@ val SENSOR_NUMERIC_DOMAINS = setOf("sensor", "number", "input_number", "counter"
  * 点按直接执行的动作域：场景 / 脚本 / 自动化 / 按钮 —— 单击即触发，不开设备抽屉。
  * 与可控域（可在「直切 / 抽屉」间切换偏好）不同，这类实体没有可切换的双态，执行即终点。
  */
-val EXECUTE_DOMAINS = setOf("scene", "script", "automation", "button", "input_button", "input_boolean")
+val EXECUTE_DOMAINS = setOf("scene", "script", "automation", "button", "input_button")
 
 /**
  * 遥控器按键可绑定的实体域：开关 / 按钮 / 可控设备 / 场景 / 媒体等能接收命令的对象；
@@ -65,7 +65,7 @@ fun domainLabel(domain: String): String = when (domain) {
     "script" -> "脚本"
     "automation" -> "自动化"
     "button", "input_button" -> "按钮"
-    "input_boolean" -> "开关组"
+    "input_boolean" -> "布尔开关"
     else -> domain
 }
 
@@ -73,7 +73,7 @@ val OFF_STATES = setOf("off", "closed", "locked", "idle", "unavailable", "unknow
 
 /** 域可用服务（抽屉里的控制入口）；无控制能力的只读域返回空表。 */
 fun actionsFor(domain: String): List<String> = when (domain) {
-    "light", "switch", "plug", "valve", "siren", "group", "remote" ->
+    "light", "switch", "input_boolean", "plug", "valve", "siren", "group", "remote" ->
         listOf("toggle", "turn_on", "turn_off")
     "fan", "humidifier" -> listOf("turn_on", "turn_off")
     "lock" -> listOf("lock", "unlock")
@@ -87,7 +87,6 @@ fun actionsFor(domain: String): List<String> = when (domain) {
     "scene", "script" -> listOf("turn_on")
     "automation" -> listOf("trigger")
     "button", "input_button" -> listOf("press")
-    "input_boolean" -> listOf("toggle")
     else -> emptyList()
 }
 
