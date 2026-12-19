@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.RemoteKey
+import cn.stickykee.nativeapp.ui.card.heaterKeysWithDefaults
 import cn.stickykee.nativeapp.ui.card.remoteKeyDef
 import cn.stickykee.nativeapp.common.theme.WidgetStyleSpec
 import cn.stickykee.nativeapp.service.AvatarRepository
@@ -2320,45 +2321,61 @@ private fun ArrowBtn(
     }
 }
 
-/** 浴霸遥控预设卡：2 列 3 行，每键图标 + 文字标签；点按触发，长按该键绑定实体。 */
+/** 浴霸遥控预设卡：2 列 3 行功能键 + 右上角可绑定状态灯；点按触发，长按该键绑定实体。 */
 @Composable
 internal fun PresetHeaterPad(
     keys: List<RemoteKey>,
+    entities: Map<String, DisplayEntity>,
     entryKey: String,
     onKey: (RemoteKey) -> Unit,
     registerRect: (String, String, androidx.compose.ui.geometry.Rect) -> Unit,
     modifier: Modifier,
 ) {
+    val resolvedKeys = heaterKeysWithDefaults(keys)
     fun keyOf(id: String): RemoteKey =
-        keys.firstOrNull { it.key == id }
+        resolvedKeys.firstOrNull { it.key == id }
             ?: RemoteKey(key = id, label = remoteKeyDef(id).label, service = remoteKeyDef(id).defaultService, command = remoteKeyDef(id).defaultCommand)
 
+    val statusKey = keyOf("status")
+    val statusEntity = entities[statusKey.entity]
+    val statusOn = statusEntity != null && !isOffline(statusEntity) && isOn(statusEntity)
     val ids = listOf("fan", "light", "vent", "shower", "warm_high", "warm_low")
-    EntityShell(active = false, modifier) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ids.chunked(2).forEach { rowIds ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowIds.forEach { id ->
-                        val def = remoteKeyDef(id)
-                        HeaterPadKey(
-                            def = def,
-                            bound = keyOf(id).entity.isNotBlank(),
-                            accent = def.accent,
-                            modifier = Modifier.weight(1f),
-                            entryKey = entryKey, keyId = id,
-                            registerRect = registerRect,
-                            onClick = { onKey(keyOf(id)) },
-                        )
+    Box(modifier) {
+        EntityShell(active = false, Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ids.chunked(2).forEach { rowIds ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowIds.forEach { id ->
+                            val def = remoteKeyDef(id)
+                            HeaterPadKey(
+                                def = def,
+                                bound = keyOf(id).entity.isNotBlank(),
+                                accent = def.accent,
+                                modifier = Modifier.weight(1f),
+                                entryKey = entryKey, keyId = id,
+                                registerRect = registerRect,
+                                onClick = { onKey(keyOf(id)) },
+                            )
+                        }
                     }
                 }
             }
         }
+        HeaterStatusLamp(
+            entity = statusEntity,
+            on = statusOn,
+            key = statusKey,
+            entryKey = entryKey,
+            registerRect = registerRect,
+            onKey = onKey,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 7.dp),
+        )
     }
 }
 
@@ -2405,6 +2422,39 @@ private fun HeaterPadKey(
             def.label,
             style = DesignTokens.fontXS.copy(color = tint, fontWeight = FontWeight.Medium),
             maxLines = 1,
+        )
+    }
+}
+
+/** 浴霸状态灯：绑定实体后按开/关亮灭；单击切换，长按进入绑定配置。 */
+@Composable
+private fun HeaterStatusLamp(
+    entity: DisplayEntity?,
+    on: Boolean,
+    key: RemoteKey,
+    entryKey: String,
+    registerRect: (String, String, Rect) -> Unit,
+    onKey: (RemoteKey) -> Unit,
+    modifier: Modifier,
+) {
+    val p = LocalPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val color = if (entity != null && on) p.ok else p.textLow
+    Box(
+        modifier = modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = { onKey(key) })
+            .onGloballyPositioned { registerRect(entryKey, key.key, it.boundsInRoot()) }
+            .background(color.copy(alpha = if (pressed) 0.32f else 0.18f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(color),
         )
     }
 }

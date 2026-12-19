@@ -284,7 +284,7 @@ fun PresetWidgetView(
         "action" -> PresetEntityActionCard(entity, modifier, onAction, compact = compact, placeholderDomain = "scene")
         "generic" -> PresetEntityGenericCard(entity, modifier, compact = compact)
         "remote" -> PresetRemotePad(remoteKeys, onlineSensor, entities, entryKey, onKey, registerRect, modifier)
-        "heater_remote" -> PresetHeaterPad(remoteKeys, entryKey, onKey, registerRect, modifier)
+        "heater_remote" -> PresetHeaterPad(remoteKeys, entities, entryKey, onKey, registerRect, modifier)
         "signature" -> PresetThemeCard(presetId, now, entities, modifier)
         "plugin" -> {
             val spec = CardPluginRegistry.specForPreset(presetId)

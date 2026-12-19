@@ -83,7 +83,7 @@ import cn.stickykee.nativeapp.ui.card.remoteKeyDef
 import cn.stickykee.nativeapp.ui.card.remoteServiceForDomain
 import cn.stickykee.nativeapp.ui.card.defaultRemoteKeys
 import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
-import cn.stickykee.nativeapp.ui.card.defaultHeaterKeys
+import cn.stickykee.nativeapp.ui.card.heaterKeysWithDefaults
 import cn.stickykee.nativeapp.ui.components.EmptyState
 import cn.stickykee.nativeapp.ui.components.PillButton
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
@@ -1559,12 +1559,16 @@ fun LauncherScreen(
         val cfgEntry = remoteConfigTarget
         if (cfgEntry != null && bindTarget == null) {
             // 旧布局恢复时 remoteKeys 可能为空：按渲染器回退出厂默认键，避免配置列表空白
-            val fallbackKeys = when (presetEntry(cfgEntry.item.presetId)?.renderer) {
+            val renderer = presetEntry(cfgEntry.item.presetId)?.renderer
+            val fallbackKeys = when (renderer) {
                 "heater_remote" -> defaultHeaterKeys()
                 "remote" -> defaultRemoteKeys()
                 else -> emptyList()
             }
-            val cfgKeys = cfgEntry.item.remoteKeys.ifEmpty { fallbackKeys }
+            val cfgKeys = when (renderer) {
+                "heater_remote" -> heaterKeysWithDefaults(cfgEntry.item.remoteKeys)
+                else -> cfgEntry.item.remoteKeys.ifEmpty { fallbackKeys }
+            }
             val cfgOnlineInfo = resolveRemoteOnline(cfgEntry.item.onlineSensor, cfgKeys, entities)
             val cfgAutoSensor = inferRemoteOnlineSensor(cfgKeys, entities)
             RemoteKeysSheet(
@@ -1632,8 +1636,11 @@ fun LauncherScreen(
                     val latest = launcher.layout?.pages
                         ?.firstOrNull { it.id == pageId }
                         ?.items?.firstOrNull { itemKey(it) == bindEntry.key }
-                    val base = (latest?.remoteKeys?.ifEmpty { fallback })
-                        ?: bindEntry.item.remoteKeys.ifEmpty { fallback }
+                    val latestKeys = latest?.remoteKeys ?: bindEntry.item.remoteKeys
+                    val base = when (renderer) {
+                        "heater_remote" -> heaterKeysWithDefaults(latestKeys)
+                        else -> latestKeys.ifEmpty { fallback }
+                    }
                     val merged = base.map { if (it.key == saved.key) saved else it }
                     val keys = if (merged.any { it.key == saved.key }) merged else merged + saved
                     bindTarget = null
