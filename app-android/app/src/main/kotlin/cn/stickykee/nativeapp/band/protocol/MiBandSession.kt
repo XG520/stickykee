@@ -2,7 +2,6 @@
 package cn.stickykee.nativeapp.band.protocol
 
 import android.os.Build
-import android.os.SystemClock
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -868,7 +867,7 @@ class MiBandSession(
                 batch,
                 "← MMA ${body.size}B ch=$channel type=$dataType resp=$isResponse opcode=0x${opcode.toString(16)} len=$length sn=$sn related=0x${relatedOp.toString(16)}：$preview",
             )
-            val legacyVoiceFallback = opcode in 0x01..0x02 && SystemClock.elapsedRealtime() >= voiceReadyAt
+            val legacyVoiceFallback = opcode in 0x01..0x02 && System.currentTimeMillis() >= voiceReadyAt
             val isAssistantCommand = (!isResponse && (
                 opcode in 0xD0..0xD3 ||
                     opcode == 0x40 ||
@@ -1114,7 +1113,7 @@ class MiBandSession(
             for (ch in v1Channels.values) ch.authenticated()
         }
         authed = true
-        voiceReadyAt = SystemClock.elapsedRealtime() + 5_000L
+        voiceReadyAt = System.currentTimeMillis() + 5_000L
         log(batch, "auth ok")
         batch.event { listener.onAuthResult(true, "authenticated") }
         sendCommand(clockCommand(), encrypted = true, batch)
@@ -1754,7 +1753,7 @@ class MiBandSession(
         val deviceInfo = PbWriter()
             .varint(1, 0)
             .float(2, Build.VERSION.SDK_INT.toFloat())
-            .string(3, Build.MODEL)
+            .string(3, Build.MODEL ?: "StickyKee")
             .varint(4, 224)
             .string(5, region)
         val ccmNonce = keys.encryptionNonce + ByteArray(8)

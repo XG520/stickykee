@@ -317,11 +317,23 @@ data class MotionView(
     val scale: Double = 1.0,
 ) {
     /** 组件自定义基准时长（如桌面 pop 220ms）也走同一条主题缩放规则 */
-    fun ms(baseMs: Int): Int = if (scale <= 0.0) 0 else (baseMs * scale).toInt()
+    fun ms(baseMs: Int): Int {
+        if (baseMs <= 0 || scale <= 0.0) return 0
+        if (!scale.isFinite()) return baseMs
+        val duration = baseMs * scale
+        if (!duration.isFinite()) return baseMs
+        return duration.toInt().coerceAtLeast(0)
+    }
 
     fun scaled(scale: Double): MotionView {
-        if (scale == 1.0) return this
-        val f = scale.toFloat()
+        val safeScale = when {
+            !scale.isFinite() -> 1.0
+            scale < 0.0 -> 0.0
+            scale > 1.5 -> 1.5
+            else -> scale
+        }
+        if (safeScale == 1.0) return this.copy(scale = 1.0)
+        val f = safeScale.toFloat()
         return copy(
             pressIn = (BASE[0] * f).toInt(),
             pressOut = (BASE[1] * f).toInt(),
@@ -330,7 +342,7 @@ data class MotionView(
             segment = (BASE[4] * f).toInt(),
             pageEnter = (BASE[5] * f).toInt(),
             pageExit = (BASE[6] * f).toInt(),
-            scale = scale,
+            scale = safeScale,
         )
     }
 
@@ -387,6 +399,13 @@ data class BgfxView(
     }
 }
 
+private fun normalizedMotionScale(value: Double): Double = when {
+    !value.isFinite() -> 1.0
+    value < 0.0 -> 0.0
+    value > 1.5 -> 1.5
+    else -> value
+}
+
 /** ThemeConfig → ThemeView（纯映射，可单测）；weatherEnabled = 天气主题融合模式（丢弃主题包写死的小组件配色） */
 fun resolveTheme(config: ThemeConfig, weatherEnabled: Boolean = false): ThemeView {
     val type = TypeView.DEFAULT
@@ -395,8 +414,9 @@ fun resolveTheme(config: ThemeConfig, weatherEnabled: Boolean = false): ThemeVie
         .scaled(config.fontScale)
         .let { if (config.fontFamily == "system") it else it.copy(moneyFamily = it.family) }
 
+    val motionScale = normalizedMotionScale(config.motionScale)
     val motion = MotionView.DEFAULT
-        .scaled(config.motionScale)
+        .scaled(motionScale)
         .copy(easing = MotionView.easingOf(config.motionEasing))
 
     val radius = config.iconRadius.dp

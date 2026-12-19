@@ -5,7 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.os.Build
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 
 private fun ByteArray.hx(): String = this.toHex()
 
@@ -105,10 +107,13 @@ class MiBandSessionTest {
         deviceName: String,
         deviceType: Int,
     ): ByteArray {
+        val region = Locale.getDefault().language.take(2).uppercase(Locale.ROOT)
         val companion = PbWriter()
-            .varint(1, deviceType)
+            .varint(1, 0)
+            .float(2, Build.VERSION.SDK_INT.toFloat())
             .string(3, deviceName)
-            .varint(4, 0xFFFFFFFFL)
+            .varint(4, 224)
+            .string(5, region)
         val nonce = keys.encryptionNonce + ByteArray(8)
         val proof = MiBandCrypto.hmacSha256(keys.encryptionKey, phone + watch)
         val encrypted = MiBandCrypto.aesCcmEncrypt(keys.encryptionKey, nonce, companion.toByteArray(), 4)
@@ -191,7 +196,7 @@ class MiBandSessionTest {
         val confirmReply = v2DataFrame(2, 1, 1, PbWriter().varint(1, 1).varint(2, 27).toByteArray())
         session.onBytes(confirmReply)
         assertEquals(listOf(true to "authenticated"), listener.authResults)
-        assertEquals(1, transport.sent.size)
+        assertEquals(2, transport.sent.size) // ACK + 认证后自动下发的时钟命令
         val confirmAck = extractV2Frame(transport.sent[0].first)
         assertEquals(SppFrameType.ACK, confirmAck.type)
         assertEquals(2, confirmAck.seq)
@@ -258,7 +263,7 @@ class MiBandSessionTest {
         a.session.requestBattery()
         assertEquals(1, a.transport.sent.size)
         val batteryFrame = extractV2Frame(a.transport.sent[0].first)
-        assertEquals(2, batteryFrame.seq)
+        assertEquals(3, batteryFrame.seq)
         assertEquals(2, batteryFrame.payload[1].toInt())
         assertEquals(
             "08021001",
@@ -289,7 +294,7 @@ class MiBandSessionTest {
         // device info (2,2)
         a.session.requestDeviceInfo()
         val infoFrame = extractV2Frame(a.transport.sent[0].first)
-        assertEquals(3, infoFrame.seq)
+        assertEquals(4, infoFrame.seq)
         a.transport.clear()
         val infoPb = PbWriter().varint(1, 2).varint(2, 2)
             .message(
@@ -312,7 +317,7 @@ class MiBandSessionTest {
         // live stats (8,47)
         a.session.startRealtimeStats()
         val liveFrame = extractV2Frame(a.transport.sent[0].first)
-        assertEquals(4, liveFrame.seq)
+        assertEquals(5, liveFrame.seq)
         assertEquals(
             "0808102d",
             MiBandCrypto.aesCtrCrypt(encKey, encKey, liveFrame.payload.copyOfRange(2, liveFrame.payload.size)).hx(),
@@ -330,15 +335,15 @@ class MiBandSessionTest {
         a.session.onBytes(v2DataFrame(6, 1, 2, MiBandCrypto.aesCtrCrypt(decKey, decKey, livePb)))
         assertEquals(listOf(BandLiveStats(steps = 1234, calories = 56, heartRate = 88, standingHours = 5)), a.listener.live)
 
-        // NACK：next=5，nack=1 -> 重发 seq 1..4
+        // NACK：next=6，nack=1 -> 重发 seq 1..5
         a.transport.clear()
         a.session.onBytes(encodeFrame(SppFrameType.NACK, 1, ByteArray(0)))
-        assertEquals(4, a.transport.sent.size)
-        assertEquals(listOf(1, 2, 3, 4), a.transport.sent.map { extractV2Frame(it.first).seq })
+        assertEquals(5, a.transport.sent.size)
+        assertEquals(listOf(1, 2, 3, 4, 5), a.transport.sent.map { extractV2Frame(it.first).seq })
 
         // NACK 窗口外忽略
         a.transport.clear()
-        a.session.onBytes(encodeFrame(SppFrameType.NACK, 5, ByteArray(0)))
+        a.session.onBytes(encodeFrame(SppFrameType.NACK, 6, ByteArray(0)))
         assertTrue(a.transport.sent.isEmpty())
     }
 
@@ -380,14 +385,14 @@ class MiBandSessionTest {
         transport.clear()
 
         session.onBytes(v2DataFrame(2, 1, 1, PbWriter().varint(1, 1).varint(2, 27).toByteArray()))
-        // ACK + 3 条排队的加密命令（seq 2,3,4）
-        assertEquals(4, transport.sent.size)
+        // ACK + 认证后时钟命令 + 3 条排队的加密命令（pending seq 2,3,4）
+        assertEquals(5, transport.sent.size)
         assertEquals(SppFrameType.ACK, extractV2Frame(transport.sent[0].first).type)
         val expected = listOf("08021001", "08021002", "0808102e")
         for (i in 0 until 3) {
-            val f = extractV2Frame(transport.sent[i + 1].first)
+            val f = extractV2Frame(transport.sent[i + 2].first)
             assertEquals(SppFrameType.DATA, f.type)
-            assertEquals(2 + i, f.seq)
+            assertEquals(3 + i, f.seq)
             assertEquals(2, f.payload[1].toInt())
             assertEquals(
                 expected[i],
@@ -422,7 +427,7 @@ class MiBandSessionTest {
         a.session.syncActivity()
         assertEquals(1, a.transport.sent.size)
         val todayFrame = extractV2Frame(a.transport.sent[0].first)
-        assertEquals(2, todayFrame.seq) // nonce=0, confirm=1
+        assertEquals(3, todayFrame.seq) // nonce=0, confirm=1, clock=2
         assertEquals(
             "0808100152042a020800",
             MiBandCrypto.aesCtrCrypt(encKey, encKey, todayFrame.payload.copyOfRange(2, todayFrame.payload.size)).hx(),
@@ -435,7 +440,7 @@ class MiBandSessionTest {
         a.session.onBytes(v2DataFrame(3, 1, 2, MiBandCrypto.aesCtrCrypt(decKey, decKey, todayReply)))
         assertEquals(2, a.transport.sent.size)
         val pastFrame = extractV2Frame(a.transport.sent[1].first)
-        assertEquals(3, pastFrame.seq)
+        assertEquals(4, pastFrame.seq)
         assertEquals(
             "08081002",
             MiBandCrypto.aesCtrCrypt(encKey, encKey, pastFrame.payload.copyOfRange(2, pastFrame.payload.size)).hx(),
@@ -448,7 +453,7 @@ class MiBandSessionTest {
         a.session.onBytes(v2DataFrame(4, 1, 2, MiBandCrypto.aesCtrCrypt(decKey, decKey, pastReply)))
         assertEquals(2, a.transport.sent.size)
         val fetchA = extractV2Frame(a.transport.sent[1].first)
-        assertEquals(4, fetchA.seq)
+        assertEquals(5, fetchA.seq)
         assertEquals(
             "0808100352091207" + idA.hx(),
             MiBandCrypto.aesCtrCrypt(encKey, encKey, fetchA.payload.copyOfRange(2, fetchA.payload.size)).hx(),
@@ -470,7 +475,7 @@ class MiBandSessionTest {
         assertEquals(2, a.transport.sent.size)
         assertEquals(6, extractV2Frame(a.transport.sent[0].first).seq)
         val fetchB = extractV2Frame(a.transport.sent[1].first)
-        assertEquals(5, fetchB.seq)
+        assertEquals(6, fetchB.seq)
         assertEquals(
             "0808100352091207" + idB.hx(),
             MiBandCrypto.aesCtrCrypt(encKey, encKey, fetchB.payload.copyOfRange(2, fetchB.payload.size)).hx(),
@@ -548,7 +553,7 @@ class MiBandSessionTest {
         val confirmReply = PbWriter().varint(1, 1).varint(2, 27).toByteArray()
         session.onBytes(join(bts(0, 0, 2, 2), confirmReply), BandV1Channel.CMD_READ)
         assertEquals(listOf(true to "authenticated"), listener.authResults)
-        assertEquals(1, transport.sent.size)
+        assertEquals(2, transport.sent.size) // ACK + 认证后自动下发的时钟命令
         assertEquals(BandV1Channel.CMD_READ, transport.sent[0].second)
         assertEquals("00000300", transport.sent[0].first.hx())
         transport.clear()
@@ -560,12 +565,12 @@ class MiBandSessionTest {
         assertEquals(1, transport.sent.size)
         assertEquals(BandV1Channel.CMD_WRITE, transport.sent[0].second)
         val w2 = transport.sent[0].first
-        assertEquals("000002010100", w2.copyOfRange(0, 6).hx())
+        assertEquals("000002010200", w2.copyOfRange(0, 6).hx())
         assertEquals(
             "08021001",
             MiBandCrypto.aesCcmDecrypt(
                 keys.encryptionKey,
-                MiV1Cipher.nonce(keys.encryptionNonce, 1),
+                MiV1Cipher.nonce(keys.encryptionNonce, 2),
                 w2.copyOfRange(6, w2.size),
                 4,
             )!!.hx(),
@@ -577,32 +582,32 @@ class MiBandSessionTest {
         session.stopRealtimeStats()
         assertTrue(transport.sent.isEmpty())
 
-        // CMD_WRITE 上的 ACK 放行下一条（counter 2）
+        // CMD_WRITE 上的 ACK 放行下一条（counter 3）
         session.onBytes(hx("00000300"), BandV1Channel.CMD_WRITE)
         assertEquals(1, transport.sent.size)
         assertEquals(BandV1Channel.CMD_WRITE, transport.sent[0].second)
         val w3 = transport.sent[0].first
-        assertEquals("000002010200", w3.copyOfRange(0, 6).hx())
+        assertEquals("000002010300", w3.copyOfRange(0, 6).hx())
         assertEquals(
             "08021002",
             MiBandCrypto.aesCcmDecrypt(
                 keys.encryptionKey,
-                MiV1Cipher.nonce(keys.encryptionNonce, 2),
+                MiV1Cipher.nonce(keys.encryptionNonce, 3),
                 w3.copyOfRange(6, w3.size),
                 4,
             )!!.hx(),
         )
         transport.clear()
 
-        // 再 ACK -> counter 3 的 stop realtime
+        // 再 ACK -> counter 4 的 stop realtime
         session.onBytes(hx("00000300"), BandV1Channel.CMD_WRITE)
         val w4 = transport.sent[0].first
-        assertEquals("000002010300", w4.copyOfRange(0, 6).hx())
+        assertEquals("000002010400", w4.copyOfRange(0, 6).hx())
         assertEquals(
             "0808102e",
             MiBandCrypto.aesCcmDecrypt(
                 keys.encryptionKey,
-                MiV1Cipher.nonce(keys.encryptionNonce, 3),
+                MiV1Cipher.nonce(keys.encryptionNonce, 4),
                 w4.copyOfRange(6, w4.size),
                 4,
             )!!.hx(),

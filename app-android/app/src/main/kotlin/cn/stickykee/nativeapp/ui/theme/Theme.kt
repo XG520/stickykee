@@ -118,17 +118,25 @@ fun StickyKeeTheme(
     val targetPalette = if (weatherTheme != null) weatherPalette(config, weatherTheme)
         else ThemeRuntime.palette(config, base, dark)
 
-    // reduced-motion：系统「动画时长缩放」为 0 时所有动效时长置 0
+    // reduced-motion：系统「动画时长缩放」为 0 时所有动效时长置 0。
+    // 注意 Global.getFloat 对缺失键会返回 0；先读字符串并解析，缺失/非法值才回退到标准速度，
+    // 避免 ROM 上设置项缺失时把全部 Compose 动画误判为关闭而瞬间完成。
     val context = androidx.compose.ui.platform.LocalContext.current
     val motionScale = remember {
-        runCatching {
-            android.provider.Settings.Global.getFloat(
+        val raw = runCatching {
+            android.provider.Settings.Global.getString(
                 context.contentResolver,
                 android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE,
             )
-        }.getOrDefault(1f)
+        }.getOrNull()
+        val parsed = raw?.toFloatOrNull() ?: return@remember 1f
+        if (!parsed.isFinite()) 1f else parsed.coerceIn(0f, 2f)
     }
-    val transitionMs = if (motionScale <= 0f) 0 else (220 * motionScale).toInt()
+    val transitionMs = when {
+        motionScale <= 0f -> 0
+        !motionScale.isFinite() -> 220
+        else -> (220 * motionScale).toInt().coerceAtLeast(0)
+    }
     val palette = animatedPalette(targetPalette, transitionMs)
 
     // 平滑圆角（Shape）只能按 px 建路径，这里把根层 density 交给 HyperStyle —— 与 ThemeRuntime.apply 同一口径
@@ -148,5 +156,7 @@ fun StickyKeeTheme(
 @Composable
 fun motionMs(ms: Int): Int {
     val scale = LocalMotionScale.current
-    return if (scale <= 0f) 0 else (ms * scale).toInt()
+    if (ms <= 0) return 0
+    if (!scale.isFinite()) return ms
+    return if (scale <= 0f) 0 else (ms * scale).toInt().coerceAtLeast(0)
 }

@@ -94,7 +94,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val BAND_MODEL = "lchz.watch.m67"
+private const val BAND_MODEL_8_PRO = "lchz.watch.m67"
+private const val BAND_MODEL_9_PRO = "miwear.watch.n67cn"
 private const val ONLINE_PAGE_SIZE = 6
 
 /**
@@ -118,6 +119,11 @@ fun MiBandManageScreen(
     val state by MiBandRuntime.state.collectAsState()
     val scope = rememberCoroutineScope()
     val catalogApi = remember { MiWatchfaceApi() }
+    val catalogModel = when {
+        MiBandStore.deviceModel(context).contains("n67", ignoreCase = true) ||
+            MiBandStore.deviceName(context).contains("9 Pro", ignoreCase = true) -> BAND_MODEL_9_PRO
+        else -> BAND_MODEL_8_PRO
+    }
 
     var catalogItems by remember { mutableStateOf<List<WatchfaceCatalogItem>>(emptyList()) }
     var catalogPage by remember { mutableStateOf(0) }
@@ -147,7 +153,7 @@ fun MiBandManageScreen(
         onlineLoadingTail = true
         if (reset) catalogError = ""
 
-        runCatching { catalogApi.catalogPage(BAND_MODEL, targetPage, ONLINE_PAGE_SIZE) }
+        runCatching { catalogApi.catalogPage(catalogModel, targetPage, ONLINE_PAGE_SIZE) }
             .onSuccess { page ->
                 catalogItems = mergeCatalogItems(
                     current = if (reset) emptyList() else catalogItems,

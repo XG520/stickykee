@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.settings
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -2044,11 +2045,24 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
     var billPreview by remember { mutableStateOf(NativePrefs.billReminderSummary(context)) }
     var budgetPreview by remember { mutableStateOf(NativePrefs.budgetReminderSummary(context)) }
     var islandSupported by remember { mutableStateOf(NotificationService.islandSupported(context)) }
+    var islandFocusVersion by remember { mutableStateOf(NotificationService.islandFocusVersion(context)) }
     var islandGranted by remember { mutableStateOf(NotificationService.islandPermissionGranted(context)) }
     var overlayGranted by remember { mutableStateOf(NotificationService.canDrawOverlays(context)) }
     var fullScreenGranted by remember { mutableStateOf(NotificationService.canUseFullScreenIntent(context)) }
+
+    fun refreshNotif() {
+        notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { refreshNotif() }
+
     fun refreshPlatformPerms() {
         islandSupported = NotificationService.islandSupported(context)
+        islandFocusVersion = NotificationService.islandFocusVersion(context)
         islandGranted = NotificationService.islandPermissionGranted(context)
         overlayGranted = NotificationService.canDrawOverlays(context)
         fullScreenGranted = NotificationService.canUseFullScreenIntent(context)
@@ -2056,7 +2070,10 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
     val permLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(permLifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refreshPlatformPerms()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshPlatformPerms()
+                refreshNotif()
+            }
         }
         permLifecycleOwner.lifecycle.addObserver(obs)
         onDispose { permLifecycleOwner.lifecycle.removeObserver(obs) }
@@ -2068,12 +2085,6 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
         budgetPreview = NativePrefs.budgetReminderSummary(context)
     }
 
-    fun refreshNotif() {
-        notifGranted = if (Build.VERSION.SDK_INT >= 33) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-        } else true
-    }
     LaunchedEffect(Unit) { refreshNotif() }
 
     // 系统铃声选择器：选定后存本机 URI，来电立即生效
@@ -2123,18 +2134,30 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
                 },
             )
             if (!notifGranted) {
-                SkButton(
-                    style = SkButtonStyle.Secondary,
-                    text = "前往系统设置授权",
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            })
-                        }
-                    },
-                    fillWidth = true,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SkButton(
+                        style = SkButtonStyle.Secondary,
+                        text = "主动询问",
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        fillWidth = false,
+                    )
+                    SkButton(
+                        style = SkButtonStyle.Ghost,
+                        text = "系统设置",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                })
+                            }
+                        },
+                        fillWidth = false,
+                    )
+                }
             } else {
                 SkButton(
                     style = SkButtonStyle.Secondary,
@@ -2146,11 +2169,17 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
         }
 
         Section("小米超级岛与来电唤醒") {
+            val focusVersionLabel = when (islandFocusVersion) {
+                3 -> "OS3 超级岛"
+                2 -> "OS2 焦点通知"
+                1 -> "OS1 焦点通知"
+                else -> "未识别协议版本"
+            }
             SkRow(
                 title = "小米超级岛",
                 sub = when {
                     !islandSupported -> "当前系统不支持超级岛"
-                    islandGranted -> "焦点通知已开启"
+                    islandGranted -> "焦点通知已开启 · $focusVersionLabel"
                     else -> "未开启，点下方去授权"
                 },
                 icon = if (islandSupported && islandGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
@@ -2175,11 +2204,11 @@ private fun NotifySection(ctx: SettingsContext, onBack: () -> Unit) {
                 )
             }
             SkRow(
-                title = "悬浮来电通知",
+                title = "悬浮通知（来电/查找手机）",
                 sub = if (overlayGranted) {
-                    "已授权，来电可顶部悬浮"
+                    "已授权，来电和查找手机可悬浮"
                 } else {
-                    "未授权，无法顶部悬浮来电"
+                    "未授权，无法悬浮来电或查找手机"
                 },
                 icon = if (overlayGranted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                 tone = if (overlayGranted) p.ok else p.warn,

@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.stickykee.nativeapp.common.api.ApiClient
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.common.api.ApiException
+import cn.stickykee.nativeapp.common.api.CalendarApi
 import cn.stickykee.nativeapp.common.api.CardApi
 import cn.stickykee.nativeapp.common.api.DeviceApi
 import cn.stickykee.nativeapp.common.api.SensorApi
@@ -111,9 +112,7 @@ import cn.stickykee.nativeapp.ui.settings.ThemeStudioScreen
 import cn.stickykee.nativeapp.ui.schedule.ScheduleScreen
 import cn.stickykee.nativeapp.ui.shopping.ShoppingScreen
 import cn.stickykee.nativeapp.ui.stock.StockScreen
-import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.ThemeState
-import cn.stickykee.nativeapp.ui.theme.appBackground
 import cn.stickykee.nativeapp.ui.web.WebEditorHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -193,6 +192,7 @@ fun ShellScreen(
     LaunchedEffect(entityApi) { DataMiningRuntime.attach(entityApi) }
     val sceneApi = remember(apiClient, instanceId) { SceneApi(apiClient, instanceId) }
     val trackApi = remember(apiClient, instanceId) { TrackApi(apiClient, instanceId) }
+    val calendarApi = remember(apiClient, instanceId) { CalendarApi(apiClient, instanceId) }
     val prefsApi = remember(apiClient) { PrefsApi(apiClient) }
 
     val wsClient = remember { WsClient(store) }
@@ -568,7 +568,7 @@ fun ShellScreen(
     val canViewFinance = session.isAdmin || session.financeView == true
     val canOperateFinance = session.isAdmin || session.financeOperate == true
 
-    Box(Modifier.fillMaxSize().appBackground(LocalPalette.current)) {
+    Box(Modifier.fillMaxSize()) {
         when (val detail = stack.lastOrNull()) {
         null -> Scaffold(
             containerColor = Color.Transparent,
@@ -669,6 +669,7 @@ fun ShellScreen(
                 canOperateFinance = canOperateFinance,
                 financeApi = financeApi,
                 inventoryApi = inventoryApi,
+                calendarApi = calendarApi,
                 prefsApi = prefsApi,
                 onFinanceClick = { push(Detail.FinanceShell) },
                 onLedgerClick = { push(Detail.FinanceShell) },
@@ -852,6 +853,7 @@ fun ShellScreen(
 
             Detail.Schedule -> ScheduleScreen(
                 prefsApi = prefsApi,
+                calendarApi = calendarApi,
                 onBack = ::pop,
             )
 

@@ -17,6 +17,12 @@ data class ScheduleItem(
     val note: String = "",
     val kind: String = "other",
     val repeat: String = "once",
+    /** ha 表示来自 HA 日历事件，本地只读展示；缺省为本地账号日程。 */
+    val source: String = "local",
+    /** HA 日历事件所属日历名/实体。 */
+    val calendar: String = "",
+    /** HA 原始事件 ID，用于去重与展示。 */
+    val externalId: String = "",
 ) {
     val canonicalKind: String
         get() = normalizeKind(kind)
@@ -43,6 +49,14 @@ data class ScheduleItem(
             start.isBlank() -> ""
             end.isBlank() -> start
             else -> "$start-$end"
+        }
+
+    val isHaEvent: Boolean get() = source == "ha"
+
+    val sourceText: String
+        get() = when {
+            isHaEvent -> "HA日历"
+            else -> "本地"
         }
 
     fun matchesDay(day: String): Boolean {
@@ -72,6 +86,36 @@ data class ScheduleItem(
 
         fun parseToday(raw: String?, day: String): List<ScheduleItem> =
             parse(raw).filter { it.matchesDay(day) }.sortedWith(compareBy({ it.start }, { it.title }))
+
+        /** 把 HA 日历事件转成日程展示项；非法日期/标题在调用侧过滤。 */
+        fun fromHaEvent(
+            eventId: String,
+            calendarId: String,
+            calendar: String,
+            title: String,
+            description: String,
+            location: String,
+            startDate: String,
+            startTime: String,
+            endDate: String,
+            endTime: String,
+            allDay: Boolean,
+        ): ScheduleItem {
+            val note = listOf(calendar, location, description).filter { it.isNotBlank() }.joinToString(" · ")
+            return ScheduleItem(
+                id = "ha-${calendarId}-$eventId",
+                date = startDate,
+                start = startTime,
+                end = endTime,
+                title = title,
+                note = note,
+                kind = "other",
+                repeat = "once",
+                source = "ha",
+                calendar = calendar,
+                externalId = eventId,
+            )
+        }
 
         fun isValidDate(value: String): Boolean = dateRegex.matches(value.trim())
 
@@ -104,6 +148,9 @@ data class ScheduleItem(
                 note = note.trim().take(120),
                 kind = normalizeKind(kind),
                 repeat = normalizeRepeat(repeat),
+                source = if (source == "ha") "ha" else "local",
+                calendar = calendar.trim().take(60),
+                externalId = externalId.trim().take(80),
             )
         }
     }

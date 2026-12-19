@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.stickykee.nativeapp.common.api.CalendarApi
 import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.common.model.ScheduleItem
 import cn.stickykee.nativeapp.common.model.stickyJson
@@ -73,16 +74,21 @@ private const val repeatYearlyIndex = 1
 @Composable
 fun ScheduleScreen(
     prefsApi: PrefsApi,
+    calendarApi: CalendarApi? = null,
     onBack: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = DesignTokens
     val scope = rememberCoroutineScope()
 
-    var items by remember { mutableStateOf<List<ScheduleItem>>(emptyList()) }
+    var localItems by remember { mutableStateOf<List<ScheduleItem>>(emptyList()) }
+    var haItems by remember { mutableStateOf<List<ScheduleItem>>(emptyList()) }
+    var haError by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
+
+    val items = remember(localItems, haItems) { localItems + haItems }
 
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ScheduleItem?>(null) }
@@ -101,16 +107,42 @@ fun ScheduleScreen(
         scope.launch {
             loading = true
             error = ""
-            runCatching { prefsApi.all() }
-                .onSuccess { prefs ->
+            haError = ""
+            val localResult = runCatching { prefsApi.all() }
+                .mapCatching { prefs ->
                     val raw = when (val element = prefs[PrefsApi.Keys.SCHEDULES]) {
                         is JsonPrimitive -> element.contentOrNull
                         is JsonArray -> element.toString()
                         else -> null
                     }
-                    items = ScheduleItem.parse(raw)
+                    ScheduleItem.parse(raw)
                 }
-                .onFailure { error = it.message ?: "日程加载失败" }
+            localResult.onSuccess { localItems = it }.onFailure { error = it.message ?: "日程加载失败" }
+
+            val haResult = runCatching {
+                val today = LocalDate.now()
+                val start = today.minusDays(7).toString()
+                val end = today.plusDays(60).toString()
+                calendarApi?.events(start = start, end = end).orEmpty()
+            }.mapCatching { events ->
+                events.mapNotNull { ev ->
+                    if (!ScheduleItem.isValidDate(ev.startDate) || ev.title.isBlank()) return@mapNotNull null
+                    ScheduleItem.fromHaEvent(
+                        eventId = ev.id.ifBlank { ev.calendarId + "|" + ev.title + "|" + ev.start },
+                        calendarId = ev.calendarId,
+                        calendar = ev.calendar,
+                        title = ev.title,
+                        description = ev.description,
+                        location = ev.location,
+                        startDate = ev.startDate,
+                        startTime = ev.startTime,
+                        endDate = ev.endDate.ifBlank { ev.startDate },
+                        endTime = ev.endTime,
+                        allDay = ev.allDay,
+                    )
+                }
+            }
+            haResult.onSuccess { haItems = it }.onFailure { haError = it.message ?: "HA日历加载失败" }
             loading = false
         }
     }
@@ -163,7 +195,7 @@ fun ScheduleScreen(
                 val id = target?.id?.ifBlank { UUID.randomUUID().toString().replace("-", "") }
                     ?: UUID.randomUUID().toString().replace("-", "")
                 val next = if (target == null) {
-                    items + ScheduleItem(
+                    localItems + ScheduleItem(
                         id = id,
                         date = date,
                         start = start,
@@ -174,7 +206,7 @@ fun ScheduleScreen(
                         repeat = repeat,
                     )
                 } else {
-                    items.map {
+                    localItems.map {
                         if (it.id == target.id) it.copy(
                             id = id,
                             date = date,
@@ -189,7 +221,7 @@ fun ScheduleScreen(
                 }
                 val json = stickyJson.encodeToString(ListSerializer(ScheduleItem.serializer()), next)
                 prefsApi.putJson(PrefsApi.Keys.SCHEDULES to JsonPrimitive(json))
-                items = next
+                localItems = next
             }.onSuccess {
                 showForm = false
                 editing = null
@@ -202,10 +234,10 @@ fun ScheduleScreen(
         scope.launch {
             saving = true
             runCatching {
-                val next = items.filter { it.id != item.id }
+                val next = localItems.filter { it.id != item.id }
                 val json = stickyJson.encodeToString(ListSerializer(ScheduleItem.serializer()), next)
                 prefsApi.putJson(PrefsApi.Keys.SCHEDULES to JsonPrimitive(json))
-                items = next
+                localItems = next
             }.onFailure { error = it.message ?: "删除失败" }
             saving = false
         }
@@ -264,6 +296,9 @@ fun ScheduleScreen(
             if (error.isNotEmpty()) {
                 item { Text(error, style = SkType.label, color = p.err) }
             }
+            if (haError.isNotEmpty()) {
+                item { Text("HA日历：$haError", style = SkType.label, color = p.textMid) }
+            }
 
             when {
                 loading -> item {
@@ -287,8 +322,8 @@ fun ScheduleScreen(
                     group.items.forEach { item ->
                         ScheduleRow(
                             item = item,
-                            onEdit = { openForm(item) },
-                            onDelete = { deleteTarget = item },
+                            onEdit = if (item.isHaEvent) ({}) else ({ openForm(item) }),
+                            onDelete = if (item.isHaEvent) ({}) else ({ deleteTarget = item }),
                         )
                         Spacer(Modifier.height(t.space1))
                     }
@@ -412,7 +447,8 @@ private fun ScheduleRow(
                 )
                 val meta = buildList {
                     if (item.timeText.isNotBlank()) add(item.timeText)
-                    add(item.kindText)
+                    add(item.sourceText)
+                    if (!item.isHaEvent) add(item.kindText)
                     if (item.canonicalRepeat == "yearly") add(item.repeatText)
                     if (item.note.isNotBlank()) add(item.note)
                 }.joinToString(" · ")
@@ -426,8 +462,10 @@ private fun ScheduleRow(
                     )
                 }
             }
-            SkIconButton(icon = Icons.Outlined.Edit, contentDescription = "编辑", onClick = onEdit, tint = p.textMid)
-            SkIconButton(icon = Icons.Outlined.Delete, contentDescription = "删除", onClick = onDelete, tint = p.err)
+            if (!item.isHaEvent) {
+                SkIconButton(icon = Icons.Outlined.Edit, contentDescription = "编辑", onClick = onEdit, tint = p.textMid)
+                SkIconButton(icon = Icons.Outlined.Delete, contentDescription = "删除", onClick = onDelete, tint = p.err)
+            }
         }
     }
 }

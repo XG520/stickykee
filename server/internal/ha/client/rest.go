@@ -1,4 +1,4 @@
-﻿// Package client 封装对 Home Assistant 的 HTTP/REST 与 WebSocket 访问。
+// Package client 封装对 Home Assistant 的 HTTP/REST 与 WebSocket 访问。
 package client
 
 import (
@@ -125,6 +125,28 @@ func (c *Rest) ProbeWebhook(ctx context.Context, path string, body any) (int, ma
 		_ = json.NewDecoder(resp.Body).Decode(&out) // 忽略解码错误：空/非 JSON 响应体保持空 map
 	}
 	return resp.StatusCode, out, nil
+}
+
+// GetCalendars 拉取 HA 日历列表（GET /api/calendars）。
+func (c *Rest) GetCalendars(ctx context.Context) ([]map[string]any, error) {
+	var out []map[string]any
+	if err := c.do(ctx, http.MethodGet, "/api/calendars", nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// GetCalendarEvents 拉取单个日历实体在 start/end 区间内的事件。
+func (c *Rest) GetCalendarEvents(ctx context.Context, entityID string, start, end time.Time) ([]map[string]any, error) {
+	q := url.Values{}
+	q.Set("start", start.Format(time.RFC3339))
+	q.Set("end", end.Format(time.RFC3339))
+	path := "/api/calendars/" + url.PathEscape(entityID) + "?" + q.Encode()
+	var out []map[string]any
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // GetStates 拉取全部实体状态。

@@ -42,6 +42,8 @@ import cn.stickykee.nativeapp.band.protocol.MiBandSession
 import cn.stickykee.nativeapp.band.protocol.MiBandWatchfaceFile
 import cn.stickykee.nativeapp.service.BandSensorReporter
 import cn.stickykee.nativeapp.service.MiBandService
+import cn.stickykee.nativeapp.service.NotificationService
+import cn.stickykee.nativeapp.service.PhoneRingOverlay
 import cn.stickykee.nativeapp.ui.weather.WeatherRepository
 import cn.stickykee.nativeapp.ui.weather.WeatherThemeStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +53,7 @@ import android.net.Uri
 import android.media.AudioManager
 import android.media.RingtoneManager
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
@@ -108,6 +111,7 @@ object MiBandRuntime {
         val quickAppInstallMessage: String = "",
         val quickApps: List<BandInstalledApp> = emptyList(),
         val heartSamples: List<Pair<Long, Int>> = emptyList(),
+        val phoneRinging: Boolean = false,
         val logs: List<String> = emptyList(),
     )
 
@@ -153,6 +157,7 @@ object MiBandRuntime {
     private var reconnectRunnable: Runnable? = null
     private var phoneRingtone: android.media.Ringtone? = null
     private var phoneRingStopRunnable: Runnable? = null
+    @Volatile private var phoneRingingActive = false
     private var assistantFallback: (() -> Unit)? = null
     @Volatile private var assistantApi: ImApi? = null
     @Volatile private var assistantRunning = false
@@ -257,6 +262,43 @@ object MiBandRuntime {
         MiBandStore.setDevice(context, address, name)
         refreshFromStore()
     }
+
+    /** 从用户选择的小米健康日志文件中解析并保存 9 Pro 认证密钥；不覆盖已选蓝牙地址。 */
+    fun importKeyFromLogUri(context: Context, uri: Uri): MiBandImportedKey? {
+        appContext = context.applicationContext
+        val text = readOfficialLogText(context, uri) ?: return null
+        val imported = MiBandLogKeyImporter.parse(text) ?: return null
+
+        MiBandStore.setAuthKeyHex(context, imported.authKeyHex)
+        if (imported.model.isNotBlank()) MiBandStore.setDeviceModel(context, imported.model)
+        if (imported.name.isNotBlank() && MiBandStore.deviceAddress(context).isBlank()) {
+            MiBandStore.setDeviceName(context, imported.name)
+        }
+        refreshFromStore()
+        log(context, "已从日志导入手环密钥（${imported.sourceField}）${MiBandStore.maskKey(imported.authKeyHex)}")
+        return imported
+    }
+
+    private fun readOfficialLogText(context: Context, uri: Uri): String? {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                return stream.readBytes().toString(Charsets.UTF_8)
+            }
+        }
+        runCatching {
+            officialLogFiles().firstOrNull { it.exists() && it.canRead() }?.let { file ->
+                return file.readText(Charsets.UTF_8)
+            }
+        }
+        return null
+    }
+
+    private fun officialLogFiles(): List<File> = listOf(
+        File("/sdcard/Android/data/com.mi.health/files/log/XiaomiFit.main.log"),
+        File("/sdcard/Android/data/com.mi.health/files/log/XiaomiFit.device.log"),
+        File("/sdcard/Android/data/com.xiaomi.wearable/files/log/XiaomiFit.main.log"),
+        File("/sdcard/Android/data/com.xiaomi.wearable/files/log/XiaomiFit.device.log"),
+    )
 
     fun clearLogs(context: Context) {
         MiBandStore.clearLogs(context.applicationContext)
@@ -423,7 +465,8 @@ object MiBandRuntime {
         authenticated = false
         reconnectAttempts = 0
         val name = MiBandStore.deviceName(ctx)
-        if (isClassicSppBand(name, address)) {
+        val model = MiBandStore.deviceModel(ctx)
+        if (isClassicSppBand(name, model, address)) {
             connectSpp(ctx, address, name)
         } else {
             connectGatt(ctx, address)
@@ -431,9 +474,12 @@ object MiBandRuntime {
     }
 
     /** 8 Pro / 9 Pro 走经典蓝牙 SPP 通道；普通 Band 仍走 BLE GATT。 */
-    private fun isClassicSppBand(name: String, address: String): Boolean {
+    private fun isClassicSppBand(name: String, model: String, address: String): Boolean {
         val n = name.lowercase()
-        return n.contains("8 pro") || n.contains("9 pro") || n.contains("band 8 pro") || n.contains("band 9 pro")
+        val m = model.lowercase()
+        return n.contains("8 pro") || n.contains("9 pro") ||
+            n.contains("band 8 pro") || n.contains("band 9 pro") ||
+            m.contains("m67") || m.contains("n67")
     }
 
     @SuppressLint("MissingPermission")
@@ -550,8 +596,12 @@ object MiBandRuntime {
                 main.post { onSppBytes(ctx, chunk) }
             }
             main.post {
-                if (!closed && !authenticated) log(ctx, "SPP 连接已断开")
+                val wasAuthenticated = authenticated
                 closeSpp()
+                if (!closed && !manualDisconnect) {
+                    if (wasAuthenticated) log(ctx, "手环连接已断开") else log(ctx, "SPP 连接已断开")
+                    scheduleAutoReconnect()
+                }
             }
         }.also { it.start() }
         // 诊断：先静默 3 秒，观察手环是否在 SPP 建立后主动下发帧
@@ -614,14 +664,7 @@ object MiBandRuntime {
         updatePhase(Phase.ERROR, message)
         clearPendingReconnect()
         closeSpp()
-        if (MiBandStore.isEnabled(ctx) && !manualDisconnect) {
-            val runnable = Runnable {
-                reconnectRunnable = null
-                connectSaved(ctx, userInitiated = false)
-            }
-            reconnectRunnable = runnable
-            main.postDelayed(runnable, 5_000L)
-        }
+        scheduleAutoReconnect()
     }
 
     private fun clearPendingReconnect() {
@@ -629,6 +672,17 @@ object MiBandRuntime {
         reconnectRunnable = null
         connectTimeout?.let { main.removeCallbacks(it) }
         connectTimeout = null
+    }
+
+    private fun scheduleAutoReconnect() {
+        val ctx = appContext ?: return
+        if (!MiBandStore.isEnabled(ctx) || manualDisconnect) return
+        val retry = Runnable {
+            reconnectRunnable = null
+            connectSaved(ctx, userInitiated = false)
+        }
+        reconnectRunnable = retry
+        main.postDelayed(retry, 5_000L)
     }
 
     private fun closeSpp() {
@@ -823,6 +877,37 @@ object MiBandRuntime {
             pushAssistantReply("智家助手", bandBody)
             log("手环语音：HA 助手回复已推送到手环")
         }
+    }
+
+    /** 状态栏通知转发入口：仅在会话已认证时下发，避免离线通知堆积。 */
+    fun pushPhoneNotification(
+        context: Context,
+        packageName: String,
+        appName: String,
+        title: String,
+        body: String,
+        epochSec: Long,
+    ) {
+        appContext = context.applicationContext
+        val session = session ?: run {
+            log("手环未连接，无法推送手机通知")
+            return
+        }
+        if (!authenticated) {
+            log("手环未认证，无法推送手机通知")
+            return
+        }
+        val safeTitle = title.take(20)
+        val safeBody = body.take(160)
+        runCatching {
+            session.pushNotification(
+                packageName = packageName,
+                appName = appName.ifBlank { "手机通知" },
+                title = safeTitle,
+                body = safeBody,
+                epochSec = epochSec,
+            )
+        }.onFailure { log("手环推送手机通知失败：${it.message}") }
     }
 
     private fun pushAssistantReply(title: String, body: String) {
@@ -1137,11 +1222,21 @@ object MiBandRuntime {
             phoneRingtone = RingtoneManager.getRingtone(ctx, ringUri)
             phoneRingtone?.play()
             phoneRingStopRunnable = Runnable { stopPhoneRing() }
+            phoneRingingActive = true
             main.postDelayed(phoneRingStopRunnable!!, 20_000L)
+            main.post { showPhoneRingUi(ctx) }
         }.onFailure { log("手机响铃失败：${it.message}") }
     }
 
+    private fun showPhoneRingUi(ctx: Context) {
+        if (!phoneRingingActive) return
+        _state.value = _state.value.copy(phoneRinging = true)
+        PhoneRingOverlay.show(ctx) { stopPhoneRingNow() }
+        NotificationService.showPhoneRing(ctx)
+    }
+
     private fun stopPhoneRing() {
+        phoneRingingActive = false
         phoneRingStopRunnable?.let { main.removeCallbacks(it) }
         phoneRingStopRunnable = null
         runCatching { phoneRingtone?.stop() }
@@ -1150,6 +1245,9 @@ object MiBandRuntime {
             val audioManager = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             audioManager?.mode = AudioManager.MODE_NORMAL
         }
+        PhoneRingOverlay.hide()
+        appContext?.let { NotificationService.cancelPhoneRing(it) }
+        _state.value = _state.value.copy(phoneRinging = false)
     }
 
     fun refreshWorkoutTypes() {

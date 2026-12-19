@@ -99,8 +99,15 @@ fun Modifier.appBackground(palette: Palette): Modifier {
         wallpaper.preset in WallpaperSpec.ANIMATED_PRESETS &&
         ThemeRuntime.view.motion.scale > 0.0
     val animateWeather = weatherEnabled && ThemeRuntime.view.motion.scale > 0.0
-    // 主题的「动效强度」同时充当速度系数：0.5 = 慢一半，1 = 标准，1.5 = 更快
+    // 主题动效缩放是时长系数：>1 表示更慢、<1 表示更快。背景相位按系数反推推进速度，
+    // 与 Compose 补间时长口径保持一致，避免同一主题下转场变慢、壁纸反而变快。
+    val clock = remember { mutableFloatStateOf(0f) }
     val motionScale = ThemeRuntime.view.motion.scale.toFloat().coerceIn(0.2f, 2f)
+    val backgroundClock = {
+        val speedScale = motionScale.coerceAtLeast(0.2f)
+        val t = clock.floatValue / speedScale
+        if (t.isFinite()) t.coerceAtLeast(0f) else 0f
+    }
     // 动态 preset 的素材底图（assets 内置）；缺图/解码失败时绘制层回退纯程序绘制
     val context = LocalContext.current
     val assetBitmap = remember(wallpaper.preset, context) {
@@ -108,7 +115,6 @@ fun Modifier.appBackground(palette: Palette): Modifier {
             wallpaper.preset in WallpaperSpec.ANIMATED_PRESETS
         ) WallpaperAssets.get(context, wallpaper.preset) else null
     }
-    val clock = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(animateWallpaper, animateWeather) {
         if (!animateWallpaper && !animateWeather) return@LaunchedEffect
         val start = withFrameNanos { it }
@@ -118,7 +124,8 @@ fun Modifier.appBackground(palette: Palette): Modifier {
                 // 节流到约 60fps：高刷屏 120Hz 下也不做双倍绘制
                 if (now - lastTick >= 16_000_000L) {
                     lastTick = now
-                    clock.floatValue = (now - start) / 1_000_000_000f
+                    val elapsed = (now - start) / 1_000_000_000f
+                    clock.floatValue = if (elapsed.isFinite()) elapsed.coerceAtLeast(0f) else 0f
                 }
             }
         }
@@ -135,11 +142,11 @@ fun Modifier.appBackground(palette: Palette): Modifier {
         .then(
             when {
                 weatherTransition != null && weatherAssets != null -> Modifier.weatherLayer(weatherTransition, weatherAssets, weatherScrim) {
-                    if (animateWeather) clock.floatValue else -1f
+                    if (animateWeather) backgroundClock() else -1f
                 }
                 !wallpaper.active -> Modifier
                 else -> Modifier.wallpaperLayer(wallpaper, bitmap, palette, assetBitmap) {
-                    if (animateWallpaper) clock.floatValue * motionScale else -1f
+                    if (animateWallpaper) backgroundClock() else -1f
                 }
             }
         )

@@ -1,4 +1,4 @@
-﻿package api
+package api
 
 import (
 	"context"
@@ -108,6 +108,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	devices := handler.NewDevices(repo, userPrefs, manager)
 	registrations := handler.NewRegisteredEntities(manager, iconRepo)
 	sensors := handler.NewSensors(manager, repo, userPrefs)
+	calendar := handler.NewCalendar(manager)
 	// Location 复用 sensors 的 mobile_app 注册与 webhook 探测能力，使
 	// device_tracker 实体经官方 update_location 命令自动绑定到注册设备。
 	location := handler.NewLocation(manager, sensors)
@@ -187,6 +188,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 					r.Get("/statistics", agg.Statistics)
 					r.Get("/statistics/sum", agg.SumStatistics)
 					r.Get("/logs", agg.Logs)
+					r.Get("/calendars", calendar.List)
+					r.Get("/calendar/events", calendar.Events)
 					r.Post("/sensors/report", sensors.Report)
 					r.Get("/registry/devices", registrations.List)
 					r.Put("/registry/entities/{entityID}/icon", registrations.UpdateIcon)

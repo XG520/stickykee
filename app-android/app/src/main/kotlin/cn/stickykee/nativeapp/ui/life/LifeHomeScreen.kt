@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.api.FinanceApi
+import cn.stickykee.nativeapp.common.api.CalendarApi
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.api.PrefsApi
 import cn.stickykee.nativeapp.common.model.FinStats
@@ -98,6 +99,7 @@ fun LifeHomeScreen(
     canOperateFinance: Boolean,
     financeApi: FinanceApi,
     inventoryApi: InventoryApi,
+    calendarApi: CalendarApi? = null,
     prefsApi: PrefsApi,
     onFinanceClick: () -> Unit,
     onLedgerClick: () -> Unit,
@@ -145,18 +147,44 @@ fun LifeHomeScreen(
                 else Result.success(emptyList())
             }
             val prefsJob = async { runCatching { prefsApi.all() } }
+            val calendarJob = async {
+                runCatching {
+                    calendarApi?.events(
+                        start = today.minusDays(7).toString(),
+                        end = today.plusDays(60).toString(),
+                    ).orEmpty()
+                }
+            }
             invJob.await().onSuccess { inventory = it }.onFailure { failed += "库存" }
             shopJob.await().onSuccess { shopCount = it }.onFailure { failed += "购物清单" }
             statsJob.await().onSuccess { stats = it }.onFailure { failed += "账本" }
             recentJob.await().onSuccess { recent = it }.onFailure { failed += "最近账目" }
-            prefsJob.await().onSuccess { prefs ->
+            val localSchedules = prefsJob.await().mapCatching { prefs ->
                 val raw = when (val element = prefs[PrefsApi.Keys.SCHEDULES]) {
                     is JsonPrimitive -> element.contentOrNull
                     is JsonArray -> element.toString()
                     else -> null
                 }
-                todaySchedules = ScheduleItem.parseToday(raw, todayKey)
+                ScheduleItem.parseToday(raw, todayKey)
+            }.getOrDefault(emptyList())
+            val haSchedules = calendarJob.await().getOrDefault(emptyList()).mapNotNull { ev ->
+                if (!ScheduleItem.isValidDate(ev.startDate) || ev.title.isBlank()) return@mapNotNull null
+                ScheduleItem.fromHaEvent(
+                    eventId = ev.id.ifBlank { ev.calendarId + "|" + ev.title + "|" + ev.start },
+                    calendarId = ev.calendarId,
+                    calendar = ev.calendar,
+                    title = ev.title,
+                    description = ev.description,
+                    location = ev.location,
+                    startDate = ev.startDate,
+                    startTime = ev.startTime,
+                    endDate = ev.endDate.ifBlank { ev.startDate },
+                    endTime = ev.endTime,
+                    allDay = ev.allDay,
+                ).takeIf { it.matchesDay(todayKey) }
             }
+            todaySchedules = (localSchedules + haSchedules)
+                .sortedWith(compareBy({ it.start }, { it.title }))
         }
         error = if (failed.isEmpty()) "" else "${failed.joinToString("、")}加载失败，点击上方刷新或此提示重试"
         loading = false

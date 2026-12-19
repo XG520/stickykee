@@ -17,6 +17,7 @@ import cn.stickykee.nativeapp.common.server.ServerConfigRepository
 import cn.stickykee.nativeapp.common.storage.KeyValueStore
 import cn.stickykee.nativeapp.service.DeviceSensorReporter
 import cn.stickykee.nativeapp.service.GpsTracker
+import cn.stickykee.nativeapp.service.MiBandService
 import cn.stickykee.nativeapp.security.CredentialVault
 import cn.stickykee.nativeapp.ui.nav.NavGraph
 
@@ -56,6 +57,8 @@ class MainActivity : ComponentActivity() {
         cn.stickykee.nativeapp.service.NotifySummaryRefresher.refreshAsync(this)
         // 注册通知渠道（系统设置里可见分类开关）
         runCatching { cn.stickykee.nativeapp.service.NotificationService.init(this) }
+        // 冷启动时若已开启手环直连，拉起保活前台服务并由服务自动回连已保存设备
+        runCatching { MiBandService.start(applicationContext) }
         // 卡片包运行时：加载内置 assets/cards 与已导入的 filesDir/card_plugins
         runCatching { cn.stickykee.nativeapp.ui.launcher.CardPluginRegistry.init(applicationContext) }
 

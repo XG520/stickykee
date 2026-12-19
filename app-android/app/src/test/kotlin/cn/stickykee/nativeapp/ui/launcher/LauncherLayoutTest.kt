@@ -403,10 +403,10 @@ class LauncherLayoutTest {
         val b = cells.firstOrNull { itemKey(it.item) == "app:b" }
         assertTrue(a != null && b != null)
 
-        // 被拖元素保住 (1,2)；让位的是另一个元素（回退到首个可用格 (0,0)）
+        // 被拖元素保住 (1,2)；让位元素按最近空位回到同行左侧 (1,0)
         assertEquals(1, a!!.row)
         assertEquals(2, a.col)
-        assertEquals(0, b!!.row)
+        assertEquals(1, b!!.row)
         assertEquals(0, b.col)
 
         // 不指定优先时，先处理的 pin 会赢 —— 被拖元素被挤走（这就是原先的闪现跳行）

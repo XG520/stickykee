@@ -34,4 +34,18 @@ class MiBandStoreTest {
         assertEquals("0011…eeff", MiBandStore.maskKey("00112233445566778899aabbccddeeff"))
         assertEquals("", MiBandStore.maskKey("abc"))
     }
+
+    @Test
+    fun notificationWhitelist_emptyAllowsAll() {
+        assert(MiBandStore.allowedByWhitelist(emptySet(), "com.tencent.mm"))
+        assert(MiBandStore.allowedByWhitelist(emptySet(), "com.eg.android.AlipayGphone"))
+    }
+
+    @Test
+    fun notificationWhitelist_onlyAllowsSelectedApps() {
+        val whitelist = setOf("com.tencent.mm", "com.eg.android.AlipayGphone")
+        assert(MiBandStore.allowedByWhitelist(whitelist, "com.tencent.mm"))
+        assert(MiBandStore.allowedByWhitelist(whitelist, "com.eg.android.AlipayGphone"))
+        assert(!MiBandStore.allowedByWhitelist(whitelist, "com.example.other"))
+    }
 }

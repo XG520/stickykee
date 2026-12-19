@@ -340,8 +340,8 @@ fun ThemeStudioScreen(theme: ThemeState, onBack: () -> Unit) {
                         options = listOf("关闭", "慢", "标准", "快"),
                         selectedIndex = when {
                             draft.motionScale <= 0.05 -> 0
-                            draft.motionScale < 0.85 -> 1
-                            draft.motionScale > 1.25 -> 3
+                            draft.motionScale < 0.85 -> 3
+                            draft.motionScale > 1.25 -> 1
                             else -> 2
                         },
                         onSelect = {
@@ -349,8 +349,8 @@ fun ThemeStudioScreen(theme: ThemeState, onBack: () -> Unit) {
                                 draft.copy(
                                     motionScale = when (it) {
                                         0 -> 0.0
-                                        1 -> 0.6
-                                        3 -> 1.6
+                                        1 -> 1.4
+                                        3 -> 0.6
                                         else -> 1.0
                                     }
                                 )

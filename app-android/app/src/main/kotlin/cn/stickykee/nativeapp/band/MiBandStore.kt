@@ -44,6 +44,20 @@ object MiBandStore {
         prefs(context).edit().putBoolean("enabled", on).apply()
     }
 
+    /** 通知转发白名单：空集合表示不限制，非空时仅转发所选应用。 */
+    fun notificationWhitelist(context: Context): Set<String> =
+        prefs(context).getStringSet("notify_app_whitelist", emptySet())?.toSet().orEmpty()
+
+    fun setNotificationWhitelist(context: Context, packages: Set<String>) {
+        prefs(context).edit().putStringSet("notify_app_whitelist", packages.toSet()).apply()
+    }
+
+    fun isNotificationAllowed(context: Context, packageName: String): Boolean =
+        allowedByWhitelist(notificationWhitelist(context), packageName)
+
+    internal fun allowedByWhitelist(whitelist: Set<String>, packageName: String): Boolean =
+        whitelist.isEmpty() || packageName in whitelist
+
     fun authKeyHex(context: Context): String = prefs(context).getString("auth_key_hex", "") ?: ""
     fun setAuthKeyHex(context: Context, hex: String) {
         prefs(context).edit().putString("auth_key_hex", hex.trim().lowercase()).apply()
@@ -51,8 +65,22 @@ object MiBandStore {
 
     fun deviceAddress(context: Context): String = prefs(context).getString("device_address", "") ?: ""
     fun deviceName(context: Context): String = prefs(context).getString("device_name", "") ?: ""
+    fun deviceModel(context: Context): String = prefs(context).getString("device_model_meta", "") ?: ""
+
     fun setDevice(context: Context, address: String, name: String) {
-        prefs(context).edit().putString("device_address", address).putString("device_name", name).apply()
+        prefs(context).edit()
+            .putString("device_address", address)
+            .putString("device_name", name)
+            .remove("device_model_meta")
+            .apply()
+    }
+
+    fun setDeviceName(context: Context, name: String) {
+        prefs(context).edit().putString("device_name", name).apply()
+    }
+
+    fun setDeviceModel(context: Context, model: String) {
+        prefs(context).edit().putString("device_model_meta", model.trim()).apply()
     }
 
     /** 16 字节密钥解析：去掉分隔符/0x 前缀，必须 32 位 hex。 */

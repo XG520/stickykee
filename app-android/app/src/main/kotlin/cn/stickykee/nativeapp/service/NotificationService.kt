@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
@@ -16,6 +17,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.MainActivity
 import cn.stickykee.nativeapp.call.IncomingCallActivity
+import cn.stickykee.nativeapp.ring.PhoneRingActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -35,6 +38,7 @@ object NotificationService {
     private const val CHANNEL_BILL = "stickykee_native_bill"
     private const val CHANNEL_BUDGET = "stickykee_native_budget"
     private const val CHANNEL_SYSTEM = "stickykee_native_system"
+    private const val CHANNEL_PHONE_RING = "stickykee_phone_ring"
 
     private const val MSG_NOTIFICATION_ID = 20301
     const val CALL_NOTIFICATION_ID = 20302
@@ -42,6 +46,7 @@ object NotificationService {
     private const val BILL_NOTIFICATION_ID = 20304
     private const val BUDGET_NOTIFICATION_ID = 20305
     private const val SYSTEM_NOTIFICATION_ID = 20306
+    private const val PHONE_RING_NOTIFICATION_ID = 20307
 
     fun showMessage(context: Context, title: String, body: String, silent: Boolean = false) {
         if (!hasPostNotificationPermission(context)) return
@@ -100,11 +105,67 @@ object NotificationService {
         manager(context).cancel(CALL_NOTIFICATION_ID)
     }
 
+    /** 查找手机响铃常驻通知：悬浮卡片兜底，通知栏可直接停止或打开停止页。 */
+    fun showPhoneRing(context: Context) {
+        if (!hasPostNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val stopPi = PendingIntent.getBroadcast(
+            context,
+            203070,
+            Intent(context, PhoneRingActionReceiver::class.java)
+                .setAction(ACTION_PHONE_RING_STOP)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val fullScreen = PendingIntent.getActivity(
+            context,
+            203071,
+            Intent(context, PhoneRingActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_PHONE_RING)
+            .setSmallIcon(android.R.drawable.stat_sys_phone_call)
+            .setContentTitle("查找手机")
+            .setContentText("手机正在响铃")
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setContentIntent(fullScreen)
+            .setFullScreenIntent(fullScreen, true)
+            .addAction(0, "停止响铃", stopPi)
+            .build()
+        if (MiIsland.supported(context) && MiIsland.hasFocusPermission(context)) {
+            val stopAction = Notification.Action.Builder(
+                Icon.createWithResource(context, android.R.drawable.ic_menu_close_clear_cancel),
+                "停止响铃",
+                stopPi,
+            ).build()
+            MiIsland.attachRing(
+                notification,
+                "查找手机",
+                "手机正在响铃",
+                mapOf("miui.focus.action_ring_stop" to stopAction),
+                "miui.focus.action_ring_stop",
+            )
+        }
+        manager(context).notify(PHONE_RING_NOTIFICATION_ID, notification)
+    }
+
+    fun cancelPhoneRing(context: Context) {
+        manager(context).cancel(PHONE_RING_NOTIFICATION_ID)
+    }
+
     // ---------- 原生语音来电：超级岛 + 全屏唤醒 + 通知栏接听/拒接 ----------
 
     const val ACTION_CALL_ACCEPT = "cn.stickykee.nativeapp.action.CALL_ACCEPT"
     const val ACTION_CALL_REJECT = "cn.stickykee.nativeapp.action.CALL_REJECT"
     const val ACTION_CALL_HANGUP = "cn.stickykee.nativeapp.action.CALL_HANGUP"
+    const val ACTION_PHONE_RING_STOP = "cn.stickykee.nativeapp.action.PHONE_RING_STOP"
 
     /**
      * 来电通知：CATEGORY_CALL + 全屏 Intent（锁屏/息屏唤醒到来电页）+ 接听/拒接动作 + 小米超级岛来电样式。
@@ -139,7 +200,23 @@ object NotificationService {
             .addAction(0, "拒绝", rejectPi)
             .build()
         if (MiIsland.supported(context) && MiIsland.hasFocusPermission(context)) {
-            MiIsland.attachCall(notification, caller.ifBlank { "语音来电" }, body)
+            val acceptAction = Notification.Action.Builder(
+                Icon.createWithResource(context, android.R.drawable.stat_sys_phone_call),
+                "接听",
+                acceptPi,
+            ).build()
+            val rejectAction = Notification.Action.Builder(
+                Icon.createWithResource(context, android.R.drawable.ic_menu_close_clear_cancel),
+                "拒绝",
+                rejectPi,
+            ).build()
+            MiIsland.attachCall(
+                notification,
+                caller.ifBlank { "语音来电" },
+                body,
+                mapOf("miui.focus.action_accept" to acceptAction, "miui.focus.action_reject" to rejectAction),
+                "miui.focus.action_accept",
+            )
         }
         return notification
     }
@@ -161,7 +238,18 @@ object NotificationService {
             .addAction(0, "挂断", hangupPi)
             .build()
         if (MiIsland.supported(context) && MiIsland.hasFocusPermission(context)) {
-            MiIsland.attachCall(notification, title.ifBlank { "语音通话中" }, body)
+            val hangupAction = Notification.Action.Builder(
+                Icon.createWithResource(context, android.R.drawable.ic_menu_close_clear_cancel),
+                "挂断",
+                hangupPi,
+            ).build()
+            MiIsland.attachCall(
+                notification,
+                title.ifBlank { "语音通话中" },
+                body,
+                mapOf("miui.focus.action_hangup" to hangupAction),
+                "miui.focus.action_hangup",
+            )
         }
         return notification
     }
@@ -170,13 +258,17 @@ object NotificationService {
         PendingIntent.getBroadcast(
             context,
             requestCode,
-            Intent(context, CallActionReceiver::class.java).setAction(action),
+            Intent(context, CallActionReceiver::class.java)
+                .setAction(action)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
     // ---------- 超级岛 / 全屏来电 / 悬浮窗权限状态 ----------
 
     fun islandSupported(context: Context): Boolean = MiIsland.supported(context)
+
+    fun islandFocusVersion(context: Context): Int = MiIsland.focusProtocolVersion(context)
 
     fun islandPermissionGranted(context: Context): Boolean = MiIsland.hasFocusPermission(context)
 
@@ -503,15 +595,30 @@ object NotificationService {
                 },
             )
         }
+
+        if (nm.getNotificationChannel(CHANNEL_PHONE_RING) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_PHONE_RING, "查找手机", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "查找手机响铃期间的停止入口；铃声由应用内响铃模块播放"
+                    setSound(null, null)
+                    enableVibration(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setShowBadge(false)
+                },
+            )
+        }
     }
 
     /** 小米超级岛参数附加（JSON 结构必须与协议一致）。 */
     private object MiIsland {
 
-        private var supportedCache: Boolean? = null
+        fun focusProtocolVersion(ctx: Context): Int = try {
+            Settings.System.getInt(ctx.contentResolver, "notification_focus_protocol", 0)
+        } catch (_: Throwable) {
+            0
+        }
 
         fun supported(ctx: Context): Boolean {
-            supportedCache?.let { return it }
             var ok = false
             try {
                 val cls = Class.forName("android.os.SystemProperties")
@@ -519,14 +626,8 @@ object NotificationService {
                 ok = m.invoke(null, "persist.sys.feature.island", false) == true
             } catch (_: Throwable) {
             }
-            if (!ok) {
-                ok = try {
-                    Settings.System.getInt(ctx.contentResolver, "notification_focus_protocol", 0) >= 1
-                } catch (_: Throwable) {
-                    false
-                }
-            }
-            supportedCache = ok
+            // 超级岛是 OS3 能力；OS1/OS2 只有普通焦点通知，不能按岛能力展示。
+            if (!ok && focusProtocolVersion(ctx) >= 3) ok = true
             return ok
         }
 
@@ -546,8 +647,22 @@ object NotificationService {
         fun attachMessage(n: Notification, title: String, body: String) =
             attach(n, title, body, "message", 1, false, false)
 
-        fun attachCall(n: Notification, title: String, body: String) =
-            attach(n, title, body, "call", 2, true, true)
+        fun attachCall(
+            n: Notification,
+            title: String,
+            body: String,
+            actions: Map<String, Notification.Action> = emptyMap(),
+            actionId: String? = null,
+        ) = attach(n, title, body, "call", 2, true, true, actions, actionId)
+
+        /** 查找手机：操作为主的常驻岛，展示停止响铃动作。 */
+        fun attachRing(
+            n: Notification,
+            title: String,
+            body: String,
+            actions: Map<String, Notification.Action>,
+            actionId: String,
+        ) = attach(n, title, body, "call", 2, true, true, actions, actionId)
 
         /** 通用通知上岛：库存 / 账单 / 预算 / 系统等提醒复用已验证可用的 message 业务样式。 */
         fun attachNotice(n: Notification, title: String, body: String) =
@@ -561,6 +676,8 @@ object NotificationService {
             islandProperty: Int,
             updatable: Boolean,
             enableFloat: Boolean,
+            actions: Map<String, Notification.Action> = emptyMap(),
+            actionId: String? = null,
         ) {
             try {
                 val t = trim(if (title.isBlank()) "通知" else title, 24)
@@ -583,12 +700,20 @@ object NotificationService {
                     put("islandTimeout", 60)
                     put("bigIslandArea", big)
                     put("smallIslandArea", small)
+                    if (actionId != null) {
+                        put("hintInfo", JSONObject().apply {
+                            put("type", 1)
+                            put("title", t)
+                            put("actionInfo", JSONObject().apply { put("action", actionId) })
+                        })
+                    }
                 }
                 val base = JSONObject().apply {
                     put("title", t)
                     put("content", c)
                     put("type", 2)
                 }
+                val actionIds = actions.keys.toList()
                 val v2 = JSONObject().apply {
                     put("protocol", 1)
                     put("business", business)
@@ -600,9 +725,21 @@ object NotificationService {
                     put("aodTitle", t)
                     put("param_island", island)
                     put("baseInfo", base)
+                    if (actionIds.isNotEmpty()) {
+                        val actionArr = JSONArray()
+                        actionIds.forEach { id ->
+                            actionArr.put(JSONObject().apply { put("action", id) })
+                        }
+                        put("actions", actionArr)
+                    }
                 }
                 val root = JSONObject().apply { put("param_v2", v2) }
 
+                if (actions.isNotEmpty()) {
+                    val actionBundle = Bundle()
+                    actions.forEach { (id, action) -> actionBundle.putParcelable(id, action) }
+                    n.extras.putBundle("miui.focus.actions", actionBundle)
+                }
                 n.extras.putString("miui.focus.param", root.toString())
             } catch (_: Throwable) {
                 // JSON 构建失败：保持普通通知

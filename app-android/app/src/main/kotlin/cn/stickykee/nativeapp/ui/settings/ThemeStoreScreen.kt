@@ -167,8 +167,8 @@ fun ThemeStoreScreen(
         }
     }
     val thumbSeconds: () -> Float = {
-        val scale = ThemeRuntime.view.motion.scale.toFloat()
-        if (scale <= 0.01f) -1f else thumbClock.floatValue * scale
+        val scale = ThemeRuntime.view.motion.scale.toFloat().coerceAtLeast(0.2f)
+        if (ThemeRuntime.view.motion.scale <= 0.01) -1f else thumbClock.floatValue / scale
     }
 
     val apply: (ThemeSpec) -> Unit = { spec: ThemeSpec ->

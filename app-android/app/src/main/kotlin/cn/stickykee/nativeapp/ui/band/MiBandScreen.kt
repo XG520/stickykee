@@ -1,12 +1,18 @@
 package cn.stickykee.nativeapp.ui.band
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,13 +20,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,13 +46,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.stickykee.nativeapp.band.MiBandRuntime
 import cn.stickykee.nativeapp.band.MiBandStore
+import cn.stickykee.nativeapp.service.BandNotificationService
+import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkButton
 import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkField
 import cn.stickykee.nativeapp.ui.design.SkRow
+import cn.stickykee.nativeapp.ui.design.SkRowValue
 import cn.stickykee.nativeapp.ui.design.SkSectionLabel
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkSwitch
@@ -47,6 +66,8 @@ import cn.stickykee.nativeapp.ui.design.SkTopBar
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skGlow
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 手环连接设置页：只负责启用、密钥、蓝牙扫描与连接。
@@ -62,16 +83,62 @@ fun MiBandScreen(onBack: () -> Unit) {
 
     var keyInput by remember { mutableStateOf(MiBandStore.authKeyHex(context)) }
     var permissionsGranted by remember { mutableStateOf(MiBandRuntime.hasPermissions(context)) }
+    var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var micGranted by remember { mutableStateOf(hasPermission(context, Manifest.permission.RECORD_AUDIO)) }
+    var locationGranted by remember { mutableStateOf(hasLocationPermission(context)) }
+    var overlayGranted by remember { mutableStateOf(NotificationService.canDrawOverlays(context)) }
+    var fullScreenGranted by remember { mutableStateOf(NotificationService.canUseFullScreenIntent(context)) }
     var enabled by remember { mutableStateOf(MiBandStore.isEnabled(context)) }
+    var notificationListenerEnabled by remember {
+        mutableStateOf(BandNotificationService.isEnabled(context))
+    }
+    var whitelist by remember { mutableStateOf(MiBandStore.notificationWhitelist(context)) }
+    var appPickerOpen by remember { mutableStateOf(false) }
+    var appQuery by remember { mutableStateOf("") }
+    var installedApps by remember { mutableStateOf<List<AppPickerApp>>(emptyList()) }
+    var appsLoading by remember { mutableStateOf(false) }
+
+    fun refreshPermissionStates() {
+        permissionsGranted = MiBandRuntime.hasPermissions(context)
+        notifGranted = hasNotificationPermission(context)
+        micGranted = hasPermission(context, Manifest.permission.RECORD_AUDIO)
+        locationGranted = hasLocationPermission(context)
+        overlayGranted = NotificationService.canDrawOverlays(context)
+        fullScreenGranted = NotificationService.canUseFullScreenIntent(context)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationListenerEnabled = BandNotificationService.isEnabled(context)
+                whitelist = MiBandStore.notificationWhitelist(context)
+                refreshPermissionStates()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { _ ->
-        permissionsGranted = MiBandRuntime.hasPermissions(context)
+        refreshPermissionStates()
         if (permissionsGranted) {
             Toast.makeText(context, "蓝牙权限已授权", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(context, "未授权蓝牙权限，无法扫描和连接手环", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val logKeyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        val imported = MiBandRuntime.importKeyFromLogUri(context, uri)
+        if (imported != null) {
+            keyInput = imported.authKeyHex
+            Toast.makeText(context, "已导入 9 Pro 密钥（${imported.sourceField}）", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "未在日志中找到 9 Pro 的 32 位密钥", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -82,6 +149,58 @@ fun MiBandScreen(onBack: () -> Unit) {
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.BLUETOOTH)
         }
         permissionLauncher.launch(perms)
+    }
+
+    fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+
+    fun requestMicPermission() {
+        permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+    }
+
+    fun requestLocationPermission() {
+        permissionLauncher.launch(
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
+    }
+
+    fun openAppNotificationSettings() {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                },
+            )
+        }.onFailure {
+            Toast.makeText(context, "无法打开应用通知设置", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun toggleWhitelistApp(packageName: String) {
+        val next = whitelist.toMutableSet()
+        if (packageName in next) next.remove(packageName) else next.add(packageName)
+        whitelist = next
+        MiBandStore.setNotificationWhitelist(context, next)
+    }
+
+    LaunchedEffect(appPickerOpen) {
+        if (appPickerOpen) {
+            appsLoading = true
+            appQuery = ""
+            installedApps = withContext(Dispatchers.IO) { loadInstalledApps(context) }
+            appsLoading = false
+        }
+    }
+
+    val filteredApps = remember(appQuery, installedApps) {
+        val q = appQuery.trim().lowercase()
+        if (q.isBlank()) installedApps
+        else installedApps.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
     }
 
     Scaffold(
@@ -136,6 +255,294 @@ fun MiBandScreen(onBack: () -> Unit) {
             }
 
             SkSurface(modifier = Modifier.fillMaxWidth()) {
+                SkSectionLabel(
+                    text = "通知同步",
+                    count = if (notificationListenerEnabled) "已授权" else "未授权",
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "手机状态栏通知实时转发到手环通知中心；本应用回复、常驻通知和分组摘要不会回环。",
+                    style = SkType.sub,
+                    color = p.textMid,
+                )
+                Spacer(Modifier.height(10.dp))
+                SkRow(
+                    title = "接收应用",
+                    sub = if (whitelist.isEmpty()) {
+                        "未限制：接收所有应用通知"
+                    } else {
+                        "仅接收 ${whitelist.size} 个所选应用，其他应用不推送"
+                    },
+                    showChevron = true,
+                    onClick = { appPickerOpen = true },
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SkButton(
+                        text = if (notificationListenerEnabled) "通知使用权已开启" else "打开通知使用权",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            }.onFailure {
+                                Toast.makeText(context, "无法打开通知使用权设置", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        style = SkButtonStyle.Secondary,
+                        fillWidth = false,
+                    )
+                    SkButton(
+                        text = "检查状态",
+                        onClick = {
+                            notificationListenerEnabled = BandNotificationService.isEnabled(context)
+                            Toast.makeText(
+                                context,
+                                if (notificationListenerEnabled) "通知同步已授权" else "尚未授权通知同步",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        style = SkButtonStyle.Ghost,
+                        fillWidth = false,
+                    )
+                }
+            }
+
+            SkSurface(modifier = Modifier.fillMaxWidth()) {
+                SkSectionLabel(
+                    text = "权限检查",
+                    count = when {
+                        notificationListenerEnabled && notifGranted && permissionsGranted -> "已就绪"
+                        else -> "待检查"
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "运行时权限可直接在本页询问；通知使用权、悬浮窗和全屏 Intent 需要跳转到系统设置授权。",
+                    style = SkType.sub,
+                    color = p.textMid,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                SkRow(
+                    title = "通知使用权",
+                    sub = if (notificationListenerEnabled) "已授权，可转发状态栏通知" else "未授权，手环收不到手机通知",
+                    trailing = {
+                        SkRowValue(
+                            text = if (notificationListenerEnabled) "已授权" else "未授权",
+                            color = if (notificationListenerEnabled) p.ok else p.warn,
+                        )
+                    },
+                )
+                if (!notificationListenerEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    SkButton(
+                        text = "打开通知使用权",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            }.onFailure {
+                                Toast.makeText(context, "无法打开通知使用权设置", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        style = SkButtonStyle.Secondary,
+                        fillWidth = true,
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SkRow(
+                    title = "系统通知",
+                    sub = if (notifGranted) "已授权，可弹出提醒与岛通知" else "未授权，应用提醒不会展示",
+                    trailing = {
+                        SkRowValue(
+                            text = if (notifGranted) "已授权" else "未授权",
+                            color = if (notifGranted) p.ok else p.warn,
+                        )
+                    },
+                )
+                if (!notifGranted) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SkButton(
+                            text = "主动询问",
+                            onClick = { requestNotificationPermission() },
+                            style = SkButtonStyle.Secondary,
+                            fillWidth = false,
+                        )
+                        SkButton(
+                            text = "系统设置",
+                            onClick = { openAppNotificationSettings() },
+                            style = SkButtonStyle.Ghost,
+                            fillWidth = false,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SkRow(
+                    title = "蓝牙与位置",
+                    sub = when {
+                        permissionsGranted && locationGranted -> "已授权，可扫描和连接手环"
+                        permissionsGranted -> "蓝牙已授权，位置权限未完全授予"
+                        else -> "未授权，无法扫描和连接手环"
+                    },
+                    trailing = {
+                        SkRowValue(
+                            text = if (permissionsGranted) "已授权" else "未授权",
+                            color = if (permissionsGranted) p.ok else p.warn,
+                        )
+                    },
+                )
+                if (!permissionsGranted || !locationGranted) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SkButton(
+                            text = "授权蓝牙",
+                            onClick = { requestBluetoothPermissions() },
+                            style = SkButtonStyle.Secondary,
+                            fillWidth = false,
+                        )
+                        if (!locationGranted) {
+                            SkButton(
+                                text = "授权位置",
+                                onClick = { requestLocationPermission() },
+                                style = SkButtonStyle.Ghost,
+                                fillWidth = false,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SkRow(
+                    title = "麦克风",
+                    sub = if (micGranted) "已授权，可使用语音助手/通话" else "未授权，语音采集不可用",
+                    trailing = {
+                        SkRowValue(
+                            text = if (micGranted) "已授权" else "未授权",
+                            color = if (micGranted) p.ok else p.warn,
+                        )
+                    },
+                )
+                if (!micGranted) {
+                    Spacer(Modifier.height(8.dp))
+                    SkButton(
+                        text = "授权麦克风",
+                        onClick = { requestMicPermission() },
+                        style = SkButtonStyle.Secondary,
+                        fillWidth = true,
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SkRow(
+                    title = "悬浮窗",
+                    sub = if (overlayGranted) "已授权，来电/查找手机可悬浮" else "未授权，无法显示悬浮卡片",
+                    trailing = {
+                        SkRowValue(
+                            text = if (overlayGranted) "已授权" else "未授权",
+                            color = if (overlayGranted) p.ok else p.warn,
+                        )
+                    },
+                )
+                if (!overlayGranted) {
+                    Spacer(Modifier.height(8.dp))
+                    SkButton(
+                        text = "允许显示在其他应用上层",
+                        onClick = { NotificationService.openOverlaySettings(context) },
+                        style = SkButtonStyle.Secondary,
+                        fillWidth = true,
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SkRow(
+                    title = "全屏来电唤醒",
+                    sub = if (fullScreenGranted) "已授权，锁屏可全屏唤醒" else "未授权，锁屏不能全屏来电",
+                    trailing = {
+                        SkRowValue(
+                            text = if (fullScreenGranted) "已授权" else "未授权",
+                            color = if (fullScreenGranted) p.ok else p.warn,
+                        )
+                    },
+                )
+                if (!fullScreenGranted) {
+                    Spacer(Modifier.height(8.dp))
+                    SkButton(
+                        text = "允许全屏通知",
+                        onClick = { NotificationService.openFullScreenIntentSettings(context) },
+                        style = SkButtonStyle.Secondary,
+                        fillWidth = true,
+                    )
+                }
+            }
+
+            if (appPickerOpen) {
+                AlertDialog(
+                    onDismissRequest = { appPickerOpen = false },
+                    containerColor = Sk.surface(),
+                    title = { Text("选择通知应用", style = SkType.title, color = p.textHi) },
+                    text = {
+                        when {
+                            appsLoading -> Box(
+                                Modifier.fillMaxWidth().height(96.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp)
+                            }
+
+                            installedApps.isEmpty() -> Text("未找到可选择的应用", style = SkType.sub, color = p.textMid)
+
+                            else -> {
+                                SkField(
+                                    value = appQuery,
+                                    onValueChange = { appQuery = it },
+                                    placeholder = "搜索应用名称或包名",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    keyboardType = KeyboardType.Text,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                if (filteredApps.isEmpty()) {
+                                    Text("未匹配到应用", style = SkType.sub, color = p.textMid)
+                                } else {
+                                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                                        items(filteredApps, key = { it.packageName }) { app ->
+                                            val checked = app.packageName in whitelist
+                                            SkRow(
+                                                title = app.label,
+                                                sub = app.packageName,
+                                                onClick = { toggleWhitelistApp(app.packageName) },
+                                                trailing = {
+                                                    SkSwitch(
+                                                        checked = checked,
+                                                        onCheckedChange = { toggleWhitelistApp(app.packageName) },
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = {
+                                    whitelist = emptySet()
+                                    MiBandStore.setNotificationWhitelist(context, emptySet())
+                                },
+                            ) {
+                                Text("清空选择", color = p.textMid)
+                            }
+                            TextButton(onClick = { appPickerOpen = false }) {
+                                Text("关闭", color = p.textMid)
+                            }
+                        }
+                    },
+                )
+            }
+
+            SkSurface(modifier = Modifier.fillMaxWidth()) {
                 SkSectionLabel(text = "认证密钥（auth key）", count = "16 字节 / 32 位 hex")
                 Spacer(Modifier.height(8.dp))
                 SkField(
@@ -166,6 +573,14 @@ fun MiBandScreen(onBack: () -> Unit) {
                             MiBandRuntime.saveAuthKey(context, "")
                         },
                         style = SkButtonStyle.Secondary,
+                        fillWidth = false,
+                    )
+                    SkButton(
+                        text = "导入日志",
+                        onClick = {
+                            logKeyPicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
+                        },
+                        style = SkButtonStyle.Ghost,
                         fillWidth = false,
                     )
                 }
@@ -256,4 +671,35 @@ fun MiBandScreen(onBack: () -> Unit) {
             }
         }
     }
+}
+
+private data class AppPickerApp(val label: String, val packageName: String)
+
+private fun hasPermission(context: Context, permission: String): Boolean {
+    return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun hasNotificationPermission(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+    } else true
+}
+
+private fun hasLocationPermission(context: Context): Boolean {
+    return hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ||
+        hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+}
+
+private fun loadInstalledApps(context: Context): List<AppPickerApp> {
+    val pm = context.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return pm.queryIntentActivities(intent, 0)
+        .mapNotNull { resolve ->
+            val appInfo = resolve.activityInfo?.applicationInfo ?: return@mapNotNull null
+            val label = pm.getApplicationLabel(appInfo).toString()
+            if (label.isBlank()) null else AppPickerApp(label, appInfo.packageName)
+        }
+        .filter { it.packageName != context.packageName }
+        .distinctBy { it.packageName }
+        .sortedBy { it.label.lowercase() }
 }

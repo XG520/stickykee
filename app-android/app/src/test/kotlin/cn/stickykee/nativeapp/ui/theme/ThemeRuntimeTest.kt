@@ -55,6 +55,21 @@ class ThemeRuntimeTest {
     }
 
     @Test
+    fun invalidMotionScaleIsNormalizedBeforeDurationCalculation() {
+        val nan = resolveTheme(ThemeConfig(motionScale = Double.NaN))
+        assertEquals(1.0, nan.motion.scale, 0.0001)
+        assertEquals(120, nan.motion.ms(120))
+
+        val negative = resolveTheme(ThemeConfig(motionScale = -2.0))
+        assertEquals(0.0, negative.motion.scale, 0.0001)
+        assertEquals(0, negative.motion.ms(220))
+
+        val huge = resolveTheme(ThemeConfig(motionScale = 999.0))
+        assertEquals(1.5, huge.motion.scale, 0.0001)
+        assertEquals((120 * 1.5).toInt(), huge.motion.ms(120))
+    }
+
+    @Test
     fun motionEasingFollowsTheme() {
         val view = resolveTheme(ThemeConfig(motionEasing = "decelerate"))
         assertSame(MotionView.DECELERATE, view.motion.easing)

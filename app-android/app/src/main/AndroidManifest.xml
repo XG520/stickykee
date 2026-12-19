@@ -70,6 +70,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="geo" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -129,9 +133,24 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.StickyKee.IncomingCall" />
 
+        <!-- 查找手机响铃停止页：锁屏/息屏时由全屏 Intent 兜底拉起 -->
+        <activity
+            android:name=".ring.PhoneRingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.StickyKee.IncomingCall" />
+
         <!-- 通知栏 / 超级岛来电接听、拒绝、挂断动作 -->
         <receiver
             android:name=".service.CallActionReceiver"
+            android:exported="false" />
+
+        <!-- 查找手机通知栏停止响铃动作 -->
+        <receiver
+            android:name=".service.PhoneRingActionReceiver"
             android:exported="false" />
 
         <!-- 高德定位服务（蓝点定位依赖；aar 已声明时由 merger 合并，此处兜底显式登记） -->
@@ -156,6 +175,17 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- 手机状态栏通知转发到手环 -->
+        <service
+            android:name=".service.BandNotificationService"
+            android:exported="true"
+            android:label="手环通知同步"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- 自动记账：监听微信/支付宝支付通知 -->
         <service
