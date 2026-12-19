@@ -22,6 +22,19 @@ class ScheduleItemTest {
     }
 
     @Test
+    fun userScheduleParserExcludesImportedHaCalendarEvents() {
+        val raw = """[
+            {"id":"local-1","date":"2026-12-19","title":"家庭会议","source":"local"},
+            {"id":"ha-1","date":"2026-12-24","title":"平安夜","source":"ha","category":"holiday","calendar":"中国日历"}
+        ]"""
+
+        val items = ScheduleItem.parseUserEvents(raw)
+
+        assertEquals(1, items.size)
+        assertEquals("家庭会议", items.single().title)
+    }
+
+    @Test
     fun legacyUnknownKindFallsBackToOther() {
         val raw = """[{"date":"2026-12-14","title":"会议","kind":"unknown"}]"""
         val item = ScheduleItem.parse(raw).first()

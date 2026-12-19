@@ -105,6 +105,14 @@ data class ScheduleItem(
         fun parseToday(raw: String?, day: String): List<ScheduleItem> =
             parse(raw).filter { it.matchesDay(day) }.sortedWith(compareBy({ it.start }, { it.title }))
 
+        /** 用户日程事件；旧版本误写入 schedules 的 HA 订阅日历事件不进入日程 UI。 */
+        fun parseUserEvents(raw: String?): List<ScheduleItem> =
+            parse(raw).filterNot { it.isHaEvent }
+
+        fun parseTodayUserEvents(raw: String?, day: String): List<ScheduleItem> =
+            parseUserEvents(raw).filter { it.matchesDay(day) }
+                .sortedWith(compareBy({ it.start }, { it.title }))
+
         /** 把 HA 日历事件转成日程展示项；非法日期/标题在调用侧过滤。 */
         fun fromHaEvent(
             eventId: String,

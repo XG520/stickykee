@@ -21,6 +21,7 @@ type scheduleItem struct {
 	Note   string `json:"note"`
 	Kind   string `json:"kind"`
 	Repeat string `json:"repeat"`
+	Source string `json:"source"`
 }
 
 type scheduleKind string
@@ -47,6 +48,10 @@ func readSchedules(raw string) []scheduleItem {
 	}
 	out := make([]scheduleItem, 0, len(list))
 	for _, item := range list {
+		// HA 订阅日历事件不是用户日程；即使旧版本曾写入 schedules，也不参与节假日传感器覆盖。
+		if strings.EqualFold(strings.TrimSpace(item.Source), "ha") {
+			continue
+		}
 		item.Date = strings.TrimSpace(item.Date)
 		item.Title = strings.TrimSpace(item.Title)
 		if item.Date == "" || item.Title == "" {

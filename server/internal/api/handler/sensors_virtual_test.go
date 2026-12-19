@@ -122,11 +122,15 @@ func TestTodaySchedulesFilter(t *testing.T) {
 		{"date":"2026-12-14","start":"09:00","title":"项目评审","kind":"work"},
 		{"date":"2025-12-14","title":"结婚纪念日","kind":"anniversary","repeat":"yearly"},
 		{"date":"2025-12-14","title":"过往单次日程","kind":"other"},
+		{"date":"2026-12-14","title":"中国日历节假日","source":"ha","category":"holiday"},
 		{"date":"2026-12-15","start":"10:00","title":"明天会议","kind":"other"}
 	]`
 	out := todaySchedules(raw, now)
 	if len(out) != 2 || findSchedule(out, "项目评审").Title != "项目评审" || findSchedule(out, "结婚纪念日").Title != "结婚纪念日" {
 		t.Fatalf("当天/周年日程过滤错误: %+v", out)
+	}
+	if findSchedule(out, "中国日历节假日").Title != "" {
+		t.Fatalf("HA 订阅日历事件不应进入用户日程: %+v", out)
 	}
 	if len(todaySchedules("not-json", now)) != 0 {
 		t.Fatal("非法日程 JSON 应按空列表处理")

@@ -547,7 +547,7 @@ internal fun AlmanacDetailDialog(
                     if (events.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                "日历事件",
+                                "当日日程",
                                 style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = p.textHi),
                             )
                             events.forEach { event ->
