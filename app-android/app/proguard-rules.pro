@@ -36,7 +36,8 @@
 }
 
 # ---- 高德地图 / 定位 / 搜索 / 导航：JNI 实体与回调接口全保留 ----
--keep class com.amap.api.** { *; }
+# 注意：定位 SDK 反射入口在 com.amap.location / com.amap.apis，不能只保留 com.amap.api。
+-keep class com.amap.** { *; }
 -keep class com.autonavi.** { *; }
 -keep class com.loc.** { *; }
 -keepclassmembers class ** {

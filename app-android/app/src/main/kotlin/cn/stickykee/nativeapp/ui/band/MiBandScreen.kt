@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import cn.stickykee.nativeapp.band.MiBandModel
 import cn.stickykee.nativeapp.band.MiBandRuntime
 import cn.stickykee.nativeapp.band.MiBandStore
 import cn.stickykee.nativeapp.service.BandNotificationService
@@ -135,8 +136,13 @@ fun MiBandScreen(onBack: () -> Unit) {
         uri ?: return@rememberLauncherForActivityResult
         val imported = MiBandRuntime.importKeyFromLogUri(context, uri)
         if (imported != null) {
-            keyInput = imported.authKeyHex
-            Toast.makeText(context, "已导入 9 Pro 密钥（${imported.sourceField}）", Toast.LENGTH_SHORT).show()
+            keyInput = MiBandStore.authKeyHex(context)
+            val tip = if (MiBandStore.hasPendingNinePro(context)) {
+                "已暂存 9 Pro 密钥（${imported.sourceField}），扫描绑定 9 Pro 后自动应用"
+            } else {
+                "已导入 9 Pro 密钥（${imported.sourceField}），已保存到对应手环"
+            }
+            Toast.makeText(context, tip, Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(context, "未在日志中找到 9 Pro 的 32 位密钥", Toast.LENGTH_SHORT).show()
         }
@@ -251,6 +257,69 @@ fun MiBandScreen(onBack: () -> Unit) {
                 }
                 if (state.cache.deviceInfo.isNotBlank()) {
                     Text("设备信息：${state.cache.deviceInfo}", style = SkType.sub, color = p.textMid)
+                }
+                if (state.savedDevices.isNotEmpty()) {
+                    Text("当前协议：${state.activeModel.label}（${state.activeModel.catalogModel}）", style = SkType.sub, color = p.textMid)
+                }
+            }
+
+            // ---- 多手环：每只独立保存地址/密钥/型号；8 Pro 与 9 Pro 各走各的协议与表盘目录 ----
+            if (state.savedDevices.isNotEmpty()) {
+                SkSurface(modifier = Modifier.fillMaxWidth()) {
+                    SkSectionLabel(text = "我的手环", count = "${state.savedDevices.size} 台")
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "每只手环独立保存密钥和型号，互不覆盖；切换后按绑定的型号使用 8 Pro 或 9 Pro 协议。",
+                        style = SkType.sub,
+                        color = p.textMid,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    state.savedDevices.forEach { dev ->
+                        val active = dev.address.equals(MiBandStore.deviceAddress(context), ignoreCase = true)
+                        val model = MiBandModel.resolve(dev)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(Sk.shape(12.dp))
+                                .background(if (active) p.accent.copy(alpha = 0.12f) else Sk.surfaceHigh())
+                                .clickable(enabled = !active) {
+                                    if (MiBandRuntime.selectSavedDevice(context, dev.address)) {
+                                        keyInput = MiBandStore.authKeyHex(context)
+                                        Toast.makeText(
+                                            context,
+                                            "已切换到 ${dev.name.ifBlank { dev.address }}（${model.label} 协议）",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    dev.name.ifBlank { "未命名手环" },
+                                    style = SkType.rowTitle,
+                                    color = p.textHi,
+                                )
+                                Text(
+                                    "${model.label} 协议 · ${dev.address}",
+                                    style = SkType.sub,
+                                    color = p.textMid,
+                                )
+                                if (dev.authKeyHex.isNotBlank()) {
+                                    Text("密钥：${MiBandStore.maskKey(dev.authKeyHex)}", style = SkType.sub, color = p.textLow)
+                                } else {
+                                    Text("未填写密钥", style = SkType.sub, color = p.warn)
+                                }
+                            }
+                            Text(
+                                if (active) "当前" else "切换",
+                                style = SkType.sub,
+                                color = if (active) p.accent else p.textMid,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
                 }
             }
 
@@ -623,8 +692,12 @@ fun MiBandScreen(onBack: () -> Unit) {
                                 .clip(Sk.shape(12.dp))
                                 .background(if (selected) p.accent.copy(alpha = 0.12f) else Sk.surfaceHigh())
                                 .clickable {
+                                    // 已保存过的手环保留各自密钥；新扫描到的设备作为新配置加入，不覆盖其他手环。
                                     MiBandRuntime.saveDevice(context, dev.address, dev.name)
-                                    Toast.makeText(context, "已选择 ${dev.name}", Toast.LENGTH_SHORT).show()
+                                    keyInput = MiBandStore.authKeyHex(context)
+                                    val saved = MiBandStore.deviceForAddress(context, dev.address)
+                                    val label = MiBandModel.resolve(saved).label
+                                    Toast.makeText(context, "已选择 ${dev.name}（$label 协议）", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,

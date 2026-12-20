@@ -73,8 +73,32 @@ class DataMiningEngineTest {
         assertEquals(8, cs.size)
         assertEquals(10.0, cs.first().open, 1e-9)
         assertTrue(cs.all { it.high >= it.low && it.volume > 0.0 })
-        assertTrue(DataMiningEngine.candlesFromHistory(pts.take(2), 8).isEmpty())
+        val sparse = DataMiningEngine.candlesFromHistory(pts.take(2), 8)
+        assertEquals(2, sparse.size)
+        assertTrue(sparse.all { it.high >= it.low })
+        assertTrue(DataMiningEngine.candlesFromHistory(emptyList(), 8).isEmpty())
     }
+
+    @Test
+    fun mergeCurrentState_keepsBoundEntityCurrentValueWithoutDuplicate() {
+        val history = listOf(ChartPoint(1_000L, 20.0), ChartPoint(2_000L, 21.0))
+        val merged = DataMiningEngine.mergeCurrentState(history, "22.5", "2026-12-20T05:00:00Z")
+        assertEquals(3, merged.size)
+        assertEquals(22.5, merged.last().v, 1e-9)
+
+        val latest = history.last().toUtcString()
+        val sameMinute = DataMiningEngine.mergeCurrentState(history, "23.0", latest)
+        assertEquals(2, sameMinute.size)
+        assertEquals(23.0, sameMinute.last().v, 1e-9)
+
+        val nonNumeric = DataMiningEngine.mergeCurrentState(history, "unavailable", "2026-12-20T05:00:00Z")
+        assertEquals(history, nonNumeric)
+    }
+
+    private fun ChartPoint.toUtcString(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            .format(java.util.Date(t))
 
     @Test
     fun recommendSensorChart_matchesDataShape() {

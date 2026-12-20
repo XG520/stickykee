@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.service
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import cn.stickykee.nativeapp.MainActivity
@@ -63,8 +65,33 @@ class MiBandService : Service() {
     }
 
     override fun onDestroy() {
-        MiBandRuntime.hostDestroyed()
+        // 只有用户关闭手环直连时才释放连接；系统回收/重建服务时保持运行时连接，
+        // 由 START_STICKY 重启后继续使用已有会话或自动重连。
+        if (!MiBandStore.isEnabled(this)) {
+            MiBandRuntime.hostDestroyed()
+        } else {
+            scheduleRestart()
+        }
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (MiBandStore.isEnabled(this)) scheduleRestart()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun scheduleRestart() {
+        runCatching {
+            val restart = Intent(applicationContext, MiBandService::class.java)
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(this, 40701, restart, flags)
+            } else {
+                PendingIntent.getService(this, 40701, restart, flags)
+            }
+            val am = getSystemService(AlarmManager::class.java) ?: return
+            am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 1_000L, pi)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

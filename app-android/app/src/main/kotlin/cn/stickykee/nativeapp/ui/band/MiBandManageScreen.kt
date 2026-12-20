@@ -38,9 +38,11 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Watch
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -94,8 +96,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val BAND_MODEL_8_PRO = "lchz.watch.m67"
-private const val BAND_MODEL_9_PRO = "miwear.watch.n67cn"
 private const val ONLINE_PAGE_SIZE = 6
 
 /**
@@ -119,11 +119,7 @@ fun MiBandManageScreen(
     val state by MiBandRuntime.state.collectAsState()
     val scope = rememberCoroutineScope()
     val catalogApi = remember { MiWatchfaceApi() }
-    val catalogModel = when {
-        MiBandStore.deviceModel(context).contains("n67", ignoreCase = true) ||
-            MiBandStore.deviceName(context).contains("9 Pro", ignoreCase = true) -> BAND_MODEL_9_PRO
-        else -> BAND_MODEL_8_PRO
-    }
+    val catalogModel = state.activeModel.catalogModel
 
     var catalogItems by remember { mutableStateOf<List<WatchfaceCatalogItem>>(emptyList()) }
     var catalogPage by remember { mutableStateOf(0) }
@@ -176,19 +172,34 @@ fun MiBandManageScreen(
     }
 
     LaunchedEffect(Unit) { MiBandRuntime.load(context) }
-    LaunchedEffect(Unit) { requestCatalogPage(reset = true) }
+    // 切换手环后按当前绑定的型号重新加载对应商店目录，避免把 8 Pro / 9 Pro 表盘混用。
+    val catalogDeviceKey = "${state.connectedAddress}|${catalogModel}"
+    LaunchedEffect(catalogDeviceKey) {
+        catalogItems = emptyList()
+        catalogPage = 0
+        catalogHasMore = true
+        catalogError = ""
+        catalogTailError = ""
+        requestCatalogPage(reset = true)
+    }
 
     fun installCatalog(item: WatchfaceCatalogItem) {
         if (!item.hasFile) return
+        if (installingCatalogId.isNotBlank()) return
+        val st = MiBandRuntime.state.value
+        if (st.watchfaceInstalling || st.quickAppInstalling) return
+        installingCatalogId = item.id
         scope.launch {
-            installingCatalogId = item.id
-            runCatching { catalogApi.download(item.installUrl) }
-                .onSuccess { bytes ->
-                    MiBandRuntime.installWatchfaceBytes(context, item.id, item.name, bytes)
-                    MiBandRuntime.refreshWatchfaces()
-                }
-                .onFailure { catalogError = "下载失败：${it.message ?: "网络错误"}" }
-            installingCatalogId = ""
+            catalogError = ""
+            try {
+                runCatching { catalogApi.download(item.installUrl) }
+                    .onSuccess { bytes ->
+                        MiBandRuntime.installWatchfaceBytes(context, item.id, item.name, bytes)
+                    }
+                    .onFailure { catalogError = "下载失败：${it.message ?: "网络错误"}" }
+            } finally {
+                installingCatalogId = ""
+            }
         }
     }
 
@@ -245,14 +256,17 @@ fun MiBandManageScreen(
                 onlineLoadingTail = onlineLoadingTail,
                 onlineError = catalogError,
                 onlineTailError = catalogTailError,
-                installing = state.watchfaceInstalling || state.quickAppInstalling,
-                installingCatalogId = installingCatalogId,
+                installing = state.watchfaceInstalling || state.quickAppInstalling || installingCatalogId.isNotBlank(),
+                installingCatalogId = installingCatalogId.ifBlank {
+                    if (state.watchfaceInstalling) state.watchfaceInstallingId else ""
+                },
                 onSync = { MiBandRuntime.syncNow(context) },
                 onLoadMore = ::loadMoreOnline,
                 onRefreshOnline = { scope.launch { requestCatalogPage(reset = true) } },
                 onInstallLocal = { filePicker.launch(arrayOf("*/*")) },
                 onInstallCatalog = ::installCatalog,
                 onApplyWatchface = { MiBandRuntime.applyWatchface(it) },
+                onDeleteWatchface = { MiBandRuntime.removeWatchface(it) },
                 onFindWatch = { MiBandRuntime.findWatch(true) },
                 onRingPhone = { MiBandRuntime.ringPhoneNow() },
                 onStopAll = { MiBandRuntime.findWatch(false); MiBandRuntime.stopPhoneRingNow() },
@@ -723,6 +737,7 @@ private fun DeviceSection(
     onInstallLocal: () -> Unit,
     onInstallCatalog: (WatchfaceCatalogItem) -> Unit,
     onApplyWatchface: (String) -> Unit,
+    onDeleteWatchface: (String) -> Unit,
     onFindWatch: () -> Unit,
     onRingPhone: () -> Unit,
     onStopAll: () -> Unit,
@@ -734,6 +749,32 @@ private fun DeviceSection(
     val p = LocalPalette.current
     val context = LocalContext.current
     val onlineListState = rememberLazyListState()
+    var pendingDeleteWatchface by remember { mutableStateOf<BandWatchface?>(null) }
+
+    pendingDeleteWatchface?.let { wf ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteWatchface = null },
+            title = { Text("删除表盘", color = p.textHi) },
+            text = {
+                Text(
+                    "确定删除「${wf.name.ifBlank { wf.id }}」吗？删除后如需使用需要重新安装。",
+                    color = p.textMid,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = wf.id
+                        pendingDeleteWatchface = null
+                        onDeleteWatchface(id)
+                    },
+                ) { Text("删除", color = p.err) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteWatchface = null }) { Text("取消", color = p.textMid) }
+            },
+        )
+    }
 
     LaunchedEffect(
         onlineItems.size,
@@ -843,7 +884,16 @@ private fun DeviceSection(
             Text("连接后自动拉取已安装表盘", style = SkType.sub, color = p.textMid)
         } else {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                state.watchfaces.forEach { wf -> WatchfaceThumb(wf, connected, onApplyWatchface) }
+                state.watchfaces.forEach { wf ->
+                    WatchfaceThumb(
+                        watchface = wf,
+                        connected = connected,
+                        controlsEnabled = connected && !installing && state.watchfaceDeletingId.isBlank(),
+                        deleting = state.watchfaceDeletingId == wf.id,
+                        onApply = onApplyWatchface,
+                        onDelete = { pendingDeleteWatchface = wf },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -956,8 +1006,8 @@ private fun DeviceSection(
                         OnlineWatchfaceItem(
                             api = remember { MiWatchfaceApi() },
                             item = item,
-                            connected = connected,
-                            busy = installing || installingCatalogId == item.id,
+                            busy = installingCatalogId == item.id,
+                            enabled = connected && !installing && item.hasFile,
                             onInstall = { onInstallCatalog(item) },
                         )
                     }
@@ -1138,13 +1188,21 @@ private fun ToolsSection(
 /* ==================================================================== */
 
 @Composable
-private fun WatchfaceThumb(watchface: BandWatchface, connected: Boolean, onApply: (String) -> Unit) {
+private fun WatchfaceThumb(
+    watchface: BandWatchface,
+    connected: Boolean,
+    controlsEnabled: Boolean,
+    deleting: Boolean,
+    onApply: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
     val p = LocalPalette.current
+    val canDelete = connected && watchface.canDelete && !watchface.active
     Column(
         modifier = Modifier
             .width(96.dp)
             .clip(Sk.shape(18.dp))
-            .skPressable(enabled = connected && !watchface.active) { onApply(watchface.id) },
+            .skPressable(enabled = controlsEnabled && connected && !watchface.active) { onApply(watchface.id) },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -1169,11 +1227,23 @@ private fun WatchfaceThumb(watchface: BandWatchface, connected: Boolean, onApply
             color = if (watchface.active) p.accent else p.textLow,
             maxLines = 1,
         )
+        if (canDelete) {
+            Text(
+                if (deleting) "删除中…" else "删除",
+                style = SkType.sub,
+                color = if (deleting) p.textMid else if (controlsEnabled) p.err else p.textLow,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(Sk.shape(8.dp))
+                    .skPressable(enabled = controlsEnabled && !deleting) { onDelete() }
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun OnlineWatchfaceItem(api: MiWatchfaceApi, item: WatchfaceCatalogItem, connected: Boolean, busy: Boolean, onInstall: () -> Unit) {
+private fun OnlineWatchfaceItem(api: MiWatchfaceApi, item: WatchfaceCatalogItem, busy: Boolean, enabled: Boolean, onInstall: () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier = Modifier
@@ -1191,7 +1261,7 @@ private fun OnlineWatchfaceItem(api: MiWatchfaceApi, item: WatchfaceCatalogItem,
         SkButton(
             text = if (busy) "安装中" else "安装",
             onClick = onInstall,
-            enabled = connected && !busy && item.hasFile,
+            enabled = enabled && !busy,
             fillWidth = false,
             style = SkButtonStyle.Secondary,
         )

@@ -88,6 +88,10 @@ object MiBandRuntime {
     private const val SCAN_TIMEOUT_MS = 20_000L
     private const val SYNC_INTERVAL_MS = 30 * 60 * 1000L
     private const val MAX_HEART_SAMPLES = 30
+    // 连接活性监测：长时间收不到任何上行数据时先探测，仍无响应则重建连接，避免「假已连接」。
+    private const val HEALTH_CHECK_MS = 10_000L
+    private const val RX_IDLE_PROBE_MS = 35_000L
+    private const val RX_STALE_MS = 75_000L
 
     enum class Phase { IDLE, SCANNING, CONNECTING, AUTHENTICATING, CONNECTED, SYNCING, ERROR }
 
@@ -97,6 +101,8 @@ object MiBandRuntime {
         val phase: Phase = Phase.IDLE,
         val statusText: String = "未连接",
         val scanResults: List<FoundDevice> = emptyList(),
+        val savedDevices: List<MiBandSavedDevice> = emptyList(),
+        val activeModel: MiBandModel = MiBandModel.GENERIC,
         val connectedName: String = "",
         val connectedAddress: String = "",
         val cache: MiBandCache = MiBandCache(),
@@ -104,6 +110,8 @@ object MiBandRuntime {
         val workoutTypes: List<BandWorkoutType> = emptyList(),
         val workoutStatus: BandWorkoutStatus? = null,
         val watchfaceInstalling: Boolean = false,
+        val watchfaceInstallingId: String = "",
+        val watchfaceDeletingId: String = "",
         val watchfaceInstallProgress: Int = 0,
         val watchfaceInstallMessage: String = "",
         val quickAppInstalling: Boolean = false,
@@ -153,6 +161,9 @@ object MiBandRuntime {
     private var reconnectAttempts = 0
     private var autoSyncRunnable: Runnable? = null
     private var heartbeatRunnable: Runnable? = null
+    private var healthRunnable: Runnable? = null
+    @Volatile private var lastRxAt = 0L
+    @Volatile private var probeSentAt = 0L
     private var connectTimeout: Runnable? = null
     private var reconnectRunnable: Runnable? = null
     private var phoneRingtone: android.media.Ringtone? = null
@@ -181,6 +192,8 @@ object MiBandRuntime {
         _state.value = _state.value.copy(
             cache = MiBandStore.cache(ctx),
             logs = MiBandStore.logs(ctx),
+            savedDevices = MiBandStore.savedDevices(ctx),
+            activeModel = MiBandStore.activeModel(ctx),
             connectedName = MiBandStore.deviceName(ctx),
             connectedAddress = MiBandStore.deviceAddress(ctx),
         )
@@ -225,8 +238,8 @@ object MiBandRuntime {
     /** 当前是否已有存活连接或正在建连，避免服务回调、手动点击、失败重连同时抢建 RFCOMM 通道。 */
     private fun hasLiveConnection(): Boolean = gatt != null || socket != null || session != null
 
-    private fun isConnecting(): Boolean = sppConnecting ||
-        _state.value.phase == Phase.CONNECTING || _state.value.phase == Phase.AUTHENTICATING
+    // 只以真实的建连线程/句柄判断；phase=CONNECTING 可能是「等待重连」，不能因此拦截重连。
+    private fun isConnecting(): Boolean = sppConnecting
 
     /** 自动重连入口（服务启动/开机时调用，无权限或未配置则静默跳过）。 */
     fun autoConnectIfEnabled(context: Context) {
@@ -257,10 +270,75 @@ object MiBandRuntime {
         return true
     }
 
+    private fun authKeyForAddress(context: Context, address: String): String =
+        MiBandStore.deviceForAddress(context, address)?.authKeyHex?.takeIf { it.isNotBlank() }
+            ?: MiBandStore.authKeyHex(context)
+
     fun saveDevice(context: Context, address: String, name: String) {
         appContext = context.applicationContext
-        MiBandStore.setDevice(context, address, name)
+        val ctx = context.applicationContext
+        val prev = MiBandStore.deviceAddress(ctx)
+        val wasEnabled = MiBandStore.isEnabled(ctx)
+        MiBandStore.setDevice(ctx, address, name)
         refreshFromStore()
+        if (prev.isNotBlank() && !prev.equals(address, ignoreCase = true)) {
+            if (hasLiveConnection() || isConnecting() || _state.value.phase != Phase.IDLE) {
+                disconnect(ctx, userInitiated = true)
+            }
+            if (wasEnabled) {
+                manualDisconnect = false
+                closed = false
+                if (hasPermissions(ctx) && MiBandStore.parseAuthKey(authKeyForAddress(ctx, address)) != null) {
+                    log(ctx, "切换手环：${MiBandModel.resolve(MiBandStore.activeDevice(ctx)).label} 协议")
+                    connectSaved(ctx, userInitiated = true)
+                }
+            }
+        }
+    }
+
+    /** 在多只已保存手环之间切换当前手环；已启用直连时自动断开旧手环并连接所选型号。 */
+    fun selectSavedDevice(context: Context, address: String): Boolean {
+        appContext = context.applicationContext
+        val ctx = context.applicationContext
+        val dev = MiBandStore.deviceForAddress(ctx, address) ?: return false
+        val prev = MiBandStore.deviceAddress(ctx)
+        if (prev.equals(address, ignoreCase = true)) {
+            refreshFromStore()
+            return true
+        }
+        MiBandStore.setActiveDevice(ctx, address)
+        refreshFromStore()
+        if (MiBandStore.isEnabled(ctx)) {
+            if (hasLiveConnection() || isConnecting() || _state.value.phase != Phase.IDLE) {
+                disconnect(ctx, userInitiated = true)
+            }
+            manualDisconnect = false
+            closed = false
+            if (hasPermissions(ctx) && MiBandStore.parseAuthKey(dev.authKeyHex) != null) {
+                log(ctx, "切换到手环 ${dev.name.ifBlank { dev.address }}（${MiBandModel.resolve(dev).label} 协议）")
+                connectSaved(ctx, userInitiated = true)
+            } else {
+                log(ctx, "已切换到手环 ${dev.name.ifBlank { dev.address }}，等待填写密钥或授权")
+                updatePhase(Phase.IDLE, "待连接")
+            }
+        }
+        return true
+    }
+
+    fun removeSavedDevice(context: Context, address: String) {
+        appContext = context.applicationContext
+        val ctx = context.applicationContext
+        val wasActive = MiBandStore.deviceAddress(ctx).equals(address, ignoreCase = true)
+        if (wasActive && (hasLiveConnection() || isConnecting())) disconnect(ctx, userInitiated = true)
+        MiBandStore.removeDevice(ctx, address)
+        refreshFromStore()
+        if (wasActive && MiBandStore.isEnabled(ctx)) {
+            manualDisconnect = false
+            closed = false
+            if (hasPermissions(ctx) && MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx)) != null) {
+                connectSaved(ctx, userInitiated = true)
+            }
+        }
     }
 
     /** 从用户选择的小米健康日志文件中解析并保存 9 Pro 认证密钥；不覆盖已选蓝牙地址。 */
@@ -269,13 +347,13 @@ object MiBandRuntime {
         val text = readOfficialLogText(context, uri) ?: return null
         val imported = MiBandLogKeyImporter.parse(text) ?: return null
 
-        MiBandStore.setAuthKeyHex(context, imported.authKeyHex)
-        if (imported.model.isNotBlank()) MiBandStore.setDeviceModel(context, imported.model)
-        if (imported.name.isNotBlank() && MiBandStore.deviceAddress(context).isBlank()) {
-            MiBandStore.setDeviceName(context, imported.name)
-        }
+        MiBandStore.saveImportedNineProKey(context, imported)
         refreshFromStore()
-        log(context, "已从日志导入手环密钥（${imported.sourceField}）${MiBandStore.maskKey(imported.authKeyHex)}")
+        if (MiBandStore.hasPendingNinePro(context)) {
+            log(context, "已暂存 9 Pro 密钥（${imported.sourceField}）${MiBandStore.maskKey(imported.authKeyHex)}，扫描绑定 9 Pro 后自动应用")
+        } else {
+            log(context, "已从日志导入手环密钥（${imported.sourceField}）${MiBandStore.maskKey(imported.authKeyHex)}")
+        }
         return imported
     }
 
@@ -450,13 +528,13 @@ object MiBandRuntime {
             log(ctx, "蓝牙未开启")
             return
         }
-        if (MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx)) == null) {
+        if (MiBandStore.parseAuthKey(authKeyForAddress(ctx, address)) == null) {
             log(ctx, "auth key 格式不正确（需 32 位 hex）")
             return
         }
         stopScan()
         clearPendingReconnect()
-        if (hasLiveConnection()) {
+        if (hasLiveConnection() || isConnecting()) {
             closeGatt()
         }
         manualDisconnect = false
@@ -464,22 +542,26 @@ object MiBandRuntime {
         connectingAddress = address
         authenticated = false
         reconnectAttempts = 0
-        val name = MiBandStore.deviceName(ctx)
-        val model = MiBandStore.deviceModel(ctx)
-        if (isClassicSppBand(name, model, address)) {
+        val profile = MiBandStore.deviceForAddress(ctx, address)
+        val name = profile?.name?.ifBlank { MiBandStore.deviceName(ctx) } ?: MiBandStore.deviceName(ctx)
+        val model = profile?.model?.ifBlank { MiBandStore.deviceModel(ctx) } ?: MiBandStore.deviceModel(ctx)
+        val hardware = profile?.hardwareModel.orEmpty()
+        val bandModel = MiBandModel.resolve(profile ?: MiBandStore.activeDevice(ctx))
+        log(ctx, "按 ${bandModel.label} 协议连接 ${name.ifBlank { address }}（${bandModel.catalogModel}）")
+        if (isClassicSppBand(name, listOf(model, hardware).joinToString(" "), address)) {
             connectSpp(ctx, address, name)
         } else {
             connectGatt(ctx, address)
         }
     }
 
-    /** 8 Pro / 9 Pro 走经典蓝牙 SPP 通道；普通 Band 仍走 BLE GATT。 */
+    /** 8 Pro / 9 Pro 走经典蓝牙 SPP 通道；普通 Band 仍走 BLE GATT。两者按绑定型号分别选择协议与表盘模型。 */
     private fun isClassicSppBand(name: String, model: String, address: String): Boolean {
         val n = name.lowercase()
         val m = model.lowercase()
         return n.contains("8 pro") || n.contains("9 pro") ||
             n.contains("band 8 pro") || n.contains("band 9 pro") ||
-            m.contains("m67") || m.contains("n67")
+            m.contains("m67") || m.contains("n67") || m.contains("2303") || m.contains("24129")
     }
 
     @SuppressLint("MissingPermission")
@@ -572,6 +654,8 @@ object MiBandRuntime {
         socketOut = sock.outputStream
         sppBuffer = ByteArray(0)
         sppSessionStarted = false
+        lastRxAt = System.currentTimeMillis()
+        probeSentAt = 0L
         sppWriteQueue.clear()
         updatePhase(Phase.AUTHENTICATING, "SPP 已建立，协商协议版本…")
         log(ctx, "SPP 通道已建立，发送版本查询")
@@ -582,7 +666,12 @@ object MiBandRuntime {
                     socketOut?.write(data)
                     socketOut?.flush()
                 }.onFailure {
-                    log(ctx, "SPP 写入失败：${it.message}")
+                    main.post {
+                        if (socket === sock) {
+                            log(ctx, "SPP 写入失败：${it.message}")
+                            handleLinkLost(ctx, "连接写入失败，正在重连…")
+                        }
+                    }
                     break
                 }
             }
@@ -593,14 +682,15 @@ object MiBandRuntime {
                 val n = runCatching { socketIn?.read(buf) }.getOrNull() ?: break
                 if (n < 0) break
                 val chunk = buf.copyOfRange(0, n)
-                main.post { onSppBytes(ctx, chunk) }
+                main.post { if (socket === sock) onSppBytes(ctx, chunk) }
             }
             main.post {
-                val wasAuthenticated = authenticated
-                closeSpp()
-                if (!closed && !manualDisconnect) {
-                    if (wasAuthenticated) log(ctx, "手环连接已断开") else log(ctx, "SPP 连接已断开")
-                    scheduleAutoReconnect()
+                // 旧连接的读线程可能晚于新连接退出，只允许关闭它自己对应的 socket，避免误杀新连接。
+                if (socket === sock) {
+                    val wasAuthenticated = authenticated
+                    if (wasAuthenticated) log(ctx, "手环连接已断开")
+                    else log(ctx, "SPP 连接已断开")
+                    handleLinkLost(ctx, "连接已断开，正在重连…")
                 }
             }
         }.also { it.start() }
@@ -609,6 +699,8 @@ object MiBandRuntime {
     }
 
     private fun onSppBytes(ctx: Context, chunk: ByteArray) {
+        lastRxAt = System.currentTimeMillis()
+        probeSentAt = 0L
         if (session != null) {
             session?.onBytes(chunk, BandV1Channel.CMD_READ)
             return
@@ -626,7 +718,7 @@ object MiBandRuntime {
 
     private fun startSppSession(ctx: Context) {
         if (session != null) return
-        val key = MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx)) ?: return
+        val key = MiBandStore.parseAuthKey(authKeyForAddress(ctx, connectingAddress)) ?: return
         val transport = SppTransport(if (sppUseV2) BandChannelKind.SPP_V2 else BandChannelKind.SPP_V1)
         sppTransport = transport
         val s = MiBandSession(key, transport, sessionListener)
@@ -674,9 +766,29 @@ object MiBandRuntime {
         connectTimeout = null
     }
 
+    /** 通道断开/写入失败：先清理状态与安装中的 UI，再按配置自动重连。 */
+    private fun handleLinkLost(ctx: Context, statusText: String) {
+        val wasAuthenticated = authenticated
+        closeSpp()
+        authenticated = false
+        if (closed || manualDisconnect) {
+            if (_state.value.phase != Phase.IDLE && _state.value.phase != Phase.ERROR) {
+                updatePhase(Phase.IDLE, "未连接")
+            }
+            return
+        }
+        if (wasAuthenticated || MiBandStore.isEnabled(ctx)) {
+            updatePhase(Phase.CONNECTING, statusText)
+            scheduleAutoReconnect()
+        }
+    }
+
     private fun scheduleAutoReconnect() {
         val ctx = appContext ?: return
         if (!MiBandStore.isEnabled(ctx) || manualDisconnect) return
+        if (_state.value.phase != Phase.CONNECTING) {
+            updatePhase(Phase.CONNECTING, "等待重连手环…")
+        }
         val retry = Runnable {
             reconnectRunnable = null
             connectSaved(ctx, userInitiated = false)
@@ -687,6 +799,9 @@ object MiBandRuntime {
 
     private fun closeSpp() {
         stopHeartbeat()
+        stopHealthCheck()
+        autoSyncRunnable?.let { main.removeCallbacks(it) }
+        autoSyncRunnable = null
         sppConnecting = false
         sppReaderThread?.interrupt()
         sppWriterThread?.interrupt()
@@ -703,6 +818,34 @@ object MiBandRuntime {
         sppUseV2 = false
         sppSessionStarted = false
         sppTransport = null
+        authenticated = false
+        watchfaceDeletingIdReset()
+        lastRxAt = 0L
+        probeSentAt = 0L
+        resetInstallStateOnDisconnect("连接已断开，安装已中断")
+    }
+
+    private fun watchfaceDeletingIdReset() {
+        if (_state.value.watchfaceDeletingId.isNotBlank()) {
+            _state.value = _state.value.copy(watchfaceDeletingId = "")
+        }
+    }
+
+    /** 连接断开或超时时清掉安装中的全局标记，避免全部卡片一直停在「安装中」。 */
+    private fun resetInstallStateOnDisconnect(message: String) {
+        val st = _state.value
+        if (st.watchfaceInstalling || st.quickAppInstalling) {
+            _state.value = st.copy(
+                watchfaceInstalling = false,
+                watchfaceInstallingId = "",
+                quickAppInstalling = false,
+                watchfaceInstallMessage = message,
+                quickAppInstallMessage = message,
+            )
+            toast(message)
+        } else if (st.watchfaceInstallingId.isNotEmpty()) {
+            _state.value = st.copy(watchfaceInstallingId = "")
+        }
     }
 
     /** 前台服务销毁时调用：释放 GATT 资源，不触发重连。 */
@@ -1062,10 +1205,33 @@ object MiBandRuntime {
     }
 
     fun removeWatchface(id: String) {
+        val ctx = appContext ?: return
         val s = session ?: return
         if (!authenticated || id.isBlank()) return
+        val st = _state.value
+        if (st.watchfaceInstalling || st.quickAppInstalling) {
+            toast("正在安装资源，请稍后再删除表盘")
+            return
+        }
+        if (st.watchfaceDeletingId.isNotBlank()) {
+            toast("正在删除其他表盘，请稍候")
+            return
+        }
+        _state.value = _state.value.copy(watchfaceDeletingId = id)
+        log(ctx, "删除表盘 $id")
         runCatching { s.deleteWatchface(id) }
-            .onFailure { log("删除表盘失败：${it.message}") }
+            .onFailure {
+                _state.value = _state.value.copy(watchfaceDeletingId = "")
+                log(ctx, "删除表盘失败：${it.message}")
+                toast("删除表盘失败：${it.message}")
+            }
+        // 设备回执会刷新列表并清除删除中状态；这里兜底避免无回执时按钮永久禁用。
+        main.postDelayed({
+            if (_state.value.watchfaceDeletingId == id) {
+                _state.value = _state.value.copy(watchfaceDeletingId = "")
+                refreshWatchfaces()
+            }
+        }, 8_000L)
     }
 
     /** 从文件选择器/系统分享导入资源文件，自动识别表盘 .bin 或快应用 .rpk。 */
@@ -1086,10 +1252,11 @@ object MiBandRuntime {
         val watchface = MiBandWatchfaceFile.parse(bytes, displayName)
         if (watchface != null) {
             val s = session
-            if (s == null || !authenticated) {
+            if (s == null || !authenticated || !hasLiveConnection()) {
                 pendingResource = PendingResource(ResourceKind.WATCHFACE, watchface.id, watchface.name, bytes)
                 log(context, "已选择表盘 ${watchface.name}，连接手环后自动安装")
                 toast("连接手环后自动安装 ${watchface.name}")
+                connectSaved(context, userInitiated = false)
                 return
             }
             log(context, "导入本地表盘 ${watchface.name}（ID ${watchface.id}，${bytes.size}B）")
@@ -1099,7 +1266,7 @@ object MiBandRuntime {
         val app = MiBandQuickAppFile.parse(bytes)
         if (app != null) {
             val s = session
-            if (s == null || !authenticated) {
+            if (s == null || !authenticated || !hasLiveConnection()) {
                 pendingResource = PendingResource(
                     ResourceKind.QUICK_APP,
                     app.packageName,
@@ -1109,6 +1276,7 @@ object MiBandRuntime {
                 )
                 log(context, "已选择快应用 ${app.name}，连接手环后自动安装")
                 toast("连接手环后自动安装 ${app.name}")
+                connectSaved(context, userInitiated = false)
                 return
             }
             log(context, "导入本地快应用 ${app.name}（${app.packageName} v${app.versionName}，${bytes.size}B）")
@@ -1128,6 +1296,11 @@ object MiBandRuntime {
         versionCode: Int,
         bytes: ByteArray,
     ) {
+        val st = _state.value
+        if (st.watchfaceInstalling || st.quickAppInstalling) {
+            toast("正在安装其他资源，请稍候")
+            return
+        }
         _state.value = _state.value.copy(
             quickAppInstalling = true,
             quickAppInstallProgress = 0,
@@ -1147,19 +1320,28 @@ object MiBandRuntime {
         }
     }
 
-    /** 安装已下载的表盘文件；[watchfaceId] 使用小米目录返回的数字 ID。 */
-    fun installWatchfaceBytes(context: Context, watchfaceId: String, name: String, bytes: ByteArray) {
+    /** 安装已下载的表盘文件；[watchfaceId] 使用小米目录返回的数字 ID。返回是否已成功发起安装。 */
+    fun installWatchfaceBytes(context: Context, watchfaceId: String, name: String, bytes: ByteArray): Boolean {
         appContext = context.applicationContext
+        val st = _state.value
+        if (st.watchfaceInstalling || st.quickAppInstalling) {
+            log(context, "正在安装其他资源，请稍候")
+            toast("正在安装其他资源，请稍候")
+            return false
+        }
         val s = session
-        if (s == null || !authenticated) {
+        if (s == null || !authenticated || !hasLiveConnection()) {
             log(context, "未连接手环，无法安装表盘")
-            return
+            toast("手环未连接，正在重连，请稍后重试")
+            connectSaved(context, userInitiated = false)
+            return false
         }
         if (watchfaceId.isBlank() || bytes.isEmpty()) {
             log(context, "表盘文件无效")
-            return
+            toast("表盘文件无效")
+            return false
         }
-        startInstall(context, s, watchfaceId, name, bytes)
+        return startInstall(context, s, watchfaceId, name, bytes)
     }
 
     private fun startInstall(
@@ -1168,17 +1350,29 @@ object MiBandRuntime {
         watchfaceId: String,
         name: String,
         bytes: ByteArray,
-    ) {
+    ): Boolean {
+        val st = _state.value
+        if (st.watchfaceInstalling || st.quickAppInstalling) {
+            log(context, "正在安装其他资源，请稍候")
+            toast("正在安装其他资源，请稍候")
+            return false
+        }
         _state.value = _state.value.copy(
             watchfaceInstalling = true,
+            watchfaceInstallingId = watchfaceId,
             watchfaceInstallProgress = 0,
             watchfaceInstallMessage = "正在上传 $name",
         )
-        runCatching { s.installWatchface(watchfaceId, bytes) }
+        return runCatching { s.installWatchface(watchfaceId, bytes) }
             .onFailure {
                 log(context, "安装表盘失败：${it.message}")
-                _state.value = _state.value.copy(watchfaceInstalling = false, watchfaceInstallMessage = "安装失败")
+                _state.value = _state.value.copy(
+                    watchfaceInstalling = false,
+                    watchfaceInstallingId = "",
+                    watchfaceInstallMessage = "安装失败",
+                )
             }
+            .isSuccess
     }
 
     fun findWatch(start: Boolean) {
@@ -1452,7 +1646,7 @@ object MiBandRuntime {
 
     private fun startSession(g: BluetoothGatt) {
         val ctx = appContext ?: return
-        val key = MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx)) ?: return
+        val key = MiBandStore.parseAuthKey(authKeyForAddress(ctx, connectingAddress)) ?: return
         val t = GattTransport(g, channelKind)
         transport = t
         val s = MiBandSession(key, t, sessionListener)
@@ -1470,6 +1664,8 @@ object MiBandRuntime {
                 if (ok) {
                     authenticated = true
                     reconnectAttempts = 0
+                    lastRxAt = System.currentTimeMillis()
+                    probeSentAt = 0L
                     log("认证成功")
                     updatePhase(Phase.CONNECTED, "已连接")
                     val s = session ?: return@post
@@ -1551,7 +1747,7 @@ object MiBandRuntime {
         }
 
         override fun onWatchfaces(watchfaces: List<BandWatchface>) {
-            _state.value = _state.value.copy(watchfaces = watchfaces)
+            _state.value = _state.value.copy(watchfaces = watchfaces, watchfaceDeletingId = "")
         }
 
         override fun onWorkoutTypes(types: List<BandWorkoutType>) {
@@ -1578,7 +1774,8 @@ object MiBandRuntime {
 
         override fun onWatchfaceInstallFinished(success: Boolean, message: String) {
             _state.value = _state.value.copy(
-                watchfaceInstalling = !success,
+                watchfaceInstalling = false,
+                watchfaceInstallingId = "",
                 watchfaceInstallProgress = if (success) 100 else _state.value.watchfaceInstallProgress,
                 watchfaceInstallMessage = message,
             )
@@ -1697,16 +1894,54 @@ object MiBandRuntime {
         }
         heartbeatRunnable = r
         main.postDelayed(r, 2_000L)
+        scheduleHealthCheck()
+    }
+
+    /** 连接活性监测：长时间无上行数据先主动探测，仍无响应则断开并自动重连。 */
+    private fun scheduleHealthCheck() {
+        healthRunnable?.let { main.removeCallbacks(it) }
+        val r = object : Runnable {
+            override fun run() {
+                if (!authenticated) return
+                val installing = _state.value.watchfaceInstalling || _state.value.quickAppInstalling
+                if (!installing) {
+                    val now = System.currentTimeMillis()
+                    val idle = now - lastRxAt
+                    if (idle >= RX_STALE_MS) {
+                        log("手环 ${idle / 1000} 秒无响应，连接可能已失效，正在重建连接")
+                        val ctx = appContext ?: return
+                        handleLinkLost(ctx, "连接已失效，正在重连…")
+                        return
+                    }
+                    if (idle >= RX_IDLE_PROBE_MS && now - probeSentAt >= RX_IDLE_PROBE_MS) {
+                        probeSentAt = now
+                        runCatching { session?.requestBattery() }
+                    }
+                }
+                main.postDelayed(this, HEALTH_CHECK_MS)
+            }
+        }
+        healthRunnable = r
+        main.postDelayed(r, HEALTH_CHECK_MS)
+    }
+
+    private fun stopHealthCheck() {
+        healthRunnable?.let { main.removeCallbacks(it) }
+        healthRunnable = null
+        probeSentAt = 0L
     }
 
     private fun stopHeartbeat() {
         heartbeatRunnable?.let { main.removeCallbacks(it) }
         heartbeatRunnable = null
+        stopHealthCheck()
     }
 
     // ---------- 数据通路 ----------
 
     private fun onNotify(uuid: UUID, value: ByteArray) {
+        lastRxAt = System.currentTimeMillis()
+        probeSentAt = 0L
         val s = session ?: return
         val channel = when (uuid) {
             UUID_V1_CMD_WRITE -> BandV1Channel.CMD_WRITE
@@ -1827,6 +2062,7 @@ object MiBandRuntime {
 
     @SuppressLint("MissingPermission")
     private fun closeGatt() {
+        stopHealthCheck()
         autoSyncRunnable?.let { main.removeCallbacks(it) }
         autoSyncRunnable = null
         connectTimeout?.let { main.removeCallbacks(it) }
@@ -1854,6 +2090,8 @@ object MiBandRuntime {
         cccdQueue.clear()
         cccdInFlight = false
         authenticated = false
+        lastRxAt = 0L
+        probeSentAt = 0L
     }
 
     // ---------- 工具 ----------

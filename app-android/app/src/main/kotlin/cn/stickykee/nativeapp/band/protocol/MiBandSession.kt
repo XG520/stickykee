@@ -210,6 +210,7 @@ class MiBandSession(
         val versionCode: Int = 0,
     )
     private var pendingInstall: PendingInstall? = null
+    private var installTimeout: Timer? = null
     private var quickAppTimeout: Timer? = null
     private var deletingQuickAppId: String? = null
     private var lastVoicePreview: String? = null
@@ -520,6 +521,7 @@ class MiBandSession(
                 .message(6, watchface)
             log(batch, "→ 请求安装表盘 $id（${bytes.size}B）")
             enqueueOrSend(command.toByteArray(), batch)
+            scheduleInstallTimeout(pendingInstall!!, 20_000L, "等待手环安装回执超时")
         }
     }
 
@@ -554,6 +556,7 @@ class MiBandSession(
                 .message(22, thirdparty)
             log(batch, "→ 请求安装快应用 $packageName（v$versionCode，${bytes.size}B）")
             enqueueOrSend(command.toByteArray(), batch)
+            scheduleInstallTimeout(pendingInstall!!, 20_000L, "等待手环快应用安装回执超时")
         }
     }
 
@@ -676,6 +679,8 @@ class MiBandSession(
             voiceReadyAt = 0L
             pendingInstall = null
             deletingQuickAppId = null
+            installTimeout?.cancel()
+            installTimeout = null
             quickAppTimeout?.cancel()
             quickAppTimeout = null
             syncStage = SyncStage.IDLE
@@ -1234,6 +1239,34 @@ class MiBandSession(
         batch.event { listener.onWatchfaces(watchfaces) }
     }
 
+    /** 手环 PrepareStatus 枚举（wear_common.proto）对应的可读说明。 */
+    private fun prepareStatusName(status: Long): String = when (status) {
+        0L -> "READY"
+        1L -> "BUSY"
+        2L -> "DUPLICATED"
+        3L -> "LOW_STORAGE"
+        4L -> "LOW_BATTERY"
+        5L -> "DOWNGRADE"
+        6L -> "OP_NOT_SUPPORT"
+        7L -> "EXCEED_QUANTITY_LIMIT"
+        8L -> "NETWORK_ERROR"
+        255L -> "FAILED"
+        else -> "UNKNOWN"
+    }
+
+    private fun prepareStatusMessage(status: Long): String = when (status) {
+        1L -> "手环正忙（BUSY），请稍后重试"
+        2L -> "该表盘/快应用已安装过，请勿重复安装"
+        3L -> "手环存储空间不足（LOW_STORAGE），请先删除不用的表盘或快应用"
+        4L -> "手环电量过低（LOW_BATTERY），请充电后重试"
+        5L -> "版本降级被拒绝（DOWNGRADE），可能是表盘 ID 冲突"
+        6L -> "手环不支持该操作（OP_NOT_SUPPORT）"
+        7L -> "手环内资源数量已达上限（EXCEED_QUANTITY_LIMIT），请删除部分资源"
+        8L -> "手环网络错误（NETWORK_ERROR）"
+        255L -> "安装失败（FAILED），请重试"
+        else -> "设备拒绝安装（status=$status）"
+    }
+
     private fun handleWatchfaceInstallStatus(command: PbReader, batch: Batch) {
         val watchface = command.message(6) ?: return
         val status = watchface.varint(5) ?: 0L
@@ -1243,12 +1276,15 @@ class MiBandSession(
             return
         }
         if (status != 0L) {
-            log(batch, "← 表盘安装被拒绝，status=$status")
+            cancelInstallTimeout()
+            log(batch, "← 表盘安装被拒绝，status=$status（${prepareStatusName(status)}）")
             pendingInstall = null
-            batch.event { listener.onWatchfaceInstallFinished(false, "设备拒绝安装（status=$status）") }
+            val reason = prepareStatusMessage(status)
+            batch.event { listener.onWatchfaceInstallFinished(false, reason) }
             return
         }
         log(batch, "← 表盘安装准备完成，开始上传资源")
+        scheduleInstallTimeout(pending, 60_000L, "表盘资源上传/安装超时")
         requestUpload(pending, batch)
     }
 
@@ -1262,12 +1298,14 @@ class MiBandSession(
         val status = response?.varint(1) ?: 0L
         val slice = response?.varint(2)
         if (status != 0L) {
-            log(batch, "← 快应用安装准备失败，status=$status")
+            cancelInstallTimeout()
+            log(batch, "← 快应用安装准备失败，status=$status（${prepareStatusName(status)}）")
             pendingInstall = null
-            batch.event { listener.onQuickAppInstallFinished(false, "快应用安装被拒绝（status=$status）") }
+            batch.event { listener.onQuickAppInstallFinished(false, prepareStatusMessage(status)) }
             return
         }
         log(batch, "← 快应用安装准备完成" + (slice?.let { "，slice=$it" } ?: ""))
+        scheduleInstallTimeout(pending, 60_000L, "快应用资源上传/安装超时")
         requestUpload(pending, batch)
     }
 
@@ -1278,6 +1316,7 @@ class MiBandSession(
             return
         }
         val code = command.message(22)?.message(4)?.varint(1)
+        cancelInstallTimeout()
         quickAppTimeout?.cancel()
         quickAppTimeout = null
         pendingInstall = null
@@ -1322,6 +1361,7 @@ class MiBandSession(
         }
         val pending = pendingInstall
         if (pending != null && pending.kind == InstallKind.QUICK_APP) {
+            cancelInstallTimeout()
             quickAppTimeout?.cancel()
             quickAppTimeout = null
             pendingInstall = null
@@ -1347,6 +1387,7 @@ class MiBandSession(
         uploadChunkSize = ack.varint(5)?.toInt()?.coerceIn(256, 4096) ?: 2048
         if (unknown2 != 0L || resumePosition != 0L) {
             log(batch, "← 上传回执异常：unknown2=$unknown2 resume=$resumePosition")
+            cancelInstallTimeout()
             val kind = pending.kind
             pendingInstall = null
             batch.event {
@@ -1359,6 +1400,11 @@ class MiBandSession(
             return
         }
         log(batch, "← 上传握手完成，chunkSize=$uploadChunkSize")
+        scheduleInstallTimeout(
+            pending,
+            if (pending.kind == InstallKind.WATCHFACE) 60_000L else 30_000L,
+            "资源上传超时",
+        )
         doUpload(pending, batch)
     }
 
@@ -1420,6 +1466,7 @@ class MiBandSession(
         }
 
         if (pending.kind == InstallKind.WATCHFACE) {
+            cancelInstallTimeout()
             log(batch, "← 表盘资源上传完成 ${totalParts}/${totalParts}")
             pendingInstall = null
             batch.event { listener.onWatchfaceInstallFinished(true, "表盘上传完成") }
@@ -1432,6 +1479,42 @@ class MiBandSession(
 
         log(batch, "← 快应用资源上传完成 ${totalParts}/${totalParts}，等待手环确认")
         scheduleQuickAppListFallback(pending.id)
+    }
+
+    /**
+     * 安装看门狗：设备不回执或上传停滞时清掉 pendingInstall 并回调失败，
+     * 避免 UI 永远停在「安装中」、后续安装一直被「正在安装其他资源」阻塞。
+     */
+    private fun scheduleInstallTimeout(pending: PendingInstall, delayMs: Long, label: String) {
+        installTimeout?.cancel()
+        val timer = Timer("MiBandInstallTimeout", true)
+        installTimeout = timer
+        timer.schedule(
+            object : TimerTask() {
+                override fun run() {
+                    runBatch { batch ->
+                        val current = pendingInstall
+                        if (current === pending) {
+                            log(batch, "安装超时：$label")
+                            pendingInstall = null
+                            installTimeout?.cancel()
+                            installTimeout = null
+                            if (current.kind == InstallKind.WATCHFACE) {
+                                batch.event { listener.onWatchfaceInstallFinished(false, "安装超时，请检查手环连接后重试") }
+                            } else {
+                                batch.event { listener.onQuickAppInstallFinished(false, "快应用安装超时") }
+                            }
+                        }
+                    }
+                }
+            },
+            delayMs,
+        )
+    }
+
+    private fun cancelInstallTimeout() {
+        installTimeout?.cancel()
+        installTimeout = null
     }
 
     private fun scheduleQuickAppListFallback(packageName: String) {

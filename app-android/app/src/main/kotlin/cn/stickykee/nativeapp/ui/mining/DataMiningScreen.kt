@@ -108,9 +108,9 @@ private fun simUnitFor(sourceId: String): String = when {
 
 /**
  * 数据分析工作台：
- *  - 传感器趋势：HA 数值实体历史折线 + 区间统计 + 规则洞察；无实体/无历史时用模拟序列演示；
+ *  - 传感器趋势：HA 数值实体历史折线 + 当前状态 + 区间统计 + 规则洞察；仅未绑定实体时用模拟序列演示；
  *  - 行情 K 线：内置上证指数/沪深300/黄金/基金四类资产，支持把任意数值传感器配置为数据源，
- *    未配置则使用确定性模拟 K 线，并提供均线、支撑压力、波动率等分析。
+ *    未配置则使用确定性模拟 K 线；已绑定实体即使历史稀疏也不回退模拟行情。
  */
 @Composable
 fun DataMiningScreen(
@@ -229,42 +229,35 @@ private fun SensorAnalysisSection(
 ) {
     val p = LocalPalette.current
     val t = SkType
-    var rangeIdx by remember { mutableStateOf(0) }
-    var points by remember { mutableStateOf<List<ChartPoint>>(emptyList()) }
-    var simulated by remember { mutableStateOf(true) }
-    var loading by remember { mutableStateOf(true) }
-    var note by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<Int?>(null) }
-    var chartMode by remember { mutableStateOf(SensorChartMode.AUTO) }
-
     val boundEntity = entities[sourceId.takeIf { it.isNotBlank() && it != SIM_SENSOR_ID }.orEmpty()]
     val unit = boundEntity?.unit.orEmpty().ifBlank {
         if (boundEntity == null) simUnitFor(sourceId) else ""
     }
     val sourceTitle = boundEntity?.let { "HA · ${displayName(it)}" } ?: "模拟演示 · 室内温度"
+    var rangeIdx by remember { mutableStateOf(0) }
+    var points by remember { mutableStateOf<List<ChartPoint>>(emptyList()) }
+    var simulated by remember(sourceId) { mutableStateOf(boundEntity == null) }
+    var loading by remember { mutableStateOf(true) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<Int?>(null) }
+    var chartMode by remember { mutableStateOf(SensorChartMode.AUTO) }
 
-    LaunchedEffect(sourceId, rangeIdx, entityApi) {
+    LaunchedEffect(sourceId, rangeIdx, entityApi, boundEntity?.state, boundEntity?.lastUpdated) {
         loading = true
         selected = null
         note = null
-        val eid = sourceId.takeIf { it.isNotBlank() && it != SIM_SENSOR_ID }
-        if (eid == null) {
+        if (boundEntity == null) {
             simulated = true
             points = DataMiningEngine.simulatedSensorSeries("demo_temp", RANGE_SEC[rangeIdx], unit = unit)
             loading = false
             return@LaunchedEffect
         }
         val real = runCatching {
-            DataMiningEngine.loadHistory(entityApi, eid, RANGE_SEC[rangeIdx])
+            DataMiningEngine.loadHistory(entityApi, boundEntity.entityId, RANGE_SEC[rangeIdx])
         }.getOrNull().orEmpty()
-        if (real.size >= 2) {
-            simulated = false
-            points = real
-        } else {
-            simulated = true
-            points = DataMiningEngine.simulatedSensorSeries(eid, RANGE_SEC[rangeIdx], unit = unit)
-            note = "该实体暂无足够历史，当前展示模拟曲线"
-        }
+        points = DataMiningEngine.mergeCurrentState(real, boundEntity.state, boundEntity.lastUpdated)
+        simulated = false
+        note = if (points.size < 2) "历史样本较少，展示当前/已有数值" else null
         loading = false
     }
 
@@ -876,38 +869,39 @@ private fun MarketKlineSection(
 ) {
     val p = LocalPalette.current
     val t = SkType
+    val sourceEntity = entities[sourceEntityId.takeIf { it.isNotBlank() }]
+    val sourceTitle = sourceEntity?.let { "HA · ${displayName(it)}" } ?: "模拟行情（演示）"
+    val unit = if (sourceEntity != null) sourceEntity.unit.orEmpty().ifBlank { asset.unit } else asset.unit
     var rangeIdx by remember(asset.id) { mutableStateOf(0) }
     var candles by remember(asset.id) { mutableStateOf<List<Candle>>(emptyList()) }
-    var simulated by remember(asset.id) { mutableStateOf(true) }
+    var simulated by remember(asset.id, sourceEntityId) { mutableStateOf(sourceEntity == null) }
     var loading by remember(asset.id) { mutableStateOf(true) }
     var note by remember(asset.id) { mutableStateOf<String?>(null) }
     var selected by remember(asset.id) { mutableStateOf<Int?>(null) }
     var chartMode by remember(asset.id) { mutableStateOf(MarketChartMode.AUTO) }
 
-    val sourceEntity = entities[sourceEntityId.takeIf { it.isNotBlank() }]
-    val sourceTitle = sourceEntity?.let { "HA · ${displayName(it)}" } ?: "模拟行情（演示）"
-    val unit = if (sourceEntity != null) sourceEntity.unit.orEmpty().ifBlank { asset.unit } else asset.unit
-
-    LaunchedEffect(asset.id, rangeIdx, sourceEntityId, entityApi) {
+    LaunchedEffect(asset.id, rangeIdx, sourceEntityId, entityApi, sourceEntity?.state, sourceEntity?.lastUpdated) {
         loading = true
         selected = null
         note = null
         val count = KLINE_COUNTS[rangeIdx]
-        val eid = sourceEntityId.takeIf { it.isNotBlank() }
-        var realCandles: List<Candle> = emptyList()
-        if (eid != null) {
-            val pts = runCatching {
-                DataMiningEngine.loadHistory(entityApi, eid, 200L * 86400L)
-            }.getOrNull().orEmpty()
-            realCandles = DataMiningEngine.candlesFromHistory(pts, count)
-        }
-        if (realCandles.size >= 4) {
-            simulated = false
-            candles = realCandles
-        } else {
+        if (sourceEntity == null) {
             simulated = true
             candles = DataMiningEngine.simulatedCandles(asset, count)
-            if (eid != null) note = "实体历史不足，已回退模拟行情"
+            loading = false
+            return@LaunchedEffect
+        }
+        val pts = runCatching {
+            DataMiningEngine.loadHistory(entityApi, sourceEntity.entityId, 200L * 86400L)
+        }.getOrNull().orEmpty()
+        val merged = DataMiningEngine.mergeCurrentState(pts, sourceEntity.state, sourceEntity.lastUpdated)
+        val realCandles = DataMiningEngine.candlesFromHistory(merged, count)
+        simulated = false
+        candles = realCandles
+        note = when {
+            realCandles.isEmpty() -> "实体历史不足，暂未聚合 K 线"
+            realCandles.size < 2 -> "历史样本较少，仅展示已有收盘点"
+            else -> null
         }
         loading = false
     }

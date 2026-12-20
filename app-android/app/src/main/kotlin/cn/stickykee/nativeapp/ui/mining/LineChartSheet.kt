@@ -38,7 +38,7 @@ import kotlin.math.abs
 
 /**
  * 折线图卡片详情：24h / 7天 / 30天历史、点击采样点查看数值、区间统计与趋势解读。
- * 未绑定实体或实体无历史时自动展示模拟序列，并在头部明确标注。
+ * 仅未绑定实体时展示模拟序列；已绑定实体即使历史稀疏，也保留当前/已有真实数值并明确标注。
  */
 @Composable
 fun LineChartDetailSheet(
@@ -58,12 +58,14 @@ fun LineChartDetailSheet(
     var selected by remember { mutableStateOf<Int?>(null) }
     var chartMode by remember { mutableStateOf(SensorChartMode.AUTO) }
 
-    LaunchedEffect(entity?.entityId, rangeIdx, entityApi) {
+    val entityState = entity?.state
+    val entityLastUpdated = entity?.lastUpdated
+    LaunchedEffect(entity?.entityId, rangeIdx, entityApi, entityState, entityLastUpdated) {
         loading = true
         selected = null
         note = null
         val eid = entity?.entityId
-        if (eid.isNullOrBlank()) {
+        if (entity == null || eid.isNullOrBlank()) {
             simulated = true
             points = DataMiningEngine.simulatedSensorSeries("demo_temp", rangeSec[rangeIdx], unit = "°C")
             loading = false
@@ -72,14 +74,9 @@ fun LineChartDetailSheet(
         val real = runCatching {
             DataMiningEngine.loadHistory(entityApi, eid, rangeSec[rangeIdx])
         }.getOrNull().orEmpty()
-        if (real.size >= 2) {
-            simulated = false
-            points = real
-        } else {
-            simulated = true
-            points = DataMiningEngine.simulatedSensorSeries(eid, rangeSec[rangeIdx], unit = entity.unit.orEmpty())
-            note = "该实体暂无足够历史，当前展示模拟曲线"
-        }
+        points = DataMiningEngine.mergeCurrentState(real, entity.state, entity.lastUpdated)
+        simulated = false
+        note = if (points.size < 2) "历史样本较少，展示当前/已有数值" else null
         loading = false
     }
 
@@ -122,6 +119,7 @@ fun LineChartDetailSheet(
                 when {
                     entity == null -> "未绑定实体 · 在桌面长按卡片可配置数据源"
                     simulated -> note ?: "历史数据不足，已切换模拟演示"
+                    note != null -> note.orEmpty()
                     else -> "${entity.entityId} · ${points.size} 个采样点"
                 },
                 style = t.fontXS.copy(color = p.textMid),

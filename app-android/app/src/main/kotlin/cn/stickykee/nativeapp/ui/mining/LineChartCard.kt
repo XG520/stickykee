@@ -36,8 +36,8 @@ private const val CARD_RANGE_SEC = 24L * 3600
 
 /**
  * 桌面预设「折线图」卡片：
- * - 绑定数值传感器后读取近 24h HA 历史，自动抽样绘制趋势；
- * - 未绑定 / 实体无历史时使用内置模拟序列，保证卡片可直接添加使用；
+ * - 绑定数值传感器后读取近 24h HA 历史，并把当前 HA 状态并入曲线；
+ * - 未绑定时才使用内置模拟序列；已绑定实体即使历史稀疏，也不回退模拟数据；
  * - 点击卡片由桌面层打开 [LineChartDetailSheet] 查看完整区间历史与洞察。
  */
 @Composable
@@ -54,6 +54,8 @@ fun PresetLineChartCard(entity: DisplayEntity?, modifier: Modifier) {
     val accent = wv.accent ?: p.accentInk
 
     val eid = entity?.entityId.orEmpty()
+    val entityState = entity?.state
+    val entityLastUpdated = entity?.lastUpdated
     var points by remember(eid) { mutableStateOf(DataMiningRuntime.cached(eid, CARD_RANGE_SEC)) }
     var loading by remember(eid) { mutableStateOf(false) }
 
@@ -67,10 +69,17 @@ fun PresetLineChartCard(entity: DisplayEntity?, modifier: Modifier) {
         loading = false
     }
 
-    val real = !points.isNullOrEmpty()
-    val shown = remember(points, eid) {
-        points?.takeIf { it.size >= 2 }
-            ?: DataMiningEngine.simulatedSensorSeries(eid.ifBlank { "demo_temp" }, CARD_RANGE_SEC)
+    val mergedPoints = remember(eid, points, entityState, entityLastUpdated) {
+        if (eid.isBlank()) emptyList()
+        else DataMiningEngine.mergeCurrentState(points.orEmpty(), entityState.orEmpty(), entityLastUpdated)
+    }
+    val real = mergedPoints.isNotEmpty()
+    val shown = remember(entity, mergedPoints, eid) {
+        if (entity == null) {
+            DataMiningEngine.simulatedSensorSeries(eid.ifBlank { "demo_temp" }, CARD_RANGE_SEC)
+        } else {
+            mergedPoints
+        }
     }
     val unit = entity?.unit.orEmpty().ifBlank { if (entity == null) "°C" else "" }
     val title = entity?.let(::displayName)?.ifBlank { entity.entityId.substringAfter('.') } ?: "数据趋势"
@@ -84,7 +93,7 @@ fun PresetLineChartCard(entity: DisplayEntity?, modifier: Modifier) {
         entity == null -> "模拟"
         loading && points == null -> "加载中"
         real -> "24H"
-        else -> "模拟"
+        else -> "无历史"
     }
     val badgeBg = if (real) accent.copy(alpha = 0.16f) else p.warn.copy(alpha = 0.16f)
     val badgeFg = if (real) accent else p.warn
@@ -154,17 +163,17 @@ fun PresetLineChartCard(entity: DisplayEntity?, modifier: Modifier) {
             modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val mn = shown.minOf { it.v }
-            val mx = shown.maxOf { it.v }
+            val mn = shown.minOfOrNull { it.v }
+            val mx = shown.maxOfOrNull { it.v }
             Text(
-                "低 ${DataMiningEngine.formatNum(mn, decimals)}",
+                mn?.let { "低 ${DataMiningEngine.formatNum(it, decimals)}" } ?: "低 —",
                 style = t.fontXS.copy(color = sub),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                "高 ${DataMiningEngine.formatNum(mx, decimals)}",
+                mx?.let { "高 ${DataMiningEngine.formatNum(it, decimals)}" } ?: "高 —",
                 style = t.fontXS.copy(color = sub),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

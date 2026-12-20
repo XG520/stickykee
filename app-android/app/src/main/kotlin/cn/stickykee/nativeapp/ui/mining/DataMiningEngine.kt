@@ -163,6 +163,27 @@ object DataMiningEngine {
         return raw.toDoubleOrNull()?.let { (it * if (it < 1e12) 1000 else 1).toLong() }
     }
 
+    /**
+     * 把实体当前状态并入历史曲线。绑定实体但历史样本稀疏时，至少保留当前 HA 数值，
+     * 不能再用模拟序列替代已绑定的真实实体。
+     */
+    fun mergeCurrentState(
+        points: List<ChartPoint>,
+        state: String,
+        lastUpdated: String?,
+    ): List<ChartPoint> {
+        val current = state.toDoubleOrNull() ?: return points
+        val t = parseTimeMs(lastUpdated.orEmpty()) ?: System.currentTimeMillis()
+        val merged = points.toMutableList()
+        val existing = merged.indexOfLast { abs(it.t - t) <= 60_000L }
+        if (existing >= 0) {
+            merged[existing] = ChartPoint(t, current)
+        } else {
+            merged.add(ChartPoint(t, current))
+        }
+        return merged.sortedBy { it.t }.distinctBy { it.t }
+    }
+
     // ------------------------------------------------------------------ 传感器模拟/分析
 
     /** 无实体/无历史时的演示序列：确定性种子，同一数据源每次打开一致。 */
@@ -397,7 +418,7 @@ object DataMiningEngine {
 
     /** 把任意传感器历史聚合成 K 线：按时间等分桶，每桶开高低收 + 变动量近似成交量。 */
     fun candlesFromHistory(points: List<ChartPoint>, count: Int): List<Candle> {
-        if (points.size < 4) return emptyList()
+        if (points.isEmpty()) return emptyList()
         val n = min(count, points.size)
         val out = ArrayList<Candle>(n)
         for (i in 0 until n) {
@@ -531,7 +552,7 @@ object DataMiningPrefs {
     }
 }
 
-/** 桌面折线图卡片用的历史缓存（无 api 或无历史时回退模拟）。 */
+/** 桌面折线图卡片用的历史缓存；返回空历史时由卡片层保留当前真实状态，不自动替换模拟数据。 */
 object DataMiningRuntime {
     @Volatile private var api: EntityApi? = null
     private val cache = ConcurrentHashMap<String, Pair<Long, List<ChartPoint>>>()
