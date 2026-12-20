@@ -17,6 +17,7 @@ import cn.stickykee.nativeapp.common.model.LauncherLayout
 import cn.stickykee.nativeapp.common.model.LauncherPage
 import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.common.model.ThemeConfig
+import cn.stickykee.nativeapp.common.model.isFoldableItem
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeLauncherItem
 import cn.stickykee.nativeapp.common.model.stickyJson
@@ -262,7 +263,7 @@ class LauncherLayoutStore(
     /** 当前 dock 里非空元素（紧凑列表，数量 ≤ 5）。 */
     val dockItems: List<LauncherItem> get() =
         (layout?.dock ?: emptyList()).filter {
-            it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank()
+            it.kind == "folder" || it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank()
         }
 
     /**
@@ -509,6 +510,7 @@ private fun stampPresetUids(items: List<LauncherItem>): List<LauncherItem> {
         val base = layout ?: return null
         val srcPage = base.pages.firstOrNull { it.id == pageId } ?: return null
         val item = srcPage.items.firstOrNull { itemKey(it) == key } ?: return null
+        if (item.kind == "folder") return "图标组不能放入底部栏"
         val dock = dockItems.toMutableList()
         dock.removeAll { itemKey(it) == key }
         if (dock.size >= dockSize) return null // 满 5 个：不收，图标留在原位
@@ -634,6 +636,9 @@ private fun stampPresetUids(items: List<LauncherItem>): List<LauncherItem> {
         val filled = dockItems
         val fromPage = base.pages.firstOrNull { it.id == pageId }
         if (!fromDock && fromPage?.items?.none { itemKey(it) == key } == true) return null
+        if (!fromDock && fromPage?.items?.any { itemKey(it) == key && it.kind == "folder" } == true) {
+            return "图标组不能放入底部栏"
+        }
         if (!fromDock && order.size > dockSize) return null
         val dock = order.take(dockSize).map { it.copy(slot = -1) }
         val newPages = if (fromDock || fromPage == null) base.pages
@@ -659,6 +664,243 @@ private fun stampPresetUids(items: List<LauncherItem>): List<LauncherItem> {
         val hit = pages.indexOfFirst { it.id == targetId }
         val updated = if (hit < 0) pages else pages.toMutableList().also { it[hit] = transform(it[hit]) }
         return commit(base.copy(pages = updated))
+    }
+
+    // ---------------------------------------------------------------------
+    // 图标组（小米桌面式文件夹）
+    // ---------------------------------------------------------------------
+
+    private fun folderPageIndex(base: LauncherLayout, folderKey: String): Int =
+        base.pages.indexOfFirst { p ->
+            p.items.any { itemKey(it) == folderKey && it.kind == "folder" }
+        }
+
+    /** 将 [rawItems] 按容量打包进 [pages] 的 [index] 页；放不下的自动追加续页，不挤动已有槽位。 */
+    private fun packIntoExistingPage(
+        pages: MutableList<LauncherPage>,
+        index: Int,
+        rawItems: List<LauncherItem>,
+        cols: Int,
+        rows: Int,
+    ) {
+        val basePage = pages[index]
+        val (cells, overflow) = packPage(rawItems, cols, rows)
+        pages[index] = basePage.copy(items = cells.map { it.item.copy(slot = it.row * 64 + it.col) })
+        appendOverflowPages(pages, basePage.id, overflow, cols, rows)
+    }
+
+    private fun appendOverflowPages(
+        pages: MutableList<LauncherPage>,
+        baseId: String,
+        overflow: List<LauncherItem>,
+        cols: Int,
+        rows: Int,
+    ) {
+        var rest = overflow
+        var n = 1
+        while (rest.isNotEmpty()) {
+            val (cells, next) = packPage(rest.map { it.copy(slot = -1) }, cols, rows)
+            var id = "${baseId}_g$n"
+            while (pages.any { it.id == id }) {
+                n += 1
+                id = "${baseId}_g$n"
+            }
+            pages += LauncherPage(
+                id = id,
+                name = "第${pages.size + 1}页",
+                items = cells.map { it.item.copy(slot = it.row * 64 + it.col) },
+            )
+            if (next.size >= rest.size) break
+            rest = next
+            n += 1
+        }
+    }
+
+    /**
+     * 长按图标 →「移入图标组」→ 新建：以该图标为第一个成员，在它原来的格位创建 1×1 图标组。
+     * 来源在 dock 时，新组落到 [pageId] 当前页的空位（满页时自动续页）。
+     */
+    suspend fun createFolderFromItem(
+        pageId: String,
+        key: String,
+        folderUid: String,
+        name: String = "图标组",
+    ): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        if (folderUid.isBlank()) return "图标组创建失败"
+        val base = layout ?: return "布局未加载"
+        val srcPageIdx = base.pages.indexOfFirst { p -> p.items.any { itemKey(it) == key } }
+        val srcItem = if (srcPageIdx >= 0) {
+            base.pages[srcPageIdx].items.firstOrNull { itemKey(it) == key }
+        } else {
+            base.dock.firstOrNull { itemKey(it) == key }
+        } ?: return "未找到图标"
+        if (!isFoldableItem(srcItem)) return "只有图标和应用可以放入图标组"
+        val folder = LauncherItem(
+            kind = "folder",
+            uid = folderUid,
+            name = name.trim().ifBlank { "图标组" },
+            w = 1,
+            h = 1,
+            slot = if (srcPageIdx >= 0) srcItem.slot else -1,
+            children = listOf(srcItem.copy(w = 1, h = 1, slot = -1)),
+        )
+        val pages = base.pages.toMutableList().ifEmpty {
+            mutableListOf(LauncherPage(id = "p1", name = "仪表盘", items = emptyList()))
+        }
+        val fromDock = srcPageIdx < 0
+        if (!fromDock) {
+            val page = pages[srcPageIdx]
+            pages[srcPageIdx] = page.copy(
+                items = page.items.map { if (itemKey(it) == key) folder else it },
+            )
+        } else {
+            val (cols, rows) = gridCapacity()
+            val targetIdx = pages.indexOfFirst { it.id == pageId }.takeIf { it >= 0 } ?: 0
+            packIntoExistingPage(pages, targetIdx, pages[targetIdx].items + folder, cols, rows)
+        }
+        val next = base.copy(
+            pages = pages,
+            dock = if (fromDock) base.dock.filterNot { itemKey(it) == key } else base.dock,
+        )
+        Log.d("LauncherLayout", "createFolderFromItem $key -> folder:${folder.uid} fromDock=$fromDock")
+        return commit(next)
+    }
+
+    /**
+     * 把一个或多个桌面/dock 顶层图标原子移入已有图标组：
+     * 源位置全部移除、组内按原顺序追加，并跨页去重，避免同一图标在桌面与组内各留一份。
+     */
+    suspend fun moveItemsToFolder(folderKey: String, sourceKeys: List<String>): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        if (sourceKeys.isEmpty()) return null
+        val base = layout ?: return null
+        val fi = folderPageIndex(base, folderKey)
+        if (fi < 0) return "未找到图标组"
+        val folder = base.pages[fi].items.firstOrNull { itemKey(it) == folderKey && it.kind == "folder" }
+            ?: return "未找到图标组"
+        val wanted = sourceKeys.toSet() - folderKey
+        val collected = mutableListOf<LauncherItem>()
+        base.pages.forEach { page ->
+            page.items.forEach { item ->
+                if (itemKey(item) in wanted && isFoldableItem(item)) collected += item
+            }
+        }
+        base.dock.forEach { item ->
+            if (itemKey(item) in wanted && isFoldableItem(item)) collected += item
+        }
+        val unique = collected.distinctBy(::itemKey)
+        if (unique.isEmpty()) return "没有可移入的图标"
+        val existing = folder.children.map(::itemKey).toSet()
+        val toAdd = unique.filterNot { itemKey(it) in existing }
+            .map { it.copy(w = 1, h = 1, slot = -1) }
+        if (folder.children.size + toAdd.size > 30) return "图标组最多放置 30 个图标"
+        val mergedChildren = (folder.children + toAdd).distinctBy(::itemKey)
+        val movedKeys = unique.map(::itemKey).toSet()
+        val pages = base.pages.mapIndexed { idx, page ->
+            val kept = page.items.filterNot { itemKey(it) in movedKeys }
+            if (idx == fi) {
+                page.copy(items = kept.map { if (itemKey(it) == folderKey) it.copy(children = mergedChildren) else it })
+            } else {
+                page.copy(items = kept)
+            }
+        }
+        val dock = base.dock.filterNot { itemKey(it) in movedKeys }
+        Log.d("LauncherLayout", "moveItemsToFolder $folderKey <- $movedKeys")
+        return commit(base.copy(pages = pages, dock = dock))
+    }
+
+    /** 文件夹面板「＋」添加设备/应用：允许直接选择 HA 实体，若已在桌面则自动从原位置移入，保证键唯一。 */
+    suspend fun addItemsToFolder(folderKey: String, items: List<LauncherItem>): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        val incoming = items.filter(::isFoldableItem)
+            .distinctBy(::itemKey)
+            .map { it.copy(w = 1, h = 1, slot = -1) }
+        if (incoming.isEmpty()) return "图标组只支持添加设备图标和应用"
+        val base = layout ?: return null
+        val fi = folderPageIndex(base, folderKey)
+        if (fi < 0) return "未找到图标组"
+        val folder = base.pages[fi].items.firstOrNull { itemKey(it) == folderKey && it.kind == "folder" }
+            ?: return "未找到图标组"
+        val existing = folder.children.map(::itemKey).toSet()
+        val toAdd = incoming.filterNot { itemKey(it) in existing }
+        if (folder.children.size + toAdd.size > 30) return "图标组最多放置 30 个图标"
+        val mergedChildren = (folder.children + toAdd).distinctBy(::itemKey)
+        val incomingKeys = incoming.map(::itemKey).toSet()
+        val pages = base.pages.mapIndexed { idx, page ->
+            val kept = page.items.filterNot { itemKey(it) in incomingKeys && itemKey(it) != folderKey }
+            if (idx == fi) {
+                page.copy(items = kept.map { if (itemKey(it) == folderKey) it.copy(children = mergedChildren) else it })
+            } else {
+                page.copy(items = kept)
+            }
+        }
+        val dock = base.dock.filterNot { itemKey(it) in incomingKeys }
+        return commit(base.copy(pages = pages, dock = dock))
+    }
+
+    /** 从组内移出单个图标：回到图标组所在页的空位；放不下时自动续页。最后一个成员移出后空组自动消失。 */
+    suspend fun removeFolderChild(folderKey: String, childKey: String): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        val base = layout ?: return null
+        val fi = folderPageIndex(base, folderKey)
+        if (fi < 0) return "未找到图标组"
+        val page = base.pages[fi]
+        val folder = page.items.firstOrNull { itemKey(it) == folderKey && it.kind == "folder" }
+            ?: return "未找到图标组"
+        val child = folder.children.firstOrNull { itemKey(it) == childKey } ?: return null
+        val remaining = folder.children.filterNot { itemKey(it) == childKey }
+        val restored = child.copy(slot = -1, w = 1, h = 1)
+        val raw = if (remaining.isEmpty()) {
+            page.items.filterNot { itemKey(it) == folderKey } + restored
+        } else {
+            page.items.map {
+                if (itemKey(it) == folderKey) it.copy(children = remaining) else it
+            } + restored
+        }
+        val (cols, rows) = gridCapacity()
+        val pages = base.pages.toMutableList()
+        packIntoExistingPage(pages, fi, raw, cols, rows)
+        if (pages[fi].items.isEmpty() && pages.size > 1) pages.removeAt(fi)
+        Log.d("LauncherLayout", "removeFolderChild $folderKey <- $childKey")
+        return commit(base.copy(pages = pages))
+    }
+
+    /** 解散图标组：删除组壳，组内图标按原页空位归还（放不下的自动续页），不丢任何图标。 */
+    suspend fun dissolveFolder(folderKey: String): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        val base = layout ?: return "布局未加载"
+        val fi = folderPageIndex(base, folderKey)
+        if (fi < 0) return "未找到图标组"
+        val page = base.pages[fi]
+        val folder = page.items.firstOrNull { itemKey(it) == folderKey && it.kind == "folder" }
+            ?: return "未找到图标组"
+        val children = folder.children.map { it.copy(slot = -1, w = 1, h = 1) }
+        val raw = page.items.filterNot { itemKey(it) == folderKey } + children
+        val (cols, rows) = gridCapacity()
+        val pages = base.pages.toMutableList()
+        packIntoExistingPage(pages, fi, raw, cols, rows)
+        if (pages[fi].items.isEmpty() && pages.size > 1) pages.removeAt(fi)
+        Log.d("LauncherLayout", "dissolveFolder $folderKey children=${children.size}")
+        return commit(base.copy(pages = pages))
+    }
+
+    /** 重命名图标组（名称随布局同步；空串回退默认「图标组」）。 */
+    suspend fun renameFolder(folderKey: String, name: String): String? {
+        if (!ensureLoaded()) return error ?: "本地没有布局数据，已阻止写入"
+        val base = layout ?: return null
+        val fi = folderPageIndex(base, folderKey)
+        if (fi < 0) return "未找到图标组"
+        val clean = name.trim().take(24)
+        val page = base.pages[fi]
+        val pages = base.pages.toMutableList().also {
+            it[fi] = page.copy(
+                items = page.items.map { item ->
+                    if (itemKey(item) == folderKey) item.copy(name = clean) else item
+                },
+            )
+        }
+        return commit(base.copy(pages = pages))
     }
 
     /**
@@ -732,9 +974,32 @@ private fun stampPresetUids(items: List<LauncherItem>): List<LauncherItem> {
         if (!ensureLoaded() || keys.isEmpty()) return null
         val base = layout ?: return null
         val sel = keys.toSet()
-        val pages = base.pages
-            .map { page -> page.copy(items = page.items.filterNot { itemKey(it) in sel }) }
-            .filterNot { it.items.isEmpty() && base.pages.size > 1 }
+        val hasSelectedFolder = base.pages.any { p ->
+            p.items.any { it.kind == "folder" && itemKey(it) in sel }
+        }
+        val out = mutableListOf<LauncherPage>()
+        if (!hasSelectedFolder) {
+            base.pages.forEach { page ->
+                out += page.copy(items = page.items.filterNot { itemKey(it) in sel })
+            }
+        } else {
+            val (cols, rows) = gridCapacity()
+            base.pages.forEach { page ->
+                val folders = page.items.filter { it.kind == "folder" && itemKey(it) in sel }
+                val kept = page.items.filterNot { itemKey(it) in sel }
+                if (folders.isEmpty()) {
+                    out += page.copy(items = kept)
+                } else {
+                    // 删除图标组时组内图标回到桌面，不能连带丢图标
+                    val restored = folders.flatMap { f -> f.children.map { it.copy(slot = -1, w = 1, h = 1) } }
+                    val (cells, overflow) = packPage(kept + restored, cols, rows)
+                    out += page.copy(items = cells.map { it.item.copy(slot = it.row * 64 + it.col) })
+                    appendOverflowPages(out, page.id, overflow, cols, rows)
+                }
+            }
+        }
+        val pages = out
+            .filterNot { it.items.isEmpty() && out.size > 1 }
             .ifEmpty { listOf(LauncherPage(id = "p1", name = "仪表盘", items = emptyList())) }
         val dock = base.dock.filterNot { itemKey(it) in sel }
         Log.d("LauncherLayout", "removeItems size=${sel.size} pages=${pages.size} dock=${dock.size}")

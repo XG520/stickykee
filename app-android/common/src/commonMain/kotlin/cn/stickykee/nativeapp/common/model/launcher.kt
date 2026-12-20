@@ -22,6 +22,10 @@ data class LauncherItem(
     val remoteKeys: List<RemoteKey> = emptyList(),
     /** 遥控器卡在线状态传感器实体（留空 = 按已绑定按键自动识别）；离线时按键置灰且不执行 */
     val onlineSensor: String = "",
+    /** 图标组名称（kind = folder 时生效）；空串回退「图标组」 */
+    val name: String = "",
+    /** 图标组内成员（只允许 icon / app，扁平存于组内避免嵌套组）；旧数据无此字段默认为空 */
+    val children: List<LauncherItem> = emptyList(),
 )
 
 @Serializable
@@ -41,6 +45,7 @@ data class LauncherLayout(
  * 同一张预设的多个副本带实例 uid：`preset:clock:-:u…`，保证删除/拖拽只定位到具体实例。
  */
 fun itemKey(item: LauncherItem): String = when (item.kind) {
+    "folder" -> "folder:${item.uid.ifBlank { item.cardId.ifBlank { item.entityId } }}"
     "widget" -> "widget:${item.cardId.ifBlank { item.entityId }}"
     "preset" -> buildString {
         append("preset:").append(item.presetId).append(':')
@@ -51,6 +56,20 @@ fun itemKey(item: LauncherItem): String = when (item.kind) {
     else -> "icon:${item.entityId.ifBlank { item.cardId }}"
 }
 
-/** 夹紧占格：4 列网格内 w ≤ 4，h 1–5。 */
+/** 只有设备图标与功能入口可以放入图标组（卡片 / 小组件 / 嵌套组不支持）。 */
+fun isFoldableItem(item: LauncherItem): Boolean = item.kind == "icon" || item.kind == "app"
+
+/** 夹紧占格：4 列网格内 w ≤ 4，h 1–5；图标组固定 1×1 且只保留支持的成员。 */
 fun normalizeLauncherItem(item: LauncherItem, columns: Int = 4): LauncherItem =
-    item.copy(w = item.w.coerceIn(1, columns), h = item.h.coerceIn(1, 5))
+    if (item.kind == "folder") {
+        item.copy(
+            w = 1,
+            h = 1,
+            children = item.children
+                .filter(::isFoldableItem)
+                .distinctBy(::itemKey)
+                .map { it.copy(w = 1, h = 1, slot = -1) },
+        )
+    } else {
+        item.copy(w = item.w.coerceIn(1, columns), h = item.h.coerceIn(1, 5))
+    }

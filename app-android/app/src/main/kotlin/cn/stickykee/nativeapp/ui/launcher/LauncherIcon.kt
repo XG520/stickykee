@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.WaterDrop
@@ -54,7 +57,9 @@ import kotlin.math.roundToInt
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
+import cn.stickykee.nativeapp.common.model.isFoldableItem
 import cn.stickykee.nativeapp.common.model.itemKey
+import androidx.compose.ui.unit.Dp
 import cn.stickykee.nativeapp.ui.card.CardCanvas
 import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
@@ -309,6 +314,22 @@ internal fun IconVisual(
     val blockHp = with(d) { blockH.toDp() }
     val tint = iconTint(item, entity, p)
 
+    if (item.kind == "folder") {
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = renderScale
+                    scaleY = renderScale
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                }
+                .size(blockWp, blockHp),
+            contentAlignment = Alignment.Center,
+        ) {
+            FolderVisual(item, entities, now, canvas, cardOf, blockWp)
+        }
+        return
+    }
+
     if (item.kind == "widget") {
         // 旧自定义卡片子系统已下线：历史遗留条目统一渲染为占格占位，避免空引用塌陷。
         val scaleMod = Modifier.graphicsLayer {
@@ -393,6 +414,93 @@ internal fun IconVisual(
     }
 }
 
+/**
+ * 小米桌面式图标组外观：磨砂圆角壳内嵌 2×2（≤4 个）或 3×3 迷你图标预览。
+ * 空组显示「＋」；成员超过预览格数时右下角显示总数角标。
+ */
+@Composable
+internal fun FolderVisual(
+    item: LauncherItem,
+    entities: Map<String, DisplayEntity>,
+    now: Long,
+    canvas: CardCanvas,
+    cardOf: (String) -> NativeCard?,
+    size: Dp,
+) {
+    val p = LocalPalette.current
+    val m = LauncherMetrics
+    val d = LocalDensity.current
+    val shape = m.iconShape
+    val kids = item.children.filter(::isFoldableItem)
+    val n = if (kids.size <= 4) 2 else 3
+    val sizePx = with(d) { size.toPx() }
+    val gapPx = sizePx * 0.07f
+    val innerPx = sizePx * 0.72f
+    val miniPx = ((innerPx - gapPx * (n - 1)) / n).coerceAtLeast(4f)
+    val miniDp = with(d) { miniPx.toDp() }
+    val gapDp = with(d) { gapPx.toDp() }
+    val plusSize = with(d) { (sizePx * 0.30f / density).sp }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .background(p.bgGlass1, shape)
+            .border(1.dp, p.hairlineHi.copy(alpha = 0.85f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (kids.isEmpty()) {
+            Text(
+                text = "＋",
+                style = TextStyle(
+                    fontSize = plusSize,
+                    fontFamily = DesignTokens.fontFamily,
+                ),
+                color = p.textLow,
+            )
+        } else {
+            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gapDp)) {
+                kids.take(n * n).chunked(n).forEach { row ->
+                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gapDp)) {
+                        row.forEach { child ->
+                            key(itemKey(child)) {
+                                IconVisual(
+                                    item = child,
+                                    entity = entities[itemEntityId(child)],
+                                    entities = entities,
+                                    blockW = miniPx,
+                                    blockH = miniPx,
+                                    now = now,
+                                    canvas = canvas,
+                                    cardOf = cardOf,
+                                )
+                            }
+                        }
+                        repeat(n - row.size) { Spacer(Modifier.size(miniDp)) }
+                    }
+                }
+            }
+        }
+        if (kids.size > n * n) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(p.accent, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = kids.size.toString(),
+                    style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = DesignTokens.fontFamily),
+                    color = p.onAccent,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 /** 元素的实体 id（图标类才有实体）。 */
 internal fun itemEntityId(item: LauncherItem): String =
     if (item.kind == "icon" || item.kind == "preset") item.entityId else ""
@@ -401,8 +509,15 @@ internal fun itemEntityId(item: LauncherItem): String =
  * 状态行（label 第二行）：实体类显示实体状态，功能类返回空串但同样占一行高度。
  * 两类图标的 label 区固定两行，内容高度才一致（见 iconContentHeight）。
  */
-internal fun iconStateLine(item: LauncherItem, entity: DisplayEntity?): String =
-    entity?.let(::stateText).orEmpty()
+internal fun iconStateLine(item: LauncherItem, entity: DisplayEntity?): String {
+    if (entity == null) return ""
+    val domain = entity.domain.ifBlank { entity.entityId.substringBefore('.') }
+    if (domain in NUMBER_CONTROL_DOMAINS) {
+        val spec = numberControlSpec(entity.entityId, entity)
+        if (spec.available) return numberDisplayText(spec.current, spec)
+    }
+    return stateText(entity)
+}
 
 internal fun iconGlyph(item: LauncherItem, entity: DisplayEntity?): ImageVector? {
     // 单个图标自定义字形优先（长按图标 → 更换图标）
@@ -451,6 +566,7 @@ internal fun iconGlyphScale(): Float = when (ThemeRuntime.view.resources.iconPac
 }
 
 internal fun iconLabel(item: LauncherItem, entity: DisplayEntity?, key: String): String {
+    if (item.kind == "folder") return item.name.ifBlank { "图标组" }
     // 逐个图标的自定义名称优先（长按图标 → 重命名）
     val custom = ItemStyleStore.label(key.ifBlank { itemKey(item) })
     if (custom.isNotBlank()) return custom
@@ -468,6 +584,7 @@ internal fun launcherImage(domain: String) = when (domain) {
     "humidifier" -> Icons.Outlined.WaterDrop
     "lock" -> Icons.Outlined.Lock
     "binary_sensor", "sensor" -> Icons.Outlined.Sensors
+    "number", "input_number" -> Icons.Outlined.Tune
     "weather" -> Icons.Outlined.WbSunny
     "cover" -> Icons.Outlined.Devices
     else -> Icons.Outlined.Home
@@ -481,6 +598,7 @@ internal fun launcherTint(domain: String, palette: Palette) = when (domain) {
     "lock" -> Color(0xFF8C6BBE)
     "binary_sensor" -> Color(0xFF4B9A71)
     "sensor" -> Color(0xFF438FA7)
+    "number", "input_number" -> Color(0xFF2F9C8A)
     "weather" -> Color(0xFF4F8CCB)
     "cover" -> Color(0xFF4C9F95)
     else -> palette.accentInk

@@ -104,12 +104,15 @@ internal fun AddSheet(
     target: String,
     initialTab: Int,
     themeId: String = "",
+    title: String = "添加到仪表盘",
+    /** 图标组内添加：只允许设备图标与功能入口，不展示小组件分页 */
+    allowWidgets: Boolean = true,
     onAdd: (LauncherItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val t = DesignTokens
 
-    var which by remember { mutableStateOf(initialTab.coerceIn(0, 2)) }
+    var which by remember { mutableStateOf(initialTab.coerceIn(0, if (allowWidgets) 2 else 1)) }
     var q by remember { mutableStateOf("") }
     var activeDomain by remember { mutableStateOf("") }
     var pendingPreset by remember { mutableStateOf<PresetEntry?>(null) }
@@ -133,6 +136,8 @@ internal fun AddSheet(
         itemKey(item) in existingKeys || itemKey(item) in addedKeys
 
     fun commit(item: LauncherItem) {
+        // 图标组只收 1×1 图标/应用，防御性拦截小组件
+        if (!allowWidgets && item.kind != "icon" && item.kind != "app") return
         // 预设卡片支持同页多副本：不记入本会话去重集，可再次添加；图标 / 应用仍按原键去重。
         if (item.kind != "preset") addedKeys = addedKeys + itemKey(item)
         onAdd(item)
@@ -202,7 +207,7 @@ internal fun AddSheet(
         .orEmpty()
 
     GlassSheet(
-        title = "添加到仪表盘",
+        title = title,
         onDismissRequest = onDismiss,
         scrollableContent = true,
         headerContent = { AddHeader(target = target, onClose = onDismiss) },
@@ -216,6 +221,7 @@ internal fun AddSheet(
                     activeDomain = ""
                 }
             },
+            allowWidgets = allowWidgets,
             modifier = Modifier.padding(top = t.space2),
         )
 
@@ -248,7 +254,7 @@ internal fun AddSheet(
                     onPick = ::commit,
                 )
 
-                which == 1 -> WidgetBody(
+                which == 1 && allowWidgets -> WidgetBody(
                     presetEntries = presetEntries,
                     entities = entities,
                     now = now,
@@ -342,14 +348,19 @@ private fun AddHeader(target: String, onClose: () -> Unit) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun AddTabBar(which: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun AddTabBar(
+    which: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    allowWidgets: Boolean = true,
+) {
     val p = LocalPalette.current
     val t = DesignTokens
-    val options: List<Pair<String, ImageVector>> = listOf(
-        "设备" to Icons.Outlined.Devices,
-        "小组件" to Icons.Outlined.Widgets,
-        "功能" to Icons.Outlined.Apps,
-    )
+    val options: List<Pair<String, ImageVector>> = buildList {
+        add("设备" to Icons.Outlined.Devices)
+        if (allowWidgets) add("小组件" to Icons.Outlined.Widgets)
+        add("功能" to Icons.Outlined.Apps)
+    }
     val shape = RoundedCornerShape(t.radiusPill)
 
     BoxWithConstraints(

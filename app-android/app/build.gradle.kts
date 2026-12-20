@@ -101,6 +101,10 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // 纯 JVM 单测中 android.util.Log 等桩方法返回默认值（不抛 not mocked）
+        unitTests.isReturnDefaultValues = true
+    }
     lint {
         // AGP 8.7.3 的 lint 内嵌 Kotlin 2.0 编译器，读不了 Kotlin 2.2/2.3 的元数据
         // （报 "Module was compiled with an incompatible version of Kotlin"），

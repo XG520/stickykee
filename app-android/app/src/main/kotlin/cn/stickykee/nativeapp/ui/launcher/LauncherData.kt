@@ -12,6 +12,8 @@ import kotlinx.serialization.json.jsonPrimitive
 val LAUNCHER_DOMAINS = listOf(
     "light", "switch", "input_boolean", "fan", "humidifier", "climate",
     "cover", "lock", "binary_sensor", "sensor", "weather",
+    // 数值实体：桌面图标点按打开滑杆调节（number.set_value / input_number.set_value）
+    "number", "input_number",
 )
 
 /** 桌面以更明显的色底高亮这些可控域的激活状态；操作统一放在设备抽屉中。 */

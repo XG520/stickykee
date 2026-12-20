@@ -76,6 +76,7 @@ import cn.stickykee.nativeapp.common.model.LauncherItem
 import cn.stickykee.nativeapp.common.model.NativeCard
 import cn.stickykee.nativeapp.common.model.RemoteKey
 import cn.stickykee.nativeapp.common.model.ThemeConfig
+import cn.stickykee.nativeapp.common.model.isFoldableItem
 import cn.stickykee.nativeapp.common.model.itemKey
 import cn.stickykee.nativeapp.common.model.normalizeCard
 import cn.stickykee.nativeapp.common.realtime.EntityStateStore
@@ -171,6 +172,16 @@ fun LauncherScreen(
     var gridEnergyTarget by remember { mutableStateOf<LauncherItem?>(null) }
     // 话费流量卡片详情（账单 / 流量 / 语音 / 短信全部套餐指标）
     var telecomTarget by remember { mutableStateOf<LauncherItem?>(null) }
+    // 小米式图标组：展开面板 / 组内编辑 / 重命名 / 添加 / 长按菜单选择目标组
+    var openFolderKey by remember { mutableStateOf<String?>(null) }
+    var folderEditing by remember { mutableStateOf(false) }
+    var folderRenameOpen by remember { mutableStateOf(false) }
+    var folderAddTarget by remember { mutableStateOf<String?>(null) }
+    var folderPickerTarget by remember { mutableStateOf<SlotEntry?>(null) }
+    // number / input_number 实体图标的数值调节面板
+    var numberControlItem by remember { mutableStateOf<LauncherItem?>(null) }
+    // 从图标组内打开抽屉时，用图标组当前屏幕位置做弹出锚点（组内成员没有桌面槽位）
+    var drawerAnchorPx by remember { mutableStateOf<Offset?>(null) }
     val context = LocalContext.current
     // 逐个图标的名称/字形/图片：启动读一次，之后读内存态
     LaunchedEffect(Unit) { ItemStyleStore.ensure(context) }
@@ -226,7 +237,7 @@ fun LauncherScreen(
     // dock 里已占用的元素 key 集合（网格渲染时跳过，避免双重绘制）
     val dockKeys = remember(launcher.layout?.dock) {
         launcher.layout?.dock
-            ?.filter { it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank() }
+            ?.filter { it.kind == "folder" || it.entityId.isNotBlank() || it.appId.isNotBlank() || it.cardId.isNotBlank() || it.presetId.isNotBlank() }
             ?.map(::itemKey)?.toSet() ?: emptySet()
     }
 
@@ -245,6 +256,20 @@ fun LauncherScreen(
 
     val pages = remember(launcher.layout) { launcher.layout?.pages.orEmpty() }
     val pagerState = rememberPagerState(pageCount = { pages.size })
+    val openFolderItem = remember(launcher.layout, openFolderKey) {
+        val k = openFolderKey
+        if (k == null) null
+        else (launcher.layout?.pages.orEmpty().flatMap { it.items } + launcher.layout?.dock.orEmpty())
+            .firstOrNull { it.kind == "folder" && itemKey(it) == k }
+    }
+    LaunchedEffect(openFolderKey, openFolderItem) {
+        if (openFolderKey != null && openFolderItem == null) {
+            openFolderKey = null
+            folderEditing = false
+            folderRenameOpen = false
+            folderAddTarget = null
+        }
+    }
     // 实时读布局：手势是长生命期协程，用 pages 快照会在翻页/新增页后指到错的页
     fun currentPageId(): String =
         launcher.layout?.pages?.getOrNull(pagerState.currentPage)?.id.orEmpty()
@@ -311,6 +336,12 @@ fun LauncherScreen(
         editing = false
         pendingIndex = -1
         pendingSlot = -1
+        openFolderKey = null
+        folderEditing = false
+        folderRenameOpen = false
+        folderAddTarget = null
+        folderPickerTarget = null
+        numberControlItem = null
     }
 
     fun resetPending() {
@@ -418,7 +449,8 @@ fun LauncherScreen(
     }
 
     /** 实体单击分流：可控域按偏好直切/开抽屉；数值传感器开折线图；其余开抽屉。 */
-    fun handleEntityTap(item: LauncherItem) {
+    fun handleEntityTap(item: LauncherItem, anchorPx: Offset? = null) {
+        drawerAnchorPx = anchorPx
         // 折线图预设卡：无论是否绑定实体都打开趋势详情；未绑定走模拟数据
         if (item.kind == "preset" && item.presetId == "line_chart") {
             lineChartTarget = item
@@ -436,6 +468,11 @@ fun LauncherScreen(
         if (eid.isBlank()) return
         val ent = entities[eid]
         val domain = ent?.domain ?: DomainOf(eid)
+        // number / input_number 图标：点按直接打开滑杆面板调节数值（如风速档位）
+        if (isNumberControlItem(item, domain)) {
+            numberControlItem = item
+            return
+        }
         // 卡片包可在包内声明单击动作（toggle / turn_on / turn_off），覆盖实体域默认逻辑
         val pluginTap = if (item.kind == "preset") {
             cn.stickykee.nativeapp.ui.launcher.CardPluginRegistry
@@ -473,6 +510,25 @@ fun LauncherScreen(
             "widget" -> Unit
             "icon" -> handleEntityTap(e.item)
             "preset" -> handleEntityTap(e.item)
+            "folder" -> {
+                menuEntry = null
+                folderEditing = false
+                openFolderKey = e.key
+            }
+        }
+    }
+
+    /** 在图标组面板里点某个成员：先收起面板再执行，抽屉用图标组位置作为锚点。 */
+    fun openFolderChild(folderKey: String, child: LauncherItem) {
+        val anchor = reg.anchorFor(folderKey).takeIf { it != Offset.Zero }
+        openFolderKey = null
+        folderEditing = false
+        folderAddTarget = null
+        folderRenameOpen = false
+        when (child.kind) {
+            "app" -> onOpenApp(child.appId)
+            "icon" -> handleEntityTap(child, anchor)
+            "preset" -> handleEntityTap(child, anchor)
         }
     }
 
@@ -509,6 +565,16 @@ fun LauncherScreen(
         else reg.clampedGridSlotAt(drag.center, item.w, item.h)
         val insertIndex = drag.liveIndex
         val fromDock = drag.fromDock
+        // 拖到图标组上松手 = 直接移入该组（小米桌面同款手势；卡片 / 小组件 / 图标组本身不接收）
+        val folderHit = (reg.entryAt(drag.center) ?: reg.entryAt(drag.pointer))
+            ?.takeIf { it.item.kind == "folder" && it.key != key }
+        if (folderHit != null && isFoldableItem(item)) {
+            scope.launch {
+                report(launcher.moveItemsToFolder(folderHit.key, listOf(key)), "移入失败")
+                drag.end()
+            }
+            return
+        }
         // 拖到底部页预览条上的另一页 = 直接把这一张搬到那一页：原页立刻少一张、目标页按空位落位，
         // 不做整页重排，所以两侧的既有卡片都不会被动。目标页放不下时回弹，不硬塞也不缩放。
         val destPage = reg.previewPageAt(drag.pointer).ifBlank { reg.previewPageAt(drag.center) }
@@ -690,7 +756,9 @@ fun LauncherScreen(
                         val overlayOpen = showAdd || drawerKey != null || menuEntry != null ||
                             rebindTarget != null || bindTarget != null || remoteConfigTarget != null || onlinePickTarget != null ||
                             chartEntityId != null || lineChartTarget != null || gridEnergyTarget != null || telecomTarget != null || confirmDelete || deleteTarget != null ||
-                            confirmDeletePage != null || itemDialog.isNotBlank()
+                            confirmDeletePage != null || itemDialog.isNotBlank() ||
+                            openFolderKey != null || folderRenameOpen || folderAddTarget != null || folderPickerTarget != null ||
+                            numberControlItem != null
                         if (overlayOpen) continue
                         val start = reg.rootOrigin + ch.position
                         val hit = reg.entryAt(start)
@@ -1401,6 +1469,112 @@ fun LauncherScreen(
             }
         }
 
+        // 小米式图标组展开面板：盖在桌面之上，组内图标可点按控制，编辑态可移出
+        val fKey = openFolderKey
+        val fItem = openFolderItem
+        if (fKey != null && fItem != null) {
+            FolderPanel(
+                folder = fItem,
+                entities = entities,
+                now = clockNow,
+                canvas = canvas,
+                cardOf = cardLookup,
+                editing = folderEditing,
+                onToggleEdit = { folderEditing = !folderEditing },
+                onRename = { folderRenameOpen = true },
+                onAdd = { folderAddTarget = fKey },
+                onRemoveChild = { childKey ->
+                    scope.launch {
+                        report(launcher.removeFolderChild(fKey, childKey), "移出失败")
+                    }
+                },
+                onTapChild = { child -> openFolderChild(fKey, child) },
+                onDismiss = {
+                    openFolderKey = null
+                    folderEditing = false
+                    folderRenameOpen = false
+                    folderAddTarget = null
+                },
+            )
+        }
+        if (folderRenameOpen && fKey != null && fItem != null) {
+            ItemRenameDialog(
+                current = fItem.name,
+                hint = "图标组",
+                onDismiss = { folderRenameOpen = false },
+                onConfirm = { value ->
+                    folderRenameOpen = false
+                    scope.launch { report(launcher.renameFolder(fKey, value), "重命名失败") }
+                },
+            )
+        }
+
+        // 长按图标 →「移入图标组」目标选择
+        val folderPicker = folderPickerTarget
+        if (folderPicker != null) {
+            val folderList = remember(launcher.layout) {
+                launcher.layout?.pages.orEmpty().flatMap { page ->
+                    page.items.filter { it.kind == "folder" }
+                }
+            }
+            FolderPickerSheet(
+                sourceLabel = iconLabel(
+                    folderPicker.item,
+                    entities[itemEntityId(folderPicker.item)],
+                    folderPicker.key,
+                ),
+                folders = folderList,
+                entities = entities,
+                now = clockNow,
+                canvas = canvas,
+                cardOf = cardLookup,
+                onNew = {
+                    val src = folderPicker
+                    folderPickerTarget = null
+                    val uid = "f" + System.currentTimeMillis().toString(36) +
+                        kotlin.random.Random.nextInt(1000, 9999).toString(36)
+                    scope.launch {
+                        val err = launcher.createFolderFromItem(currentPageId(), src.key, uid)
+                        if (err != null) {
+                            report(err, "创建图标组失败")
+                            return@launch
+                        }
+                        delay(160)
+                        openFolderKey = "folder:$uid"
+                        folderEditing = false
+                    }
+                },
+                onPick = { targetFolderKey ->
+                    folderPickerTarget = null
+                    scope.launch {
+                        report(launcher.moveItemsToFolder(targetFolderKey, listOf(folderPicker.key)), "移入失败")
+                    }
+                },
+                onDismiss = { folderPickerTarget = null },
+            )
+        }
+
+        // 图标组内「＋」添加设备/应用（只允许 1×1 图标与功能入口）
+        val fAddKey = folderAddTarget
+        val fAddFolder = if (fAddKey != null && fAddKey == openFolderKey) openFolderItem else null
+        if (fAddKey != null && fAddFolder != null) {
+            AddSheet(
+                entities = entities,
+                existingItems = fAddFolder.children,
+                target = "添加到「${fAddFolder.name.ifBlank { "图标组" }}」",
+                initialTab = 0,
+                themeId = theme.themeId,
+                title = "添加到「${fAddFolder.name.ifBlank { "图标组" }}」",
+                allowWidgets = false,
+                onAdd = { item ->
+                    scope.launch {
+                        report(launcher.addItemsToFolder(fAddKey, listOf(item)), "添加失败")
+                    }
+                },
+                onDismiss = { folderAddTarget = null },
+            )
+        }
+
         // 二级抽屉：从图标位置弹出，画在磨玻璃层之上（面板本体不被模糊，遮罩覆盖全屏）
         val key = drawerKey
         if (key != null) {
@@ -1411,8 +1585,8 @@ fun LauncherScreen(
                 actions = if (entity != null) actionsFor(entity.domain) else emptyList(),
                 busy = actions.busyEntity == entity?.entityId,
                 lastLatencyMs = actions.lastLatencyMs,
-                // 抽屉锚点：槽位登记里的视觉块中心（根坐标），网格与 dock 同一个来源
-                anchorPx = reg.anchorFor(key),
+                // 抽屉锚点：槽位登记里的视觉块中心（根坐标）；组内成员用图标组位置兜底
+                anchorPx = drawerAnchorPx ?: reg.anchorFor(key),
                 areaPx = reg.rootSize,
                 closing = drawerClosing,
                 onAction = { svc, data ->
@@ -1425,7 +1599,34 @@ fun LauncherScreen(
                 onClosed = {
                     drawerKey = null
                     drawerClosing = false
+                    drawerAnchorPx = null
                 },
+            )
+        }
+
+        // number / input_number：数值调节面板（滑杆 + 步进加减）
+        val numItem = numberControlItem
+        if (numItem != null) {
+            val numEid = numItem.entityId
+            val numEntity = entities[numEid]
+            NumberControlSheet(
+                entityId = numEid,
+                entity = numEntity,
+                title = iconLabel(numItem, numEntity, itemKey(numItem)),
+                busy = actions.busyEntity == numEid,
+                onCommit = { value, rawState, data ->
+                    scope.launch {
+                        report(
+                            actions.setNumberValue(numEid, rawState, data),
+                            "调节失败",
+                        )
+                    }
+                },
+                onViewHistory = {
+                    numberControlItem = null
+                    chartEntityId = numEid
+                },
+                onDismiss = { numberControlItem = null },
             )
         }
 
@@ -1533,10 +1734,31 @@ fun LauncherScreen(
                     }
                     menuEntry = null
                 },
-                onRebind = if (menu.zone == SlotZone.GRID && rebindableItem(mItem)) {
+                onRebind = if (menu.zone == SlotZone.GRID && mItem.kind != "folder" && rebindableItem(mItem)) {
                     {
                         menuEntry = null
                         rebindTarget = menu
+                    }
+                } else null,
+                onOpenFolder = if (mItem.kind == "folder") {
+                    {
+                        val folderKey = mKey
+                        menuEntry = null
+                        scope.launch {
+                            delay(160)
+                            folderEditing = false
+                            openFolderKey = folderKey
+                        }
+                    }
+                } else null,
+                onMoveToFolder = if (isFoldableItem(mItem)) {
+                    {
+                        val src = menu
+                        menuEntry = null
+                        scope.launch {
+                            delay(160)
+                            folderPickerTarget = src
+                        }
                     }
                 } else null,
                 onRemoteConfig = if (mItem.kind == "preset" && presetEntry(mItem.presetId)?.renderer in setOf("remote", "heater_remote")) {
@@ -1556,6 +1778,7 @@ fun LauncherScreen(
                     }
                 } else null,
                 tapModeLabel = if (LauncherPrefs.tapOpensDrawer(context)) "单击：打开抽屉" else "单击：直接切换",
+                deleteLabel = if (mItem.kind == "folder") "删除图标组" else "删除",
                 onDelete = {
                     deleteTarget = menu
                     menuEntry = null
@@ -1565,13 +1788,20 @@ fun LauncherScreen(
 
             when (itemDialog) {
                 "rename" -> ItemRenameDialog(
-                    current = ItemStyleStore.label(mKey),
-                    hint = defaultLabelOf(mItem, mEntity),
+                    current = if (mItem.kind == "folder") mItem.name else ItemStyleStore.label(mKey),
+                    hint = if (mItem.kind == "folder") "图标组" else defaultLabelOf(mItem, mEntity),
                     onDismiss = { itemDialog = "" },
                     onConfirm = { value ->
-                        ItemStyleStore.rename(context, mKey, value)
-                        itemDialog = ""
-                        menuEntry = null
+                        if (mItem.kind == "folder") {
+                            val folderKey = mKey
+                            itemDialog = ""
+                            menuEntry = null
+                            scope.launch { report(launcher.renameFolder(folderKey, value), "重命名失败") }
+                        } else {
+                            ItemStyleStore.rename(context, mKey, value)
+                            itemDialog = ""
+                            menuEntry = null
+                        }
                     },
                 )
 
@@ -1774,18 +2004,25 @@ fun LauncherScreen(
         if (confirmDelete) {
             val target = deleteTarget
             val tEntity = target?.let { entities[itemEntityId(it.item)] }
+            val isFolderTarget = target?.item?.kind == "folder"
             GlassConfirm(
-                title = "删除图标",
-                text = "确定删除「${target?.let { iconLabel(it.item, tEntity, it.key) } ?: ""}」？删除后可重新添加。",
+                title = if (isFolderTarget) "删除图标组" else "删除图标",
+                text = if (isFolderTarget)
+                    "确定删除「${target?.let { iconLabel(it.item, tEntity, it.key) } ?: ""}」？组内图标会回到桌面，不会丢失。"
+                else
+                    "确定删除「${target?.let { iconLabel(it.item, tEntity, it.key) } ?: ""}」？删除后可重新添加。",
                 confirmText = "删除",
                 dismissText = "取消",
                 onConfirm = {
                     if (target != null) {
                         scope.launch {
-                            if (target.zone == SlotZone.GRID) {
-                                report(launcher.removeItem(currentPageId(), target.key), "删除失败")
-                            } else {
-                                report(launcher.removeFromDock(target.index), "删除失败")
+                            when {
+                                target.item.kind == "folder" ->
+                                    report(launcher.dissolveFolder(target.key), "删除失败")
+                                target.zone == SlotZone.GRID ->
+                                    report(launcher.removeItem(currentPageId(), target.key), "删除失败")
+                                else ->
+                                    report(launcher.removeFromDock(target.index), "删除失败")
                             }
                         }
                     }
@@ -1828,6 +2065,7 @@ fun LauncherScreen(
 
 /** 默认名称（忽略用户自定义）：重命名弹窗的占位提示、信息面板里对照「原名」用。 */
 internal fun defaultLabelOf(item: LauncherItem, entity: DisplayEntity?): String {
+    if (item.kind == "folder") return "图标组"
     APP_ENTRIES.firstOrNull { it.appId == item.appId }?.let { return it.label }
     if (entity != null) return displayName(entity)
     presetEntry(item.presetId)?.let { return it.label }
@@ -1848,6 +2086,7 @@ internal fun itemInfoRows(
         "app" -> "功能入口"
         "widget" -> "自定义卡片"
         "preset" -> "预设小组件"
+        "folder" -> "图标组"
         else -> "设备图标"
     }
     val position = when {
@@ -1858,6 +2097,9 @@ internal fun itemInfoRows(
     val rows = mutableListOf<Pair<String, String>>()
     rows += "类型" to kindText
     rows += "位置" to position
+    if (item.kind == "folder") {
+        rows += "组内图标" to "${item.children.size} 个"
+    }
     if (item.entityId.isNotBlank()) {
         rows += "实体" to item.entityId
         if (entity != null) {

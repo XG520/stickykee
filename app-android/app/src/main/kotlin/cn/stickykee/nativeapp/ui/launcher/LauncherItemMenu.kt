@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.TouchApp
@@ -97,6 +98,9 @@ internal fun LauncherItemMenu(
     onRemoteConfig: (() -> Unit)? = null,
     onTapMode: (() -> Unit)? = null,
     tapModeLabel: String = "",
+    onMoveToFolder: (() -> Unit)? = null,
+    onOpenFolder: (() -> Unit)? = null,
+    deleteLabel: String = "删除",
     onDelete: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
@@ -178,10 +182,12 @@ internal fun LauncherItemMenu(
             )
             Spacer(Modifier.height(6.dp))
 
-            MenuRow(Icons.Outlined.Palette, "更换图标或图片", p.accentInk, onClick = onChangeIcon)
-            if (onRebind != null) MenuRow(Icons.Outlined.Devices, "更换绑定设备", p.textMid, onClick = { onRebind!!() })
+            if (onOpenFolder != null) MenuRow(Icons.Outlined.Folder, "打开图标组", p.accentInk, onClick = { onOpenFolder!!() })
+            if (item.kind != "folder") MenuRow(Icons.Outlined.Palette, "更换图标或图片", p.accentInk, onClick = onChangeIcon)
+            if (onRebind != null && item.kind != "folder") MenuRow(Icons.Outlined.Devices, "更换绑定设备", p.textMid, onClick = { onRebind!!() })
             if (onRemoteConfig != null) MenuRow(Icons.Outlined.Tune, "配置遥控器按键", p.textMid, onClick = { onRemoteConfig!!() })
-            if (onTapMode != null) MenuRow(Icons.Outlined.TouchApp, tapModeLabel, p.textMid, onClick = { onTapMode!!() })
+            if (onTapMode != null && item.kind != "folder") MenuRow(Icons.Outlined.TouchApp, tapModeLabel, p.textMid, onClick = { onTapMode!!() })
+            if (onMoveToFolder != null) MenuRow(Icons.Outlined.Folder, "移入图标组", p.textMid, onClick = { onMoveToFolder!!() })
             MenuRow(Icons.Outlined.Info, "查看信息", p.textMid, onClick = onInfo)
             if (inDock) MenuRow(Icons.Outlined.AddToHomeScreen, "移到桌面", p.textMid, onClick = onMoveToDesktop)
             if (onDelete != null) {
@@ -192,7 +198,7 @@ internal fun LauncherItemMenu(
                         .height(1.dp)
                         .background(p.hairline.copy(alpha = 0.6f)),
                 )
-                MenuRow(Icons.Outlined.Delete, "删除", p.err, labelColor = p.err, onClick = { onDelete!!() })
+                MenuRow(Icons.Outlined.Delete, deleteLabel, p.err, labelColor = p.err, onClick = { onDelete!!() })
             }
             Spacer(Modifier.height(2.dp))
         }

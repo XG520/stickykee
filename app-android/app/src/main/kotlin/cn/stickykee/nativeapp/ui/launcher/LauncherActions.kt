@@ -40,7 +40,7 @@ class LauncherActions(
         }
         // 音量 / 温度 / 位置 / 模式 / 档位 / 色温 / 找设备：不改双态，不做乐观翻转
         "volume_up", "volume_down", "set_temperature", "set_cover_position",
-        "set_hvac_mode", "set_fan_mode", "set_preset_mode", "color_temp", "locate", "pause",
+        "set_hvac_mode", "set_fan_mode", "set_preset_mode", "set_value", "color_temp", "locate", "pause",
         -> null
         else -> {
             val cur = store.states.value[entityId]?.state.orEmpty()
@@ -69,6 +69,36 @@ class LauncherActions(
         lastLatencyMs = start.elapsedNow().inWholeMilliseconds
         busyEntity = null
         if (error != null && expected != null) store.dropOptimistic(entityId)
+        return error
+    }
+
+    /**
+     * 数值实体（number / input_number）：乐观写入新数值，再调 set_value。
+     * 失败时回滚到调节前的状态，避免图标副行停留在没有生效的数值上。
+     */
+    suspend fun setNumberValue(
+        entityId: String,
+        rawState: String,
+        serviceData: Map<String, JsonElement>,
+    ): String? {
+        val domain = DomainOf(entityId)
+        val prevState = store.states.value[entityId]?.state
+        store.applyOptimistic(entityId, rawState)
+
+        val start = TimeSource.Monotonic.markNow()
+        busyEntity = entityId
+        val error = runCatching {
+            withContext(Dispatchers.Default) {
+                entityApi.callService(domain, "set_value", entityId, serviceData)
+            }
+        }.exceptionOrNull()?.message
+
+        lastLatencyMs = start.elapsedNow().inWholeMilliseconds
+        busyEntity = null
+        if (error != null) {
+            store.dropOptimistic(entityId)
+            if (prevState != null) store.applyOptimistic(entityId, prevState)
+        }
         return error
     }
 }
