@@ -191,17 +191,18 @@ fun MeScreen(
         ) {
             // 资产总览
             item {
+                val totalBalance = stats?.balance ?: 0L
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Text("总资产", style = t.fontXS.copy(color = p.textMid))
                     Spacer(Modifier.height(t.space0))
                     Text(
-                        text = formatMoney(stats?.balance ?: 0L),
+                        text = formatMoney(totalBalance),
                         style = t.fontXL.copy(
                             fontSize = 30.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = t.moneyFont,
                         ),
-                        color = p.textHi,
+                        color = if (totalBalance < 0L) p.err else p.textHi,
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(t.space1))
@@ -331,7 +332,7 @@ private fun AccountRow(account: FinAccount) {
         Text(
             text = formatMoney(account.balance),
             style = t.fontSM.copy(fontFamily = t.moneyFont),
-            color = p.textHi,
+            color = if (account.balance < 0L) p.err else p.textHi,
         )
     }
 }

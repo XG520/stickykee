@@ -160,7 +160,13 @@ fun PresetTelecomUsageCard(
                 .background(p.bgGlass1)
                 .padding(vertical = 7.dp),
         ) {
-            FooterStat("账户余额", account[TelecomMetric.BALANCE].display, Modifier.weight(1f))
+            val bal = account[TelecomMetric.BALANCE]
+            FooterStat(
+                "账户余额",
+                bal.display,
+                Modifier.weight(1f),
+                valueColor = if (bal.value?.let { it < -0.001 } == true) p.err else p.textHi,
+            )
             FooterDivider()
             FooterStat("剩余语音", account[TelecomMetric.VOICE_AVAILABLE].display, Modifier.weight(1f))
             FooterDivider()
@@ -218,15 +224,26 @@ private fun UsageBar(fraction: Float, color: Color) {
     }
 }
 
+/** 负数时标红的余额类指标（账户余额 / 上月结余话费）。 */
+private val NEGATIVE_RED_METRICS = setOf(
+    TelecomMetric.BALANCE,
+    TelecomMetric.LAST_MONTH_BALANCE,
+)
+
 @Composable
-private fun FooterStat(label: String, value: String, modifier: Modifier = Modifier) {
+private fun FooterStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color? = null,
+) {
     val p = LocalPalette.current
     val t = DesignTokens
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = t.fontXS.copy(color = p.textMid), maxLines = 1)
         Text(
             value,
-            style = t.fontXS.copy(color = p.textHi, fontWeight = FontWeight.SemiBold),
+            style = t.fontXS.copy(color = valueColor ?: p.textHi, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -293,7 +310,13 @@ fun TelecomUsageDetailSheet(
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KpiTile("本月话费", account.display(TelecomMetric.MONTH_FEE), Modifier.weight(1f))
-            KpiTile("账户余额", account.display(TelecomMetric.BALANCE), Modifier.weight(1f))
+            val bal = account[TelecomMetric.BALANCE]
+            KpiTile(
+                "账户余额",
+                account.display(TelecomMetric.BALANCE),
+                Modifier.weight(1f),
+                danger = bal.value?.let { it < -0.001 } == true,
+            )
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,10 +385,17 @@ fun TelecomUsageDetailSheet(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        val reading = account[metric]
+                        val negativeRed = metric in NEGATIVE_RED_METRICS &&
+                            reading.value?.let { it < -0.001 } == true
                         Text(
                             account.display(metric),
                             style = t.fontSM.copy(
-                                color = if (account[metric].isKnown) p.textHi else p.textMid,
+                                color = when {
+                                    !reading.isKnown -> p.textMid
+                                    negativeRed -> p.err
+                                    else -> p.textHi
+                                },
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             maxLines = 1,
@@ -379,7 +409,13 @@ fun TelecomUsageDetailSheet(
 }
 
 @Composable
-private fun KpiTile(label: String, value: String, modifier: Modifier = Modifier, alert: Boolean = false) {
+private fun KpiTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    alert: Boolean = false,
+    danger: Boolean = false,
+) {
     val p = LocalPalette.current
     val t = DesignTokens
     Column(
@@ -393,7 +429,7 @@ private fun KpiTile(label: String, value: String, modifier: Modifier = Modifier,
         Text(
             value,
             style = t.fontLG.copy(
-                color = if (alert) p.err else p.textHi,
+                color = if (alert || danger) p.err else p.textHi,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
