@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -300,6 +302,17 @@ fun LauncherScreen(
     // 缩放绕中心，缩小后上下各让出 (1-k)H/2；再把整块往下/上挪，让上留白 = topPx、下留白 = stripPx
     val boardDY = lerpF(0f, (topPx - stripPx) / 2f, editT)
 
+    // 旋转屏幕时结束进行中的拖拽 / 编辑，避免横竖屏坐标系切换后残留落点或错位
+    val landscapeNow = LocalWindowLayout.current.isLandscape
+    LaunchedEffect(landscapeNow) {
+        if (drag.key != null) drag.end()
+        if (group.merged) group.end()
+        group.clearSelection()
+        editing = false
+        pendingIndex = -1
+        pendingSlot = -1
+    }
+
     fun resetPending() {
         pendingIndex = -1
         pendingSlot = -1
@@ -527,8 +540,9 @@ fun LauncherScreen(
             return
         }
         if (landSlot >= 0) {
-            val base = gridItems(pageId)
-            val preview = if (fromDock) base + sized(item) else base
+            val base = reg.viewportItems(gridItems(pageId))
+            // 跨页拖拽时被拖元素不在目标页的 items 里，补进去才能按实时落点钉住
+            val preview = if (base.any { itemKey(it) == key }) base else base + sized(item)
             // 用注册表里的「当前窗口列数」：横屏列数与预设不同，这里必须与屏幕上排布同源，
             // 否则松手写回的 slot 按竖屏列数算，切回竖屏会整体错位
             val cols = if (reg.columns > 0) reg.columns else m.columns
@@ -536,6 +550,18 @@ fun LauncherScreen(
             // 跨页时不带「原槽优先」：原槽属于上一页，留着会让让位判断把元素吸到别的页位置
             val originSlot = if (crossPage) -1 else drag.originSlot
             val cells = liveGridCells(preview, key, landSlot, originSlot, cols, rowsNow)
+            if (reg.landscape) {
+                // 横屏视觉顺序归一成竖屏可承载的规范槽位再落盘：竖屏布局不会被横屏列号打乱
+                val ordered = cells
+                    .sortedWith(compareBy({ it.row }, { it.col }))
+                    .map { it.item }
+                val storage = packItemsForViewport(ordered, m.columns, m.ROWS_PER_PAGE)
+                val slots = storage.associate { itemKey(it) to it.slot }
+                scope.launch {
+                    report(launcher.dropToGrid(pageId, key, slots, fromDock, m.columns, m.ROWS_PER_PAGE))
+                }
+                return
+            }
             // 只提交「被拖元素 + 位置真的变了的让位者」。
             // 手势协程是 pointerInput(Unit) 起的长生命周期作用域，闭包里的 pages 是启动时的快照，
             // 之后别的拖拽改动到不了这里；把它整体写回会把无关元素按旧坐标覆盖回去，
@@ -575,7 +601,8 @@ fun LauncherScreen(
         // 与当前窗口排布同源（横屏列数/行数可能与预设不同）
         val gCols = if (reg.columns > 0) reg.columns else m.columns
         val gRows = if (reg.rows > 0) reg.rows else m.ROWS_PER_PAGE
-        val slots = groupSlots(existing, moved, group.anchorSlot, gCols, gRows)
+        val existingNow = if (reg.landscape) reg.viewportItems(existing) else existing
+        val slots = groupSlots(existingNow, moved, group.anchorSlot, gCols, gRows)
         val fit = moved.filter { (slots[itemKey(it)] ?: -1) >= 0 }
         val overflow = moved.filter { (slots[itemKey(it)] ?: -1) < 0 }
         var landed = target
@@ -890,24 +917,18 @@ fun LauncherScreen(
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val page = pages[pageIndex.coerceIn(0, pages.lastIndex)]
                             val isCurrent = pageIndex == pagerState.currentPage
-                            val baseItems = remember(page.items, dockKeys, widgetSizes) {
+                            val rawBase = remember(page.items, dockKeys, widgetSizes) {
                                 page.items
                                     .filterNot { itemKey(it) in dockKeys }
                                     .map(::sized)
-                            }
-                            // 当前页有元素被抬起时走预览序：被拖元素钉在实时落点，其余元素让位。
-                            // 回弹阶段不走预览序 —— 落点已被拒绝，任何让位都会让现有图标多走一步
-                            val previewItems = if (isCurrent && drag.key != null && !drag.returning && drag.fromDock && drag.item != null) {
-                                baseItems + sized(drag.item!!)
-                            } else {
-                                baseItems
                             }
                             // 横屏 / 平板：按窗口档位换一套行列（只影响当前窗口的排布，不动存储）。
                             // 列数的目标是让「每格物理宽度」和竖屏接近，卡片与图标因此不会被横向拉伸：
                             //   · 手机横屏（600–839dp）→ 8 列，每格约 100dp（竖屏 4 列约 97dp）
                             //   · 平板横屏（≥840dp）→ 6 列，每格约 210dp（平板竖屏 4 列约 200dp）
-                            // 行数按「可用高度 / 每行 128dp」估，再用「列×行 ≥ 页容量」兜底 ——
-                            // 放不下的图标会被 placeCells 挤到 (0,0) 重叠，必须保证一屏装得下一页。
+                            // 行数按「可用高度 / 每行 128dp」估，再用「列×行 ≥ 页容量」兜底。
+                            // 横屏还需要按整屏重排并保证所有内容都在可见行内，避免旧 4 列槽位把内容挤到左边，
+                            // 或超出可见行后压在页点和 dock 上。
                             val win = LocalWindowLayout.current
                             val effColumns = remember(win.width, win.height, m.columns) {
                                 if (!win.isLandscape) {
@@ -917,14 +938,34 @@ fun LauncherScreen(
                                     target.coerceIn(m.columns, 8)
                                 }
                             }
-                            val effRows = remember(win.width, win.height, m.columns, m.ROWS_PER_PAGE) {
+                            // 横屏主屏可见行数：按高度估算（手机横屏 3 行、平板横屏更多），
+// 保证格高足够大；超出的 2×2 卡片/图标放进页内纵向滚动，不再压小整页格子。
+                            val viewRows = remember(win.width, win.height, m.ROWS_PER_PAGE) {
                                 if (!win.isLandscape) {
                                     m.ROWS_PER_PAGE
                                 } else {
-                                    val needForCapacity = (m.PAGE_CAPACITY + effColumns - 1) / effColumns
-                                    val byHeight = (win.height.value / 128f).toInt().coerceIn(2, m.ROWS_PER_PAGE)
-                                    maxOf(needForCapacity, byHeight)
+                                    ((win.height.value - 104f) / 92f).toInt().coerceIn(3, m.ROWS_PER_PAGE)
                                 }
+                            }
+                            val baseItems = remember(rawBase, win.isLandscape, effColumns, viewRows) {
+                                if (win.isLandscape) landscapePacked(rawBase, effColumns, viewRows) else rawBase
+                            }
+                            // 内容实际需要的行数：超过可见行数时纵向滚动，保证卡片保持可读尺寸
+                            val effRows = remember(baseItems, viewRows, win.isLandscape) {
+                                if (!win.isLandscape) {
+                                    viewRows
+                                } else {
+                                    val needed = baseItems.maxOfOrNull { it.slot / 64 + it.h } ?: viewRows
+                                    maxOf(viewRows, needed).coerceAtMost(8)
+                                }
+                            }
+                            // 当前页有元素被抬起时走预览序：被拖元素钉在实时落点，其余元素让位。
+                            // 回弹阶段不走预览序 —— 落点已被拒绝，任何让位都会让现有图标多走一步
+                            val previewItems = if (isCurrent && drag.key != null && !drag.returning && drag.fromDock && drag.item != null) {
+                                val extra = sized(drag.item!!)
+                                if (baseItems.any { itemKey(it) == itemKey(extra) }) baseItems else baseItems + extra
+                            } else {
+                                baseItems
                             }
                             // 过渡期间逐帧重组时不再逐帧重算排布：输入不变直接复用（根因之一）
                             val cells = remember(previewItems, isCurrent, drag.key, drag.liveSlot, drag.originSlot, effColumns, effRows) {
@@ -934,13 +975,12 @@ fun LauncherScreen(
                                     placeCells(previewItems, effColumns, effRows)
                                 }
                             }
-                            // 行数固定为预设行数：卡片保持原始 w/h 与格高，溢出条目在加载时已拆到后续页，
-                            // 不在本页靠增加行数来压缩行高 / 缩放卡片（小米桌面满页自动翻页口径）。
+                            // 格子高度按可见行数计算（不随内容总行数压缩）；内容多出的行通过纵向滚动查看
                             val rows = effRows
-                            val availH = (maxHeight - m.edge * 2 - m.gapV * (rows - 1)).coerceAtLeast(0.dp)
+                            val availH = (maxHeight - m.edge * 2 - m.gapV * (viewRows - 1)).coerceAtLeast(0.dp)
                             // 格高只由可用高度决定，编辑态不再二次压缩：编辑态的空间让位由外层
                             // 整盘缩放承担，内部排版与常态完全一致（间距因此也等比缩放）。
-                            val cellHdp = if (availH > 0.dp) availH / rows else m.cellHeight
+                            val cellHdp = if (availH > 0.dp) availH / viewRows else m.cellHeight
                             val gapHpx = with(d) { m.gapH.toPx() }
                             val gapVpx = with(d) { m.gapV.toPx() }
                             val edgePx = with(d) { m.edge.toPx() }
@@ -954,6 +994,7 @@ fun LauncherScreen(
                             val labelLinePx = with(d) { m.labelSize.sp.toPx() } * 1.2f
                             val stateLinePx = with(d) { m.stateSize.sp.toPx() } * 1.2f
                             if (isCurrent) {
+                                reg.landscape = win.isLandscape
                                 reg.rows = rows
                                 reg.labelH = labelGapPx + labelLinePx + stateLinePx
                                 reg.columns = effColumns
@@ -991,12 +1032,18 @@ fun LauncherScreen(
 // 行数被拉多时格高会变小，卡内按基准尺寸排版再整体 GPU 等比缩放进当前框，避免挤扁裁切。
                                 // 编辑态不再额外抬基准（空间让位由整盘缩放承担），k 只反映格高本身。
                                 val baseCellHpx = with(d) { m.cellHeight.toPx() }
-                                val cellHNormal = maxOf(cellHpx, baseCellHpx)
-                                val editK = if (multi) (cellHpx / cellHNormal).coerceIn(0.6f, 1f) else 1f
+                                // 横屏格高被压缩时，卡片仍按竖屏基准尺寸测量，再等比缩放进当前格子；
+                                // 槽位容器必须与格子同高，避免未缩放的设计高度压到下一行。
+                                val tightLandscape = win.isLandscape && cellHpx < baseCellHpx
+                                val cellHNormal = if (tightLandscape) baseCellHpx else maxOf(cellHpx, baseCellHpx)
+                                val editK = if (multi) {
+                                    if (tightLandscape) (cellHpx / cellHNormal).coerceIn(0.35f, 1f)
+                                    else (cellHpx / cellHNormal).coerceIn(0.6f, 1f)
+                                } else 1f
                                 val rawBlockW = if (multi) boxW else tilePx
                                 val rawBlockH = if (multi) cellHNormal * cell.item.h else tilePx
-                                // 宽卡占位框用原始高以放开内部测量约束；单图标仍占整格高（容纳名称/状态两行）
-                                val entryH = if (multi) rawBlockH else boxH
+                                // 宽卡占位框用原始高以放开内部测量约束；横屏紧凑模式槽位高度收回到格子高度
+                                val entryH = if (multi && !tightLandscape) rawBlockH else boxH
                                 val pos = gridCellPos(cell.row, cell.col, cellWpx, cellHpx, gapHpx, gapVpx)
                                 SlotEntry(
                                     key = key,
@@ -1019,20 +1066,42 @@ fun LauncherScreen(
                             // 编辑态让位改由整层缩放承担，内部槽位与常态完全一致：渲染与命中始终用同一份 entries
                             if (isCurrent) reg.gridEntries = entries
 
-                            Box(
-                                modifier = Modifier
-                                    // edge 只参与格宽/格高的计算，之前没有真正留出边距：
-                                    // 结果是最左列贴边、剩余宽度全堆在右边。这里按计算口径留出边距，
-                                    // 列距 cellW+gapH 均分，左右对称。
-                                    .padding(m.edge)
-                                    .fillMaxSize()
-                                    .onGloballyPositioned { coords ->
-                                        if (isCurrent) reg.gridOrigin = coords.positionInRoot()
+                            val gridBox = @Composable {
+                                Box(
+                                    modifier = if (effRows > viewRows) {
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(
+                                                m.edge * 2 + cellHdp * effRows + m.gapV * (effRows - 1),
+                                            )
+                                            .padding(m.edge)
+                                            .clipToBounds()
+                                            .onGloballyPositioned { coords ->
+                                                if (isCurrent) reg.gridOrigin = coords.positionInRoot()
+                                            }
+                                    } else {
+                                        Modifier
+                                            .padding(m.edge)
+                                            .fillMaxSize()
+                                            // 极端脏数据 / 负载过高时也不让网格条目画到页点或 dock 上
+                                            .clipToBounds()
+                                            .onGloballyPositioned { coords ->
+                                                if (isCurrent) reg.gridOrigin = coords.positionInRoot()
+                                            }
                                     },
-                            ) {
-                                entries.forEach { e ->
-                                    AnimatedSlot(e, entities, if (itemNeedsLiveNow(e.item)) clockNow else 0L, canvas, cardLookup, editing, e.key in group.selected, transitioning, onRemoteKey = ::execRemoteKey, onRegisterRect = { _, keyId, rect -> reg.setKeyRect(e.key, keyId, rect) })
+                                ) {
+                                    entries.forEach { e ->
+                                        AnimatedSlot(e, entities, if (itemNeedsLiveNow(e.item)) clockNow else 0L, canvas, cardLookup, editing, e.key in group.selected, transitioning, onRemoteKey = ::execRemoteKey, onRegisterRect = { _, keyId, rect -> reg.setKeyRect(e.key, keyId, rect) })
+                                    }
                                 }
+                            }
+                            if (effRows > viewRows) {
+                                val scrollState = rememberScrollState()
+                                Box(
+                                    modifier = Modifier.fillMaxSize().verticalScroll(scrollState),
+                                ) { gridBox() }
+                            } else {
+                                gridBox()
                             }
                         }
                     }
@@ -1254,7 +1323,9 @@ fun LauncherScreen(
                                     reg.registerPreview(page.id, coords.positionInRoot(), coords.size.width, coords.size.height)
                                 },
                         ) {
-                            val cells = placeCells(page.items.filterNot { itemKey(it) in dockKeys }.map(::sized), pCols, pRows)
+                            val rawCells = page.items.filterNot { itemKey(it) in dockKeys }.map(::sized)
+                            val viewCells = if (reg.landscape) landscapePacked(rawCells, pCols, pRows) else rawCells
+                            val cells = placeCells(viewCells, pCols, pRows)
                             for (r in 0 until pRows) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(m.thumbGap)) {
                                     for (c in 0 until pCols) {
@@ -1369,10 +1440,11 @@ fun LauncherScreen(
                     // 落位一律现算：长按空白给的槽位可能已被别的东西占了，
                     // 而「当前页满」也不能只看上一次布局的快照 —— 否则会写进一个非法槽位（表现是卡片叠在一起或凭空消失）
                     fun landOn(pageId: String, anchor: Int): Int {
-                        val existing = launcher.layout?.pages?.firstOrNull { it.id == pageId }
+                        val rawExisting = launcher.layout?.pages?.firstOrNull { it.id == pageId }
                             ?.items.orEmpty()
                             .filterNot { itemKey(it) == itemKey(item) }
                             .map(::sized)
+                        val existing = if (reg.landscape) reg.viewportItems(rawExisting) else rawExisting
                         return groupSlots(existing, listOf(sized(item)), anchor, cols, rowsNow)[itemKey(item)] ?: -1
                     }
 

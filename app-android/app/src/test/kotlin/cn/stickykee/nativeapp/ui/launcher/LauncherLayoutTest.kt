@@ -742,4 +742,40 @@ class LauncherEditTransitionTest {
         assertTrue("退出应在 140~260ms", LauncherMetrics.editExitMs in 140..260)
         assertTrue("退出应比进入短", LauncherMetrics.editExitMs < LauncherMetrics.editEnterMs)
     }
+
+    /** 横屏重排：旧 4 列槽位不能把元素钉在左半边，应按 8 列铺满整屏且不互相重叠 */
+    @Test
+    fun landscapePacking_usesFullWidthAndNeverOverlaps() {
+        val items = listOf(
+            LauncherItem(kind = "preset", presetId = "weather", w = 2, h = 2, slot = 0),
+            LauncherItem(kind = "preset", presetId = "user_status", w = 2, h = 2, slot = 2),
+            LauncherItem(kind = "preset", presetId = "user_status2", w = 2, h = 2, slot = 64),
+            LauncherItem(kind = "preset", presetId = "line_chart", w = 2, h = 2, slot = 66),
+            LauncherItem(kind = "icon", entityId = "light.a", w = 1, h = 1, slot = 128),
+            LauncherItem(kind = "icon", entityId = "light.b", w = 1, h = 1, slot = 129),
+        )
+        val packed = landscapePacked(items, columns = 8, rows = 3)
+        // 全部 8 列都有机会被使用：最右一列应出现条目
+        assertTrue(packed.any { it.slot / 64 == 0 && it.slot % 64 + it.w > 6 })
+        // 任意两个条目的占地不重叠
+        for (i in packed.indices) for (j in i + 1 until packed.size) {
+            val a = packed[i]; val b = packed[j]
+            val ar = a.slot / 64; val ac = a.slot % 64
+            val br = b.slot / 64; val bc = b.slot % 64
+            val overlap = ar < br + b.h && ar + a.h > br && ac < bc + b.w && ac + a.w > bc
+            assertTrue("条目不应重叠: $a / $b", !overlap)
+        }
+    }
+
+    /** 横屏紧凑 dock：满 5 个图标时居中保持固定间距，不再被拉满整屏 */
+    @Test
+    fun dockSlots_compactInLandscape() {
+        val xs = dockSlotXs(LauncherMetrics.dockSlots, widthPx = 2400f, tilePx = 141f, gapPx = 82.6f, spreadFull = false)
+        assertEquals(LauncherMetrics.dockSlots, xs.size)
+        val total = xs.last() + 141f - xs.first()
+        assertTrue("紧凑 dock 总宽应远小于屏幕宽度", total < 2400f * 0.6f)
+        assertEquals("应水平居中", (xs.first() + xs.last() + 141f) / 2f, 1200f, 0.1f)
+        val pitch = xs[1] - xs[0]
+        for (i in 1 until xs.size) assertEquals(pitch, xs[i] - xs[i - 1], 0.01f)
+    }
 }

@@ -555,8 +555,9 @@ fun ShellScreen(
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
     // 首次进入时加载布局（主页与编辑器共用同一份状态，避免重复请求）
-    // 先读本地缓存立刻渲染，再按配置后台拉取云端备份；已有缓存则不闪 spinner
-    LaunchedEffect(cardLayout, launcherLayout, syncConfig, stack.size) {
+    // 先读本地缓存立刻渲染，再按配置后台拉取云端备份；已有缓存则不闪 spinner。
+    // 不要用 stack.size 做 key：打开/返回任意详情页都会触发全量下载，白白打断当前布局并放大竞态。
+    LaunchedEffect(cardLayout, launcherLayout, syncConfig) {
         if (cardLayout.layout == null) cardLayout.bootstrap()
         if (launcherLayout.layout == null) launcherLayout.bootstrap()
         if (syncConfig.autoDownload) {

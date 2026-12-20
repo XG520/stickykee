@@ -139,9 +139,9 @@ fun LauncherIcon(
             return@Box
         }
 
-        // 内容几何对两类图标必须完全一致：列宽固定为格宽（块居中在格中心），label 区固定两行
-        // （名称 + 状态）。之前列宽由 label 文字撑开 —— 实体类名称长、功能类名称短，同一个块
-        // 在格里的位置随 kind 变化，于是 dock 里两类图标的间距不一致、× 与图标的距离也不一样。
+        // 横屏紧凑卡片：设计尺寸大于槽位，必须把设计尺寸的块在槽位内居中，
+// GPU 缩放绕中心进行后才会正好落在格子高度内，而不是整体向下溢到下一行。
+        val fitScaled = entry.editK < 0.999f && entry.h > 0f && entry.blockH > entry.h + 0.5f
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -149,7 +149,12 @@ fun LauncherIcon(
             // 图标块与选择圆同一个坐标系：圆的 TopEnd 必须落在「块」的右上角，
             // 而不是槽位（格宽）的右上角 —— 格宽通常比块宽几十 px（平板横屏能到 100px+），
             // 之前挂在外层会让圆飘到图标右上方半个格子的位置，与 badgeCenter 的命中圆心错开。
-            Box {
+            Box(
+                modifier = if (fitScaled) {
+                    Modifier.size(with(d) { entry.w.toDp() }, with(d) { entry.h.toDp() })
+                } else Modifier,
+                contentAlignment = if (fitScaled) Alignment.Center else Alignment.TopStart,
+            ) {
                 IconVisual(entry.item, entity, entities, entry.blockW, entry.blockH, now, canvas, cardOf, selected = selected, renderScale = entry.editK, entryKey = entry.key, onRemoteKey = onRemoteKey, registerRect = onRegisterRect)
 
                 if (editing && !lift) {
@@ -158,8 +163,10 @@ fun LauncherIcon(
                     // 卡片在编辑态按 editK 做 GPU 等比缩放（布局尺寸不变），圆必须跟着视觉块收回去，
                     // 否则会飘在「未缩放槽位」的右上角，屏幕上就是一个悬空孤立的空心圆。
                     val k = if (entry.editK > 0f) entry.editK else 1f
-                    val dxBadge = -(entry.blockW * (1f - k) / 2f)
-                    val dyBadge = entry.blockH * (1f - k) / 2f
+                    val dxBadge = if (fitScaled) -(entry.w - entry.blockW * k) / 2f
+                    else -(entry.blockW * (1f - k) / 2f)
+                    val dyBadge = if (fitScaled) (entry.h - entry.blockH * k) / 2f
+                    else entry.blockH * (1f - k) / 2f
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)

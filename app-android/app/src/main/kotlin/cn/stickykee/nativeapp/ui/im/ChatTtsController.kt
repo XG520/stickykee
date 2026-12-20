@@ -104,21 +104,27 @@ class ChatTtsController(
     private fun playBytes(gen: Int, file: File) {
         releasePlayer()
         val mp = MediaPlayer()
-        player = mp
-        mp.setOnPreparedListener { p ->
-            if (gen == generation.get()) p.start() else p.release()
+        try {
+            mp.setDataSource(file.absolutePath)
+            player = mp
+            mp.setOnPreparedListener { p ->
+                if (gen == generation.get()) p.start() else runCatching { p.release() }
+            }
+            mp.setOnCompletionListener {
+                if (gen == generation.get()) _state.value = TtsPlayback()
+                releasePlayer()
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                if (gen == generation.get()) _state.value = TtsPlayback()
+                releasePlayer()
+                true
+            }
+            mp.prepareAsync()
+        } catch (t: Throwable) {
+            player = null
+            runCatching { mp.release() }
+            throw t
         }
-        mp.setOnCompletionListener {
-            if (gen == generation.get()) _state.value = TtsPlayback()
-            releasePlayer()
-        }
-        mp.setOnErrorListener { p, _, _ ->
-            if (gen == generation.get()) _state.value = TtsPlayback()
-            releasePlayer()
-            true
-        }
-        mp.setDataSource(file.absolutePath)
-        mp.prepareAsync()
     }
 
     private fun fail(gen: Int, message: String) {

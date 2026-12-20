@@ -55,6 +55,30 @@ class SealCipherTest {
         }
     }
 
+    @Test
+    fun sharedSessionKeyAcrossImApiInstances() {
+        val a = cn.stickykee.nativeapp.common.api.ApiClient("https://example.com/").apply { configureAuth("tok-1") }
+        val b = cn.stickykee.nativeapp.common.api.ApiClient("https://example.com").apply { configureAuth("tok-1") }
+        val other = cn.stickykee.nativeapp.common.api.ApiClient("https://example.com").apply { configureAuth("tok-2") }
+        val c1 = SealCipher(a)
+        val c2 = SealCipher(b)
+        val c3 = SealCipher(other)
+        val scope = SealCipher.sessionScope(a.baseUrl, a.token)
+        val expected = ByteArray(32) { (it + 1).toByte() }
+        SealCipher.sessionKeys[scope] = expected
+        try {
+            // 同 server+token 的不同 ImApi/SealCipher 实例必须读取同一把密钥；
+            // 旧实现每个实例各自持 key，后台刷新握手后会覆盖服务端密钥导致第二条消息失败。
+            kotlinx.coroutines.runBlocking {
+                assertContentEquals(expected, c1.currentKeyOrNull())
+                assertContentEquals(expected, c2.currentKeyOrNull())
+                assertEquals(null, c3.currentKeyOrNull())
+            }
+        } finally {
+            SealCipher.sessionKeys.remove(scope)
+        }
+    }
+
     private fun hex(s: String): ByteArray {
         val table = "0123456789abcdef"
         val out = ByteArray(s.length / 2)

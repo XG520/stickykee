@@ -7,7 +7,9 @@ import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.VibrationEffect
 import android.os.Vibrator
+import android.os.VibratorManager
 import cn.stickykee.nativeapp.common.api.CallApi
 import cn.stickykee.nativeapp.common.realtime.CallState
 import cn.stickykee.nativeapp.common.realtime.CallStateHolder
@@ -308,20 +310,37 @@ object CallManager {
 
     // ---------- 铃声 ----------
 
+    private val ringAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
     private fun startRingtone() {
         val ctx = appContext ?: return
+        // 重复来电/重复触发时先停掉旧铃声，避免多个 Ringtone 叠加播放无人释放
+        stopRingtone()
+        val custom = NativePrefs.callRingtoneUri(ctx)
+        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        val uri = if (custom.isNotBlank()) android.net.Uri.parse(custom) else defaultUri
+        val ring = runCatching { RingtoneManager.getRingtone(ctx, uri) }.getOrNull()
+            ?: runCatching { RingtoneManager.getRingtone(ctx, defaultUri) }.getOrNull()
         runCatching {
-            // 自定义铃声优先（设置 → 通知与提醒），未设置回退系统默认
-            val custom = NativePrefs.callRingtoneUri(ctx)
-            val uri = if (custom.isNotBlank()) android.net.Uri.parse(custom)
-            else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ringtone = RingtoneManager.getRingtone(ctx, uri).apply {
-                streamType = AudioManager.STREAM_RING
-                isLooping = true
-                play()
+            ring?.let {
+                ringtone = it.apply {
+                    audioAttributes = ringAttributes
+                    isLooping = true
+                    play()
+                }
             }
-            vibrator = (ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator).apply {
-                this?.vibrate(longArrayOf(0, 500, 1000), 0)
+        }
+        runCatching {
+            val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator = vib?.apply {
+                vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 1000), 0))
             }
         }
     }

@@ -65,20 +65,28 @@ expect object PlatformCrypto {
  */
 @OptIn(ExperimentalEncodingApi::class)
 class SealCipher(private val api: ApiClient) {
-    private var key: ByteArray? = null
-    private val mutex = Mutex()
+    /**
+     * 会话密钥按 (server, token) 全进程共享。
+     *
+     * 服务端每个 token 只保存一把当前密钥；若 UI、后台服务、设置页各自 new ImApi(api)
+     * 并各自握手，后握手者会覆盖前者的服务端密钥，另一实例随后发送/解密就会失败
+     * （典型表现：智家助手第一条能发，收到 WS 通知后后台刷新会话列表导致第二条报错）。
+     * 因此所有 SealCipher 实例必须共享同一把派生密钥，握手也串行化。
+     */
+    private val scope: String get() = sessionScope(api.baseUrl, api.token)
 
     /** 是否已具备可用会话密钥（未握手时先握手）。 */
     suspend fun ready(): Boolean {
-        if (key == null) handshake()
-        return key != null
+        if (currentKeyOrNull() == null) handshake()
+        return currentKeyOrNull() != null
     }
 
     /** 执行密钥协商；[force] = true 强制轮换（服务重启 / 改密后）。 */
     suspend fun handshake(force: Boolean = false) {
-        mutex.withLock {
-            if (!force && key != null) return
-            if (force) key = null
+        val myScope = scope
+        handshakeMutex.withLock {
+            if (!force && sessionKeys[myScope] != null) return
+            if (force) sessionKeys.remove(myScope)
 
             val pubResp = api.getJson("crypto/pubkey")
             val serverPubHex = (pubResp as? JsonObject)
@@ -95,16 +103,27 @@ class SealCipher(private val api: ApiClient) {
                 buildJsonObject { put("pub", hexEncode(keyPair.publicKey)) },
             )
 
-            key = derived
+            // 服务端密钥轮换后丢弃旧条目，避免旧 token 密钥无限堆积
+            if (sessionKeys.size >= 8 && !sessionKeys.containsKey(myScope)) {
+                sessionKeys.keys.firstOrNull()?.let { sessionKeys.remove(it) }
+            }
+            sessionKeys[myScope] = derived
         }
     }
 
+    internal suspend fun currentKeyOrNull(): ByteArray? = handshakeMutex.withLock { sessionKeys[scope] }
+
     /** 把任意 JSON 密封成线包 {"enc":1,"d":"..."}。 */
     suspend fun sealJsonElement(obj: JsonElement): JsonElement {
-        if (key == null) handshake()
-        val k = key ?: throw IllegalStateException("会话密钥缺失")
+        val myScope = scope
+        var k = handshakeMutex.withLock { sessionKeys[myScope] }
+        if (k == null) {
+            handshake()
+            k = handshakeMutex.withLock { sessionKeys[myScope] }
+        }
+        val key = k ?: throw IllegalStateException("会话密钥缺失")
         val nonce = PlatformCrypto.randomBytes(12)
-        val ct = PlatformCrypto.aesGcmSeal(k, nonce, obj.toString().encodeToByteArray())
+        val ct = PlatformCrypto.aesGcmSeal(key, nonce, obj.toString().encodeToByteArray())
         return buildJsonObject {
             put("enc", 1)
             put("d", Base64.encode(nonce + ct))
@@ -118,8 +137,13 @@ class SealCipher(private val api: ApiClient) {
         if (encVal != 1) return env
         val dStr = runCatching { env["d"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: return env
 
-        if (key == null) handshake()
-        val k = key ?: throw IllegalStateException("会话密钥缺失")
+        val myScope = scope
+        var k = handshakeMutex.withLock { sessionKeys[myScope] }
+        if (k == null) {
+            handshake()
+            k = handshakeMutex.withLock { sessionKeys[myScope] }
+        }
+        val key = k ?: throw IllegalStateException("会话密钥缺失")
 
         val raw = try {
             Base64.decode(dStr)
@@ -132,7 +156,7 @@ class SealCipher(private val api: ApiClient) {
         // 认证标签校验失败 = 本地密钥与服务端当前密钥不一致，转成可自愈的异常；
         // 绝不让 IllegalStateException 直接冒泡到 Compose 主线程协程造成闪退。
         val plain = try {
-            PlatformCrypto.aesGcmOpen(k, nonce, ct)
+            PlatformCrypto.aesGcmOpen(key, nonce, ct)
         } catch (e: Exception) {
             throw SessionKeyMismatch("AES-GCM 解密失败，会话密钥可能已失效", e)
         }
@@ -190,6 +214,13 @@ class SealCipher(private val api: ApiClient) {
         private const val HEX = "0123456789abcdef"
         private val INFO = "stickykee-im-v1".encodeToByteArray()
         private val json = Json { ignoreUnknownKeys = true }
+
+        /** 全进程串行握手并缓存每个 (server, token) 的派生密钥，避免多实例互相覆盖。 */
+        internal val handshakeMutex = Mutex()
+        internal val sessionKeys = LinkedHashMap<String, ByteArray>()
+
+        internal fun sessionScope(baseUrl: String, token: String?): String =
+            baseUrl.trimEnd('/') + "\u0000" + token.orEmpty()
     }
 }
 

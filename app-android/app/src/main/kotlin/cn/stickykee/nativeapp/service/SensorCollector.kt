@@ -455,7 +455,7 @@ object SensorCollector {
         conn.setRequestProperty("User-Agent", "StickyKeeNative/1.0")
         try {
             if (conn.responseCode !in 200..299) return null
-            val body = conn.inputStream.readBytes().toString(Charsets.UTF_8).trim()
+            val body = conn.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8).trim()
             return body.lineSequence().firstOrNull { IP_PATTERN.matches(it) }
         } finally {
             runCatching { conn.disconnect() }

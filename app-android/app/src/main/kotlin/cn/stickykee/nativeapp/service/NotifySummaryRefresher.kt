@@ -31,14 +31,14 @@ object NotifySummaryRefresher {
                     if (billOn) {
                         val items = runCatching { RecurringApi(api).listRecurring() }.getOrNull()
                         if (items != null) {
-                            NativePrefs.setBillReminderSummary(context, NotifySummaries.billSummary(items))
+                            NativePrefs.setBillReminderSummary(app, NotifySummaries.billSummary(items))
                         }
                     }
                     if (budgetOn) {
                         val stats = runCatching { FinanceApi(api).stats() }.getOrNull()
                         if (stats != null) {
                             NativePrefs.setBudgetReminderSummary(
-                                context,
+                                app,
                                 NotifySummaries.budgetSummary(stats.budgets),
                             )
                         }

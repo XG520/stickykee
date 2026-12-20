@@ -175,6 +175,8 @@ object GpsTracker {
             finishRef = Runnable {
                 if (done) return@Runnable
                 done = true
+                // 成功后清掉尚未触发的超时回调，避免持有 Listener 直到超时
+                finishRef?.let { handler.removeCallbacks(it) }
                 try {
                     lm.removeUpdates(listener)
                 } catch (_: Exception) {
@@ -229,6 +231,7 @@ object GpsTracker {
         finishRef = Runnable {
             if (done) return@Runnable
             done = true
+            finishRef?.let { handler.removeCallbacks(it) }
             try {
                 lm.removeUpdates(nl)
             } catch (_: Exception) {

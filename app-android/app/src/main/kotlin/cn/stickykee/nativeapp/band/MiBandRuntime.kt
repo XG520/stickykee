@@ -1470,11 +1470,21 @@ object MiBandRuntime {
                     // 诊断：连接失败（如 status=133）也走这个分支，记录 status 以区分「连不上」与「连上后断开」
                     if (!wasAuthenticated) log("连接未建立 status=$status")
                     if (wasAuthenticated) log("手环连接已断开")
-                    if (MiBandStore.isEnabled(appContext!!) && !manualDisconnect) {
+                    val ctx = appContext
+                    if (ctx != null && MiBandStore.isEnabled(ctx) && !manualDisconnect) {
                         val delay = minOf(30_000L, 3_000L * (reconnectAttempts + 1))
                         reconnectAttempts += 1
                         updatePhase(Phase.CONNECTING, "连接断开，${delay / 1000} 秒后重试")
-                        main.postDelayed({ connectSaved(appContext!!, userInitiated = false) }, delay)
+                        // 保存为可取消的 reconnectRunnable：手动断开 / 页面退出能立即取消；
+                        // 回调真正执行时再校验一次，避免取消瞬间的竞态把连接重新拉起来。
+                        reconnectRunnable?.let { main.removeCallbacks(it) }
+                        val retry = Runnable {
+                            reconnectRunnable = null
+                            val c = appContext ?: return@Runnable
+                            if (!manualDisconnect && MiBandStore.isEnabled(c)) connectSaved(c, userInitiated = false)
+                        }
+                        reconnectRunnable = retry
+                        main.postDelayed(retry, delay)
                     } else {
                         updatePhase(Phase.IDLE, "未连接")
                     }

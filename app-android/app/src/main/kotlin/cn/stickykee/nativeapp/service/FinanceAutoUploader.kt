@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -27,6 +29,10 @@ object FinanceAutoUploader {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
+    // 队列的读改写与多路 flush 必须串行：否则并发上传会重复记账，或后完成的 flush 把新入队通知覆盖掉
+    private val flushMutex = Mutex()
+    private val stateLock = Any()
+    @Volatile private var clearEpoch = 0L
 
     private val client = HttpClient(OkHttp) {
         expectSuccess = false
@@ -37,19 +43,26 @@ object FinanceAutoUploader {
 
     /** 入队一条通知负载（FinanceNotificationService 调用）。 */
     fun enqueue(context: Context, payloadJson: String) {
-        val arr = loadPending(context).toMutableList()
-        arr.add(json.parseToJsonElement(payloadJson))
-        while (arr.size > MAX_PENDING) arr.removeAt(0)
-        savePending(context, arr)
-        scope.launch { flush(context) }
+        val ctx = context.applicationContext
+        val elem = runCatching { json.parseToJsonElement(payloadJson) }.getOrNull() ?: return
+        synchronized(stateLock) {
+            val arr = loadPending(ctx).toMutableList()
+            arr.add(elem)
+            while (arr.size > MAX_PENDING) arr.removeAt(0)
+            savePending(ctx, arr)
+        }
+        scope.launch { flush(ctx) }
     }
 
     /** 待同步队列长度。 */
-    fun pendingCount(context: Context): Int = loadPending(context).size
+    fun pendingCount(context: Context): Int = synchronized(stateLock) { loadPending(context).size }
 
     /** 清空队列（退出登录时）。 */
     fun clear(context: Context) {
-        prefs(context).edit().putString(KEY_PENDING, "[]").apply()
+        clearEpoch += 1
+        synchronized(stateLock) {
+            prefs(context).edit().putString(KEY_PENDING, "[]").apply()
+        }
     }
 
     private fun loadPending(context: Context): List<JsonElement> {
@@ -66,21 +79,36 @@ object FinanceAutoUploader {
     }
 
     private suspend fun flush(context: Context) {
-        val base = NativePrefs.baseUrl(context)
-        val token = NativePrefs.token(context)
-        if (base.isBlank() || token.isBlank()) return
+        val ctx = context.applicationContext
+        flushMutex.withLock {
+            val epoch = clearEpoch
+            val base = NativePrefs.baseUrl(ctx)
+            val token = NativePrefs.token(ctx)
+            if (base.isBlank() || token.isBlank()) return@withLock
 
-        val arr = loadPending(context)
-        val remaining = mutableListOf<JsonElement>()
-        for (item in arr) {
-            val ok = try {
-                post("$base$UPLOAD_PATH", token, item.toString())
-            } catch (e: Exception) {
-                false
+            val snapshot = synchronized(stateLock) { loadPending(ctx) }
+            if (snapshot.isEmpty()) return@withLock
+            val succeeded = ArrayList<JsonElement>()
+            for (item in snapshot) {
+                val ok = try {
+                    post("$base$UPLOAD_PATH", token, item.toString())
+                } catch (e: Exception) {
+                    false
+                }
+                if (ok) succeeded.add(item)
             }
-            if (!ok) remaining.add(item)
+            if (succeeded.isEmpty()) return@withLock
+            synchronized(stateLock) {
+                // flush 期间若用户退出登录清空队列，结果直接作废，不能把旧数据写回去
+                if (epoch != clearEpoch) return@withLock
+                val current = loadPending(ctx).toMutableList()
+                for (done in succeeded) {
+                    val idx = current.indexOf(done)
+                    if (idx >= 0) current.removeAt(idx)
+                }
+                savePending(ctx, current)
+            }
         }
-        savePending(context, remaining)
     }
 
     /** POST 一条通知负载。返回 true 表示可从队列移除。 */

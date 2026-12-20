@@ -82,6 +82,17 @@ class SlotRegistry {
     // 未缩放的布局 px。变换只有「以同一点为中心的等比缩放」，两点相减后中心与位移项抵消，
     // 所以「根坐标差 / editScale」就是布局差，命中判定按此换算即可。
     var editScale = 1f
+    /** 当前窗口是否为横屏桌面：横屏拖拽提交前需要把横屏显示排布换算回竖屏存储槽位 */
+    var landscape = false
+
+    /** 当前窗口显示用的条目：横屏时按整屏宽度重排，竖屏原样返回。 */
+    fun viewportItems(items: List<cn.stickykee.nativeapp.common.model.LauncherItem>):
+        List<cn.stickykee.nativeapp.common.model.LauncherItem> =
+        if (!landscape) items else landscapePacked(
+            items,
+            if (columns > 0) columns else LauncherMetrics.columns,
+            if (rows > 0) rows else LauncherMetrics.ROWS_PER_PAGE,
+        )
 
     /** 根坐标（手指按在屏幕上的位置）→ 容器局部 px（与槽位 x/y 同一坐标系）。
      *  onGloballyPositioned 报的 positionInRoot 已经是变换后（屏幕上）的位置，
@@ -458,9 +469,15 @@ internal fun dockHitEntry(entries: List<SlotEntry>, p: Offset): SlotEntry? =
  * dock 槽位 x（相对 dock 容器左上角）：满槽均匀铺满整行，不满时固定间距整体居中。
  * 图标块尺寸取网格同一个 tile —— dock 就是最后一行图标。
  */
-internal fun dockSlotXs(count: Int, widthPx: Float, tilePx: Float, gapPx: Float): List<Float> {
+internal fun dockSlotXs(
+    count: Int,
+    widthPx: Float,
+    tilePx: Float,
+    gapPx: Float,
+    spreadFull: Boolean = true,
+): List<Float> {
     if (count <= 0 || widthPx <= 0f) return emptyList()
-    if (count >= LauncherMetrics.dockSlots) {
+    if (spreadFull && count >= LauncherMetrics.dockSlots) {
         val step = (widthPx - count * tilePx) / (count + 1)
         return (0 until count).map { step + it * (tilePx + step) }
     }
@@ -989,7 +1006,9 @@ internal fun DockBar(
             .height(with(d) { cellHpx.toDp() }),
     ) {
         val widthPx = with(d) { maxWidth.toPx() }
-        val xs = dockSlotXs(items.size, widthPx, tilePx, gapPx)
+        // 横屏 / 平板参照小米 Pad：dock 保持紧凑居中，不把 5 个图标拉满整条屏幕
+        val wide = cn.stickykee.nativeapp.ui.design.LocalWindowLayout.current.isLandscape
+        val xs = dockSlotXs(items.size, widthPx, tilePx, gapPx, spreadFull = !wide)
         val entries = items.mapIndexed { i, item ->
             val key = itemKey(item)
             SlotEntry(

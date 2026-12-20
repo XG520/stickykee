@@ -149,7 +149,11 @@ class SensorHeartbeatService : Service() {
         val all = runCatching { runBlocking { api.loadAll() } }.getOrNull() ?: return snap
         val mine = all[snap.deviceId] ?: return snap
         val keys = mine.filter { it.value == "true" }.keys
-        if (keys.isEmpty()) return snap
+        if (keys.isEmpty()) {
+            // 服务端已把所有采集项关掉：落盘空集合让心跳自行停止，不能继续按旧的启用列表上报
+            SensorContextStore.save(this, snap.serverUrl, snap.token, snap.instanceId, snap.deviceId, snap.deviceName, emptySet(), snap.intervalSec, snap.trackEnabled)
+            return null
+        }
         val interval = mine["_interval"]?.toIntOrNull()?.coerceIn(10, 3600) ?: snap.intervalSec
         SensorContextStore.save(this, snap.serverUrl, snap.token, snap.instanceId, snap.deviceId, snap.deviceName, keys, interval, snap.trackEnabled)
         return SensorContextStore.read(this)

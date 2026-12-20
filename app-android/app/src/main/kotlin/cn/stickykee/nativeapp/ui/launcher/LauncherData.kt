@@ -557,6 +557,42 @@ fun maxRow(cells: List<LauncherCell>): Int =
     cells.maxOfOrNull { it.row + it.item.h - 1 } ?: 0
 
 /**
+ * 横屏 / 平板桌面重排：竖屏保存的 slot 只有 4 列，横屏列数变多后直接沿用会把元素钉在左半边、
+ * 右侧大片留空，还会因行数变少溢到 dock 下方。这里按原布局的阅读顺序（行优先）清空旧槽位，
+ * 再用当前窗口的列数重新 first-fit 排进整屏，只影响当前窗口显示，不改写存储。
+ */
+fun landscapePacked(
+    items: List<LauncherItem>,
+    columns: Int,
+    rows: Int,
+): List<LauncherItem> {
+    if (items.isEmpty() || columns <= 0) return items
+    val ordered = items.withIndex()
+        .sortedWith(
+            compareBy(
+                { if (it.value.slot >= 0) it.value.slot / SLOT_BASE else Int.MAX_VALUE },
+                { if (it.value.slot >= 0) it.value.slot % SLOT_BASE else Int.MAX_VALUE },
+                { it.index },
+            ),
+        )
+        .map { it.value }
+    return packItemsForViewport(ordered, columns, rows)
+}
+
+/** 按给定顺序清空槽位、用目标列数重新排布并写回计算出的 slot。 */
+fun packItemsForViewport(
+    items: List<LauncherItem>,
+    columns: Int,
+    rows: Int,
+): List<LauncherItem> {
+    if (items.isEmpty() || columns <= 0) return items
+    val cells = placeCells(items.map { it.copy(slot = -1) }, columns, rows)
+    return cells
+        .sortedWith(compareBy({ it.row }, { it.col }))
+        .map { it.item.copy(slot = it.row * SLOT_BASE + it.col) }
+}
+
+/**
  * 严格按一页容量打包：先钉住已落位且放得下的条目（保留用户摆位），其余行优先 first-fit
  * 找空位；放不下的条目原样进入溢出表交给下一页承接 —— 不缩小卡片、不堆叠重叠，也不把
  * 已有槽位的条目按列表顺序冲到 (0,0)。

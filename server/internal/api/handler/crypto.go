@@ -99,7 +99,10 @@ func decodeEnvelope(keys *secure.Store, r *http.Request, dst any) error {
 		}
 		plain, err := secure.Open(key, blob)
 		if err != nil {
-			return err
+			// 解密失败说明本地会话密钥已落后（同一 token 在另一端重新握手 / 服务密钥轮换）。
+			// 此时请求尚未解析、更未落库，按 no_session_key 让客户端重新握手后安全重试一次，
+			// 不能返回普通 bad_request 导致用户发第二条消息必失败。
+			return errNoSessionKey
 		}
 		return json.Unmarshal(plain, dst)
 	}
