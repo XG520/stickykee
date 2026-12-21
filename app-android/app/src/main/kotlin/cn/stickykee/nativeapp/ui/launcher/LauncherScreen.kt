@@ -37,6 +37,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -277,11 +280,15 @@ fun LauncherScreen(
     // 面向用户的连接错误文案（接口地址 / 超时阈值只在日志里：store.rawError）
     val connErr = launcher.error ?: cardLayout.error
 
-    LaunchedEffect(Unit) {
-        // 秒级 tick：翻页时钟秒位每秒变化并重播翻入动画；普通时分钟卡随之刷新无副作用
-        while (true) {
-            delay(1_000)
-            clockNow = System.currentTimeMillis()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        // 秒级 tick：翻页时钟秒位每秒变化并重播翻入动画；普通时分钟卡随之刷新无副作用。
+        // 仅在页面处于 RESUMED 时运行：应用退到后台后暂停，避免每秒写状态触发重组与 GC。
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(1_000)
+                clockNow = System.currentTimeMillis()
+            }
         }
     }
 
