@@ -50,7 +50,7 @@ export function downloadAndInstallApk(onProgress, onDone, onError) {
   window.addEventListener('stickykee-apk', handler)
   try {
     window.StickyKeeNative.downloadAndInstallApk(
-      location.origin + '/api/v1/app/download', getToken() || '', req)
+      location.origin + '/api/v1/app/download?t=' + Date.now(), getToken() || '', req)
   } catch {
     cleanup()
     onError?.('原生下载不可用')

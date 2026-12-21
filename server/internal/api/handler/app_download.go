@@ -35,17 +35,22 @@ const (
 
 	attrVersionCodeResID = 0x0101021b
 	attrVersionNameResID = 0x0101021c
+
+	// 只发布原生 Android 客户端，避免 /data/release 里混入旧版 WebView 壳 APK
+	// 或其它版本线 APK 时被误选、导致 Web 端下载到非原生客户端。
+	nativeAppPackage = "cn.stickykee.nativeapp"
 )
 
 var apkVersionsInName = regexp.MustCompile(`(?i)v?(\d+\.\d+(?:\.\d+)*)`)
 
 // releaseAPK 是 /data/release 中选中待发布的 APK 元信息。
 type releaseAPK struct {
-	Path        string
-	Version     string
-	VersionCode int64
-	Size        int64
-	ModTime     time.Time
+	Path         string
+	PackageName  string
+	Version      string
+	VersionCode  int64
+	Size         int64
+	ModTime      time.Time
 }
 
 // releaseDir 返回客户端 APK 发布目录。
@@ -88,8 +93,9 @@ func appAPKVersion() string {
 	return ""
 }
 
-// scanReleaseAPK 扫描发布目录，返回版本最高的有效 APK。
-// 只看 .apk 文件且大小 > 0，解析失败（非 zip / 不是 APK / 无版本号）的文件直接跳过。
+// scanReleaseAPK 扫描发布目录，返回版本最高的有效原生客户端 APK。
+// 只看 .apk 文件且大小 > 0；解析失败、不是原生客户端包名（cn.stickykee.nativeapp）
+// 或没有版本信息的文件一律跳过（避免旧 WebView 壳 APK 等高版本号非原生包被选中）。
 func scanReleaseAPK(dir string) *releaseAPK {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -105,10 +111,12 @@ func scanReleaseAPK(dir string) *releaseAPK {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
-		verName, verCode, err := readAPKMeta(path)
-		if err != nil {
+		meta, err := readAPKInfo(path)
+		if err != nil || meta.PackageName != nativeAppPackage {
 			continue
 		}
+		verName := meta.VersionName
+		verCode := meta.VersionCode
 		if verName == "" {
 			// 极少数 APK 清单缺 versionName：用文件名里的 x.y.z 兜底。
 			if m := apkVersionsInName.FindStringSubmatch(entry.Name()); len(m) == 2 {
@@ -119,11 +127,12 @@ func scanReleaseAPK(dir string) *releaseAPK {
 			continue
 		}
 		cand := &releaseAPK{
-			Path:        path,
-			Version:     verName,
-			VersionCode: verCode,
-			Size:        info.Size(),
-			ModTime:     info.ModTime(),
+			Path:         path,
+			PackageName:  meta.PackageName,
+			Version:      verName,
+			VersionCode:  verCode,
+			Size:         info.Size(),
+			ModTime:      info.ModTime(),
 		}
 		if isBetterReleaseAPK(cand, best) {
 			best = cand
@@ -195,20 +204,22 @@ func resolveAPK() *releaseAPK {
 	if err != nil || st.IsDir() || st.Size() <= 0 {
 		return nil
 	}
-	ver := appAPKVersion()
-	verCode := int64(0)
-	if name, code, err := readAPKMeta(p); err == nil {
-		if ver == "" {
-			ver = name
-		}
-		verCode = code
+	meta, err := readAPKInfo(p)
+	if err != nil || meta.PackageName != nativeAppPackage {
+		// 旧路径同样校验包名：不是原生客户端（例如历史遗留的 WebView 壳 APK）不发布
+		return nil
+	}
+	ver := meta.VersionName
+	if ver == "" {
+		ver = appAPKVersion()
 	}
 	return &releaseAPK{
-		Path:        p,
-		Version:     ver,
-		VersionCode: verCode,
-		Size:        st.Size(),
-		ModTime:     st.ModTime(),
+		Path:         p,
+		PackageName:  meta.PackageName,
+		Version:      ver,
+		VersionCode:  meta.VersionCode,
+		Size:         st.Size(),
+		ModTime:      st.ModTime(),
 	}
 }
 
@@ -275,12 +286,18 @@ func AppDownload(w http.ResponseWriter, r *http.Request) {
 // APK AndroidManifest.xml 二进制 AXML 解析
 // ---------------------------------------------------------------------------
 
-// readAPKMeta 从 APK 里读取 AndroidManifest.xml，解析 manifest 标签上的
-// versionName 与 versionCode。
-func readAPKMeta(path string) (versionName string, versionCode int64, err error) {
+// apkManifestInfo 是 AndroidManifest.xml 中 <manifest> 标签的关键信息。
+type apkManifestInfo struct {
+	PackageName string
+	VersionName string
+	VersionCode int64
+}
+
+// readAPKInfo 从 APK 里读取 AndroidManifest.xml，解析包名与版本信息。
+func readAPKInfo(path string) (apkManifestInfo, error) {
 	zr, err := zip.OpenReader(path)
 	if err != nil {
-		return "", 0, err
+		return apkManifestInfo{}, err
 	}
 	defer zr.Close()
 	for _, f := range zr.File {
@@ -289,42 +306,43 @@ func readAPKMeta(path string) (versionName string, versionCode int64, err error)
 		}
 		rc, err := f.Open()
 		if err != nil {
-			return "", 0, err
+			return apkManifestInfo{}, err
 		}
 		data, err := io.ReadAll(io.LimitReader(rc, 4<<20))
 		_ = rc.Close()
 		if err != nil {
-			return "", 0, err
+			return apkManifestInfo{}, err
 		}
-		name, code := parseManifestVersion(data)
-		if name == "" && code <= 0 {
-			return "", 0, errors.New("manifest 未包含版本信息")
+		meta := parseManifestInfo(data)
+		if meta.PackageName == "" && meta.VersionName == "" && meta.VersionCode <= 0 {
+			return apkManifestInfo{}, errors.New("manifest 未包含有效信息")
 		}
-		return name, code, nil
+		return meta, nil
 	}
-	return "", 0, errors.New("APK 中缺少 AndroidManifest.xml")
+	return apkManifestInfo{}, errors.New("APK 中缺少 AndroidManifest.xml")
 }
 
 type axmlAttr struct {
-	name       string
-	resID      uint32
-	rawValue   uint32
-	valueType  uint8
-	valueData  uint32
+	name      string
+	resID     uint32
+	rawValue  uint32
+	valueType uint8
+	valueData uint32
 }
 
-// parseManifestVersion 解析二进制 AndroidManifest.xml，返回 <manifest> 的
-// versionName 与 versionCode。解析过程全程做边界检查，坏数据不会 panic。
-func parseManifestVersion(data []byte) (versionName string, versionCode int64) {
+// parseManifestInfo 解析二进制 AndroidManifest.xml，返回 <manifest> 的
+// package / versionName / versionCode。解析过程全程做边界检查，坏数据不会 panic。
+func parseManifestInfo(data []byte) apkManifestInfo {
+	var out apkManifestInfo
 	if len(data) < 8 {
-		return "", 0
+		return out
 	}
 	if u16(data, 0) != axmlChunkXML {
-		return "", 0
+		return out
 	}
 	headerSize := int(u16(data, 2))
 	if headerSize < 8 || headerSize > len(data) {
-		return "", 0
+		return out
 	}
 	size := len(data)
 	if s := int(u32(data, 4)); s >= 8 && s <= len(data) {
@@ -362,7 +380,7 @@ func parseManifestVersion(data []byte) (versionName string, versionCode int64) {
 			if tag != "" && tag != "manifest" {
 				// 进入其他元素说明 manifest 已结束。
 				if len(pool) > 0 {
-					return "", 0
+					return out
 				}
 				break
 			}
@@ -388,32 +406,42 @@ func parseManifestVersion(data []byte) (versionName string, versionCode int64) {
 					if idx := int(u32(chunk, off+4)); idx >= 0 && idx < len(resIDs) {
 						a.resID = resIDs[idx]
 					}
-					if a.resID == attrVersionCodeResID || a.name == "versionCode" {
+					readStringAttr := func() string {
+						if a.valueType == 0x03 { // TYPE_STRING
+							if s := poolString(pool, int(a.valueData)); s != "" {
+								return s
+							}
+						}
+						if hasRawValue(a.rawValue) {
+							return poolString(pool, int(a.rawValue))
+						}
+						return ""
+					}
+					switch {
+					case a.name == "package":
+						if s := readStringAttr(); s != "" {
+							out.PackageName = s
+						}
+					case a.resID == attrVersionCodeResID || a.name == "versionCode":
 						if hasRawValue(a.rawValue) {
 							if n, err := strconv.ParseInt(poolString(pool, int(a.rawValue)), 10, 64); err == nil {
-								versionCode = n
+								out.VersionCode = n
 							}
 						} else {
-							versionCode = int64(int32(a.valueData))
+							out.VersionCode = int64(int32(a.valueData))
 						}
-					}
-					if a.resID == attrVersionNameResID || a.name == "versionName" {
-						if a.valueType == 0x03 { // TYPE_STRING
-							versionName = poolString(pool, int(a.valueData))
-						} else if hasRawValue(a.rawValue) {
-							versionName = poolString(pool, int(a.rawValue))
-						}
-						if versionName == "" && hasRawValue(a.rawValue) {
-							versionName = poolString(pool, int(a.rawValue))
+					case a.resID == attrVersionNameResID || a.name == "versionName":
+						if s := readStringAttr(); s != "" {
+							out.VersionName = s
 						}
 					}
 				}
-				return versionName, versionCode
+				return out
 			}
 		}
 		pos += chunkSize
 	}
-	return versionName, versionCode
+	return out
 }
 
 func parseStringPool(chunk []byte) []string {

@@ -92,11 +92,12 @@ async function postForm(path, form) {
   return { data: payload.data, meta: payload.meta }
 }
 
-// 获取二进制流（如 TTS 音频）：返回 { blob, contentType }。
-async function fetchBlob(method, path) {
+// 获取二进制流（如 APK / TTS 音频）：返回 { blob, contentType }。
+async function fetchBlob(method, path, extra = {}) {
   const token = getToken()
-  const opts = { method, headers: {} }
-  if (token) opts.headers.Authorization = `Bearer ${token}`
+  const headers = { ...(extra.headers || {}) }
+  if (token) headers.Authorization = `Bearer ${token}`
+  const opts = { ...extra, method, headers }
   let res
   try {
     res = await fetch(BASE + path, opts)
@@ -142,9 +143,10 @@ export const api = {
   },
 
   // App 安装包（需登录）：info 查可用性，download 经 fetch 携带令牌取流保存——
-  // 浏览器导航下载无法携带 Authorization 头，未登录会被 401 拒绝。
-  appInfo: () => api.get('/app/info'),
-  appDownload: () => fetchBlob('GET', '/app/download'),
+  // 浏览器导航下载无法携带 Authorization 头，未经登录会被 401 拒绝。
+  // 加时间戳 + no-store：避免浏览器/代理缓存旧 APK，确保下载到服务端当前发布的版本。
+  appInfo: () => api.get('/app/info?t=' + Date.now()),
+  appDownload: () => fetchBlob('GET', '/app/download?t=' + Date.now(), { cache: 'no-store' }),
 
   // 认证
   authStatus: () => api.get('/auth/status'),

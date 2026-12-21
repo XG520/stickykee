@@ -3439,7 +3439,7 @@ function updateApk() {
   apkReq = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
   try {
     window.StickyKeeNative.downloadAndInstallApk(
-      location.origin + '/api/v1/app/download', getToken() || '', apkReq)
+      location.origin + '/api/v1/app/download?t=' + Date.now(), getToken() || '', apkReq)
   } catch {
     apkUpdating.value = false
     flash('更新失败：原生下载不可用', true)
@@ -3498,7 +3498,7 @@ async function downloadApk() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'StickyKee-' + (apkVersion.value || backendVersion.value || '') + '.apk'
+    a.download = 'StickyKee-Native-' + (apkVersion.value || backendVersion.value || '') + '.apk'
     document.body.appendChild(a)
     a.click()
     a.remove()

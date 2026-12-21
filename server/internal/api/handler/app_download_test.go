@@ -13,8 +13,8 @@ import (
 )
 
 // buildTestManifest 构造一个最小可解析的二进制 AndroidManifest.xml（仅用于解析测试）。
-func buildTestManifest(versionName string, versionCode int64) []byte {
-	strs := []string{"manifest", "versionCode", "versionName", versionName}
+func buildTestManifest(packageName, versionName string, versionCode int64) []byte {
+	strs := []string{"manifest", "versionCode", "versionName", versionName, "package", packageName}
 	var poolData bytes.Buffer
 	offsets := make([]uint32, len(strs))
 	for i, s := range strs {
@@ -39,7 +39,7 @@ func buildTestManifest(versionName string, versionCode int64) []byte {
 	}
 	stringPool.Write(poolData.Bytes())
 
-	resIDs := []uint32{0, attrVersionCodeResID, attrVersionNameResID, 0}
+	resIDs := []uint32{0, attrVersionCodeResID, attrVersionNameResID, 0, 0, 0}
 	resourceMap := new(bytes.Buffer)
 	writeU16(resourceMap, axmlChunkResourceMap)
 	writeU16(resourceMap, 8)
@@ -63,6 +63,7 @@ func buildTestManifest(versionName string, versionCode int64) []byte {
 		attr(1, 0xFFFFFFFF, 0x10, uint32(versionCode)),
 		attr(2, 3, 0x03, 3)...,
 	)
+	attrs = append(attrs, attr(4, 5, 0x03, 5)...)
 	startElem := new(bytes.Buffer)
 	writeU16(startElem, axmlChunkStartElement)
 	writeU16(startElem, 16)
@@ -73,7 +74,7 @@ func buildTestManifest(versionName string, versionCode int64) []byte {
 	writeU32(startElem, 0)          // tag name index -> manifest
 	writeU16(startElem, 20)         // attributeStart
 	writeU16(startElem, 20)         // attributeSize
-	writeU16(startElem, 2)          // attributeCount
+	writeU16(startElem, 3)          // attributeCount
 	writeU16(startElem, 0)
 	writeU16(startElem, 0)
 	writeU16(startElem, 0)
@@ -104,6 +105,11 @@ func writeU32(b *bytes.Buffer, v uint32) {
 
 func writeTestAPK(t *testing.T, path, versionName string, versionCode int64) {
 	t.Helper()
+	writeTestAPKWithPackage(t, path, nativeAppPackage, versionName, versionCode)
+}
+
+func writeTestAPKWithPackage(t *testing.T, path, packageName, versionName string, versionCode int64) {
+	t.Helper()
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +119,7 @@ func writeTestAPK(t *testing.T, path, versionName string, versionCode int64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write(buildTestManifest(versionName, versionCode)); err != nil {
+	if _, err := w.Write(buildTestManifest(packageName, versionName, versionCode)); err != nil {
 		t.Fatal(err)
 	}
 	if err := zw.Close(); err != nil {
@@ -125,9 +131,9 @@ func writeTestAPK(t *testing.T, path, versionName string, versionCode int64) {
 }
 
 func TestParseManifestBinaryAXML(t *testing.T) {
-	name, code := parseManifestVersion(buildTestManifest("0.0.2", 2))
-	if name != "0.0.2" || code != 2 {
-		t.Fatalf("got versionName=%q versionCode=%d, want 0.0.2 / 2", name, code)
+	meta := parseManifestInfo(buildTestManifest(nativeAppPackage, "0.0.2", 2))
+	if meta.PackageName != nativeAppPackage || meta.VersionName != "0.0.2" || meta.VersionCode != 2 {
+		t.Fatalf("got %+v, want package=%s versionName=0.0.2 code=2", meta, nativeAppPackage)
 	}
 }
 
@@ -135,6 +141,8 @@ func TestScanReleaseAPKPicksHighestVersion(t *testing.T) {
 	dir := t.TempDir()
 	writeTestAPK(t, filepath.Join(dir, "old.apk"), "0.0.1", 1)
 	writeTestAPK(t, filepath.Join(dir, "new.apk"), "0.0.2", 2)
+	// 旧 WebView 壳 / 其它应用的高版本号 APK：包名不匹配，必须跳过而不是被选中
+	writeTestAPKWithPackage(t, filepath.Join(dir, "legacy-web.apk"), "cn.stickykee.app", "1.6.99", 9999)
 	writeTestAPK(t, filepath.Join(dir, "broken.apk"), "9.9.9", 999)
 	// 破坏 zip，确保扫描时被跳过而不是误选成最高版本
 	if err := os.WriteFile(filepath.Join(dir, "broken.apk"), []byte("not a zip"), 0o644); err != nil {
@@ -162,6 +170,18 @@ func TestScanReleaseAPKEmptyOrMissing(t *testing.T) {
 	}
 	if got := scanReleaseAPK(t.TempDir()); got != nil {
 		t.Fatalf("expected nil for empty dir, got %+v", got)
+	}
+}
+
+func TestResolveAPKRejectsNonNativePackage(t *testing.T) {
+	rel := t.TempDir()
+	writeTestAPKWithPackage(t, filepath.Join(rel, "webview.apk"), "cn.stickykee.app", "1.6.99", 9999)
+	legacy := filepath.Join(t.TempDir(), "legacy-web.apk")
+	writeTestAPKWithPackage(t, legacy, "cn.stickykee.app", "1.6.98", 9998)
+	t.Setenv("SN_RELEASE_DIR", rel)
+	t.Setenv("SN_APK_FILE", legacy)
+	if got := resolveAPK(); got != nil {
+		t.Fatalf("expected non-native apk to be rejected, got %+v", got)
 	}
 }
 
