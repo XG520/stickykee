@@ -51,6 +51,19 @@ object SensorCollector {
     @Volatile
     var foreground: Boolean = true
 
+    /**
+     * 位置显著变化回调（后台地理围栏的关键触发）：
+     * 通过闸门的定位点相对上一次可信点位移达到阈值时立即通知，供心跳服务即时上报，
+     * 不再依赖下一轮定时心跳。回调在定位线程触发，实现方需自行切到服务线程。
+     */
+    @Volatile
+    var onSignificantMove: ((Location) -> Unit)? = null
+
+    /** 位置变化通知阈值与去抖，避免边走边刷导致上报风暴。 */
+    private const val MOVE_NOTIFY_M = 50.0
+    private const val MOVE_NOTIFY_MIN_GAP_MS = 15_000L
+    @Volatile private var lastMoveNotifyAt = 0L
+
     // ---------- 定位缓存 ----------
 
     @Volatile private var gpsFix: Location? = null
@@ -179,9 +192,10 @@ object SensorCollector {
         }
         locListener = listener
         // 在监听线程内注册，回调直接投递到该线程的 Looper（兼容低版本 API）
+        // 5s / 0m：1s 的 GPS 轮询在后台会明显抬升耗电，5s 已足够围栏触发的及时性
         handler.post {
             for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
-                runCatching { lm.requestLocationUpdates(provider, 1000L, 0f, listener) }
+                runCatching { lm.requestLocationUpdates(provider, 5000L, 0f, listener) }
             }
         }
     }
@@ -338,17 +352,26 @@ object SensorCollector {
         // 注册监听瞬间系统会投递几十分钟前的缓存 fix，必须先过新鲜度与精度闸门
         if (!SensorGates.isFresh(now - location.time)) return
         if (!SensorGates.accuracyOk(location.accuracy.toDouble())) return
+        // 先记录上一个可信点，更新缓存后再判断位移，避免拿自己比自己
+        val prev = lastAcceptedFix
+        val moved = if (prev == null) Double.MAX_VALUE
+            else SensorGates.distanceMeters(prev.latitude, prev.longitude, location.latitude, location.longitude)
         if (location.provider == LocationManager.GPS_PROVIDER) {
             gpsFix = location
             gpsFixAt = location.time
             lastAcceptedFix = location
             persistAnchor(context, location)
-            return
+        } else {
+            if (!trackedPointOk(context, location)) return
+            netFix = location
+            netFixAt = location.time
+            lastAcceptedFix = location
         }
-        if (!trackedPointOk(context, location)) return
-        netFix = location
-        netFixAt = location.time
-        lastAcceptedFix = location
+        // 位移达到阈值（例如跨进/跨出地理围栏）时立即通知，不必等下一轮心跳
+        if (moved >= MOVE_NOTIFY_M && now - lastMoveNotifyAt >= MOVE_NOTIFY_MIN_GAP_MS) {
+            lastMoveNotifyAt = now
+            onSignificantMove?.invoke(location)
+        }
     }
 
     /** 非卫星点的可信性：锚点缺失/过期放行，否则须距锚点 <500m 或连续两次自洽。 */

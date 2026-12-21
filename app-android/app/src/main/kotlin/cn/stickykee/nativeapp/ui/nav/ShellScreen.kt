@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +70,7 @@ import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.service.DeviceSensorReporter
 import cn.stickykee.nativeapp.service.GpsTracker
+import cn.stickykee.nativeapp.service.KeepAlive
 import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.service.SensorContextStore
@@ -125,7 +127,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -315,11 +319,33 @@ fun ShellScreen(
         "trip_today", "altitude", "gps_accuracy", "gps_satellites",
     )
     var pendingSensorAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val locPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
+    // 后台定位必须单独申请：只给「仅在使用中」时，锁屏/后台拿不到定位回调，围栏永远不更新
+    val backgroundLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
     ) {
         pendingSensorAction?.invoke()
         pendingSensorAction = null
+    }
+    val locPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        val needBackground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            GpsTracker.hasPermission(context) &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needBackground) {
+            // 前台定位已授权，继续请求「始终允许」；Android 11+ 会跳转应用设置页
+            val launched = runCatching {
+                backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }.isSuccess
+            if (!launched) {
+                pendingSensorAction?.invoke()
+                pendingSensorAction = null
+            }
+        } else {
+            pendingSensorAction?.invoke()
+            pendingSensorAction = null
+        }
     }
 
     // 麦克风权限：通话前请求，授权后执行挂起的通话动作（拨打/接听）
@@ -555,7 +581,30 @@ fun ShellScreen(
             withLocationPermission { SensorHeartbeatService.start(context) }
             return@LaunchedEffect
         }
+        // 已启用定位类传感器但只给了「仅在使用中」：后台定位收不到回调，围栏永远不会自动更新
+        if (enabled.any { it in locationSensorKeys } &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            snackbar.showSnackbar("后台定位未开启：锁屏后位置与围栏不会更新，请在系统设置中允许「始终允许」")
+        }
         SensorHeartbeatService.start(context)
+        // 未加入电池优化白名单时，Doze 会冻结后台采集与网络：给一次可跳转的引导
+        if (!KeepAlive.ignoringBatteryOptimizations(context)) {
+            val picked = snackbar.showSnackbar(
+                message = if (KeepAlive.isMiui()) {
+                    "后台采集可能被系统限制：请允许忽略电池优化，并把省电策略设为「无限制」"
+                } else {
+                    "后台采集可能被系统限制：请允许应用忽略电池优化"
+                },
+                actionLabel = "去设置",
+                withDismissAction = true,
+            )
+            if (picked == SnackbarResult.ActionPerformed) {
+                (context as? Activity)?.let { KeepAlive.requestIgnoreBatteryOptimizations(it) }
+            }
+        }
     }
 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }

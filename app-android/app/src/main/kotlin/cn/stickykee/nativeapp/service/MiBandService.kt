@@ -53,13 +53,16 @@ class MiBandService : Service() {
         }
         ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(), type)
         MiBandRuntime.load(this)
+        KeepAlive.log(this, "手环服务创建")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!MiBandStore.isEnabled(this)) {
+            KeepAlive.log(this, "手环服务退出：直连未开启")
             stopSelf()
             return START_NOT_STICKY
         }
+        KeepAlive.log(this, "手环服务启动", "自动连接")
         MiBandRuntime.autoConnectIfEnabled(this)
         return START_STICKY
     }
@@ -67,7 +70,9 @@ class MiBandService : Service() {
     override fun onDestroy() {
         // 只有用户关闭手环直连时才释放连接；系统回收/重建服务时保持运行时连接，
         // 由 START_STICKY 重启后继续使用已有会话或自动重连。
-        if (!MiBandStore.isEnabled(this)) {
+        val stillEnabled = MiBandStore.isEnabled(this)
+        KeepAlive.log(this, "手环服务销毁", if (stillEnabled) "仍启用，安排重启" else "用户已关闭")
+        if (!stillEnabled) {
             MiBandRuntime.hostDestroyed()
         } else {
             scheduleRestart()
@@ -76,7 +81,9 @@ class MiBandService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (MiBandStore.isEnabled(this)) scheduleRestart()
+        val stillEnabled = MiBandStore.isEnabled(this)
+        KeepAlive.log(this, "手环任务被移除", if (stillEnabled) "安排重启" else "未启用，不重启")
+        if (stillEnabled) scheduleRestart()
         super.onTaskRemoved(rootIntent)
     }
 

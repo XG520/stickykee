@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.service
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -20,6 +21,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -49,11 +51,15 @@ class SensorHeartbeatService : Service() {
         private const val EVENT_MIN_GAP_MS = 30_000L
         private const val EXTRA_IMMEDIATE = "immediate"
 
+        /** 用户主动停止（登出/关开关）：此时 onDestroy 不能触发保活重启。 */
+        @Volatile private var userStopped = false
+
         /**
          * 启动（或重排）心跳服务：登录、实例切换、设置页保存开关时调用。
          * `immediate=false` 只按当前间隔重排心跳（调用方已经自己上报过一次时避免重复）。
          */
         fun start(context: Context, immediate: Boolean = true) {
+            userStopped = false
             val intent = Intent(context, SensorHeartbeatService::class.java)
                 .putExtra(EXTRA_IMMEDIATE, immediate)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -65,6 +71,7 @@ class SensorHeartbeatService : Service() {
 
         /** 停止心跳服务（登出 / 无启用项时调用）。 */
         fun stop(context: Context) {
+            userStopped = true
             context.stopService(Intent(context, SensorHeartbeatService::class.java))
         }
     }
@@ -86,9 +93,11 @@ class SensorHeartbeatService : Service() {
         override fun run() {
             val snap = refreshConfig()
             if (snap == null) {
+                KeepAlive.log(this@SensorHeartbeatService, "心跳停止：上下文不完整")
                 stopSelf()
                 return
             }
+            KeepAlive.log(this@SensorHeartbeatService, "心跳触发", "间隔 ${snap.intervalSec}s")
             reporter?.report("periodic") { result -> onReported("periodic", result) }
             handler.postDelayed(this, SensorContextStore.read(this@SensorHeartbeatService).intervalSec * 1000L)
         }
@@ -100,16 +109,22 @@ class SensorHeartbeatService : Service() {
         handler = Handler(thread.looper)
         createNotificationChannel()
         startForegroundInternal()
+        KeepAlive.log(this, "采集服务创建")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        userStopped = false
         val snap = SensorContextStore.read(this)
         if (!SensorContextStore.complete(snap)) {
+            KeepAlive.log(this, "采集服务退出：上下文不完整")
             stopSelf()
             return START_NOT_STICKY
         }
+        KeepAlive.log(this, "采集服务启动", "启用 ${snap.keys.size} 项 / 间隔 ${snap.intervalSec}s")
         ensureReporter(snap)
         if (snap.keys.any { it.startsWith("band_") }) MiBandService.start(this)
+        // 后台地理围栏：定位跨过阈值（如进入家庭范围）立即上报，不依赖下一轮心跳
+        SensorCollector.onSignificantMove = { handler.post { reportEvent("geofence") } }
         SensorCollector.syncLocationTracking(this)
         registerBatteryAndNetwork(snap)
         handler.removeCallbacks(heartbeat)
@@ -120,6 +135,7 @@ class SensorHeartbeatService : Service() {
     }
 
     override fun onDestroy() {
+        val stillEnabled = SensorContextStore.complete(SensorContextStore.read(this))
         handler.removeCallbacksAndMessages(null)
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
         batteryReceiver = null
@@ -128,10 +144,36 @@ class SensorHeartbeatService : Service() {
             runCatching { cm?.unregisterNetworkCallback(cb) }
         }
         networkCallback = null
+        SensorCollector.onSignificantMove = null
         SensorCollector.stopLocationTracking()
         SensorCollector.releaseSensorListeners()
         thread.quitSafely()
+        KeepAlive.log(this, "采集服务销毁", if (stillEnabled && !userStopped) "仍启用，安排重启" else "用户已停用")
+        // 仍处于启用状态说明是被系统回收而非用户关闭，用 AlarmManager 立即拉回
+        if (stillEnabled && !userStopped) scheduleRestart()
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val stillEnabled = SensorContextStore.complete(SensorContextStore.read(this))
+        KeepAlive.log(this, "任务被移除", if (stillEnabled && !userStopped) "安排重启" else "不重启")
+        if (stillEnabled && !userStopped) scheduleRestart()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    /** 被杀后 1 秒由系统重新拉起（前台服务 + START_STICKY 的兜底）。 */
+    private fun scheduleRestart() {
+        runCatching {
+            val restart = Intent(applicationContext, SensorHeartbeatService::class.java)
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(this, 40702, restart, flags)
+            } else {
+                PendingIntent.getService(this, 40702, restart, flags)
+            }
+            val am = getSystemService(AlarmManager::class.java) ?: return
+            am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 1_000L, pi)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -159,13 +201,13 @@ class SensorHeartbeatService : Service() {
         return SensorContextStore.read(this)
     }
 
-    private fun reportEvent() {
+    private fun reportEvent(trigger: String = "event") {
         val snap = SensorContextStore.read(this)
         if (!SensorContextStore.complete(snap)) return
         val now = System.currentTimeMillis()
         if (now - lastEventAt < EVENT_MIN_GAP_MS) return
         lastEventAt = now
-        reporter?.report("event") { result -> onReported("event", result) }
+        reporter?.report(trigger) { result -> onReported(trigger, result) }
     }
 
     /** 上报结果回写通知（成功显示项数与时间，失败显示原因）。 */
@@ -173,6 +215,11 @@ class SensorHeartbeatService : Service() {
         val text = result.fold(
             onSuccess = { "上次上报 $trigger：$it 项" },
             onFailure = { "上次上报失败：${it.message.orEmpty()}" },
+        )
+        KeepAlive.log(
+            this,
+            "上报完成",
+            result.fold({ "$trigger · $it 项" }, { "$trigger · 失败：${it.message.orEmpty()}" }),
         )
         notify(text)
     }
