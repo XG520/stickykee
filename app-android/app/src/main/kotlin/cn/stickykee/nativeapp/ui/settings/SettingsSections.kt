@@ -98,6 +98,7 @@ import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.service.StockReminderScheduler
 import cn.stickykee.nativeapp.service.SensorContextStore
 import cn.stickykee.nativeapp.service.TtsService
+import cn.stickykee.nativeapp.service.UpdateChecker
 import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.components.GlassCard
 import cn.stickykee.nativeapp.ui.components.GlassConfirm
@@ -2497,6 +2498,14 @@ private fun AboutSection(ctx: SettingsContext, onBack: () -> Unit) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
             .getOrNull()?.takeIf { it.isNotBlank() } ?: "—"
     }
+    val updateState by UpdateChecker.state.collectAsState()
+    val available = updateState.available
+    val currentVersion = updateState.currentVersion.ifBlank { versionName }
+    LaunchedEffect(Unit) {
+        if (UpdateChecker.state.value.available == null && !UpdateChecker.state.value.checking) {
+            UpdateChecker.checkAsync(context, manual = true)
+        }
+    }
     SectionScaffold(sectionTitle(SettingIds.ABOUT), onBack) {
         // 应用身份卡：图标徽章 + 名称 + 版本，取代干巴巴的两行键值
         SkSurface(modifier = Modifier.fillMaxWidth()) {
@@ -2532,6 +2541,61 @@ private fun AboutSection(ctx: SettingsContext, onBack: () -> Unit) {
                 icon = Icons.Outlined.Info,
                 trailing = { SkRowValue(text = ctx.session.username.ifBlank { "未登录" }) },
             )
+        }
+        Section("应用更新") {
+            SkRow(
+                title = "当前版本",
+                icon = Icons.Outlined.Info,
+                trailing = { SkRowValue(text = "v$currentVersion") },
+            )
+            SkRow(
+                title = "检查更新",
+                icon = Icons.Outlined.Schedule,
+                onClick = {
+                    if (!updateState.checking && !updateState.downloading) {
+                        UpdateChecker.checkAsync(context, manual = true)
+                    }
+                },
+                trailing = {
+                    val status = when {
+                        updateState.checking -> "检查中…"
+                        updateState.downloading -> "下载中 ${updateState.progress}%"
+                        available != null -> "发现 v${available.version}"
+                        updateState.message.isNotBlank() -> updateState.message
+                        else -> "点击检查"
+                    }
+                    SkRowValue(text = status, maxWidth = 150.dp)
+                },
+            )
+            if (updateState.error.isNotBlank()) {
+                Text(
+                    text = updateState.error,
+                    style = SkType.sub,
+                    color = p.err,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            if (available != null) {
+                SkButton(
+                    text = if (updateState.downloading) {
+                        "正在下载 ${updateState.progress}%"
+                    } else {
+                        "立即更新到 v${available.version}"
+                    },
+                    onClick = { UpdateChecker.downloadAndInstall(context) },
+                    loading = updateState.downloading,
+                    enabled = !updateState.downloading,
+                    fillWidth = true,
+                )
+                if (updateState.message.isNotBlank()) {
+                    Text(
+                        text = updateState.message,
+                        style = SkType.sub,
+                        color = p.textMid,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
         }
         SkButton(
             text = "退出登录",

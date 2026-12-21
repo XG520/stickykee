@@ -93,6 +93,13 @@ fun MiBandScreen(onBack: () -> Unit) {
     var notificationListenerEnabled by remember {
         mutableStateOf(BandNotificationService.isEnabled(context))
     }
+    var callNotify by remember { mutableStateOf(MiBandStore.callNotificationsEnabled(context)) }
+    var smsNotify by remember { mutableStateOf(MiBandStore.smsNotificationsEnabled(context)) }
+    var callPermGranted by remember { mutableStateOf(hasCallNotificationPermissions(context)) }
+    var callControlGranted by remember { mutableStateOf(hasCallControlPermission(context)) }
+    var smsPermGranted by remember {
+        mutableStateOf(hasPermission(context, Manifest.permission.RECEIVE_SMS))
+    }
     var whitelist by remember { mutableStateOf(MiBandStore.notificationWhitelist(context)) }
     var appPickerOpen by remember { mutableStateOf(false) }
     var appQuery by remember { mutableStateOf("") }
@@ -106,6 +113,9 @@ fun MiBandScreen(onBack: () -> Unit) {
         locationGranted = hasLocationPermission(context)
         overlayGranted = NotificationService.canDrawOverlays(context)
         fullScreenGranted = NotificationService.canUseFullScreenIntent(context)
+        callPermGranted = hasCallNotificationPermissions(context)
+        callControlGranted = hasCallControlPermission(context)
+        smsPermGranted = hasPermission(context, Manifest.permission.RECEIVE_SMS)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -130,6 +140,23 @@ fun MiBandScreen(onBack: () -> Unit) {
         } else {
             Toast.makeText(context, "未授权蓝牙权限，无法扫描和连接手环", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    val telephonyPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { _ ->
+        refreshPermissionStates()
+        val callOk = hasCallNotificationPermissions(context)
+        val callControlOk = hasCallControlPermission(context)
+        val smsOk = hasPermission(context, Manifest.permission.RECEIVE_SMS)
+        val tip = when {
+            callOk && !callControlOk -> "来电提醒已授权，拒接来电尚未授权"
+            callOk && smsOk -> "来电与短信通知权限已授权"
+            callOk -> "来电通知权限已授权"
+            smsOk -> "短信通知权限已授权"
+            else -> "未授权来电/短信权限，手环无法接收对应提醒"
+        }
+        Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
     }
 
     val logKeyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -165,6 +192,27 @@ fun MiBandScreen(onBack: () -> Unit) {
 
     fun requestMicPermission() {
         permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+    }
+
+    fun requestCallNotificationPermissions() {
+        val permissions = mutableListOf(
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_CONTACTS,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            permissions.add(Manifest.permission.ANSWER_PHONE_CALLS)
+        }
+        telephonyPermissionLauncher.launch(permissions.toTypedArray())
+    }
+
+    fun requestSmsNotificationPermissions() {
+        telephonyPermissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.RECEIVE_SMS,
+                Manifest.permission.READ_CONTACTS,
+            ),
+        )
     }
 
     fun requestLocationPermission() {
@@ -334,6 +382,67 @@ fun MiBandScreen(onBack: () -> Unit) {
                     style = SkType.sub,
                     color = p.textMid,
                 )
+                Spacer(Modifier.height(10.dp))
+                SkRow(
+                    title = "来电通知",
+                    sub = when {
+                        !callNotify -> "已关闭，来电不会推送到手环"
+                        !callPermGranted -> "未授权来电状态/联系人，无法显示来电"
+                        !callControlGranted -> "来电提醒可用；未授权来电控制，手环拒接/静音受限"
+                        else -> "响铃时显示联系人或号码，手环可拒接/静音"
+                    },
+                    trailing = {
+                        SkSwitch(
+                            checked = callNotify,
+                            onCheckedChange = { on ->
+                                callNotify = on
+                                MiBandStore.setCallNotificationsEnabled(context, on)
+                                if (on && !hasCallNotificationPermissions(context)) {
+                                    requestCallNotificationPermissions()
+                                }
+                            },
+                        )
+                    },
+                )
+                if (callNotify && (!callPermGranted || !callControlGranted)) {
+                    Spacer(Modifier.height(8.dp))
+                    SkButton(
+                        text = if (!callPermGranted) "授权来电通知" else "授权拒接/静音来电",
+                        onClick = { requestCallNotificationPermissions() },
+                        style = SkButtonStyle.Secondary,
+                        fillWidth = true,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                SkRow(
+                    title = "短信通知",
+                    sub = when {
+                        !smsNotify -> "已关闭，短信不会推送到手环"
+                        !smsPermGranted -> "未授权接收短信，无法推送短信内容"
+                        else -> "收到短信时推送联系人或号码与内容，长短信自动合并"
+                    },
+                    trailing = {
+                        SkSwitch(
+                            checked = smsNotify,
+                            onCheckedChange = { on ->
+                                smsNotify = on
+                                MiBandStore.setSmsNotificationsEnabled(context, on)
+                                if (on && !hasPermission(context, Manifest.permission.RECEIVE_SMS)) {
+                                    requestSmsNotificationPermissions()
+                                }
+                            },
+                        )
+                    },
+                )
+                if (smsNotify && !smsPermGranted) {
+                    Spacer(Modifier.height(8.dp))
+                    SkButton(
+                        text = "授权短信通知",
+                        onClick = { requestSmsNotificationPermissions() },
+                        style = SkButtonStyle.Secondary,
+                        fillWidth = true,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 SkRow(
                     title = "接收应用",
@@ -750,6 +859,16 @@ private data class AppPickerApp(val label: String, val packageName: String)
 
 private fun hasPermission(context: Context, permission: String): Boolean {
     return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun hasCallNotificationPermissions(context: Context): Boolean {
+    return hasPermission(context, Manifest.permission.READ_PHONE_STATE) &&
+        hasPermission(context, Manifest.permission.READ_CALL_LOG)
+}
+
+private fun hasCallControlPermission(context: Context): Boolean {
+    return Build.VERSION.SDK_INT < Build.VERSION_CODES.P ||
+        hasPermission(context, Manifest.permission.ANSWER_PHONE_CALLS)
 }
 
 private fun hasNotificationPermission(context: Context): Boolean {

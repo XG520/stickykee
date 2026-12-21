@@ -70,6 +70,19 @@ class SensorGatesTest {
     }
 
     @Test
+    fun geocodeCacheOnlyReusedNearSamePoint() {
+        assertTrue(SensorGates.geocodeCacheReusable(hasCache = true, hasCachePoint = true, movedMeters = 20.0))
+        // 位移超过 100m 必须重新解析，不能沿用旧家地址
+        assertFalse(SensorGates.geocodeCacheReusable(hasCache = true, hasCachePoint = true, movedMeters = 11_460.0))
+        assertFalse(SensorGates.geocodeCacheReusable(hasCache = true, hasCachePoint = true, movedMeters = 100.0))
+        // 没有缓存坐标时无法判断距离，不能复用
+        assertFalse(SensorGates.geocodeCacheReusable(hasCache = true, hasCachePoint = false, movedMeters = 0.0))
+        // 无缓存文本或非法位移不能复用
+        assertFalse(SensorGates.geocodeCacheReusable(hasCache = false, hasCachePoint = true, movedMeters = 0.0))
+        assertFalse(SensorGates.geocodeCacheReusable(hasCache = true, hasCachePoint = true, movedMeters = -1.0))
+    }
+
+    @Test
     fun trackerPushDebouncesMovementButReconcilesWhenIdle() {
         assertTrue(SensorGates.trackerPushDecision(hasBase = false, movedM = 0.0, sinceLastPushMs = 0L, fixAgeMs = 5_000L))
         assertTrue(SensorGates.trackerPushDecision(hasBase = true, movedM = 60.0, sinceLastPushMs = 1_000L, fixAgeMs = 5_000L))

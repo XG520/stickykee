@@ -437,7 +437,52 @@ class MiBandSession(
                 .varint(2, 0)
                 .message(9, notification)
             enqueueOrSend(command.toByteArray(), batch)
-            log(batch, "→ 推送助手通知：$title")
+            log(batch, "→ 推送通知：$appName / $title")
+        }
+    }
+
+    /**
+     * 推送专用来电通知（Notification3.isCall=true，固定 package/appName="phone"）。
+     * 手环会按来电界面展示联系人 / 号码，并支持拒接 / 静音回传。
+     */
+    fun pushIncomingCall(title: String, number: String, epochSec: Long) {
+        runBatch { batch ->
+            val timestamp = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.getDefault()).format(Date(epochSec * 1000))
+            val notification3 = PbWriter()
+                .string(1, "phone")
+                .string(2, "phone")
+                .string(3, title)
+                .string(4, "")
+                .string(5, number)
+                .string(6, timestamp)
+                .varint(7, 0)
+                .varint(8, 1) // isCall = true
+                .varint(11, 0) // repliesAllowed = false（未配置快捷短信回复）
+            val notification2 = PbWriter().message(1, notification3)
+            val notification = PbWriter().message(3, notification2)
+            val command = PbWriter()
+                .varint(1, 7)
+                .varint(2, 0)
+                .message(9, notification)
+            enqueueOrSend(command.toByteArray(), batch)
+            log(batch, "→ 推送来电：$title")
+        }
+    }
+
+    /** 来电结束 / 被手机侧处理时清除手环上的来电界面。 */
+    fun dismissIncomingCall() {
+        runBatch { batch ->
+            val notificationId = PbWriter()
+                .varint(1, 0)
+                .string(2, "phone")
+            val dismiss = PbWriter().message(1, notificationId)
+            val notification = PbWriter().message(4, dismiss)
+            val command = PbWriter()
+                .varint(1, 7)
+                .varint(2, 1)
+                .message(9, notification)
+            enqueueOrSend(command.toByteArray(), batch)
+            log(batch, "→ 清除手环来电提醒")
         }
     }
 
@@ -1162,6 +1207,14 @@ class MiBandSession(
             type == 22L && subtype == 0L -> handleUploadAck(command, batch)
             type == 2L && subtype == 17L -> handleFindPhone(command, batch)
             type == 2L && subtype == 39L -> handleWorkoutTypes(command, batch)
+            type == 7L && subtype == 2L -> {
+                log(batch, "← 7/2 手环请求：拒接来电")
+                batch.event { listener.onBandRequest("call_reject", "") }
+            }
+            type == 7L && subtype == 5L -> {
+                log(batch, "← 7/5 手环请求：静音来电")
+                batch.event { listener.onBandRequest("call_ignore", "") }
+            }
             type == 8L && subtype == 26L -> handleWorkoutStatus(command, batch)
             type == 8L && subtype == 30L -> handleWorkoutOpen(command, batch)
             else -> {

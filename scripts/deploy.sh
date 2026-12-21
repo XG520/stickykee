@@ -207,9 +207,11 @@ build_main() {
 
 # 把 release/ 下编译好的 APK（及版本 sidecar）注入容器，覆盖镜像内烘焙的旧包。
 # 目的：restart / build 这类复用镜像的路径也能发布新 APK，无需重建镜像。
-# 目标路径与 Dockerfile 的 SN_APK_FILE / SN_APK_VERSION_FILE 保持一致。
+# 新客户端优先落入容器 /data/release（与 SN_RELEASE_DIR 一致，服务端自动扫描版本号），
+# 同时覆盖旧路径 /var/apk 以兼容未升级服务端的回退逻辑。
 inject_apk() {
   local src="$APK_OUT" dst="/var/apk/stickykee-native.apk" \
+        rdir="/data/release" rdst="/data/release/stickykee-native.apk" \
         vfile="$ROOT/release/app_version.txt" vdst="/var/apk/app_version.txt"
   if [[ ! -s "$src" ]]; then
     warn "未找到 $src，容器沿用镜像内置 APK"
@@ -224,12 +226,14 @@ inject_apk() {
   # docker cp 以 root 属主落地并保留源文件权限位；必须保证容器用户（sn, 10001）可读，
   # 否则 /app/info 能 stat 到（提示有更新）而 /app/download 打开文件失败（403）。
   chmod 644 "$src" 2>/dev/null || true
+  docker exec "$CONTAINER" mkdir -p "$rdir" >/dev/null 2>&1 || true
+  docker cp "$src" "$CONTAINER:$rdst"
   docker cp "$src" "$CONTAINER:$dst"
   if [[ -s "$vfile" ]]; then
     chmod 644 "$vfile" 2>/dev/null || true
     docker cp "$vfile" "$CONTAINER:$vdst"
   fi
-  log "已注入 APK：$src（$(du -h "$src" | cut -f1)）"
+  log "已注入 APK：$src（$(du -h "$src" | cut -f1)）→ $rdst"
 }
 
 deploy_container() {
@@ -253,8 +257,9 @@ deploy_container() {
   fi
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
   docker rename "$new" "$CONTAINER"
-  inject_apk
   docker start "$CONTAINER" >/dev/null
+  # 启动后再注入：既保证 /data 卷已挂载，也便于在既有数据卷里创建 /data/release
+  inject_apk
 }
 
 wait_health() {

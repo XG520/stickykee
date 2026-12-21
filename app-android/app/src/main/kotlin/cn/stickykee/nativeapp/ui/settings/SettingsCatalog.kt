@@ -98,6 +98,7 @@ fun settingGroups(
     weatherThemeValue: String = "",
     miBandValue: String = "",
     assistantValue: String = "",
+    aboutValue: String = "",
     /** 用户管理仅管理员可见（对齐 Web 端 auth.isAdmin 标签门控） */
     showUsers: Boolean = false,
 ): List<SettingGroup> = listOf(
@@ -173,8 +174,8 @@ fun settingGroups(
             keywords = "assistant agent 智能体 tts 语音 朗读 音色 头像",
         ),
         SettingEntry(
-            SettingIds.ABOUT, "关于", value = "0.0.1",
-            glyph = GlyphAbout, keywords = "版本 包名 关于",
+            SettingIds.ABOUT, "关于", value = aboutValue,
+            glyph = GlyphAbout, keywords = "版本 包名 关于 更新",
         ),
     )),
 )

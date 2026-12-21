@@ -22,6 +22,8 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Vibrator
+import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.ImApi
@@ -1022,6 +1024,83 @@ object MiBandRuntime {
         }
     }
 
+    /**
+     * 专用来电通知入口：使用手环原生的 isCall 通知，展示来电界面并支持拒接 / 静音。
+     * 返回是否已下发，便于调用方在响铃结束后决定是否补发清除指令。
+     */
+    fun pushIncomingCall(
+        context: Context,
+        title: String,
+        number: String,
+        epochSec: Long,
+    ): Boolean {
+        appContext = context.applicationContext
+        val session = session ?: run {
+            log("手环未连接，无法推送来电通知")
+            return false
+        }
+        if (!authenticated) {
+            log("手环未认证，无法推送来电通知")
+            return false
+        }
+        val safeTitle = title.take(20).ifBlank { "未知号码" }
+        val safeNumber = number.take(32).ifBlank { "未知号码" }
+        return runCatching {
+            session.pushIncomingCall(safeTitle, safeNumber, epochSec)
+            true
+        }.getOrElse {
+            log("手环推送来电通知失败：${it.message}")
+            false
+        }
+    }
+
+    /** 来电结束 / 接通后清除手环来电界面，避免残留。 */
+    fun dismissIncomingCall(context: Context) {
+        appContext = context.applicationContext
+        val session = session ?: return
+        if (!authenticated) return
+        runCatching { session.dismissIncomingCall() }
+            .onFailure { log("清除手环来电提醒失败：${it.message}") }
+    }
+
+    /** 手环端点了“拒接”：需要系统授予 ANSWER_PHONE_CALLS（Android 9+）。 */
+    private fun rejectCurrentCall(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            log("当前系统不支持应用内拒接来电")
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            log("未授权拒接电话权限，请在权限检查中授权")
+            return
+        }
+        val ended = runCatching {
+            context.getSystemService(TelecomManager::class.java)?.endCall() == true
+        }.getOrElse {
+            log("拒接来电失败：${it.message}")
+            false
+        }
+        log(if (ended) "已拒接来电" else "系统未允许拒接来电")
+    }
+
+    /** 手环端点了“静音”：关闭铃声与震动，不结束通话。 */
+    private fun muteCurrentRinger(context: Context) {
+        runCatching {
+            val audio = context.getSystemService(AudioManager::class.java)
+            audio?.adjustStreamVolume(
+                AudioManager.STREAM_RING,
+                AudioManager.ADJUST_MUTE,
+                0,
+            )
+            @Suppress("DEPRECATION")
+            (context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)?.cancel()
+            log("已静音当前来电")
+        }.onFailure { log("静音来电失败：${it.message}") }
+    }
+
     /** 状态栏通知转发入口：仅在会话已认证时下发，避免离线通知堆积。 */
     fun pushPhoneNotification(
         context: Context,
@@ -1822,8 +1901,10 @@ object MiBandRuntime {
 
         override fun onBandRequest(action: String, detail: String) {
             log("手环请求：$action $detail")
-            if (action == "assistant") {
-                appContext?.let { openVoiceAssistant(it) }
+            when (action) {
+                "assistant" -> appContext?.let { openVoiceAssistant(it) }
+                "call_reject" -> appContext?.let { rejectCurrentCall(it) }
+                "call_ignore" -> appContext?.let { muteCurrentRinger(it) }
             }
         }
 

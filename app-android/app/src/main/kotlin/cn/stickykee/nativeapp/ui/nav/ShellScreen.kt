@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +73,7 @@ import cn.stickykee.nativeapp.service.NativePrefs
 import cn.stickykee.nativeapp.service.NotificationService
 import cn.stickykee.nativeapp.service.SensorContextStore
 import cn.stickykee.nativeapp.service.SensorHeartbeatService
+import cn.stickykee.nativeapp.service.UpdateChecker
 import android.util.Log
 import cn.stickykee.nativeapp.ui.components.AppSnackbarHost
 import cn.stickykee.nativeapp.ui.device.DevicesScreen
@@ -163,6 +167,8 @@ fun ShellScreen(
     LaunchedEffect(baseUrl, session.token) {
         if (baseUrl.isNotBlank() && session.token.isNotBlank()) {
             runCatching { cn.stickykee.nativeapp.service.NativePrefs.configure(context, baseUrl, session.token) }
+            // 登录态就绪后检查新版本：发现更新会在主壳弹出更新弹窗（同一版本可「稍后」关闭）
+            UpdateChecker.checkAsync(context)
         }
     }
     // 主题商店在线能力：登录态就绪后注入 ThemeApi，未登录/离线自动降级为内置 + 本地缓存
@@ -907,6 +913,49 @@ fun ShellScreen(
         // 挂在外层对所有页面生效，网络恢复、同步失败等全局事件在二级页也能看到。
         // 二级页自己的 Host 与它相互独立（各自的 SnackbarHostState），互不排队冲突。
         AppSnackbarHost(snackbar)
+        val updateState by UpdateChecker.state.collectAsState()
+        var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
+        val pendingUpdate = updateState.available
+        if (pendingUpdate != null && dismissedUpdateVersion != pendingUpdate.version) {
+            AlertDialog(
+                onDismissRequest = {
+                    if (!updateState.downloading) dismissedUpdateVersion = pendingUpdate.version
+                },
+                title = { Text("发现新版本 v${pendingUpdate.version}") },
+                text = {
+                    val body = when {
+                        updateState.downloading -> "正在下载新版本 ${updateState.progress}%…"
+                        updateState.message.isNotBlank() -> updateState.message
+                        else -> {
+                            val cur = updateState.currentVersion.ifBlank { UpdateChecker.appVersion(context) }
+                            "当前版本 v$cur，是否下载并安装？"
+                        }
+                    }
+                    val combined = if (updateState.error.isNotBlank()) "$body\n${updateState.error}" else body
+                    Text(combined)
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !updateState.downloading,
+                        onClick = { UpdateChecker.downloadAndInstall(context) },
+                    ) {
+                        Text(
+                            when {
+                                updateState.downloading -> "下载中 ${updateState.progress}%"
+                                updateState.message.isNotBlank() && updateState.progress >= 100 -> "重新安装"
+                                else -> "立即更新"
+                            },
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !updateState.downloading,
+                        onClick = { dismissedUpdateVersion = pendingUpdate.version },
+                    ) { Text("稍后") }
+                },
+            )
+        }
         CallOverlay(
             onAccept = { withMicPermission { CallManager.accept() } },
             onReject = { CallManager.reject() },

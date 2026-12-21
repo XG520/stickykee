@@ -83,6 +83,7 @@ fun SettingsScreen(
         autoValue = "支付通知入账",
         notifyValue = if (NativePrefs.isImDnd(LocalContext.current)) "免打扰开" else "免打扰关",
         assistantValue = friendlyAgentName(agentPref),
+        aboutValue = cn.stickykee.nativeapp.service.UpdateChecker.appVersion(LocalContext.current),
         showUsers = ctx.session.isAdmin,
     ).let { filterGroups(it, query) }
 

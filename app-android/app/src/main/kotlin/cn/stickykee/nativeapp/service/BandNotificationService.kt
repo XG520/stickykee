@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import cn.stickykee.nativeapp.band.BandTelephonyNotifier
 import cn.stickykee.nativeapp.band.MiBandRuntime
 import cn.stickykee.nativeapp.band.MiBandStore
 
@@ -53,7 +54,10 @@ class BandNotificationService : NotificationListenerService() {
         if (title.isEmpty() && body.isEmpty()) return
 
         val appName = appName(context, packageName)
+        val nowMs = System.currentTimeMillis()
+        if (BandTelephonyNotifier.shouldSkipGenericNotification(packageName, nowMs)) return
         val epochSec = (sbn.postTime / 1000L).coerceAtLeast(1L)
+        BandTelephonyNotifier.noteGenericNotification(packageName, nowMs)
         MiBandRuntime.pushPhoneNotification(
             context = context,
             packageName = packageName,

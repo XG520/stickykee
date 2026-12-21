@@ -57,6 +57,8 @@ object SensorCollector {
     @Volatile private var gpsFixAt: Long = 0L
     @Volatile private var netFix: Location? = null
     @Volatile private var netFixAt: Long = 0L
+    /** 最近一次通过闸门的定位（GPS 或可信网络点），用于逆地理，避免旧 GPS 点把所在位置钉在家里。 */
+    @Volatile private var lastAcceptedFix: Location? = null
     @Volatile private var prevNetPoint: Location? = null
     @Volatile private var anchorPersistAt: Long = 0L
 
@@ -85,6 +87,8 @@ object SensorCollector {
 
     private const val PUBLIC_IP_TTL_MS = 5 * 60 * 1000L
     private const val ANCHOR_PERSIST_THROTTLE_MS = 60 * 1000L
+    /** 逆地理地址复用半径：位移小于该值复用原地址，超过则必须重新解析，不能沿用旧地址。 */
+    private const val GEOCODE_REUSE_METERS = SensorGates.GEOCODE_REUSE_MAX_M
     private const val IP_SOURCES = "https://api.ipify.org,https://ifconfig.me/ip,https://ipecho.net/plain,https://ipinfo.io/ip"
 
     /** 手环传感器 key 清单：采集与即时上报共用，不按 8 Pro / 9 Pro 型号分支。 */
@@ -128,14 +132,25 @@ object SensorCollector {
     fun trackedFix(context: Context): Location? {
         val now = System.currentTimeMillis()
         val fresh = gpsFix?.takeIf { SensorGates.isFresh(now - gpsFixAt) }
-        if (fresh != null) return fresh
+        if (fresh != null) {
+            lastAcceptedFix = fresh
+            return fresh
+        }
         val net = netFix?.takeIf { SensorGates.isFresh(now - netFixAt) && trackedPointOk(context, it) }
-        if (net != null) return net
+        if (net != null) {
+            lastAcceptedFix = net
+            return net
+        }
         val lm = locationManager(context) ?: return null
         if (!hasLocationPermission(context)) return null
         for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
             val last = runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
-            if (last != null && SensorGates.isFresh(now - last.time) && SensorGates.accuracyOk(last.accuracy.toDouble())) return last
+            if (last != null && SensorGates.isFresh(now - last.time) && SensorGates.accuracyOk(last.accuracy.toDouble())) {
+                // device_tracker 会直接采信这个 lastKnown 点，逆地理缓存也必须同步为同一坐标；
+                // 否则后续没有新 fix 时，所在位置传感器会退回旧家坐标解析的地址。
+                lastAcceptedFix = last
+                return last
+            }
         }
         return null
     }
@@ -326,12 +341,14 @@ object SensorCollector {
         if (location.provider == LocationManager.GPS_PROVIDER) {
             gpsFix = location
             gpsFixAt = location.time
+            lastAcceptedFix = location
             persistAnchor(context, location)
             return
         }
         if (!trackedPointOk(context, location)) return
         netFix = location
         netFixAt = location.time
+        lastAcceptedFix = location
     }
 
     /** 非卫星点的可信性：锚点缺失/过期放行，否则须距锚点 <500m 或连续两次自洽。 */
@@ -462,29 +479,48 @@ object SensorCollector {
         }
     }
 
-    /** 逆地理：坐标不变（约 <100m）时复用缓存地址；缓存空则请求，失败保留旧值。只用卫星定位坐标。 */
+    /**
+     * 逆地理：与 device_tracker 使用同一份最新可信定位（GPS 或通过闸门的网络点），
+     * 不再只看 GPS 缓存，避免离开家后只有网络定位时仍显示旧 GPS 点解析的家里地址。
+     *
+     * 坐标不变（约 <100m）时复用缓存地址；超过 100m 必须重新解析。
+     * 若远处解析失败，返回坐标兜底而不是回退旧地址，并保留旧缓存坐标以便下次心跳继续重试解析。
+     */
     private fun geocode(context: Context): JsonObject? {
-        val fix = gpsFix ?: return null
+        val fix = trackedFix(context) ?: lastAcceptedFix ?: return null
         val cached = geocodeCache
-        if (cached.isNotBlank()) {
-            val point = geocodePoint
-            if (point == null || SensorGates.distanceMeters(point.lat, point.lng, fix.latitude, fix.longitude) < 100.0) {
-                return geocodeJson(cached, fix)
-            }
+        val point = geocodePoint
+        val moved = if (point == null) Double.MAX_VALUE
+            else SensorGates.distanceMeters(point.lat, point.lng, fix.latitude, fix.longitude)
+        val reusable = SensorGates.geocodeCacheReusable(
+            hasCache = cached.isNotBlank(),
+            hasCachePoint = point != null,
+            movedMeters = moved,
+            reuseMaxM = GEOCODE_REUSE_METERS,
+        )
+        if (reusable) {
+            return geocodeJson(cached, fix)
         }
-        val gm = geocoder ?: Geocoder(context, Locale.CHINA).also { geocoder = it }
-        if (!Geocoder.isPresent()) {
-            return cached.takeIf { it.isNotBlank() }?.let { geocodeJson(it, fix) }
-        }
-        val found = runCatching {
-            gm.getFromLocation(fix.latitude, fix.longitude, 1)
-                ?.firstOrNull()?.let { it.getAddressLine(0).ifBlank { it.adminArea.orEmpty() } }
-        }.getOrNull()
+        val found = if (Geocoder.isPresent()) {
+            val gm = geocoder ?: Geocoder(context, Locale.CHINA).also { geocoder = it }
+            runCatching {
+                gm.getFromLocation(fix.latitude, fix.longitude, 1)
+                    ?.firstOrNull()?.let { it.getAddressLine(0).ifBlank { it.adminArea.orEmpty() } }
+            }.getOrNull()
+        } else null
         if (!found.isNullOrBlank()) {
             geocodeCache = found
             geocodePoint = SensorContextStore.Point(fix.latitude, fix.longitude, fix.time)
+            return geocodeJson(found, fix)
         }
-        return geocodeCache.takeIf { it.isNotBlank() }?.let { geocodeJson(it, fix) }
+        // 仍在缓存地址附近且解析暂时失败：沿用附近地址；已经远离则坐标兜底，绝不把旧家地址报成当前位置。
+        if (reusable) {
+            return geocodeJson(cached, fix)
+        }
+        return geocodeJson(
+            String.format(Locale.US, "%.5f,%.5f", fix.latitude, fix.longitude),
+            fix,
+        )
     }
 
     private fun geocodeJson(state: String, fix: Location): JsonObject = buildJsonObject {

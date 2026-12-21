@@ -45,6 +45,21 @@ object SensorGates {
     const val TRACK_MOVE_MIN_M = 50.0
     const val TRACK_RECONCILE_MS = 10 * 60 * 1000L
 
+    /** 逆地理地址复用半径：仅当前位置仍在该半径内才可沿用缓存地址。 */
+    const val GEOCODE_REUSE_MAX_M = 100.0
+
+    /**
+     * 是否允许复用已缓存的逆地理地址。
+     * 必须同时具备缓存文本与缓存坐标，且当前位置距缓存坐标小于复用半径；
+     * 缺少缓存坐标或已经远离时必须重新解析，避免把旧地址（如家里）继续报成当前位置。
+     */
+    fun geocodeCacheReusable(
+        hasCache: Boolean,
+        hasCachePoint: Boolean,
+        movedMeters: Double,
+        reuseMaxM: Double = GEOCODE_REUSE_MAX_M,
+    ): Boolean = hasCache && hasCachePoint && movedMeters >= 0.0 && movedMeters < reuseMaxM
+
     /** Haversine 两坐标距离（米）。 */
     fun distanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
         val r = 6371000.0

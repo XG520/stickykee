@@ -41,7 +41,7 @@ RUN apk add --no-cache ca-certificates tzdata \
  && addgroup -g 10001 sn && adduser -D -u 10001 -G sn sn
 # 预建数据目录并授予 sn 用户：命名卷/匿名卷首次挂载时继承该目录属主，
 # 否则卷目录为 root 所有，非 root 进程无法创建 SQLite 库，启动即失败。
-RUN mkdir -p /data && chown -R sn:sn /data
+RUN mkdir -p /data/release && chown -R sn:sn /data
 WORKDIR /app
 COPY --from=build /out/stickynuo ./stickynuo
 COPY --from=web /web/dist ./dist
@@ -54,10 +54,13 @@ COPY ${APK_SRC} /var/apk/stickykee-native.apk
 # APK 版本 sidecar：由上面 apkver 阶段在构建期从 app-android/version.json 自动生成，
 # 后端 /api/v1/app/info 读它向客户端发布新版本号。
 COPY --from=apkver /tmp/app_version.txt /var/apk/app_version.txt
-# 数据库、聊天图片（/data/uploads/im）、图标缓存（/data/icons）都在 /data 下
+# 数据库、聊天图片（/data/uploads/im）、图标缓存（/data/icons）都在 /data 下；
+# 客户端热发布目录 /data/release：把新 APK 放进去即可被服务端自动扫描并通过版本号下发，
+# 无需重建镜像或重启容器。
 ENV SN_HTTP_ADDR=:18480 \
     SN_DB_PATH=/data/stickynuo.db \
     SN_STATIC_DIR=/app/dist \
+    SN_RELEASE_DIR=/data/release \
     SN_APK_FILE=/var/apk/stickykee-native.apk \
     SN_APK_VERSION_FILE=/var/apk/app_version.txt
 VOLUME /data

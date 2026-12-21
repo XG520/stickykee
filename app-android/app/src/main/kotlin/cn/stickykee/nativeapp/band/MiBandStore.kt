@@ -99,6 +99,22 @@ object MiBandStore {
     fun isNotificationAllowed(context: Context, packageName: String): Boolean =
         allowedByWhitelist(notificationWhitelist(context), packageName)
 
+    /** 来电通知独立开关：直接监听系统来电广播，不依赖通知使用权。 */
+    fun callNotificationsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("notify_incoming_call", true)
+
+    fun setCallNotificationsEnabled(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("notify_incoming_call", on).apply()
+    }
+
+    /** 短信通知独立开关：直接监听系统短信广播，不依赖通知使用权。 */
+    fun smsNotificationsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("notify_sms", true)
+
+    fun setSmsNotificationsEnabled(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("notify_sms", on).apply()
+    }
+
     internal fun allowedByWhitelist(whitelist: Set<String>, packageName: String): Boolean =
         whitelist.isEmpty() || packageName in whitelist
 
