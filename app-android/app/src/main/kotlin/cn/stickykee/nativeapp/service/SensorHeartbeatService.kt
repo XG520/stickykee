@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.service
 
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -21,6 +22,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -50,6 +52,10 @@ class SensorHeartbeatService : Service() {
         private const val NOTIF_ID = 20261211
         private const val EVENT_MIN_GAP_MS = 30_000L
         private const val EXTRA_IMMEDIATE = "immediate"
+        private const val ACTION_HEARTBEAT_ALARM = "cn.stickykee.nativeapp.action.SENSOR_HEARTBEAT_ALARM"
+        private const val ALARM_REQUEST_CODE = 40703
+        /** 闹钟比 Handler 心跳晚触发，仅在 CPU 休眠导致 Handler 停摆时兜底。 */
+        private const val ALARM_GRACE_MS = 15_000L
 
         /** 用户主动停止（登出/关开关）：此时 onDestroy 不能触发保活重启。 */
         @Volatile private var userStopped = false
@@ -81,6 +87,7 @@ class SensorHeartbeatService : Service() {
     private var client: ApiClient? = null
     private var sensorApi: SensorApi? = null
     private var reporter: DeviceSensorReporter? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private var lastEventAt = 0L
     private var lastBatteryLevel = -1
@@ -98,8 +105,12 @@ class SensorHeartbeatService : Service() {
                 return
             }
             KeepAlive.log(this@SensorHeartbeatService, "心跳触发", "间隔 ${snap.intervalSec}s")
+            val intervalMs = snap.intervalSec.coerceIn(10, 3600) * 1000L
+            // 先排下一次：即使本轮网络上报耗时或失败，也不会让心跳链断掉
+            handler.removeCallbacks(this)
+            handler.postDelayed(this, intervalMs)
+            scheduleAlarm(intervalMs + ALARM_GRACE_MS)
             reporter?.report("periodic") { result -> onReported("periodic", result) }
-            handler.postDelayed(this, SensorContextStore.read(this@SensorHeartbeatService).intervalSec * 1000L)
         }
     }
 
@@ -109,10 +120,16 @@ class SensorHeartbeatService : Service() {
         handler = Handler(thread.looper)
         createNotificationChannel()
         startForegroundInternal()
+        acquireWakeLock()
         KeepAlive.log(this, "采集服务创建")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val fromAlarm = intent?.action == ACTION_HEARTBEAT_ALARM
+        if (fromAlarm && userStopped) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         userStopped = false
         val snap = SensorContextStore.read(this)
         if (!SensorContextStore.complete(snap)) {
@@ -120,7 +137,10 @@ class SensorHeartbeatService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        KeepAlive.log(this, "采集服务启动", "启用 ${snap.keys.size} 项 / 间隔 ${snap.intervalSec}s")
+        KeepAlive.log(this, "采集服务启动", "启用 ${snap.keys.size} 项 / 间隔 ${snap.intervalSec}s${if (fromAlarm) " / 闹钟唤醒" else ""}")
+        if (!KeepAlive.ignoringBatteryOptimizations(this)) {
+            KeepAlive.log(this, "尚未加入电池优化白名单", "系统可能限制深度休眠期间的网络与定时唤醒")
+        }
         ensureReporter(snap)
         if (snap.keys.any { it.startsWith("band_") }) MiBandService.start(this)
         // 后台地理围栏：定位跨过阈值（如进入家庭范围）立即上报，不依赖下一轮心跳
@@ -128,15 +148,23 @@ class SensorHeartbeatService : Service() {
         SensorCollector.syncLocationTracking(this)
         registerBatteryAndNetwork(snap)
         handler.removeCallbacks(heartbeat)
-        // 调用方已经自己上报过一次时（immediate=false）只重排心跳，避免重复上报
-        if (intent?.getBooleanExtra(EXTRA_IMMEDIATE, true) != false) handler.post(heartbeat)
-        else handler.postDelayed(heartbeat, snap.intervalSec * 1000L)
+        // 调用方已经自己上报过一次时（immediate=false）只重排心跳，避免重复上报；
+        // 闹钟兜底触发时强制立刻补一轮，修复深度休眠后 Handler 停摆的问题。
+        if (fromAlarm || intent?.getBooleanExtra(EXTRA_IMMEDIATE, true) != false) {
+            handler.post(heartbeat)
+        } else {
+            val delayMs = snap.intervalSec.coerceIn(10, 3600) * 1000L
+            handler.postDelayed(heartbeat, delayMs)
+            scheduleAlarm(delayMs + ALARM_GRACE_MS)
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         val stillEnabled = SensorContextStore.complete(SensorContextStore.read(this))
         handler.removeCallbacksAndMessages(null)
+        cancelAlarm()
+        releaseWakeLock()
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
         batteryReceiver = null
         networkCallback?.let { cb ->
@@ -159,6 +187,61 @@ class SensorHeartbeatService : Service() {
         KeepAlive.log(this, "任务被移除", if (stillEnabled && !userStopped) "安排重启" else "不重启")
         if (stillEnabled && !userStopped) scheduleRestart()
         super.onTaskRemoved(rootIntent)
+    }
+
+    // ---------- 后台心跳保活：CPU 唤醒锁 + AlarmManager 兜底 ----------
+
+    @SuppressLint("WakelockTimeout")
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        runCatching {
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "stickykee:sensor-heartbeat")
+            wl.setReferenceCounted(false)
+            wl.acquire()
+            wakeLock = wl
+            KeepAlive.log(this, "持有 CPU 唤醒锁", "后台心跳不再因深度休眠停摆")
+        }.onFailure { KeepAlive.log(this, "获取 CPU 唤醒锁失败", it.message.orEmpty()) }
+    }
+
+    private fun releaseWakeLock() {
+        val wl = wakeLock
+        wakeLock = null
+        runCatching { if (wl?.isHeld == true) wl.release() }
+    }
+
+    private fun alarmPendingIntent(create: Boolean): PendingIntent? {
+        val intent = Intent(this, SensorHeartbeatService::class.java).setAction(ACTION_HEARTBEAT_ALARM)
+        val flags = PendingIntent.FLAG_IMMUTABLE or
+            if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(this, ALARM_REQUEST_CODE, intent, flags)
+        } else {
+            PendingIntent.getService(this, ALARM_REQUEST_CODE, intent, flags)
+        }
+    }
+
+    private fun scheduleAlarm(delayMs: Long) {
+        runCatching {
+            val am = getSystemService(AlarmManager::class.java) ?: return
+            val pi = alarmPendingIntent(true) ?: return
+            val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(5_000L)
+            val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+            if (exactAllowed) {
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            }
+        }.onFailure { KeepAlive.log(this, "排程心跳闹钟失败", it.message.orEmpty()) }
+    }
+
+    private fun cancelAlarm() {
+        runCatching {
+            val am = getSystemService(AlarmManager::class.java) ?: return
+            val pi = alarmPendingIntent(false) ?: return
+            am.cancel(pi)
+            pi.cancel()
+        }
     }
 
     /** 被杀后 1 秒由系统重新拉起（前台服务 + START_STICKY 的兜底）。 */

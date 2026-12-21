@@ -24,7 +24,10 @@ import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.band.MiBandCache
 import cn.stickykee.nativeapp.band.MiBandStore
+import cn.stickykee.nativeapp.common.health.SleepQualityReport
 import cn.stickykee.nativeapp.common.util.SensorGates
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -46,6 +49,8 @@ import java.util.TimeZone
  * 阈值判定集中在 commonMain 的 SensorGates，本文件只负责取数与落盘。
  */
 object SensorCollector {
+
+    private val sleepReportJson = Json { ignoreUnknownKeys = true }
 
     /** 应用是否在前台（screen_state），由 MainActivity 的 onResume/onPause 维护。 */
     @Volatile
@@ -323,6 +328,11 @@ object SensorCollector {
         "band_hr_resting" -> band.todayHrResting?.takeIf { it > 0 }?.let { buildJsonObject { put("state", it) } }
         "band_standing" -> band.liveStandingHours?.let { buildJsonObject { put("state", it) } }
         "band_sleep" -> band.todaySleepMinutes?.let { total ->
+            val report = band.sleepReportJson?.let { raw ->
+                runCatching {
+                    sleepReportJson.decodeFromString<SleepQualityReport>(raw)
+                }.getOrNull()
+            }
             buildJsonObject {
                 put("state", total)
                 put("attributes", buildJsonObject {
@@ -331,6 +341,20 @@ object SensorCollector {
                     band.sleepRemMinutes?.let { put("rem_minutes", it) }
                     band.sleepAwakeMinutes?.let { put("awake_minutes", it) }
                     put("date", band.todayDate)
+                    if (report != null) {
+                        put("score", report.score)
+                        put("grade", report.grade.label)
+                        put("sleep_efficiency_percent", report.sleepEfficiencyPercent)
+                        put("sleep_onset_latency_minutes", report.sleepOnsetLatencyMinutes)
+                        put("awakenings", report.awakenings)
+                        put("waso_minutes", report.wakeAfterSleepOnsetMinutes)
+                        put("deep_percent", report.deepPercent)
+                        put("rem_percent", report.remPercent)
+                        put("confidence", report.confidence)
+                        put("algorithm_version", report.algorithmVersion)
+                    } else {
+                        band.sleepScore?.let { put("score", it) }
+                    }
                 })
             }
         }

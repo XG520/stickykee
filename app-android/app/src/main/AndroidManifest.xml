@@ -237,6 +237,15 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- 全局监听系统蓝牙开关：关闭时暂停重连，重新开启后拉起手环服务并自动重连 -->
+        <receiver
+            android:name=".receiver.BluetoothStateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.adapter.action.STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 开机自启：上下文已持久化时拉起传感器心跳服务 -->
         <receiver
             android:name=".receiver.SensorBootReceiver"

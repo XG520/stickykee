@@ -116,6 +116,10 @@ data class BandSleepSummary(
     val awakeMinutes: Int,
     val bedTimeEpochSec: Long?,
     val wakeTimeEpochSec: Long?,
+    /** 手环原始阶段时间线；用于睡眠质量算法的 AASM 四阶段分段评估。 */
+    val stages: List<SleepStageSample> = emptyList(),
+    val wakeCount: Int? = null,
+    val rawQuality: Int? = null,
 )
 
 data class BandActivityData(

@@ -1068,6 +1068,9 @@ class SleepDetailsParsed(
             awakeMinutes = awake,
             bedTimeEpochSec = bedTimeSec,
             wakeTimeEpochSec = wakeTimeSec,
+            stages = nightStages,
+            wakeCount = lastSummary?.wakeCount,
+            rawQuality = sleepQuality,
         )
     }
 }
@@ -1100,6 +1103,7 @@ class SleepStagesParsed(
             awakeMinutes = awakeMinutes.coerceAtLeast(0),
             bedTimeEpochSec = bedTimeSec,
             wakeTimeEpochSec = wakeTimeSec,
+            stages = stages,
         )
     }
 }

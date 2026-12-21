@@ -69,6 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.band.MiBandCache
 import cn.stickykee.nativeapp.band.MiBandRuntime
+import cn.stickykee.nativeapp.common.health.SleepQualityReport
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import cn.stickykee.nativeapp.band.MiBandStore
 import cn.stickykee.nativeapp.band.protocol.BandWatchface
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
@@ -501,12 +504,24 @@ private fun SleepCard(cache: MiBandCache) {
     val light = cache.sleepLightMinutes ?: 0
     val rem = cache.sleepRemMinutes ?: 0
     val awake = cache.sleepAwakeMinutes ?: 0
+    val report = remember(cache.sleepReportJson) {
+        cache.sleepReportJson?.let { raw ->
+            runCatching {
+                sleepReportJson.decodeFromString<SleepQualityReport>(raw)
+            }.getOrNull()
+        }
+    }
+    val scoreLine = when {
+        report != null -> "评分 ${fmt1(report.score)} · ${report.grade.label}"
+        cache.sleepScore != null -> "评分 ${fmt1(cache.sleepScore)} · 估算"
+        else -> "评分 —"
+    }
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SkSectionLabel(text = "昨夜睡眠", modifier = Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
                 Text("${total / 60}h ${total % 60}m", style = SkType.number, color = p.textHi)
-                Text("评分 82 · 良好", style = SkType.sub, color = p.ok)
+                Text(scoreLine, style = SkType.sub, color = p.ok)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -521,8 +536,36 @@ private fun SleepCard(cache: MiBandCache) {
             LegendDot(p.warn.copy(alpha = 0.5f), "REM ${rem} 分")
             LegendDot(p.err.copy(alpha = 0.35f), "清醒 ${awake} 分")
         }
+        Spacer(Modifier.height(10.dp))
+        if (report != null) {
+            Text(
+                "效率 ${fmt1(report.sleepEfficiencyPercent)}% · 入睡 ${fmt1(report.sleepOnsetLatencyMinutes)} 分 · 觉醒 ${report.awakenings} 次 · 置信度 ${report.confidence.toInt()}%",
+                style = SkType.sub,
+                color = p.textMid,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "深睡 ${fmt1(report.deepPercent)}% · REM ${fmt1(report.remPercent)}% · 浅睡 ${fmt1(report.lightPercent)}%",
+                style = SkType.sub,
+                color = p.textMid,
+            )
+            report.advice.firstOrNull()?.let { tip ->
+                Spacer(Modifier.height(6.dp))
+                Text(tip, style = SkType.sub, color = p.textHi)
+            }
+        } else {
+            Text(
+                "暂无完整分段评估，同步手环睡眠数据后自动生成",
+                style = SkType.sub,
+                color = p.textLow,
+            )
+        }
     }
 }
+
+private val sleepReportJson = Json { ignoreUnknownKeys = true }
+
+private fun fmt1(value: Double): String = String.format(Locale.US, "%.1f", value)
 
 @Composable
 private fun Spo2Card(cache: MiBandCache) {

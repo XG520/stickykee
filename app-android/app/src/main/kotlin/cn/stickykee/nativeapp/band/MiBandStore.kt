@@ -23,6 +23,8 @@ data class MiBandCache(
     val sleepLightMinutes: Int? = null,
     val sleepRemMinutes: Int? = null,
     val sleepAwakeMinutes: Int? = null,
+    val sleepScore: Double? = null,
+    val sleepReportJson: String? = null,
     val syncedAt: Long = 0L,
     val deviceInfo: String = "",
     val model: String = "",
@@ -76,7 +78,8 @@ object MiBandStore {
         "battery_level", "charging", "live_steps", "live_calories", "live_heart_rate",
         "live_standing_hours", "today_date", "today_steps", "today_calories", "today_distance_m",
         "today_hr_resting", "today_sleep_min", "sleep_deep_min", "sleep_light_min",
-        "sleep_rem_min", "sleep_awake_min", "synced_at", "device_info", "device_model",
+        "sleep_rem_min", "sleep_awake_min", "sleep_score", "sleep_report_json", "synced_at",
+        "device_info", "device_model",
         "device_firmware", "device_serial", "device_worn", "device_asleep",
     )
 
@@ -426,6 +429,8 @@ object MiBandStore {
             sleepLightMinutes = p.intOrNull(k("sleep_light_min")),
             sleepRemMinutes = p.intOrNull(k("sleep_rem_min")),
             sleepAwakeMinutes = p.intOrNull(k("sleep_awake_min")),
+            sleepScore = if (p.contains(k("sleep_score"))) p.getFloat(k("sleep_score"), 0f).toDouble() else null,
+            sleepReportJson = p.getString(k("sleep_report_json"), null),
             syncedAt = p.getLong(k("synced_at"), 0L),
             deviceInfo = p.getString(k("device_info"), "") ?: "",
             model = p.getString(k("device_model"), "") ?: "",
@@ -492,9 +497,19 @@ object MiBandStore {
         e.apply()
     }
 
-    fun putSleep(context: Context, date: String, total: Int, deep: Int, light: Int, rem: Int, awake: Int) {
+    fun putSleep(
+        context: Context,
+        date: String,
+        total: Int,
+        deep: Int,
+        light: Int,
+        rem: Int,
+        awake: Int,
+        score: Double? = null,
+        reportJson: String? = null,
+    ) {
         val p = prefs(context)
-        p.edit()
+        val e = p.edit()
             .putString(cacheKey(p, "today_date"), date)
             .putInt(cacheKey(p, "today_sleep_min"), total)
             .putInt(cacheKey(p, "sleep_deep_min"), deep)
@@ -502,7 +517,9 @@ object MiBandStore {
             .putInt(cacheKey(p, "sleep_rem_min"), rem)
             .putInt(cacheKey(p, "sleep_awake_min"), awake)
             .putLong(cacheKey(p, "synced_at"), System.currentTimeMillis())
-            .apply()
+        if (score != null) e.putFloat(cacheKey(p, "sleep_score"), score.toFloat()) else e.remove(cacheKey(p, "sleep_score"))
+        if (reportJson != null) e.putString(cacheKey(p, "sleep_report_json"), reportJson) else e.remove(cacheKey(p, "sleep_report_json"))
+        e.apply()
     }
 
     // ---------- 调试日志 ----------

@@ -1,0 +1,437 @@
+{
+  "dataset": "Sleep-EDF Database Expanded (sleep-cassette) Hypnogram annotations",
+  "sourceUrl": "https://physionet.org/files/sleep-edfx/1.0.0/sleep-cassette/",
+  "recordCount": 20,
+  "epochSec": 30,
+  "records": [
+    "SC4001EC",
+    "SC4002EC",
+    "SC4012EC",
+    "SC4031EC",
+    "SC4041EC",
+    "SC4042EC",
+    "SC4051EC",
+    "SC4052EC",
+    "SC4061EC",
+    "SC4062EC",
+    "SC4071EC",
+    "SC4081EC",
+    "SC4091EC",
+    "SC4092EC",
+    "SC4101EC",
+    "SC4102EC",
+    "SC4111EC",
+    "SC4112EC",
+    "SC4121EC",
+    "SC4131EC"
+  ],
+  "clean": {
+    "epochs": 19104,
+    "accuracy": 0.9565,
+    "kappa": 0.9273,
+    "recall": {
+      "WAKE": 0.8501,
+      "LIGHT": 0.9879,
+      "DEEP": 0.8692,
+      "REM": 0.9805
+    },
+    "metricsMae": {
+      "totalSleepMinutes": 6.52,
+      "sleepEfficiencyPercent": 1.37,
+      "deepPercent": 1.68,
+      "lightPercent": 1.82,
+      "remPercent": 0.44
+    },
+    "meanScore": 87.82,
+    "minScore": 66.7,
+    "maxScore": 98.5,
+    "meanConfidence": 98.24,
+    "perRecord": [
+      {
+        "id": "SC4001EC",
+        "epochs": 761,
+        "accuracy": 0.9356,
+        "tstErrorMinutes": 3.5,
+        "seErrorPercent": 0.83,
+        "score": 81.6,
+        "confidence": 98.4
+      },
+      {
+        "id": "SC4002EC",
+        "epochs": 1048,
+        "accuracy": 0.9561,
+        "tstErrorMinutes": 11.0,
+        "seErrorPercent": 2.15,
+        "score": 92.0,
+        "confidence": 99.1
+      },
+      {
+        "id": "SC4012EC",
+        "epochs": 1106,
+        "accuracy": 0.9476,
+        "tstErrorMinutes": 6.0,
+        "seErrorPercent": 1.04,
+        "score": 89.5,
+        "confidence": 98.9
+      },
+      {
+        "id": "SC4031EC",
+        "epochs": 872,
+        "accuracy": 0.9461,
+        "tstErrorMinutes": 10.0,
+        "seErrorPercent": 2.4,
+        "score": 95.1,
+        "confidence": 98.8
+      },
+      {
+        "id": "SC4041EC",
+        "epochs": 1156,
+        "accuracy": 0.9516,
+        "tstErrorMinutes": 17.5,
+        "seErrorPercent": 3.06,
+        "score": 84.2,
+        "confidence": 99.0
+      },
+      {
+        "id": "SC4042EC",
+        "epochs": 1124,
+        "accuracy": 0.9422,
+        "tstErrorMinutes": 5.5,
+        "seErrorPercent": 0.97,
+        "score": 84.6,
+        "confidence": 98.7
+      },
+      {
+        "id": "SC4051EC",
+        "epochs": 592,
+        "accuracy": 0.924,
+        "tstErrorMinutes": 2.0,
+        "seErrorPercent": 0.74,
+        "score": 67.4,
+        "confidence": 83.3
+      },
+      {
+        "id": "SC4052EC",
+        "epochs": 1168,
+        "accuracy": 0.97,
+        "tstErrorMinutes": 8.0,
+        "seErrorPercent": 1.62,
+        "score": 76.9,
+        "confidence": 99.4
+      },
+      {
+        "id": "SC4061EC",
+        "epochs": 763,
+        "accuracy": 0.9764,
+        "tstErrorMinutes": 5.5,
+        "seErrorPercent": 1.54,
+        "score": 89.0,
+        "confidence": 99.5
+      },
+      {
+        "id": "SC4062EC",
+        "epochs": 936,
+        "accuracy": 0.9797,
+        "tstErrorMinutes": 5.5,
+        "seErrorPercent": 1.25,
+        "score": 89.6,
+        "confidence": 99.6
+      },
+      {
+        "id": "SC4071EC",
+        "epochs": 896,
+        "accuracy": 0.9821,
+        "tstErrorMinutes": 2.0,
+        "seErrorPercent": 0.47,
+        "score": 98.5,
+        "confidence": 99.6
+      },
+      {
+        "id": "SC4081EC",
+        "epochs": 1054,
+        "accuracy": 0.9469,
+        "tstErrorMinutes": 1.5,
+        "seErrorPercent": 0.22,
+        "score": 66.7,
+        "confidence": 98.9
+      },
+      {
+        "id": "SC4091EC",
+        "epochs": 1063,
+        "accuracy": 0.9426,
+        "tstErrorMinutes": 8.0,
+        "seErrorPercent": 1.61,
+        "score": 96.5,
+        "confidence": 98.6
+      },
+      {
+        "id": "SC4092EC",
+        "epochs": 1036,
+        "accuracy": 0.9749,
+        "tstErrorMinutes": 5.5,
+        "seErrorPercent": 1.01,
+        "score": 94.7,
+        "confidence": 99.5
+      },
+      {
+        "id": "SC4101EC",
+        "epochs": 1025,
+        "accuracy": 0.9746,
+        "tstErrorMinutes": 9.5,
+        "seErrorPercent": 1.95,
+        "score": 89.8,
+        "confidence": 99.4
+      },
+      {
+        "id": "SC4102EC",
+        "epochs": 1013,
+        "accuracy": 0.9743,
+        "tstErrorMinutes": 7.0,
+        "seErrorPercent": 1.47,
+        "score": 92.4,
+        "confidence": 99.4
+      },
+      {
+        "id": "SC4111EC",
+        "epochs": 849,
+        "accuracy": 0.927,
+        "tstErrorMinutes": 4.0,
+        "seErrorPercent": 0.87,
+        "score": 95.9,
+        "confidence": 98.1
+      },
+      {
+        "id": "SC4112EC",
+        "epochs": 722,
+        "accuracy": 0.9321,
+        "tstErrorMinutes": 3.0,
+        "seErrorPercent": 0.88,
+        "score": 90.9,
+        "confidence": 98.4
+      },
+      {
+        "id": "SC4121EC",
+        "epochs": 972,
+        "accuracy": 0.9691,
+        "tstErrorMinutes": 9.0,
+        "seErrorPercent": 1.91,
+        "score": 91.0,
+        "confidence": 99.2
+      },
+      {
+        "id": "SC4131EC",
+        "epochs": 948,
+        "accuracy": 0.9568,
+        "tstErrorMinutes": 6.5,
+        "seErrorPercent": 1.35,
+        "score": 90.1,
+        "confidence": 99.1
+      }
+    ]
+  },
+  "perturbed": {
+    "epochs": 19104,
+    "accuracy": 0.9423,
+    "kappa": 0.9035,
+    "recall": {
+      "WAKE": 0.8373,
+      "LIGHT": 0.9756,
+      "DEEP": 0.8548,
+      "REM": 0.96
+    },
+    "metricsMae": {
+      "totalSleepMinutes": 5.92,
+      "sleepEfficiencyPercent": 1.24,
+      "deepPercent": 1.8,
+      "lightPercent": 2.0,
+      "remPercent": 0.68
+    },
+    "meanScore": 87.74,
+    "minScore": 67.0,
+    "maxScore": 98.5,
+    "meanConfidence": 95.4,
+    "perRecord": [
+      {
+        "id": "SC4001EC",
+        "epochs": 761,
+        "accuracy": 0.912,
+        "tstErrorMinutes": 1.5,
+        "seErrorPercent": 0.23,
+        "score": 80.8,
+        "confidence": 95.2
+      },
+      {
+        "id": "SC4002EC",
+        "epochs": 1048,
+        "accuracy": 0.9389,
+        "tstErrorMinutes": 16.0,
+        "seErrorPercent": 3.05,
+        "score": 93.9,
+        "confidence": 96.5
+      },
+      {
+        "id": "SC4012EC",
+        "epochs": 1106,
+        "accuracy": 0.925,
+        "tstErrorMinutes": 10.0,
+        "seErrorPercent": 1.84,
+        "score": 93.3,
+        "confidence": 96.0
+      },
+      {
+        "id": "SC4031EC",
+        "epochs": 872,
+        "accuracy": 0.9369,
+        "tstErrorMinutes": 10.0,
+        "seErrorPercent": 2.4,
+        "score": 95.0,
+        "confidence": 95.7
+      },
+      {
+        "id": "SC4041EC",
+        "epochs": 1156,
+        "accuracy": 0.9386,
+        "tstErrorMinutes": 17.5,
+        "seErrorPercent": 3.06,
+        "score": 83.7,
+        "confidence": 96.7
+      },
+      {
+        "id": "SC4042EC",
+        "epochs": 1124,
+        "accuracy": 0.9368,
+        "tstErrorMinutes": 5.5,
+        "seErrorPercent": 0.97,
+        "score": 84.8,
+        "confidence": 96.2
+      },
+      {
+        "id": "SC4051EC",
+        "epochs": 592,
+        "accuracy": 0.9071,
+        "tstErrorMinutes": 7.0,
+        "seErrorPercent": 2.54,
+        "score": 69.3,
+        "confidence": 79.1
+      },
+      {
+        "id": "SC4052EC",
+        "epochs": 1168,
+        "accuracy": 0.9615,
+        "tstErrorMinutes": 12.0,
+        "seErrorPercent": 2.42,
+        "score": 76.7,
+        "confidence": 97.0
+      },
+      {
+        "id": "SC4061EC",
+        "epochs": 763,
+        "accuracy": 0.9345,
+        "tstErrorMinutes": 0.5,
+        "seErrorPercent": 0.26,
+        "score": 88.8,
+        "confidence": 96.1
+      },
+      {
+        "id": "SC4062EC",
+        "epochs": 936,
+        "accuracy": 0.9615,
+        "tstErrorMinutes": 5.5,
+        "seErrorPercent": 1.15,
+        "score": 89.4,
+        "confidence": 97.1
+      },
+      {
+        "id": "SC4071EC",
+        "epochs": 896,
+        "accuracy": 0.9665,
+        "tstErrorMinutes": 2.0,
+        "seErrorPercent": 0.47,
+        "score": 98.5,
+        "confidence": 96.5
+      },
+      {
+        "id": "SC4081EC",
+        "epochs": 1054,
+        "accuracy": 0.9355,
+        "tstErrorMinutes": 1.5,
+        "seErrorPercent": 0.22,
+        "score": 67.0,
+        "confidence": 96.7
+      },
+      {
+        "id": "SC4091EC",
+        "epochs": 1063,
+        "accuracy": 0.9238,
+        "tstErrorMinutes": 3.0,
+        "seErrorPercent": 0.61,
+        "score": 94.5,
+        "confidence": 96.1
+      },
+      {
+        "id": "SC4092EC",
+        "epochs": 1036,
+        "accuracy": 0.9749,
+        "tstErrorMinutes": 5.5,
+        "seErrorPercent": 1.01,
+        "score": 94.7,
+        "confidence": 96.7
+      },
+      {
+        "id": "SC4101EC",
+        "epochs": 1025,
+        "accuracy": 0.9629,
+        "tstErrorMinutes": 3.5,
+        "seErrorPercent": 0.65,
+        "score": 87.8,
+        "confidence": 96.9
+      },
+      {
+        "id": "SC4102EC",
+        "epochs": 1013,
+        "accuracy": 0.9566,
+        "tstErrorMinutes": 1.0,
+        "seErrorPercent": 0.17,
+        "score": 90.5,
+        "confidence": 96.5
+      },
+      {
+        "id": "SC4111EC",
+        "epochs": 849,
+        "accuracy": 0.9223,
+        "tstErrorMinutes": 4.0,
+        "seErrorPercent": 0.87,
+        "score": 96.4,
+        "confidence": 95.1
+      },
+      {
+        "id": "SC4112EC",
+        "epochs": 722,
+        "accuracy": 0.9307,
+        "tstErrorMinutes": 3.0,
+        "seErrorPercent": 0.88,
+        "score": 90.9,
+        "confidence": 95.0
+      },
+      {
+        "id": "SC4121EC",
+        "epochs": 972,
+        "accuracy": 0.966,
+        "tstErrorMinutes": 9.0,
+        "seErrorPercent": 1.91,
+        "score": 90.9,
+        "confidence": 96.5
+      },
+      {
+        "id": "SC4131EC",
+        "epochs": 948,
+        "accuracy": 0.9262,
+        "tstErrorMinutes": 0.5,
+        "seErrorPercent": 0.15,
+        "score": 87.8,
+        "confidence": 96.3
+      }
+    ]
+  },
+  "scoreMaePerturbedVsClean": 0.94
+}

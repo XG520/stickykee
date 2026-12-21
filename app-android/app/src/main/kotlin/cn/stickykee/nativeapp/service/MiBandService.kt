@@ -6,8 +6,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -27,10 +30,15 @@ class MiBandService : Service() {
     companion object {
         private const val CHANNEL_ID = "stickykee_mi_band"
         private const val NOTIF_ID = 20261217
+        private const val EXTRA_BLUETOOTH_STATE = "bluetooth_state"
+        private const val NO_BLUETOOTH_STATE = Int.MIN_VALUE
 
-        fun start(context: Context) {
+        fun start(context: Context, bluetoothState: Int? = null) {
             if (!MiBandStore.isEnabled(context)) return
             val intent = Intent(context, MiBandService::class.java)
+            if (bluetoothState != null) {
+                intent.putExtra(EXTRA_BLUETOOTH_STATE, bluetoothState)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -53,6 +61,7 @@ class MiBandService : Service() {
         }
         ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(), type)
         MiBandRuntime.load(this)
+        registerBluetoothStateReceiver()
         KeepAlive.log(this, "手环服务创建")
     }
 
@@ -62,12 +71,49 @@ class MiBandService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        KeepAlive.log(this, "手环服务启动", "自动连接")
-        MiBandRuntime.autoConnectIfEnabled(this)
+        val bluetoothState = intent?.getIntExtra(EXTRA_BLUETOOTH_STATE, NO_BLUETOOTH_STATE) ?: NO_BLUETOOTH_STATE
+        if (bluetoothState != NO_BLUETOOTH_STATE) {
+            KeepAlive.log(this, "手环服务启动", "系统蓝牙状态变化 state=$bluetoothState")
+            MiBandRuntime.onBluetoothStateChanged(this, bluetoothState)
+        } else {
+            KeepAlive.log(this, "手环服务启动", "自动连接")
+            MiBandRuntime.autoConnectIfEnabled(this)
+        }
         return START_STICKY
     }
 
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            if (state == BluetoothAdapter.STATE_ON ||
+                state == BluetoothAdapter.STATE_OFF ||
+                state == BluetoothAdapter.STATE_TURNING_OFF
+            ) {
+                MiBandRuntime.onBluetoothStateChanged(applicationContext, state)
+            }
+        }
+    }
+
+    private fun registerBluetoothStateReceiver() {
+        runCatching {
+            val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(bluetoothStateReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(bluetoothStateReceiver, filter)
+            }
+        }.onFailure {
+            KeepAlive.log(this, "蓝牙状态监听注册失败", it.message.orEmpty())
+        }
+    }
+
+    private fun unregisterBluetoothStateReceiver() {
+        runCatching { unregisterReceiver(bluetoothStateReceiver) }
+    }
+
     override fun onDestroy() {
+        unregisterBluetoothStateReceiver()
         // 只有用户关闭手环直连时才释放连接；系统回收/重建服务时保持运行时连接，
         // 由 START_STICKY 重启后继续使用已有会话或自动重连。
         val stillEnabled = MiBandStore.isEnabled(this)

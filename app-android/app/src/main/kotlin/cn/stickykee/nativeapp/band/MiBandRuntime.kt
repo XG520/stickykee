@@ -36,6 +36,23 @@ import cn.stickykee.nativeapp.band.protocol.BandLiveStats
 import cn.stickykee.nativeapp.band.protocol.BandWatchface
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
+import cn.stickykee.nativeapp.band.protocol.BandSleepSummary
+import cn.stickykee.nativeapp.band.protocol.SleepStage
+import cn.stickykee.nativeapp.common.band.BluetoothReconnectController
+import cn.stickykee.nativeapp.common.band.BluetoothReconnectState
+import cn.stickykee.nativeapp.common.band.BluetoothReconnectStatus
+import cn.stickykee.nativeapp.common.band.BluetoothReconnectPolicy
+import cn.stickykee.nativeapp.common.band.PairedBandDevice
+import cn.stickykee.nativeapp.common.band.ReconnectScheduler
+import cn.stickykee.nativeapp.common.band.ReconnectTarget
+import cn.stickykee.nativeapp.common.band.ReconnectTargetResolution
+import cn.stickykee.nativeapp.common.band.SavedBandDevice
+import cn.stickykee.nativeapp.common.health.SleepQualityAnalyzer
+import cn.stickykee.nativeapp.common.health.SleepQualityReport
+import cn.stickykee.nativeapp.common.health.SleepRawSample
+import cn.stickykee.nativeapp.common.health.SleepStageId
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import cn.stickykee.nativeapp.band.protocol.BandRawTransport
 import cn.stickykee.nativeapp.band.protocol.BandV1Channel
 import cn.stickykee.nativeapp.band.protocol.BandInstalledApp
@@ -126,10 +143,40 @@ object MiBandRuntime {
     )
 
     private val main = Handler(Looper.getMainLooper())
+    private val sleepReportJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+    private val reconnectScheduler = object : ReconnectScheduler {
+        override fun schedule(delayMs: Long, action: () -> Unit): () -> Unit {
+            val runnable = Runnable { action() }
+            main.postDelayed(runnable, delayMs)
+            return { main.removeCallbacks(runnable) }
+        }
+    }
+    private val reconnectListener = object : BluetoothReconnectController.Listener {
+        override fun onStartAttempt(target: ReconnectTarget, attempt: Int, isRetry: Boolean) {
+            startBluetoothReconnectAttempt(target, attempt, isRetry)
+        }
+
+        override fun onCancelAttempt(reason: String) {
+            cancelBluetoothReconnectAttempt(reason)
+        }
+
+        override fun onStatusChanged(status: BluetoothReconnectStatus) {
+            applyBluetoothReconnectStatus(status)
+        }
+
+        override fun onFeedback(message: String, success: Boolean) {
+            log(message)
+            toast(message)
+        }
+    }
+    private val bluetoothReconnectController = BluetoothReconnectController(reconnectScheduler).also {
+        it.listener = reconnectListener
+    }
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
     private var appContext: Context? = null
+    @Volatile
     private var gatt: BluetoothGatt? = null
     private var socket: BluetoothSocket? = null
     private var socketIn: InputStream? = null
@@ -252,11 +299,119 @@ object MiBandRuntime {
             log(context, "缺少蓝牙权限，无法自动连接手环")
             return
         }
+        if (bluetoothAdapter(context)?.isEnabled != true) {
+            // 蓝牙关闭期间保持等待状态，由系统蓝牙 STATE_ON 广播触发重连
+            bluetoothReconnectController.onBluetoothOff()
+            return
+        }
+        // 自动重连状态机运行期间（含重试等待窗口）由其统一调度，避免心跳/服务启动触发并行建连
+        if (bluetoothReconnectController.isReconnecting) return
         val address = MiBandStore.deviceAddress(context)
         val key = MiBandStore.parseAuthKey(MiBandStore.authKeyHex(context))
         if (address.isBlank() || key == null) return
         if (hasLiveConnection() || isConnecting()) return
         connectSaved(context, userInitiated = false)
+    }
+
+    /**
+     * 全局蓝牙开关状态入口：由 MiBandService 动态接收器与 AndroidManifest 静态接收器共同调用。
+     * 关闭时暂停并取消当前重连；开启时校验已配对手环并启动最多 2 次重试的自动重连。
+     */
+    fun onBluetoothStateChanged(context: Context, state: Int) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        main.post {
+            when (state) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    if (MiBandStore.isEnabled(ctx)) {
+                        // 系统蓝牙关闭后取消所有旧重连排程，统一等待 STATE_ON 广播
+                        enterBluetoothOffWaiting(ctx)
+                    } else {
+                        bluetoothReconnectController.reset()
+                    }
+                }
+                BluetoothAdapter.STATE_ON -> {
+                    if (!MiBandStore.isEnabled(ctx)) return@post
+                    // 用户可能已在广播前手动发起连接/已连接，避免自动重连重复建连
+                    if (hasLiveConnection() || isConnecting()) return@post
+                    refreshFromStore()
+                    val resolution = resolveBluetoothReconnectTarget(ctx)
+                    bluetoothReconnectController.onBluetoothOn(resolution)
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveBluetoothReconnectTarget(ctx: Context): ReconnectTargetResolution {
+        val saved = MiBandStore.savedDevices(ctx).map {
+            SavedBandDevice(it.address, it.name, it.authKeyHex)
+        }
+        val activeAddress = MiBandStore.deviceAddress(ctx)
+        val hasPerm = hasPermissions(ctx)
+        val adapter = bluetoothAdapter(ctx)
+        val enabled = adapter?.isEnabled == true
+        val paired = if (hasPerm && enabled) {
+            runCatching {
+                adapter?.bondedDevices?.map { PairedBandDevice(it.address, it.name.orEmpty()) }.orEmpty()
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        return BluetoothReconnectPolicy.resolveTarget(
+            savedDevices = saved,
+            pairedDevices = paired,
+            activeAddress = activeAddress,
+            bluetoothEnabled = enabled,
+            directConnectEnabled = MiBandStore.isEnabled(ctx),
+            hasPermissions = hasPerm,
+        )
+    }
+
+    private fun startBluetoothReconnectAttempt(target: ReconnectTarget, attempt: Int, isRetry: Boolean) {
+        val ctx = appContext ?: return
+        if (!MiBandStore.isEnabled(ctx)) {
+            bluetoothReconnectController.cancel("disabled")
+            return
+        }
+        log(
+            ctx,
+            if (isRetry) "蓝牙自动重连：第 ${attempt - 1} 次重试 ${target.name} (${target.address})"
+            else "蓝牙开启后自动重连 ${target.name} (${target.address})",
+        )
+        manualDisconnect = false
+        closed = false
+        val started = connect(ctx, target.address, userInitiated = false)
+        if (started) {
+            // connect() 内部会写通用“正在连接…”，这里恢复为带重试进度的自动重连状态
+            updatePhase(Phase.CONNECTING, bluetoothReconnectController.status.message)
+        } else {
+            bluetoothReconnectController.onAttemptFailure("无法发起连接")
+        }
+    }
+
+    private fun cancelBluetoothReconnectAttempt(reason: String) {
+        val ctx = appContext ?: return
+        log(ctx, "取消蓝牙自动重连：$reason")
+        manualDisconnect = true
+        clearPendingReconnect()
+        closeGatt()
+        if (reason == "bluetooth_off") {
+            updatePhase(Phase.IDLE, "系统蓝牙已关闭，等待重新开启后自动重连手环")
+        }
+    }
+
+    private fun applyBluetoothReconnectStatus(status: BluetoothReconnectStatus) {
+        when (status.state) {
+            BluetoothReconnectState.WAITING_BLUETOOTH -> updatePhase(Phase.IDLE, status.message)
+            BluetoothReconnectState.RECONNECTING,
+            BluetoothReconnectState.RETRY_WAIT,
+            -> updatePhase(Phase.CONNECTING, status.message)
+            BluetoothReconnectState.CONNECTED -> updatePhase(Phase.CONNECTED, status.message)
+            BluetoothReconnectState.FAILED -> updatePhase(Phase.ERROR, status.message)
+            BluetoothReconnectState.IDLE -> updatePhase(Phase.IDLE, status.message)
+        }
+        log(status.message)
     }
 
     fun saveAuthKey(context: Context, hex: String): Boolean {
@@ -505,6 +660,15 @@ object MiBandRuntime {
             if (userInitiated) log(ctx, "缺少蓝牙权限")
             return
         }
+        if (bluetoothAdapter(ctx)?.isEnabled != true) {
+            if (MiBandStore.isEnabled(ctx)) {
+                bluetoothReconnectController.onBluetoothOff()
+            } else {
+                log(ctx, "蓝牙未开启")
+                updatePhase(Phase.ERROR, "蓝牙未开启")
+            }
+            return
+        }
         if (isConnecting()) {
             log(ctx, "已在连接中，忽略重复连接请求")
             return
@@ -513,26 +677,33 @@ object MiBandRuntime {
             log(ctx, "手环已处于连接状态，忽略重复连接请求")
             return
         }
+        if (userInitiated) {
+            if (bluetoothReconnectController.isReconnecting) {
+                bluetoothReconnectController.reset()
+            }
+        } else if (bluetoothReconnectController.isReconnecting) {
+            return
+        }
         connect(ctx, address, userInitiated)
     }
 
     @SuppressLint("MissingPermission")
-    fun connect(context: Context, address: String, userInitiated: Boolean = true) {
+    fun connect(context: Context, address: String, userInitiated: Boolean = true): Boolean {
         appContext = context.applicationContext
         val ctx = context.applicationContext
         if (!hasPermissions(ctx)) {
             log(ctx, "缺少蓝牙权限")
-            return
+            return false
         }
         val adapter = bluetoothAdapter(ctx)
         if (adapter == null || !adapter.isEnabled) {
             updatePhase(Phase.ERROR, "蓝牙未开启")
             log(ctx, "蓝牙未开启")
-            return
+            return false
         }
         if (MiBandStore.parseAuthKey(authKeyForAddress(ctx, address)) == null) {
             log(ctx, "auth key 格式不正确（需 32 位 hex）")
-            return
+            return false
         }
         stopScan()
         clearPendingReconnect()
@@ -550,7 +721,7 @@ object MiBandRuntime {
         val hardware = profile?.hardwareModel.orEmpty()
         val bandModel = MiBandModel.resolve(profile ?: MiBandStore.activeDevice(ctx))
         log(ctx, "按 ${bandModel.label} 协议连接 ${name.ifBlank { address }}（${bandModel.catalogModel}）")
-        if (isClassicSppBand(name, listOf(model, hardware).joinToString(" "), address)) {
+        return if (isClassicSppBand(name, listOf(model, hardware).joinToString(" "), address)) {
             connectSpp(ctx, address, name)
         } else {
             connectGatt(ctx, address)
@@ -567,12 +738,12 @@ object MiBandRuntime {
     }
 
     @SuppressLint("MissingPermission")
-    private fun connectGatt(context: Context, address: String) {
+    private fun connectGatt(context: Context, address: String): Boolean {
         appContext = context.applicationContext
         val ctx = context.applicationContext
         val adapter = bluetoothAdapter(ctx) ?: run {
             updatePhase(Phase.ERROR, "蓝牙不可用")
-            return
+            return false
         }
         mtu = 23
         updatePhase(Phase.CONNECTING, "正在连接手环（BLE）…")
@@ -580,7 +751,7 @@ object MiBandRuntime {
         if (device == null) {
             updatePhase(Phase.ERROR, "设备地址无效")
             log(ctx, "设备地址无效：$address")
-            return
+            return false
         }
         log(ctx, "BLE 连接 ${MiBandStore.deviceName(ctx).ifBlank { address }} ($address)")
         val g = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -590,31 +761,32 @@ object MiBandRuntime {
         }
         if (g == null) {
             updatePhase(Phase.ERROR, "发起 BLE 连接失败")
-            return
+            return false
         }
         gatt = g
         scheduleConnectTimeout()
+        return true
     }
 
     // ---------- 经典蓝牙 SPP（8 Pro / 9 Pro） ----------
 
     @SuppressLint("MissingPermission")
-    private fun connectSpp(ctx: Context, address: String, name: String) {
+    private fun connectSpp(ctx: Context, address: String, name: String): Boolean {
         // RFCOMM 同一时刻只能有一个连接请求，否则两次 RFCOMM 互抢通道全部失败
         if (sppConnecting || hasLiveConnection()) {
             log(ctx, "SPP 已在连接或已连接，忽略重复建连")
-            return
+            return false
         }
         val adapter = bluetoothAdapter(ctx) ?: run {
             updatePhase(Phase.ERROR, "蓝牙不可用")
-            return
+            return false
         }
         runCatching { adapter.cancelDiscovery() }
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
         if (device == null) {
             updatePhase(Phase.ERROR, "设备地址无效")
             log(ctx, "设备地址无效：$address")
-            return
+            return false
         }
         sppConnecting = true
         updatePhase(Phase.CONNECTING, "正在连接经典蓝牙 SPP…")
@@ -642,6 +814,7 @@ object MiBandRuntime {
             main.post { onSppConnected(ctx, sock) }
         }.start()
         scheduleConnectTimeout()
+        return true
     }
 
     @SuppressLint("MissingPermission")
@@ -752,13 +925,32 @@ object MiBandRuntime {
         return payload to total
     }
 
+    private fun enterBluetoothOffWaiting(ctx: Context) {
+        manualDisconnect = true
+        clearPendingReconnect()
+        bluetoothReconnectController.onBluetoothOff()
+        closeGatt()
+        if (bluetoothReconnectController.status.state == BluetoothReconnectState.WAITING_BLUETOOTH) {
+            updatePhase(Phase.IDLE, bluetoothReconnectController.status.message)
+        }
+        log(ctx, "系统蓝牙已关闭，暂停手环重连")
+    }
+
     private fun sppFail(message: String) {
         val ctx = appContext ?: return
         log(ctx, message)
-        updatePhase(Phase.ERROR, message)
         clearPendingReconnect()
         closeSpp()
-        scheduleAutoReconnect()
+        if (MiBandStore.isEnabled(ctx) && bluetoothAdapter(ctx)?.isEnabled != true) {
+            enterBluetoothOffWaiting(ctx)
+            return
+        }
+        updatePhase(Phase.ERROR, message)
+        if (bluetoothReconnectController.isReconnecting) {
+            bluetoothReconnectController.onAttemptFailure(message)
+        } else {
+            scheduleAutoReconnect()
+        }
     }
 
     private fun clearPendingReconnect() {
@@ -779,7 +971,15 @@ object MiBandRuntime {
             }
             return
         }
+        if (MiBandStore.isEnabled(ctx) && bluetoothAdapter(ctx)?.isEnabled != true) {
+            enterBluetoothOffWaiting(ctx)
+            return
+        }
         if (wasAuthenticated || MiBandStore.isEnabled(ctx)) {
+            if (bluetoothReconnectController.isReconnecting) {
+                bluetoothReconnectController.onAttemptFailure("连接已断开")
+                return
+            }
             updatePhase(Phase.CONNECTING, statusText)
             scheduleAutoReconnect()
         }
@@ -788,6 +988,10 @@ object MiBandRuntime {
     private fun scheduleAutoReconnect() {
         val ctx = appContext ?: return
         if (!MiBandStore.isEnabled(ctx) || manualDisconnect) return
+        if (bluetoothAdapter(ctx)?.isEnabled != true) {
+            enterBluetoothOffWaiting(ctx)
+            return
+        }
         if (_state.value.phase != Phase.CONNECTING) {
             updatePhase(Phase.CONNECTING, "等待重连手环…")
         }
@@ -852,6 +1056,7 @@ object MiBandRuntime {
 
     /** 前台服务销毁时调用：释放 GATT 资源，不触发重连。 */
     fun hostDestroyed() {
+        bluetoothReconnectController.reset()
         main.removeCallbacksAndMessages(null)
         manualDisconnect = true
         closed = true
@@ -863,7 +1068,10 @@ object MiBandRuntime {
 
     fun disconnect(context: Context, userInitiated: Boolean = true) {
         appContext = context.applicationContext
-        if (userInitiated) manualDisconnect = true
+        if (userInitiated) {
+            bluetoothReconnectController.cancel("manual")
+            manualDisconnect = true
+        }
         stopPhoneRing()
         clearPendingReconnect()
         main.removeCallbacksAndMessages(null)
@@ -1533,8 +1741,14 @@ object MiBandRuntime {
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            // 旧 GATT 句柄关闭后的迟到回调不能干扰当前新连接（蓝牙快速开关场景常见）
+            if (g !== gatt) {
+                runCatching { g.close() }
+                return
+            }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 main.post {
+                    if (g !== gatt) return@post
                     log("已建立 GATT 连接，协商 MTU…")
                     if (!g.requestMtu(517)) {
                         log("MTU 协商请求失败，继续服务发现")
@@ -1543,6 +1757,7 @@ object MiBandRuntime {
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 main.post {
+                    if (g !== gatt) return@post
                     val wasAuthenticated = authenticated
                     authenticated = false
                     closeGatt()
@@ -1551,6 +1766,17 @@ object MiBandRuntime {
                     if (wasAuthenticated) log("手环连接已断开")
                     val ctx = appContext
                     if (ctx != null && MiBandStore.isEnabled(ctx) && !manualDisconnect) {
+                        if (bluetoothAdapter(ctx)?.isEnabled != true) {
+                            // 系统蓝牙已关闭：不要继续消耗重试次数，等待 STATE_ON 广播统一恢复
+                            enterBluetoothOffWaiting(ctx)
+                            return@post
+                        }
+                        if (bluetoothReconnectController.isReconnecting) {
+                            bluetoothReconnectController.onAttemptFailure(
+                                if (wasAuthenticated) "手环连接已断开" else "连接未建立 status=$status",
+                            )
+                            return@post
+                        }
                         val delay = minOf(30_000L, 3_000L * (reconnectAttempts + 1))
                         reconnectAttempts += 1
                         updatePhase(Phase.CONNECTING, "连接断开，${delay / 1000} 秒后重试")
@@ -1564,6 +1790,9 @@ object MiBandRuntime {
                         }
                         reconnectRunnable = retry
                         main.postDelayed(retry, delay)
+                    } else if (bluetoothReconnectController.isReconnecting) {
+                        // 蓝牙关闭流程中取消连接时由状态机接管，避免把状态覆盖成未连接
+                        bluetoothReconnectController.onAttemptFailure("连接已取消")
                     } else {
                         updatePhase(Phase.IDLE, "未连接")
                     }
@@ -1572,7 +1801,9 @@ object MiBandRuntime {
         }
 
         override fun onMtuChanged(g: BluetoothGatt, newMtu: Int, status: Int) {
+            if (g !== gatt) return
             main.post {
+                if (g !== gatt) return@post
                 mtu = if (status == BluetoothGatt.GATT_SUCCESS) newMtu else 23
                 log("MTU=$mtu")
                 g.discoverServices()
@@ -1580,7 +1811,9 @@ object MiBandRuntime {
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g !== gatt) return
             main.post {
+                if (g !== gatt) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     log("服务发现失败 status=$status")
                     updatePhase(Phase.ERROR, "服务发现失败")
@@ -1593,12 +1826,17 @@ object MiBandRuntime {
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            main.post { onCccdWritten(g, descriptor, status) }
+            if (g !== gatt) return
+            main.post {
+                if (g !== gatt) return@post
+                onCccdWritten(g, descriptor, status)
+            }
         }
 
         @Deprecated("API 33 起改用带 value 的重载")
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
+            if (g !== gatt) return
             @Suppress("DEPRECATION")
             val value = characteristic.value ?: return
             onNotify(characteristic.uuid, value)
@@ -1609,11 +1847,15 @@ object MiBandRuntime {
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray,
         ) {
+            if (g !== gatt) return
             onNotify(characteristic.uuid, value)
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            main.post { onWriteDone(status) }
+            if (g !== gatt) return
+            main.post {
+                if (g === gatt) onWriteDone(status)
+            }
         }
     }
 
@@ -1757,6 +1999,7 @@ object MiBandRuntime {
                     probeSentAt = 0L
                     log("认证成功")
                     updatePhase(Phase.CONNECTED, "已连接")
+                    bluetoothReconnectController.onAttemptSuccess()
                     val s = session ?: return@post
                     runCatching { s.requestBattery() }
                     runCatching { s.requestDeviceInfo() }
@@ -1793,9 +2036,13 @@ object MiBandRuntime {
                 } else {
                     authenticated = false
                     log("认证失败：$message")
-                    updatePhase(Phase.ERROR, "认证失败：$message")
                     manualDisconnect = true
                     closeGatt()
+                    if (bluetoothReconnectController.isReconnecting) {
+                        bluetoothReconnectController.onAttemptFailure("认证失败：$message")
+                    } else {
+                        updatePhase(Phase.ERROR, "认证失败：$message")
+                    }
                 }
             }
         }
@@ -1927,7 +2174,19 @@ object MiBandRuntime {
         val sleep = data.sleep.maxByOrNull { it.dateEpochSec ?: 0L } ?: data.sleep.maxByOrNull { it.totalMinutes }
         if (sleep != null) {
             val date = sleep.dateEpochSec?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate().format(fmt) } ?: todayStr
-            MiBandStore.putSleep(ctx, date, sleep.totalMinutes, sleep.deepMinutes, sleep.lightMinutes, sleep.remMinutes, sleep.awakeMinutes)
+            val report = runCatching { analyzeBandSleep(sleep) }.getOrElse { e ->
+                MiBandStore.appendLog(appContext ?: ctx, "睡眠质量评估失败：${e.message}")
+                null
+            }
+            val reportJson = report?.let { r ->
+                runCatching { sleepReportJson.encodeToString(r) }.getOrNull()
+            }
+            MiBandStore.putSleep(
+                ctx, date, sleep.totalMinutes, sleep.deepMinutes, sleep.lightMinutes,
+                sleep.remMinutes, sleep.awakeMinutes,
+                score = report?.score,
+                reportJson = reportJson,
+            )
         }
         log("活动数据：日汇总 ${data.daily.size} 条，睡眠 ${data.sleep.size} 条，手动心率 ${data.manualHeartRates.size} 条，明细心率 ${data.dailyHeartRates.size} 条")
         refreshFromStore()
@@ -1939,6 +2198,36 @@ object MiBandRuntime {
         )
         notifyBandSensorChange(ctx)
         updatePhase(Phase.CONNECTED, "已连接")
+    }
+
+    private fun analyzeBandSleep(sleep: BandSleepSummary): SleepQualityReport? {
+        val sorted = sleep.stages.sortedBy { it.timestampSec }
+        val samples = sorted.mapIndexedNotNull { index, sample ->
+            val stage = when (sample.stage) {
+                SleepStage.AWAKE, SleepStage.NOT_SLEEP -> SleepStageId.WAKE
+                SleepStage.LIGHT -> SleepStageId.LIGHT
+                SleepStage.DEEP -> SleepStageId.DEEP
+                SleepStage.REM -> SleepStageId.REM
+                SleepStage.UNKNOWN -> null
+            } ?: return@mapIndexedNotNull null
+            val explicitSec = sample.durationMinutes?.takeIf { it > 0 }?.let { it * 60 }
+            val nextTs = sorted.getOrNull(index + 1)?.timestampSec?.takeIf { it > sample.timestampSec }
+            val endTs = nextTs ?: sleep.wakeTimeEpochSec?.takeIf { it > sample.timestampSec }
+            val inferredSec = endTs?.let { (it - sample.timestampSec).coerceAtMost(12 * 3600L).toInt() }
+            SleepRawSample(
+                timestampSec = sample.timestampSec,
+                stage = stage,
+                durationSec = explicitSec ?: inferredSec,
+            )
+        }
+        return if (samples.isNotEmpty()) {
+            SleepQualityAnalyzer.analyze(samples)
+        } else {
+            SleepQualityAnalyzer.analyzeMinutes(
+                sleep.totalMinutes, sleep.deepMinutes, sleep.lightMinutes,
+                sleep.remMinutes, sleep.awakeMinutes,
+            )
+        }
     }
 
     private fun mergeHeartSamples(
@@ -2134,21 +2423,27 @@ object MiBandRuntime {
             connectTimeout = null
             val ctx = appContext ?: return@Runnable
             if (!authenticated && hasLiveConnection()) {
-                log(ctx, "连接/认证超时，关闭当前通道后重试")
-                updatePhase(Phase.ERROR, "连接超时")
-                closeGatt()
-                if (MiBandStore.isEnabled(ctx) && !manualDisconnect) {
-                    val retry = Runnable {
-                        reconnectRunnable = null
-                        connectSaved(ctx, userInitiated = false)
+                log(ctx, "连接/认证超时（15 秒），关闭当前通道后重试")
+                if (bluetoothReconnectController.isReconnecting) {
+                    manualDisconnect = true
+                    closeGatt()
+                    bluetoothReconnectController.onAttemptFailure("连接超时（15 秒）")
+                } else {
+                    updatePhase(Phase.ERROR, "连接超时")
+                    closeGatt()
+                    if (MiBandStore.isEnabled(ctx) && !manualDisconnect) {
+                        val retry = Runnable {
+                            reconnectRunnable = null
+                            connectSaved(ctx, userInitiated = false)
+                        }
+                        reconnectRunnable = retry
+                        main.postDelayed(retry, 5_000L)
                     }
-                    reconnectRunnable = retry
-                    main.postDelayed(retry, 5_000L)
                 }
             }
         }
         connectTimeout = r
-        main.postDelayed(r, CONNECT_TIMEOUT_MS + 10_000L)
+        main.postDelayed(r, CONNECT_TIMEOUT_MS)
     }
 
     @SuppressLint("MissingPermission")
