@@ -3,45 +3,59 @@
 [![License](https://img.shields.io/badge/license-NonCommercial-orange.svg)](LICENSE)
 [![Vue 3](https://img.shields.io/badge/Vue-3.x-42b883.svg)](https://vuejs.org/)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8.svg)](https://go.dev/)
-[![Android](https://img.shields.io/badge/Android-5.1+-3DDC84.svg)](https://developer.android.com/)
+[![Android](https://img.shields.io/badge/Android-8.0+-3DDC84.svg)](https://developer.android.com/)
 
-基于 Home Assistant 的智能家画布应用：酷家乐式户型图编辑器（2D 绘制 + 3D 渲染；个人精力有限没有测试，户型图只是个雏形）、智能仪表盘卡片、聊天与系统通知（文本/图片/语音消息/一对一及多人语音通话/内置 HA 智家助手）、移动端适配。代码完全由ai生成，个人精力有限，功能可能有缺失或错误。欢迎提交pull request或反馈问题。
+基于 Home Assistant 的智能家居客户端与家庭助手，提供 Web 端（Vue 3）与 Android 原生客户端（Kotlin + Jetpack Compose）：智能仪表盘、户型图、地图与足迹回放、消息与通话、日程黄历、记账与生活管理、数据分析、主题壁纸以及小米手环管理。项目不含自动化测试，代码主要由 AI 生成，功能可能有缺失或错误，欢迎提交 Pull Request 或反馈问题。
 
 ## 功能特性
 
-### 户型图编辑器
-- **2D 绘制**：墙体绘制、房间识别、门窗放置、家具摆放
-- **3D 渲染**：实时 3D 预览、材质切换、光照调节
-- **家具库**：内置 15 种家具模型（来自 Sweet Home 3D 免费模型库）
-- **导出**：支持导出为图片或 PDF
+### 智能家居与仪表盘
+- **Home Assistant 接入**：多实例管理、实体控制、场景与自动化、历史/统计/日志查询
+- **仪表盘**：可视化拖拽搭建多层页面、预设卡片、数值调节（如风量/亮度）、图标组、遥控器卡片（支持状态灯绑定实体）、话费流量等业务卡片
+- **布局共享**：Web 端与原生客户端共享仪表盘布局，按权限过滤实体
+- **横竖屏独立布局**（原生）：横屏 / 竖屏各保存一套桌面，旋转自动切换
+- **主题与个性化**：在线主题商店、主题工作室、本地/动态壁纸、天气主题（昼夜、雨雪、雷暴等场景）、天气卡片
 
-### 智能仪表盘
-- **卡片系统**：可视化拖拽搭建、图层管理、模板保存
-- **数据绑定**：自动同步 HA 实体状态、实时刷新
-- **自定义组件**：文字、图标、进度条、状态圆点等
-- **多设备适配**：手机/平板/电脑自适应布局
+### 地图与位置
+- 人员与设备定位、在家/离家状态、范围圈、地图图层（标准/卫星/夜间、3D 建筑、路况）
+- 基于 HA 设备定位历史的**足迹回放**：路径渐进绘制、头像沿轨迹移动、里程/时长/均速统计
+- 路线规划与位置传感器上报
 
-### 消息与通话
-- **即时消息**：文本、图片、语音消息
-- **语音通话**：一对一及多人通话（≤6 人）
+### 户型图
+- **2D 绘制**：墙体、房间识别、门窗与家具摆放
+- **3D 渲染**：实时预览、材质与光照调节
+- **设备联动**：在户型图上查看并控制 HA 设备
+- **导出**：图片或 PDF（户型图为实验性功能）
+
+### 消息、通话与助手
+- **即时消息**：文本、图片、语音消息，会话未读与历史消息
+- **语音通话**：一对一及多人通话（≤6 人），来电悬浮通知与接听/挂断
 - **智家助手**：集成 HA Assist，自然语言控制设备
-- **应用层加密**：ECDH + AES-256-GCM，聊天内容端到端加密（公网部署仍必须前置 HTTPS）
+- **通知中心**：系统通知、应用通知与消息提醒
+- **应用层加密**：ECDH P-256 + HKDF-SHA256 + AES-256-GCM，保护聊天内容（公网部署仍必须前置 HTTPS）
 
-### 移动端
-- **Android APP**：Kotlin + Jetpack Compose 原生客户端（`app-android/`），支持自动更新
-- **横竖屏独立布局**：APP 横屏 / 竖屏各存一套仪表盘，旋转自动切换、互不覆盖
-- **传感器上报**：电池、网络、位置、环境光等
-- **后台运行**：常驻保活、开机自启动
-- **扫码录入**：条码识别、商品自动填充
+### 生活、记账与日程
+- **生活模块**：库存管理、购物清单、条码扫描与商品识别
+- **记账**：账本明细、新增/编辑/删除流水、账户与分类管理、预算与计划、周期账单、自动记账、消费计算器、统计图表与报表
+- **日程与黄历**：本地日程与 HA 日历事件双向同步（按事件管理，不把 HA 日历本身当作日程）、节假日与黄历月历详情、特殊日期
+- **数据分析**：按配置实体动态生成传感器总览与趋势图表，支持保存为仪表盘卡片
+
+### Android 原生客户端
+- **桌面**：类小米桌面网格、图标组（文件夹）、图标/卡片混排、预设卡片、设备抽屉与远程控制
+- **后台运行**：前台服务保活、开机自启动、断线重连、通知监听、来电/短信处理
+- **传感器上报**：电池、充电、网络、Wi-Fi、屏幕、位置、环境光等，注册为 HA 设备与中文命名实体
+- **扫码录入**：微信「扫一扫」样式条码识别
+- **应用内更新**：检测服务端版本、下载 APK 并拉起系统安装器
+- **小米手环**：绑定与连接管理、按绑定型号分别适配 **小米手环 8 Pro / 9 Pro** 协议、表盘商店浏览/安装/删除、通知同步与应用白名单、来电/短信通知独立开关、手环数据上报 HA 传感器、后台保持连接
 
 ## 技术栈
 
 | 层级 | 技术 |
 |------|------|
 | 前端 | Vue 3 + Vite + Tailwind CSS + Three.js |
-| 后端 | Go (chi + modernc SQLite，纯 Go 免 CGO) |
+| 后端 | Go 1.26（chi + modernc SQLite，纯 Go 免 CGO） |
 | 实时通信 | WebSocket |
-| 移动端 | Kotlin + Jetpack Compose（Android 原生，`app-android/`） |
+| 移动端 | Kotlin + Jetpack Compose（Android 原生，minSdk 26 / Android 8.0） |
 | 部署 | Docker / Docker Compose |
 
 ## 目录结构
@@ -50,9 +64,10 @@
 stickykee/
 ├── app/                 # Vue 3 前端（vite，构建产物 dist/）
 ├── server/              # Go 后端（cmd/server 入口）
-│   └── Dockerfile       # 纯后端镜像（前后端分离部署用）
 ├── app-android/         # Android 原生客户端（Kotlin + Compose，版本见 version.json）
-├── release/             # 构建产物目录（stickykee-native.apk 被根 Dockerfile COPY 进镜像供服务端下载）
+├── release/             # 原生 APK 构建产物（stickykee-native.apk 会打进镜像）
+├── scripts/             # 发版、部署与版本号脚本
+├── docs/                # 设计文档与使用手册
 └── Dockerfile           # 前后端合一镜像（推荐部署方式）
 ```
 
@@ -66,7 +81,7 @@ stickykee/
 bash scripts/deploy.sh update
 ```
 
-手动分步（等价于脚本内部动作；主镜像构建前 `release/stickykee-native.apk` 必须存在，否则 `COPY` 失败）：
+手动分步（主镜像构建前 `release/stickykee-native.apk` 必须存在，否则 `COPY` 失败）：
 
 ```bash
 # 1. 先出 APK（容器编译）
@@ -84,7 +99,7 @@ docker run -d --name stickykee \
   stickykee:latest
 ```
 
-访问 `http://<主机IP>:18480` 即可使用。
+访问 `http://<主机IP>:18480` 即可使用。首次启动后在应用内配置 Home Assistant 地址与 Token。
 
 ### 方式二：本地开发
 
@@ -96,50 +111,59 @@ npm run dev          # http://localhost:5173
 
 # 后端（另开终端）
 cd server
-go run ./cmd/server/main.go    # 监听 :18480，数据库 data/stickynuo.db
+go run ./cmd/server    # 监听 :18480，默认数据库 data/stickykee.db
 ```
 
 登录后在「设置 → Home Assistant 连接」配置 HA 地址与个人 Token。
 
 ## 详细文档
 
-- [使用手册](docs/使用手册.md) - 完整功能说明
-- [原生客户端UI现状与设计规范](docs/原生客户端UI现状与设计规范.md) - 原生 APP（app-android）桌面 / 主题 / 视觉口径的现状基线
-- [打包指南](docs/打包指南.md) - APK 打包与发版流程
+- [使用手册](docs/使用手册.md) - 基础功能与操作说明
+- [原生客户端设计文档](docs/原生Android客户端设计文档.md) - 原生 APP 整体架构与页面
+- [原生客户端UI现状与设计规范](docs/原生客户端UI现状与设计规范.md) - 桌面 / 主题 / 视觉口径基线
+- [打包指南](docs/打包指南.md) - APK 打包、版本号与发版流程
 - [更新日志](docs/更新日志.md) - 版本更新记录
 - [路由架构说明](docs/路由架构说明.md) - 路由表、Web/APK 页面分支与回归清单
 - [传感器开发规范](docs/传感器原生采集开发规范.md) - 原生传感器开发
+- [主题系统开发规范](docs/主题系统开发规范.md) / [主题开发接入指南](docs/主题开发接入指南.md) - 主题包与主题开发
+- [卡片设计器方案](docs/卡片设计器方案.md) / [卡片包集成开发规范](docs/卡片包集成开发规范.md) - 仪表盘卡片与卡片包
 - [库存系统设计](docs/库存系统设计.md) - 库存与扫码功能
 - [记账系统设计](docs/记账系统设计.md) - 记账模块设计
 - [生活模块多页面重构设计](docs/生活模块多页面重构设计.md) - 生活页多页面结构
-- [卡片设计器方案](docs/卡片设计器方案.md) - 仪表盘卡片设计器
+- [原生户型图页面设计](docs/原生户型图页面设计.md) - 户型图页面设计
 
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `SN_HTTP_ADDR` | `:18480` | HTTP 监听地址 |
-| `SN_DB_PATH` | `data/stickynuo.db` | SQLite 数据库路径 |
+| `SN_DB_PATH` | `data/stickykee.db` | SQLite 数据库路径 |
 | `SN_STATIC_DIR` | 空（不托管） | 设为前端 `dist/` 目录后由后端托管网页 |
 | `SN_LOG_LEVEL` | `info` | 日志级别：debug / info / warn / error |
 | `SN_TLS_SKIP_VERIFY` | `1` | 跳过 HA 自签证书校验 |
 | `SN_ICON_CACHE_DIR` | `<数据库目录>/icons` | HA 实体图标缓存目录 |
-| `SN_APK_FILE` | 空 | 安卓原生客户端安装包路径（默认 `<SN_STATIC_DIR>/downloads/stickykee-native.apk`） |
-| `SN_APK_VERSION_FILE` | 空 | APK 版本 sidecar 路径（默认 APK 同目录 `app_version.txt`） |
+| `SN_THEME_DIR` | 空 | 在线主题商店主题包根目录 |
+| `SN_RELEASE_DIR` | 空（镜像内为 `/data/release`） | 客户端热发布目录，自动扫描其中符合原生包名的 APK 并按版本号下发 |
+| `SN_APK_FILE` | 空 | 旧版回退 APK 路径（镜像内为 `/var/apk/stickykee-native.apk`） |
+| `SN_APK_VERSION_FILE` | 空 | 旧版回退 APK 版本 sidecar 路径 |
+| `APIZERO_API_KEY` | 空 | 可选，条码/商品识别服务 API Key（提升额度） |
+| `TAOBAO_APP_KEY` / `TAOBAO_APP_SECRET` | 空 | 可选，淘宝开放平台应用密钥（条码查询） |
 | `HA_DEFAULT_URL` / `HA_DEFAULT_TOKEN` | 空 | 首个 HA 实例的种子地址与令牌 |
 | `TZ` | UTC | 时区，国内部署设 `Asia/Shanghai` |
 
 ## Android APK
 
-### 服务端下载（推荐）
+### 服务端下载与热更新
 
-合一镜像构建时已内置 APK，用户可直接下载：
-- 网页端：「设置 → 系统信息 → 安卓 App → 下载安装包」
-- APP 内：检测到新版本时显示「发现新版本，立即更新」
+应用内「设置 → 关于 → 应用更新」与网页面板均可检测并下载原生 APK：
+
+- 服务端优先扫描 `SN_RELEASE_DIR`（容器默认 `/data/release`），解析 APK 的包名、版本名与版本码，只发布包名为 `cn.stickykee.nativeapp` 的原生客户端；没有可用包时回退到 `SN_APK_FILE` / `SN_APK_VERSION_FILE`。
+- **热发布**：构建出新 APK 后，只需复制到容器的 `/data/release`（例如 `docker cp StickKee-Native-x.y.z.apk stickykee:/data/release/`），无需重建镜像，客户端即可检测到新版本并更新。
+- `/api/v1/app/info` 返回最新版本信息，`/api/v1/app/download` 返回 APK；接口与前端下载均禁用缓存，避免拿到旧包。
 
 ### 自行打包
 
-推荐：部署机上一条命令（容器内自动完成 原生 Gradle 构建 → 签名）：
+推荐：部署机上一条命令（容器内完成原生 Gradle 构建 → 签名）：
 
 ```bash
 # 仓库根目录，需已装 Docker；APK 由 Docker 构建容器现场编译
@@ -200,6 +224,7 @@ location / {
 - **端口占用**：`bind: Only one usage of each socket address` 表示 18480 已被旧实例占用，先停掉旧进程再启动
 - **数据库锁**：同一 `SN_DB_PATH` 不要被多个后端实例同时使用
 - **镜像源**：项目默认配置国内源（npm npmmirror、Go goproxy.cn、Gradle 阿里云/腾讯云），无需额外设置
+- **热发布 APK 不生效**：确认 APK 包名为 `cn.stickykee.nativeapp`、版本号高于当前版本，且已放入 `SN_RELEASE_DIR`；服务端会自动选择版本码最高的有效原生包
 
 ## 贡献指南
 
@@ -225,7 +250,8 @@ location / {
 - **图标字体**：Material Symbols、Material Design Icons（Apache-2.0）
 - **前端框架**：Vue 3（MIT）、Vite（MIT）、Tailwind CSS（MIT）
 - **3D 引擎**：Three.js（MIT）
-- **后端框架**：chi（MIT）、modernc.org/sqlite（BSD-3-Clause）
+- **后端框架**：chi（MIT）、modernc.org/sqlite（BSD-3-Clause）、lunar-go（MIT）
+- **地图与定位**：高德地图 Android SDK（以官方许可条款为准）
 
 ## 致谢
 
