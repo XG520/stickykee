@@ -27,7 +27,7 @@ import (
 )
 
 // Router 组装全部 HTTP 路由。uploadDir 为聊天图片存储根目录（空串禁用图片功能）。
-func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store.UserPrefs, msgRepo *store.MessageRepo, logRepo *store.LogRepo, iconRepo *store.IconRepo, invRepo *store.InventoryRepo, finRepo *store.FinanceRepo, hb *hub.Hub, manager *ha.Manager, authOpt auth.Option, uploadDir string) http.Handler {
+func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store.UserPrefs, msgRepo *store.MessageRepo, logRepo *store.LogRepo, iconRepo *store.IconRepo, invRepo *store.InventoryRepo, finRepo *store.FinanceRepo, bandRepo *store.BandRepo, hb *hub.Hub, manager *ha.Manager, authOpt auth.Option, uploadDir string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -108,6 +108,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	devices := handler.NewDevices(repo, userPrefs, manager)
 	registrations := handler.NewRegisteredEntities(manager, iconRepo)
 	sensors := handler.NewSensors(manager, repo, userPrefs)
+	band := handler.NewBand(repo, bandRepo, userPrefs, manager, sensors)
+	sensors.SetBand(band)
 	calendar := handler.NewCalendar(manager)
 	// Location 复用 sensors 的 mobile_app 注册与 webhook 探测能力，使
 	// device_tracker 实体经官方 update_location 命令自动绑定到注册设备。
@@ -193,6 +195,17 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 					r.Post("/calendar/events", calendar.Create)
 					r.Delete("/calendar/events", calendar.Delete)
 					r.Post("/sensors/report", sensors.Report)
+					// 手环数据处理与 HA 集成：持久化（单条/批量、幂等）→ 自动注册/状态同步 → 查询与重试
+					r.Route("/band", func(r chi.Router) {
+						r.Post("/records", band.Ingest)
+						r.Get("/records", band.ListRecords)
+						r.Get("/metrics", band.ListMetrics)
+						r.Get("/devices", band.ListDevices)
+						r.Get("/sync-logs", band.ListSyncLogs)
+						r.Get("/definitions", band.Definitions)
+						r.Put("/devices/{band_device_id}", band.UpdateDevice)
+						r.Post("/devices/{band_device_id}/sync", band.Sync)
+					})
 					r.Get("/registry/devices", registrations.List)
 					r.Put("/registry/entities/{entityID}/icon", registrations.UpdateIcon)
 				})

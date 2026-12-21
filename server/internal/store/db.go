@@ -312,6 +312,84 @@ func migrate(db *sql.DB) error {
 			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_fin_reports_instance ON fin_reports(instance_id);`,
+		// ── 手环数据持久化与 HA 同步 ─────────────────────────────────
+		// 手环设备元数据与 HA mobile_app 注册/同步状态（按实例 + 用户 + 手环 ID 隔离）。
+		`CREATE TABLE IF NOT EXISTS band_devices (
+			instance_id INTEGER NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+			username TEXT NOT NULL,
+			band_device_id TEXT NOT NULL,
+			name TEXT NOT NULL DEFAULT '',
+			model TEXT NOT NULL DEFAULT '',
+			manufacturer TEXT NOT NULL DEFAULT '',
+			os_version TEXT NOT NULL DEFAULT '',
+			first_seen_ms INTEGER NOT NULL DEFAULT 0,
+			last_seen_ms INTEGER NOT NULL DEFAULT 0,
+			last_observed_ms INTEGER NOT NULL DEFAULT 0,
+			record_count INTEGER NOT NULL DEFAULT 0,
+			ha_registered INTEGER NOT NULL DEFAULT 0,
+			ha_webhook_id TEXT NOT NULL DEFAULT '',
+			ha_applied_name TEXT NOT NULL DEFAULT '',
+			ha_applied_model TEXT NOT NULL DEFAULT '',
+			ha_applied_os_version TEXT NOT NULL DEFAULT '',
+			ha_synced_at_ms INTEGER NOT NULL DEFAULT 0,
+			ha_last_error TEXT NOT NULL DEFAULT '',
+			ha_sync_attempts INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (instance_id, username, band_device_id)
+		);`,
+		// 每条手环采集/处理记录：原始数据与处理后指标同时结构化保存，client_record_id 用于重试幂等。
+		`CREATE TABLE IF NOT EXISTS band_records (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			instance_id INTEGER NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+			username TEXT NOT NULL,
+			band_device_id TEXT NOT NULL,
+			client_record_id TEXT NOT NULL,
+			record_type TEXT NOT NULL DEFAULT 'snapshot',
+			trigger TEXT NOT NULL DEFAULT '',
+			observed_at_ms INTEGER NOT NULL DEFAULT 0,
+			received_at_ms INTEGER NOT NULL DEFAULT 0,
+			raw_json TEXT NOT NULL DEFAULT '{}',
+			metrics_json TEXT NOT NULL DEFAULT '{}',
+			ha_sync_status TEXT NOT NULL DEFAULT 'pending',
+			ha_sync_attempts INTEGER NOT NULL DEFAULT 0,
+			ha_synced_at_ms INTEGER NOT NULL DEFAULT 0,
+			ha_last_error TEXT NOT NULL DEFAULT '',
+			UNIQUE(instance_id, username, band_device_id, client_record_id)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_band_records_device_time ON band_records(instance_id, username, band_device_id, observed_at_ms DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_band_records_type_time ON band_records(instance_id, username, band_device_id, record_type, observed_at_ms DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_band_records_status ON band_records(instance_id, username, band_device_id, ha_sync_status, observed_at_ms);`,
+		// 指标展开表：支持按 metric_key + 时间范围直接查询时间序列，无需扫描整段 JSON。
+		`CREATE TABLE IF NOT EXISTS band_metric_values (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			record_id INTEGER NOT NULL REFERENCES band_records(id) ON DELETE CASCADE,
+			instance_id INTEGER NOT NULL,
+			username TEXT NOT NULL,
+			band_device_id TEXT NOT NULL,
+			metric_key TEXT NOT NULL,
+			state_text TEXT NOT NULL DEFAULT '',
+			state_num REAL,
+			unit TEXT NOT NULL DEFAULT '',
+			attributes_json TEXT NOT NULL DEFAULT '{}',
+			observed_at_ms INTEGER NOT NULL DEFAULT 0,
+			received_at_ms INTEGER NOT NULL DEFAULT 0
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_band_metric_series ON band_metric_values(instance_id, username, band_device_id, metric_key, observed_at_ms DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_band_metric_record ON band_metric_values(record_id);`,
+		// HA 同步异常/重试审计日志。
+		`CREATE TABLE IF NOT EXISTS band_sync_logs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			instance_id INTEGER NOT NULL,
+			username TEXT NOT NULL,
+			band_device_id TEXT NOT NULL,
+			record_id INTEGER NOT NULL DEFAULT 0,
+			level TEXT NOT NULL DEFAULT 'info',
+			action TEXT NOT NULL DEFAULT '',
+			message TEXT NOT NULL DEFAULT '',
+			error TEXT NOT NULL DEFAULT '',
+			attempt INTEGER NOT NULL DEFAULT 0,
+			created_at_ms INTEGER NOT NULL DEFAULT 0
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_band_sync_logs_device ON band_sync_logs(instance_id, username, band_device_id, created_at_ms DESC);`,
 	}
 	for _, s := range schemas {
 		if _, err := db.Exec(s); err != nil {

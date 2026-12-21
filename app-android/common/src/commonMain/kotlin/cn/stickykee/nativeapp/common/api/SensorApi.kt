@@ -1,6 +1,7 @@
 package cn.stickykee.nativeapp.common.api
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonObject
@@ -122,6 +123,34 @@ class SensorApi(private val api: ApiClient) {
                     put("band_model", bandModel)
                     put("band_only", bandOnly)
                 }
+            },
+        )
+    }
+
+    /**
+     * 手环原始数据 + 处理后指标批量上报（POST /instances/{id}/band/records）。
+     * 服务端先事务落库（按 record_id 幂等），再自动完成 HA 手环设备注册与状态同步。
+     */
+    suspend fun reportBandRecords(
+        instanceId: Long,
+        bandDeviceId: String,
+        bandDeviceName: String,
+        bandModel: String,
+        manufacturer: String,
+        osVersion: String,
+        trigger: String,
+        records: JsonArray,
+    ) {
+        api.postUnit(
+            "instances/$instanceId/band/records",
+            buildJsonObject {
+                put("band_device_id", bandDeviceId)
+                put("band_device_name", bandDeviceName)
+                put("band_model", bandModel)
+                put("manufacturer", manufacturer)
+                put("os_version", osVersion)
+                put("trigger", trigger)
+                put("records", records)
             },
         )
     }

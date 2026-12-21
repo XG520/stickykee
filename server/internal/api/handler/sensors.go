@@ -97,12 +97,16 @@ type Sensors struct {
 	manager   *ha.Manager
 	repo      *store.InstanceRepo
 	userPrefs *store.UserPrefs
+	band      *Band
 }
 
 // NewSensors 构造 handler。
 func NewSensors(manager *ha.Manager, repo *store.InstanceRepo, userPrefs *store.UserPrefs) *Sensors {
 	return &Sensors{manager: manager, repo: repo, userPrefs: userPrefs}
 }
+
+// SetBand 注入手环持久化/HA 同步管线；旧版 /sensors/report 的 band_only 请求会先落库再同步。
+func (h *Sensors) SetBand(b *Band) { h.band = b }
 
 // Definitions GET /sensors/definitions  返回传感器注册表（前端渲染开关面板用）。
 // virtual=true 表示服务端计算型传感器（节假日等）：前端不该按本机硬件能力置灰。
@@ -181,19 +185,40 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	username := rUsername(r)
 
-	// 1. REST 客户端（未配置个人 Token → 403 no_ha_token；无实例 → 404 no_instance）。
-	rest, err := h.manager.Rest(ctx, id)
-	if err != nil {
-		haErr(w, err)
-		return
-	}
-
 	// 手环即时上报是独立设备链路：即使请求体复用 /sensors/report，也不能在手机
 	// mobile_app 设备下注册 battery 等手机实体，更不能用手环型号覆盖手机注册元数据。
+	// 走持久化管线时先落库（不依赖 HA 可达），随后由 Band 管线完成 HA 注册/状态同步与失败重试。
 	bandValues := extractBandSensorValues(body.Sensors)
 	if body.BandOnly || isBandOnlyReport(body, bandValues) {
 		if body.BandDeviceID == "" || len(bandValues) == 0 {
 			WriteErr(w, 400, "bad_request", "band payload required")
+			return
+		}
+		if h.band != nil {
+			out, err := h.band.IngestLegacy(ctx, username, id, body, bandValues)
+			if err != nil {
+				var ve *bandValidationError
+				if errors.As(err, &ve) {
+					WriteErr(w, 400, "bad_request", ve.Error())
+					return
+				}
+				WriteErr(w, 500, "internal", err.Error())
+				return
+			}
+			WriteJSON(w, 200, map[string]any{
+				"registered":    out.Registered,
+				"reported":      0,
+				"band_reported": out.Reported,
+				"stored":        out.Stored,
+				"duplicates":    out.Duplicates,
+				"ha_synced":     out.HASynced,
+				"ha_error":      out.HAError,
+			})
+			return
+		}
+		rest, err := h.manager.Rest(ctx, id)
+		if err != nil {
+			haErr(w, err)
 			return
 		}
 		bandReported, bandErr := h.reportBandSensors(ctx, username, rest, body, bandValues)
@@ -203,6 +228,13 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		WriteJSON(w, 200, map[string]any{"registered": true, "reported": 0, "band_reported": bandReported})
+		return
+	}
+
+	// 1. REST 客户端（未配置个人 Token → 403 no_ha_token；无实例 → 404 no_instance）。
+	rest, err := h.manager.Rest(ctx, id)
+	if err != nil {
+		haErr(w, err)
 		return
 	}
 
@@ -266,7 +298,12 @@ func (h *Sensors) Report(w http.ResponseWriter, r *http.Request) {
 	bandReported := 0
 	if body.BandDeviceID != "" && len(bandValues) > 0 {
 		var bandErr error
-		bandReported, bandErr = h.reportBandSensors(ctx, username, rest, body, bandValues)
+		if h.band != nil {
+			out, lerr := h.band.IngestLegacy(ctx, username, id, body, bandValues)
+			bandReported, bandErr = out.Reported, lerr
+		} else {
+			bandReported, bandErr = h.reportBandSensors(ctx, username, rest, body, bandValues)
+		}
 		if bandErr != nil {
 			slog.Warn("mobile_app band sensors report failed", "instance", id, "device", body.BandDeviceID, "err", bandErr.Error())
 		}
@@ -647,36 +684,10 @@ func (h *Sensors) doRegister(ctx context.Context, username string, rest *client.
 		deviceName = dev.DevID
 	}
 	manufacturer := body.Manufacturer
-	if manufacturer == "" {
-		manufacturer = "web"
-	}
 	model := body.Model
-	if model == "" {
-		model = "browser"
-	}
 	osName := body.OSName
-	if osName == "" {
-		osName = "web"
-	}
-	// HA 移动应用注册要求 os_version 存在：缺该字段时 HA 能创建条目，但每次启动
-	// async_setup_entry 都会 KeyError('os_version')，设备与 webhook 全部不可用。
-	// 协议允许任意字符串，非 App 上报场景（纯浏览器）用服务端版本号兜底，绝不留空。
 	osVersion := body.OSVersion
-	if osVersion == "" {
-		osVersion = Version
-	}
-	payload := map[string]any{
-		"app_id":              "stickykee",
-		"app_name":            "stickykee",
-		"app_version":         Version,
-		"device_id":           "stickykee_" + dev.DevID,
-		"device_name":         deviceName,
-		"manufacturer":        manufacturer,
-		"model":               model,
-		"os_name":             osName,
-		"os_version":          osVersion,
-		"supports_encryption": false,
-	}
+	payload := mobileAppRegistrationPayload("stickykee_"+dev.DevID, deviceName, manufacturer, model, osName, osVersion)
 	var resp struct {
 		WebhookID string `json:"webhook_id"`
 		Secret    string `json:"secret"`

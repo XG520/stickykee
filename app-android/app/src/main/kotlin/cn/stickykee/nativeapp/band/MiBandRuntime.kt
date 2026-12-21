@@ -53,6 +53,9 @@ import cn.stickykee.nativeapp.common.health.SleepRawSample
 import cn.stickykee.nativeapp.common.health.SleepStageId
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import cn.stickykee.nativeapp.band.protocol.BandRawTransport
 import cn.stickykee.nativeapp.band.protocol.BandV1Channel
 import cn.stickykee.nativeapp.band.protocol.BandInstalledApp
@@ -2196,9 +2199,70 @@ object MiBandRuntime {
                 data.manualHeartRates + data.dailyHeartRates,
             ),
         )
-        notifyBandSensorChange(ctx)
+        val rawJson = runCatching { bandActivityRawJson(data) }.getOrNull()
+        BandSensorReporter.schedule(ctx, "activity_sync", rawJson)
         updatePhase(Phase.CONNECTED, "已连接")
     }
+
+    /** 把手环活动文件的原始日汇总、睡眠阶段时间线和心率明细序列化为上报 raw 字段。 */
+    private fun bandActivityRawJson(data: BandActivityData): String = buildJsonObject {
+        put("source", "band_activity")
+        put("daily", buildJsonArray {
+            data.daily.forEach { d ->
+                add(buildJsonObject {
+                    d.dateEpochSec?.let { put("date_epoch_sec", it) }
+                    d.steps?.let { put("steps", it) }
+                    d.calories?.let { put("calories", it) }
+                    d.distanceMeters?.let { put("distance_meters", it) }
+                    d.hrResting?.let { put("hr_resting", it) }
+                    d.hrMax?.let { put("hr_max", it) }
+                    d.hrMin?.let { put("hr_min", it) }
+                    d.hrAvg?.let { put("hr_avg", it) }
+                    d.spo2Avg?.let { put("spo2_avg", it) }
+                    d.spo2Min?.let { put("spo2_min", it) }
+                    d.spo2Max?.let { put("spo2_max", it) }
+                    d.standingHours?.let { put("standing_hours", it) }
+                    d.stressAvg?.let { put("stress_avg", it) }
+                })
+            }
+        })
+        put("sleep", buildJsonArray {
+            data.sleep.forEach { s ->
+                add(buildJsonObject {
+                    s.dateEpochSec?.let { put("date_epoch_sec", it) }
+                    put("total_minutes", s.totalMinutes)
+                    put("deep_minutes", s.deepMinutes)
+                    put("light_minutes", s.lightMinutes)
+                    put("rem_minutes", s.remMinutes)
+                    put("awake_minutes", s.awakeMinutes)
+                    s.bedTimeEpochSec?.let { put("bed_time_epoch_sec", it) }
+                    s.wakeTimeEpochSec?.let { put("wake_time_epoch_sec", it) }
+                    s.wakeCount?.let { put("wake_count", it) }
+                    s.rawQuality?.let { put("raw_quality", it) }
+                    put("stages", buildJsonArray {
+                        s.stages.forEach { st ->
+                            add(buildJsonObject {
+                                put("timestamp_sec", st.timestampSec)
+                                put("stage", st.stage.name)
+                                put("raw", st.raw)
+                                st.durationMinutes?.let { put("duration_minutes", it) }
+                            })
+                        }
+                    })
+                })
+            }
+        })
+        put("manual_heart_rates", buildJsonArray {
+            data.manualHeartRates.forEach { (ts, bpm) ->
+                add(buildJsonObject { put("ts", ts); put("bpm", bpm) })
+            }
+        })
+        put("daily_heart_rates", buildJsonArray {
+            data.dailyHeartRates.forEach { (ts, bpm) ->
+                add(buildJsonObject { put("ts", ts); put("bpm", bpm) })
+            }
+        })
+    }.toString()
 
     private fun analyzeBandSleep(sleep: BandSleepSummary): SleepQualityReport? {
         val sorted = sleep.stages.sortedBy { it.timestampSec }
