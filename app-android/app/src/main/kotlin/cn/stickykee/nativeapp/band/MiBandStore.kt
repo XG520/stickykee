@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.band
 
 import android.content.Context
 import android.content.SharedPreferences
+import cn.stickykee.nativeapp.common.util.BandUpdateFrequencyPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -73,6 +74,7 @@ object MiBandStore {
     private const val PREFS = "mi_band_prefs"
     private const val MAX_LOGS = 300
     private const val KEY_DEVICES = "saved_devices_json"
+    private const val KEY_UPDATE_INTERVAL_SEC = "update_interval_sec"
 
     private val CACHE_KEYS = listOf(
         "battery_level", "charging", "live_steps", "live_calories", "live_heart_rate",
@@ -89,6 +91,22 @@ object MiBandStore {
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean("enabled", false)
     fun setEnabled(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("enabled", on).apply()
+    }
+
+    /**
+     * 手环数据更新频率（秒）：本地持久化，应用重启后沿用；读取时统一约束到合法区间，
+     * 旧版本无该键或数据异常时回退到默认档位。
+     */
+    fun updateIntervalSeconds(context: Context): Int = runCatching {
+        BandUpdateFrequencyPolicy.normalize(
+            prefs(context).getInt(KEY_UPDATE_INTERVAL_SEC, BandUpdateFrequencyPolicy.DEFAULT_SECONDS),
+        )
+    }.getOrDefault(BandUpdateFrequencyPolicy.DEFAULT_SECONDS)
+
+    fun setUpdateIntervalSeconds(context: Context, seconds: Int): Int {
+        val normalized = BandUpdateFrequencyPolicy.normalize(seconds)
+        prefs(context).edit().putInt(KEY_UPDATE_INTERVAL_SEC, normalized).apply()
+        return normalized
     }
 
     /** 通知转发白名单：空集合表示不限制，非空时仅转发所选应用。 */

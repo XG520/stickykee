@@ -51,6 +51,7 @@ import cn.stickykee.nativeapp.common.health.SleepQualityAnalyzer
 import cn.stickykee.nativeapp.common.health.SleepQualityReport
 import cn.stickykee.nativeapp.common.health.SleepRawSample
 import cn.stickykee.nativeapp.common.health.SleepStageId
+import cn.stickykee.nativeapp.common.util.BandUpdateFrequencyPolicy
 import cn.stickykee.nativeapp.common.weather.BandWeatherFormatter
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -146,6 +147,7 @@ object MiBandRuntime {
         val heartSamples: List<Pair<Long, Int>> = emptyList(),
         val phoneRinging: Boolean = false,
         val logs: List<String> = emptyList(),
+        val updateIntervalSec: Int = BandUpdateFrequencyPolicy.DEFAULT_SECONDS,
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -227,6 +229,11 @@ object MiBandRuntime {
     private const val WEATHER_RETRY_DELAY_SECOND_MS = 8_000L
     @Volatile private var lastRxAt = 0L
     @Volatile private var probeSentAt = 0L
+    // 数据更新频率：手环实时流常开，手机端按配置档位节流接收、落盘与上报（详见 BandUpdateFrequencyPolicy）。
+    @Volatile private var lastLiveAcceptAt = 0L
+    @Volatile private var liveStreamOn = false
+    private var liveKeepaliveRunnable: Runnable? = null
+    private const val LIVE_KEEPALIVE_MS = 30_000L
     private var connectTimeout: Runnable? = null
     private var reconnectRunnable: Runnable? = null
     private var phoneRingtone: android.media.Ringtone? = null
@@ -259,6 +266,7 @@ object MiBandRuntime {
             activeModel = MiBandStore.activeModel(ctx),
             connectedName = MiBandStore.deviceName(ctx),
             connectedAddress = MiBandStore.deviceAddress(ctx),
+            updateIntervalSec = MiBandStore.updateIntervalSeconds(ctx),
         )
     }
 
@@ -296,6 +304,26 @@ object MiBandRuntime {
             MiBandService.stop(context)
         }
         refreshFromStore()
+    }
+
+    /**
+     * 修改手环数据更新频率：本地持久化 → 更新 UI → 若已认证则立即在现有连接上重排实时流周期，
+     * 不重启应用、不重连手环；未连接时保存配置，待下次认证成功后自动下发。
+     */
+    fun setUpdateIntervalSeconds(context: Context, seconds: Int): Int {
+        val ctx = context.applicationContext
+        appContext = ctx
+        val normalized = MiBandStore.setUpdateIntervalSeconds(ctx, seconds)
+        _state.value = _state.value.copy(updateIntervalSec = normalized)
+        val thresholdMs = BandUpdateFrequencyPolicy.acceptThresholdMs(normalized)
+        log("数据更新频率设为 ${normalized} 秒（接收阈值 ${thresholdMs}ms）")
+        lastLiveAcceptAt = 0L
+        if (authenticated && session != null) {
+            startRealtimeStream(forceDownlink = true)
+        } else {
+            log("手环当前未连接，将在连接成功后按 ${normalized} 秒周期生效并开启实时流")
+        }
+        return normalized
     }
 
     /** 当前是否已有存活连接或正在建连，避免服务回调、手动点击、失败重连同时抢建 RFCOMM 通道。 */
@@ -2064,6 +2092,8 @@ object MiBandRuntime {
         val t = GattTransport(g, channelKind)
         transport = t
         val s = MiBandSession(key, t, sessionListener)
+        cancelLiveKeepalive()
+        liveStreamOn = false
         session = s
         s.start()
     }
@@ -2093,7 +2123,7 @@ object MiBandRuntime {
                     runCatching { s.requestWatchfaceList() }
                     runCatching { s.listQuickApps() }
                     runCatching { s.requestWorkoutTypes() }
-                    runCatching { s.startRealtimeStats() }
+                    startRealtimeStream(forceDownlink = false)
                     scheduleAutoSync()
                     weatherRetryAttempt = 0
                     cancelWeatherRetry()
@@ -2159,6 +2189,17 @@ object MiBandRuntime {
 
         override fun onLiveStats(stats: BandLiveStats) {
             val ctx = appContext ?: return
+            val now = System.currentTimeMillis()
+            val intervalSeconds = _state.value.updateIntervalSec
+            if (!BandUpdateFrequencyPolicy.shouldAcceptLiveStats(
+                    intervalSeconds = intervalSeconds,
+                    lastAcceptedAtMs = lastLiveAcceptAt,
+                    nowMs = now,
+                )
+            ) {
+                return
+            }
+            lastLiveAcceptAt = now
             MiBandStore.putLiveStats(ctx, stats.steps, stats.calories, stats.heartRate, stats.standingHours)
             val heartSamples = if (stats.heartRate in 1..250) {
                 mergeHeartSamples(_state.value.heartSamples, listOf(Instant.now().epochSecond to stats.heartRate))
@@ -2403,6 +2444,66 @@ object MiBandRuntime {
         BandSensorReporter.schedule(ctx, "band_update")
     }
 
+    // ---------- 手环数据更新频率：配置下发与手机端节流 ----------
+
+    /**
+     * 向手环发送实时统计流开启命令；手环固件没有秒级频率字段，
+     * 用于在鉴权成功与档位修改时开启/同步实时数据流。
+     */
+    private fun sendRealtimeStreamConfig(force: Boolean = false) {
+        val s = session ?: return
+        if (!force && liveStreamOn) return
+        val ok = runCatching { s.startRealtimeStats() }.isSuccess
+        if (ok) {
+            liveStreamOn = true
+        } else {
+            log("下发手环更新频率命令失败")
+        }
+    }
+
+    /**
+     * 应用当前持久化的更新频率：
+     *  - 保持手环实时流常开（避免频繁 stop/start 或重复开启导致首帧延迟、丢帧与掉线）；
+     *  - 鉴权成功或档位修改时向手环下发实时流开启命令；
+     *  - 手机端按配置档位节流接收、落盘与上报，修改档位后在现有会话上立即生效，不触发重连。
+     */
+    private fun cancelLiveKeepalive() {
+        liveKeepaliveRunnable?.let { main.removeCallbacks(it) }
+        liveKeepaliveRunnable = null
+    }
+
+    /** 手环实时统计流长时间静默后会停止上报，定期发送开启命令保持实时流存活。 */
+    private fun scheduleLiveKeepalive(seconds: Int) {
+        cancelLiveKeepalive()
+        if (!authenticated || session == null) return
+        val r = object : Runnable {
+            override fun run() {
+                if (liveKeepaliveRunnable !== this) return
+                if (!authenticated || session == null) return
+                if (_state.value.updateIntervalSec != seconds) return
+                runCatching { session?.startRealtimeStats() }
+                main.postDelayed(this, LIVE_KEEPALIVE_MS)
+            }
+        }
+        liveKeepaliveRunnable = r
+        main.postDelayed(r, LIVE_KEEPALIVE_MS)
+    }
+
+    /**
+     * 应用当前持久化的更新频率：
+     *  - 保持手环实时流常开（避免频繁 stop/start 导致首帧延迟、丢帧与心率空值）；
+     *  - 鉴权成功或档位修改时向手环下发实时流开启命令，并每 30 秒保活实时流；
+     *  - 手机端按配置档位节流接收、落盘与上报，修改档位后在现有会话上立即生效，不触发重连。
+     */
+    private fun startRealtimeStream(forceDownlink: Boolean) {
+        cancelLiveKeepalive()
+        if (!authenticated || session == null) return
+        val seconds = BandUpdateFrequencyPolicy.normalize(_state.value.updateIntervalSec)
+        sendRealtimeStreamConfig(force = forceDownlink)
+        scheduleLiveKeepalive(seconds)
+        log("数据更新频率生效：${seconds} 秒（手环实时流已开启，手机端按 ${seconds} 秒节流接收并上报）")
+    }
+
     private fun scheduleAutoSync() {
         autoSyncRunnable?.let { main.removeCallbacks(it) }
         val r = object : Runnable {
@@ -2606,6 +2707,7 @@ object MiBandRuntime {
     @SuppressLint("MissingPermission")
     private fun closeGatt() {
         stopHealthCheck()
+        cancelLiveKeepalive()
         cancelWeatherRetry()
         autoSyncRunnable?.let { main.removeCallbacks(it) }
         autoSyncRunnable = null
@@ -2634,6 +2736,8 @@ object MiBandRuntime {
         cccdQueue.clear()
         cccdInFlight = false
         authenticated = false
+        liveStreamOn = false
+        lastLiveAcceptAt = 0L
         lastRxAt = 0L
         probeSentAt = 0L
     }

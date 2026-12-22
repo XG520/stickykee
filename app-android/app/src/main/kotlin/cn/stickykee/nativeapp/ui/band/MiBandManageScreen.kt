@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.band.MiBandCache
@@ -72,6 +73,7 @@ import cn.stickykee.nativeapp.band.MiBandRuntime
 import cn.stickykee.nativeapp.common.health.SleepQualityReport
 import cn.stickykee.nativeapp.common.health.SleepSegment
 import cn.stickykee.nativeapp.common.health.SleepStageId
+import cn.stickykee.nativeapp.common.util.BandUpdateFrequencyPolicy
 import cn.stickykee.nativeapp.ui.theme.Palette
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -81,6 +83,8 @@ import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
 import cn.stickykee.nativeapp.common.api.MiWatchfaceApi
 import cn.stickykee.nativeapp.common.api.WatchfaceCatalogItem
+import cn.stickykee.nativeapp.ui.components.Chip
+import cn.stickykee.nativeapp.ui.components.GlassField
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkButton
@@ -1146,6 +1150,12 @@ private fun DeviceSection(
         }
     }
 
+    UpdateFrequencyCard(
+        currentSeconds = state.updateIntervalSec,
+        connected = connected && state.phase == MiBandRuntime.Phase.CONNECTED,
+        onApply = { seconds -> MiBandRuntime.setUpdateIntervalSeconds(context, seconds) },
+    )
+
     // ---- 设备功能 ----
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         SkSectionLabel(text = "设备功能")
@@ -1180,6 +1190,124 @@ private fun DeviceDetailRows(state: MiBandRuntime.UiState, address: String) {
                 Text(value, style = SkType.body, color = p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateFrequencyCard(
+    currentSeconds: Int,
+    connected: Boolean,
+    onApply: (Int) -> Unit,
+) {
+    val p = LocalPalette.current
+    val currentPreset = BandUpdateFrequencyPolicy.isPreset(currentSeconds)
+    var showCustom by remember(currentSeconds) { mutableStateOf(!currentPreset) }
+    var customText by remember(currentSeconds) {
+        mutableStateOf(if (currentPreset) "" else currentSeconds.toString())
+    }
+    val parsedCustom = BandUpdateFrequencyPolicy.parseCustom(customText)
+    val customError = if (customText.isEmpty()) null else BandUpdateFrequencyPolicy.customError(customText)
+
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        SkSectionLabel(text = "数据更新频率", count = "当前 ${currentSeconds} 秒")
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "控制手环实时数据（步数、心率、卡路里）的刷新与上报节拍；修改后立即生效，无需重启应用或重新连接手环。",
+            style = SkType.sub,
+            color = p.textMid,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BandUpdateFrequencyPolicy.PRESETS.forEach { sec ->
+                Chip(
+                    text = if (sec == BandUpdateFrequencyPolicy.DEFAULT_SECONDS) "${sec}秒 · 推荐" else "${sec}秒",
+                    selected = !showCustom && currentSeconds == sec,
+                    onClick = {
+                        showCustom = false
+                        customText = ""
+                        onApply(sec)
+                    },
+                )
+            }
+            Chip(
+                text = "自定义",
+                selected = showCustom || !currentPreset,
+                onClick = {
+                    showCustom = true
+                    if (currentPreset) customText = "" else customText = currentSeconds.toString()
+                },
+            )
+        }
+        if (showCustom || !currentPreset) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GlassField(
+                    value = customText,
+                    onValueChange = { raw -> customText = raw.filter { it.isDigit() }.take(4) },
+                    placeholder = "${BandUpdateFrequencyPolicy.MIN_SECONDS}–${BandUpdateFrequencyPolicy.MAX_SECONDS} 秒",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1f),
+                )
+                SkButton(
+                    text = "应用",
+                    onClick = {
+                        parsedCustom?.let { sec ->
+                            onApply(sec)
+                            customText = sec.toString()
+                            showCustom = sec !in BandUpdateFrequencyPolicy.PRESETS
+                        }
+                    },
+                    enabled = parsedCustom != null,
+                    fillWidth = false,
+                    style = SkButtonStyle.Secondary,
+                )
+            }
+            customError?.let { msg ->
+                Spacer(Modifier.height(4.dp))
+                Text(msg, style = SkType.sub, color = p.err)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "当前生效：${currentSeconds} 秒 · ${BandUpdateFrequencyPolicy.powerLabel(currentSeconds)} · ${BandUpdateFrequencyPolicy.realtimeLabel(currentSeconds)}",
+            style = SkType.body,
+            color = p.textHi,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            BandUpdateFrequencyPolicy.explanation(currentSeconds),
+            style = SkType.sub,
+            color = p.textMid,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (connected) {
+                "手环端：已开启实时数据流（每 30 秒保活）；手机端按 ${currentSeconds} 秒节流接收、落盘与上报"
+            } else {
+                "手环端：当前未连接，连接成功后自动开启实时数据流并按 ${currentSeconds} 秒节流"
+            },
+            style = SkType.sub,
+            color = if (connected) p.ok else p.textLow,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "档位参考：1 秒 = 最快接收窗口（手环实际约 1–5 秒/帧）、高功耗；5–10 秒 = 中等功耗、日常推荐；30–60 秒 = 低功耗；自定义 ${BandUpdateFrequencyPolicy.MIN_SECONDS}–${BandUpdateFrequencyPolicy.MAX_SECONDS} 秒 = 更低功耗、延迟相应增加。",
+            style = SkType.sub,
+            color = p.textLow,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "说明：手环固件实时统计流没有秒级频率字段，无法直接设置 1/5/10/30/60 秒采集周期。应用通过下发实时流开启命令并每 30 秒保活，由手机端按设定档位节流接收、落盘并上报；手环本身推送节奏约 1–5 秒一帧（待机时约 5 秒），1 秒档为手机端最快接收窗口。实时流保持常开，避免反复启停造成丢帧或心率预热空值。",
+            style = SkType.sub,
+            color = p.textLow,
+        )
     }
 }
 

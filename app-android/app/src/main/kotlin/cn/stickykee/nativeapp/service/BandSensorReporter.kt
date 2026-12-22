@@ -36,7 +36,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object BandSensorReporter {
 
-    private const val MIN_GAP_MS = 3_000L
     private const val QUEUE_PREFS = "band_upload_queue"
     private const val KEY_QUEUE = "queue"
     private const val MAX_QUEUE = 200
@@ -94,7 +93,9 @@ object BandSensorReporter {
 
         val now = System.currentTimeMillis()
         val fingerprint = sensors.toString() + "|" + rawJson.orEmpty()
-        if (now - lastReportAt < MIN_GAP_MS && fingerprint == lastFingerprint) {
+        // 去重闸门与用户配置的更新频率保持一致：1 秒档允许每秒上报，长周期档位避免窗口内重复刷写。
+        val minGapMs = MiBandStore.updateIntervalSeconds(context) * 1_000L
+        if (now - lastReportAt < minGapMs && fingerprint == lastFingerprint) {
             return Result.success(0)
         }
 
