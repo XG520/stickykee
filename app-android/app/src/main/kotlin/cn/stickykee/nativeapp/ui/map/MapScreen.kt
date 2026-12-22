@@ -105,10 +105,6 @@ import com.amap.api.services.poisearch.PoiSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /** 经纬度是否为有效定位：非 0、有限值，且落在中国大陆常见经纬度范围内（剔除定位未就绪回传的 0,0 / 越界坐标）。 */
 private fun isValidGeo(lat: Double, lng: Double): Boolean =
@@ -116,20 +112,6 @@ private fun isValidGeo(lat: Double, lng: Double): Boolean =
         !(lat == 0.0 && lng == 0.0) &&
         lat in 3.0..54.0 && lng in 73.0..135.0
 
-/** 两点间球面直线距离（米）；同坐标系（GCJ-02）下相对距离误差可忽略。 */
-private fun haversineMeters(a: LatLng, b: LatLng): Double {
-    val r = 6_371_000.0
-    val dLat = Math.toRadians(b.latitude - a.latitude)
-    val dLng = Math.toRadians(b.longitude - a.longitude)
-    val s = sin(dLat / 2) * sin(dLat / 2) +
-        cos(Math.toRadians(a.latitude)) * cos(Math.toRadians(b.latitude)) *
-        sin(dLng / 2) * sin(dLng / 2)
-    return 2 * r * atan2(sqrt(s), sqrt(1 - s))
-}
-
-/** 距离格式化：不足 1 公里显示米，否则保留 1 位小数公里。 */
-private fun fmtDistance(m: Double): String =
-    if (m < 1000) "${Math.round(m)} 米" else "${"%.1f".format(m / 1000)} 公里"
 
 /** 读取打包进 Manifest 的高德 Key；占位符/空值视为未配置有效 Android Key。 */
 private fun readAmapKey(context: Context): String? = runCatching {
@@ -736,14 +718,8 @@ fun MapScreen(
 
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
-        // 顶部摘要：家的范围 + 在家人数，做成一枚薄玻璃胶囊，既不挡地图又能读清
-        // 当前位置到家的直线距离（同坐标系 GCJ-02）；围栏内归为「在家」，围栏外显示「离家 X」。
-        // 注意：顶部不再展示 zone.radius 静态围栏半径（那是地图上家圆圈的大小，不是距离）。
-        val mePos = myGcj
-        val homePos = homeGcj
-        val homeDist = if (mePos != null && homePos != null) haversineMeters(mePos, homePos) else null
-        val insideHome = homeDist != null && homeZoneMark != null && homeDist <= homeZoneMark.radius
-
+        // 顶部摘要：复用 HA zone 展示家的范围，在家人数直接取 HA 实体原生 state。
+        // 不在此处按本机坐标与 zone.radius 自行判定是否在家（围栏判定由 HA 完成）。
         if (persons.isNotEmpty() || homeZoneMark != null) {
             SkGlassPill(
                 modifier = Modifier
@@ -759,13 +735,7 @@ fun MapScreen(
                 )
                 Text(
                     text = buildString {
-                        homeZoneMark?.let { hz ->
-                            append(hz.name)
-                            // 围栏内不重复写「在家」（人员段已表达在家状态）；围栏外才显示离家距离。
-                            if (homeDist != null && !insideHome) {
-                                append(" · 离家 " + fmtDistance(homeDist))
-                            }
-                        }
+                        homeZoneMark?.let { hz -> append(hz.name) }
                         if (persons.isNotEmpty()) {
                             if (isNotEmpty()) append(" · ")
                             append("在家 ").append(MapEntities.homeCount(persons)).append("/").append(persons.size)

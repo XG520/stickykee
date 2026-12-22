@@ -83,11 +83,10 @@ object MapEntities {
         avatarForEntity: (String) -> String = { "" },
     ): List<PersonMark> = entities.mapNotNull { e ->
         val domain = e.domain.ifBlank { DomainOf(e.entityId) }
+        // 位置状态只认 HA 原生 person / device_tracker：
+        // 所在位置传感器（geocoded_location）只作为历史轨迹数据源，不参与在家/离家判定。
+        if (domain != "person" && domain != "device_tracker") return@mapNotNull null
         val a = attrs(e.attributes) ?: return@mapNotNull null
-        // 设备定位常落在「所在位置」传感器上（geocoded_location / suo_zai_wei_zhi），
-        // 与 person / device_tracker 一并作为当前位置标记。
-        val includeSensor = domain == "sensor" && isLocationSensor(e, a)
-        if (domain != "person" && domain != "device_tracker" && !includeSensor) return@mapNotNull null
         val (lat, lng) = geo(a) ?: return@mapNotNull null
         val (home, label) = personStateInfo(e.state)
         PersonMark(

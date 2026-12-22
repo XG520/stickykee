@@ -70,6 +70,9 @@ import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.band.MiBandCache
 import cn.stickykee.nativeapp.band.MiBandRuntime
 import cn.stickykee.nativeapp.common.health.SleepQualityReport
+import cn.stickykee.nativeapp.common.health.SleepSegment
+import cn.stickykee.nativeapp.common.health.SleepStageId
+import cn.stickykee.nativeapp.ui.theme.Palette
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import cn.stickykee.nativeapp.band.MiBandStore
@@ -511,6 +514,8 @@ private fun SleepCard(cache: MiBandCache) {
             }.getOrNull()
         }
     }
+    val segments = report?.segments.orEmpty()
+    var segmentsExpanded by remember(report?.segments) { mutableStateOf(false) }
     val scoreLine = when {
         report != null -> "评分 ${fmt1(report.score)} · ${report.grade.label}"
         cache.sleepScore != null -> "评分 ${fmt1(cache.sleepScore)} · 估算"
@@ -525,10 +530,40 @@ private fun SleepCard(cache: MiBandCache) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        SleepPhaseBars(
-            deep = deep, light = light, rem = rem, awake = awake,
-            deepColor = p.info, lightColor = p.info, remColor = p.warn, awakeColor = p.err,
-        )
+        if (segments.isNotEmpty()) {
+            SleepStageTimeline(segments = segments)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(Sk.shape(Sk.radiusInner))
+                    .skPressable(scaleTo = 0.98f, onClick = { segmentsExpanded = !segmentsExpanded })
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (segmentsExpanded) "收起睡眠时段" else "查看各时段（共 ${segments.size} 段）",
+                    style = SkType.sub,
+                    color = p.info,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = p.info,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (segmentsExpanded) {
+                Spacer(Modifier.height(4.dp))
+                SleepSegmentList(segments = segments)
+            }
+        } else {
+            SleepPhaseBars(
+                deep = deep, light = light, rem = rem, awake = awake,
+                deepColor = p.info, lightColor = p.info, remColor = p.warn, awakeColor = p.err,
+            )
+        }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             LegendDot(p.info.copy(alpha = 0.6f), "深 ${deep} 分")
@@ -1416,7 +1451,98 @@ private fun HeartRatePolyline(values: List<Float>, stroke: Color, fill: Color, m
     }
 }
 
-/** 睡眠分期柱状（12 段） */
+/** 按真实睡眠分段绘制时间轴，每段宽度与持续时长成比例。 */
+@Composable
+private fun SleepStageTimeline(segments: List<SleepSegment>) {
+    val p = LocalPalette.current
+    val ordered = remember(segments) { segments.sortedBy { it.startEpochSec } }
+    val startSec = ordered.first().startEpochSec
+    val endSec = ordered.last().endEpochSec
+    Row(
+        modifier = Modifier.fillMaxWidth().height(32.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        ordered.forEach { seg ->
+            Box(
+                Modifier
+                    .weight(seg.durationMinutes.toFloat().coerceAtLeast(0.1f))
+                    .fillMaxHeight()
+                    .background(sleepStageColor(seg.stage, p), Sk.shape(4.dp)),
+            )
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(formatSleepHm(startSec), style = SkType.sub, color = p.textLow)
+        Text(formatSleepHm((startSec + endSec) / 2), style = SkType.sub, color = p.textLow)
+        Text(formatSleepHm(endSec), style = SkType.sub, color = p.textLow)
+    }
+}
+
+/** 展开后的睡眠时段明细：阶段、起止时间节点与持续时长。 */
+@Composable
+private fun SleepSegmentList(segments: List<SleepSegment>) {
+    val p = LocalPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        segments.forEach { seg ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .background(sleepStageColor(seg.stage, p), CircleShape),
+                )
+                Text(
+                    sleepStageLabel(seg.stage),
+                    style = SkType.sub,
+                    color = p.textMid,
+                    modifier = Modifier.width(42.dp),
+                )
+                Text(
+                    formatSleepSegmentRange(seg.startEpochSec, seg.endEpochSec),
+                    style = SkType.sub,
+                    color = p.textHi,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${fmt1(seg.durationMinutes)} 分",
+                    style = SkType.sub,
+                    color = p.textLow,
+                )
+            }
+        }
+    }
+}
+
+private fun sleepStageLabel(stage: SleepStageId): String = when (stage) {
+    SleepStageId.DEEP -> "深睡"
+    SleepStageId.LIGHT -> "浅睡"
+    SleepStageId.REM -> "REM"
+    SleepStageId.WAKE -> "清醒"
+}
+
+private fun sleepStageColor(stage: SleepStageId, p: Palette): Color = when (stage) {
+    SleepStageId.DEEP -> p.info.copy(alpha = 0.85f)
+    SleepStageId.LIGHT -> p.info.copy(alpha = 0.38f)
+    SleepStageId.REM -> p.warn.copy(alpha = 0.7f)
+    SleepStageId.WAKE -> p.err.copy(alpha = 0.6f)
+}
+
+private fun formatSleepHm(epochSec: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochSec * 1000L))
+
+private fun formatSleepSegmentRange(startSec: Long, endSec: Long): String {
+    val start = formatSleepHm(startSec)
+    val end = formatSleepHm(endSec)
+    val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
+    val sameDay = dayFormat.format(Date(startSec * 1000L)) == dayFormat.format(Date(endSec * 1000L))
+    return if (sameDay) "$start – $end" else "$start – 次日 $end"
+}
+
+/** 睡眠分期柱状（无分段报告时的聚合兜底） */
 @Composable
 private fun SleepPhaseBars(
     deep: Int, light: Int, rem: Int, awake: Int,

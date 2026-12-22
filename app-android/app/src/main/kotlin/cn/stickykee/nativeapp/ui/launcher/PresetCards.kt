@@ -373,13 +373,17 @@ internal fun PresetUserStatusCard(
     val bound = entity != null
     val name = entity?.let(::displayName) ?: "家庭成员"
     val state = entity?.state.orEmpty().lowercase()
-    val home = state in setOf("home", "on")
+    val domain = entity?.domain.orEmpty()
+    // person / device_tracker 的在家判定只读 HA 原生 state（home）；
+    // binary_sensor 是开关语义，on 才表示在家。
+    val home = if (domain == "binary_sensor") state == "on" else state == "home"
     val available = bound && state !in setOf("unknown", "unavailable", "")
     val stateShort = when {
         entity == null -> "未绑定"
-        state in setOf("home", "on") -> "在家"
-        state in setOf("not_home", "away", "off") -> "外出"
         state in setOf("unknown", "unavailable", "") -> "未知"
+        home -> "在家"
+        entity.domain == "binary_sensor" && state == "off" -> "外出"
+        state == "not_home" || state == "away" -> "外出"
         else -> stateText(entity)
     }
     val pillFg = when {
@@ -404,7 +408,8 @@ internal fun PresetUserStatusCard(
         !strAttr(entity, "location_name").isNullOrBlank() ->
             shortAreaName(strAttr(entity, "location_name")!!).take(4).ifBlank { "已定位" }
         home -> "家中"
-        else -> "外出中"
+        domain == "binary_sensor" || state == "not_home" || state == "away" -> "外出中"
+        else -> entity.state.trim().take(4).ifBlank { "—" }
     }
     val lastActive = remember(entity?.lastUpdated, now) {
         relativeUpdated(entity?.lastUpdated.orEmpty(), now)
