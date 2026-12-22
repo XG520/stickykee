@@ -261,6 +261,8 @@ object MiBandRuntime {
     private var workoutGpsPointCount = 0
     private var workoutGpsSendFailedLogged = false
     private var pendingWorkoutOpenSport: Int? = null
+    private var lastWorkoutGpsLocation: Location? = null
+    private var lastWorkoutRepeatReplyLogAt = 0L
     private const val WORKOUT_GPS_OPEN_TIMEOUT_MS = 30_000L
 
     // ---------- 星历（GPS 历书）子系统 ----------
@@ -2053,6 +2055,17 @@ object MiBandRuntime {
             if (!WorkoutGpsAssist.hasBackgroundLocationPermission(ctx)) {
                 log(ctx, "提示：未授予后台定位权限，锁屏或切后台时可能无法持续提供位置")
             }
+        } else {
+            // 手环会以约 10 秒间隔重复请求，直到收到回执才离开「卫星定位中」；
+            // 这里用最近一次定值重新回执，避免它一直重试。
+            lastWorkoutGpsLocation?.let { fix ->
+                replyWorkoutGpsReady(ctx, s, fix)
+                val now = System.currentTimeMillis()
+                if (now - lastWorkoutRepeatReplyLogAt > 30_000L) {
+                    lastWorkoutRepeatReplyLogAt = now
+                    log(ctx, "手环重复请求运动定位（运动=$sport），已用最近定值重新回执 0/2/2")
+                }
+            }
         }
         scheduleWorkoutGpsTimeout()
     }
@@ -2078,42 +2091,52 @@ object MiBandRuntime {
         val ctx = appContext ?: return
         val s = session ?: return
         if (!authenticated || !workoutGpsStarted) return
+        lastWorkoutGpsLocation = location
         if (!workoutGpsFixAcquired) {
-            val ok = s.replyWorkoutOpen(
-                unknown1 = MiBandWorkoutProtocol.REPLY_OK,
-                unknown2 = MiBandWorkoutProtocol.REPLY_UNKNOWN2,
-                unknown3 = MiBandWorkoutProtocol.REPLY_UNKNOWN3_READY,
-            )
-            if (!ok) {
-                if (!workoutGpsSendFailedLogged) {
-                    workoutGpsSendFailedLogged = true
-                    log(ctx, "运动定位回执发送失败（会话不可用或写入异常）")
-                }
-                return
-            }
-            workoutGpsFixAcquired = true
-            val latencyMs = if (workoutGpsRequestAtMs > 0L) {
-                (System.currentTimeMillis() - workoutGpsRequestAtMs).coerceAtLeast(0L)
-            } else {
-                -1L
-            }
-            val fromSatellite = location.provider == LocationManager.GPS_PROVIDER
-            val kind = if (fromSatellite) {
-                "手机 GPS 定值"
-            } else {
-                "手机粗定位（卫星未定值，先用最近位置握手）"
-            }
-            log(
-                ctx,
-                "已获取$kind（精度 ${"%.0f".format(location.accuracy)}m" +
-                    (if (latencyMs >= 0) "，耗时 ${"%.1f".format(latencyMs / 1000.0)}s" else "") +
-                    "），回复手环 0/2/2",
-            )
-            logWorkoutGpsVisibility(ctx, location)
+            if (!replyWorkoutGpsReady(ctx, s, location)) return
         }
         if (workoutStarted) {
             sendWorkoutLocationUpdate(location)
         }
+    }
+
+    /**
+     * 回复手环「定位已就绪」（0/2/2）。手环会以约 10 秒间隔重复请求运动定位，
+     * 每次都必须回执，否则它会一直停在「卫星定位中」。
+     */
+    private fun replyWorkoutGpsReady(ctx: Context, s: MiBandSession, location: Location): Boolean {
+        val ok = s.replyWorkoutOpen(
+            unknown1 = MiBandWorkoutProtocol.REPLY_OK,
+            unknown2 = MiBandWorkoutProtocol.REPLY_UNKNOWN2,
+            unknown3 = MiBandWorkoutProtocol.REPLY_UNKNOWN3_READY,
+        )
+        if (!ok) {
+            if (!workoutGpsSendFailedLogged) {
+                workoutGpsSendFailedLogged = true
+                log(ctx, "运动定位回执发送失败（会话不可用或写入异常）")
+            }
+            return false
+        }
+        workoutGpsFixAcquired = true
+        val latencyMs = if (workoutGpsRequestAtMs > 0L) {
+            (System.currentTimeMillis() - workoutGpsRequestAtMs).coerceAtLeast(0L)
+        } else {
+            -1L
+        }
+        val fromSatellite = location.provider == LocationManager.GPS_PROVIDER
+        val kind = if (fromSatellite) {
+            "手机 GPS 定值"
+        } else {
+            "手机粗定位（卫星未定值，先用最近位置握手）"
+        }
+        log(
+            ctx,
+            "已获取$kind（精度 ${"%.0f".format(location.accuracy)}m" +
+                (if (latencyMs >= 0) "，耗时 ${"%.1f".format(latencyMs / 1000.0)}s" else "") +
+                "），回复手环 0/2/2",
+        )
+        logWorkoutGpsVisibility(ctx, location)
+        return true
     }
 
     private fun handleWorkoutGpsSlowFix(ctx: Context, message: String) {
@@ -2221,6 +2244,8 @@ object MiBandRuntime {
         workoutGpsSlowFixLogged = false
         workoutGpsProviderEnabled = null
         pendingWorkoutOpenSport = null
+        lastWorkoutGpsLocation = null
+        lastWorkoutRepeatReplyLogAt = 0L
         if (had && reason != null) {
             appContext?.let { log(it, reason) }
         }
