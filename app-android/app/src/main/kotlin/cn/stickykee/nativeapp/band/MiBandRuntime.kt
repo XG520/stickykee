@@ -112,7 +112,9 @@ object MiBandRuntime {
     private const val SYNC_INTERVAL_MS = 30 * 60 * 1000L
     private const val MAX_HEART_SAMPLES = 30
     // 连接活性监测：长时间收不到任何上行数据时先探测，仍无响应则重建连接，避免「假已连接」。
-    private const val HEALTH_CHECK_MS = 10_000L
+    // 心跳周期由 5s 放宽到 30s（仅维持会话活性，不改变任何数据上报/实时流频率），减少 BLE 唤醒。
+    private const val HEARTBEAT_INTERVAL_MS = 30_000L
+    private const val HEALTH_CHECK_MS = 15_000L
     private const val RX_IDLE_PROBE_MS = 35_000L
     private const val RX_STALE_MS = 75_000L
 
@@ -610,7 +612,7 @@ object MiBandRuntime {
         }
         scanCallback = cb
         runCatching {
-            scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
+            scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), cb)
         }.onFailure {
             scanCallback = null
             updatePhase(Phase.ERROR, "启动扫描失败：${it.message}")
@@ -2423,12 +2425,12 @@ object MiBandRuntime {
             override fun run() {
                 if (authenticated) {
                     runCatching { session?.sendMmaHeartbeat() }
-                    main.postDelayed(this, 5_000L)
+                    main.postDelayed(this, HEARTBEAT_INTERVAL_MS)
                 }
             }
         }
         heartbeatRunnable = r
-        main.postDelayed(r, 2_000L)
+        main.postDelayed(r, 3_000L)
         scheduleHealthCheck()
     }
 

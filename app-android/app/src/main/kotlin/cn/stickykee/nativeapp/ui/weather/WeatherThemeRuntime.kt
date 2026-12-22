@@ -114,34 +114,46 @@ object WeatherThemeRuntime {
             }
         }.also { WeatherThemeStore.prefs(app).registerOnSharedPreferenceChangeListener(it) }
 
-        WeatherThemeScheduler.schedule(app)
-        // 分钟刻度：让时间和时段自动推进（15s 检查一次，开销极低）
+        if (enabled) WeatherThemeScheduler.schedule(app) else WeatherThemeScheduler.cancel(app)
+        // 分钟刻度：让时间和时段自动推进（60s 检查一次，仅主题开启时才刷新天气，避免关闭时后台空转）
         scope.launch {
             var lastAttemptAt = 0L
             while (true) {
                 minuteTick = System.currentTimeMillis() / 60_000L
-                // 前台每 15s 检查一次：数据过期即拉取最新天气，保证天气场景跟随实时变化；
-                // 失败后 5 分钟内不重复请求，避免断网时反复打网络
+                // 主题开启且数据过期时拉取最新天气；失败后 5 分钟内不重复请求，避免断网时反复打网络
                 val now = System.currentTimeMillis()
                 val cur = snapshot
-                if ((cur == null || WeatherRefreshPolicy.isStale(cur.updatedAtMillis, now)) &&
+                if (enabled &&
+                    (cur == null || WeatherRefreshPolicy.isStale(cur.updatedAtMillis, now)) &&
                     (lastAttemptAt == 0L || now - lastAttemptAt >= 5 * 60_000L)
                 ) {
                     lastAttemptAt = now
                     refresh(app, userTriggered = false)
                 }
-                delay(15_000L)
+                delay(60_000L)
             }
         }
-        val cached = snapshot
-        if (cached == null || WeatherRefreshPolicy.isStale(cached.updatedAtMillis, System.currentTimeMillis())) {
-            refresh(app, userTriggered = false)
+        if (enabled) {
+            val cached = snapshot
+            if (cached == null || WeatherRefreshPolicy.isStale(cached.updatedAtMillis, System.currentTimeMillis())) {
+                refresh(app, userTriggered = false)
+            }
         }
     }
 
     fun setEnabled(context: Context, on: Boolean) {
         enabled = on
-        WeatherThemeStore.setEnabled(context.applicationContext, on)
+        val app = context.applicationContext
+        WeatherThemeStore.setEnabled(app, on)
+        if (on) {
+            WeatherThemeScheduler.schedule(app)
+            val cached = snapshot
+            if (cached == null || WeatherRefreshPolicy.isStale(cached.updatedAtMillis, System.currentTimeMillis())) {
+                refresh(app, userTriggered = false)
+            }
+        } else {
+            WeatherThemeScheduler.cancel(app)
+        }
     }
 
     fun setAuto(context: Context, on: Boolean) {

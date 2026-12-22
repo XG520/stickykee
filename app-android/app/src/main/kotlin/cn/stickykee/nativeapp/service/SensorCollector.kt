@@ -94,6 +94,7 @@ object SensorCollector {
     private var sensorManager: SensorManager? = null
     private var sensorListener: SensorEventListener? = null
     private var sensorsRegistered: Boolean = false
+    private var sensorTypesWanted: Set<Int> = emptySet()
 
     // ---------- 逆地理 / 公网 IP 缓存 ----------
 
@@ -116,13 +117,30 @@ object SensorCollector {
     )
 
     /**
+     * 依赖持续定位监听的传感器项。只有启用项命中这里（或开启 device_tracker 轨迹）时
+     * 才注册 GPS/NETWORK/PASSIVE 监听；仅订阅电池、网络等传感器时不启动定位，避免后台
+     * GNSS 常驻耗电。启用这些项时监听参数（5s/0m、多 provider、阈值闸门）保持不变。
+     */
+    val LOCATION_SENSOR_KEYS: Set<String> = SensorGates.LOCATION_SENSOR_KEYS
+
+    fun needsLocation(keys: Set<String>, trackEnabled: Boolean): Boolean =
+        SensorGates.needsLocation(keys, trackEnabled)
+
+    /**
+     * 按启用项同步定位监听：需要定位时保持原有注册逻辑，否则立即注销释放 GNSS。
+     */
+    fun syncLocationTrackingFor(context: Context, keys: Set<String>, trackEnabled: Boolean) {
+        if (needsLocation(keys, trackEnabled)) syncLocationTracking(context) else stopLocationTracking()
+    }
+
+    /**
      * 采集启用项：key → `{state, attributes?}`（SensorApi.report 的 sensors 结构）。
      * 每项独立 runCatching，任何一项失败只跳过该项，不中断整批。
      */
     fun collect(context: Context, keys: Set<String>, trigger: String): Map<String, JsonElement> {
         if (keys.isEmpty()) return emptyMap()
-        ensureSensorListeners(context)
-        syncLocationTracking(context)
+        syncSensorListeners(context, keys)
+        syncLocationTrackingFor(context, keys, SensorContextStore.read(context).trackEnabled)
         val out = LinkedHashMap<String, JsonElement>()
         for (key in keys) {
             // 手环数据由 BandSensorReporter 按独立手环设备上报；手机心跳不采集 band_*，
@@ -199,6 +217,8 @@ object SensorCollector {
         // 在监听线程内注册，回调直接投递到该线程的 Looper（兼容低版本 API）
         // 5s / 0m：1s 的 GPS 轮询在后台会明显抬升耗电，5s 已足够围栏触发的及时性
         handler.post {
+            // 注册任务可能与关闭竞争：执行前确认仍是当前监听，避免关闭后仍残留定位回调
+            if (locListener !== listener) return@post
             for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
                 runCatching { lm.requestLocationUpdates(provider, 5000L, 0f, listener) }
             }
@@ -223,6 +243,7 @@ object SensorCollector {
         val listener = sensorListener
         if (sm != null && listener != null && sensorsRegistered) runCatching { sm.unregisterListener(listener) }
         sensorsRegistered = false
+        sensorTypesWanted = emptySet()
         sensorListener = null
         sensorManager = null
     }
@@ -596,10 +617,23 @@ object SensorCollector {
         return directions[((bearing + 22.5) % 360 / 45).toInt()]
     }
 
-    private fun ensureSensorListeners(context: Context) {
-        val sm = sensorManager
-            ?: (context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager).also { sensorManager = it }
-        if (sm == null || sensorsRegistered) return
+    /**
+     * 按启用项同步环境光 / 接近传感器监听：只有订阅 light_sensor / proximity 时才注册，
+     * 两者都未启用时立即注销，避免无关传感器常驻拉高采样耗电。
+     */
+    private fun syncSensorListeners(context: Context, keys: Set<String>) {
+        val wanted = buildSet {
+            if ("light_sensor" in keys) add(Sensor.TYPE_LIGHT)
+            if ("proximity" in keys) add(Sensor.TYPE_PROXIMITY)
+        }
+        if (wanted.isEmpty()) {
+            if (sensorsRegistered || sensorListener != null) releaseSensorListeners()
+            return
+        }
+        if (sensorsRegistered && wanted == sensorTypesWanted) return
+        if (sensorsRegistered || sensorListener != null) releaseSensorListeners()
+        val sm = (context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager).also { sensorManager = it }
+        if (sm == null) return
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
                 val sensor = event?.sensor ?: return
@@ -618,11 +652,12 @@ object SensorCollector {
         }
         sensorListener = listener
         var registered = false
-        for (type in listOf(Sensor.TYPE_LIGHT, Sensor.TYPE_PROXIMITY)) {
+        for (type in wanted) {
             val sensor = runCatching { sm.getDefaultSensor(type) }.getOrNull() ?: continue
             if (runCatching { sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL) }.getOrDefault(false)) registered = true
         }
         sensorsRegistered = registered
+        sensorTypesWanted = wanted
     }
 
     private fun locationManager(context: Context): LocationManager? = runCatching {

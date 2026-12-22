@@ -52,6 +52,22 @@ object BandSensorReporter {
     @Volatile private var lastFingerprint = ""
     @Volatile private var flushRequested = false
 
+    /** 复用 ApiClient/SensorApi（含 HTTP 连接池），避免每次手环上报都新建客户端与线程池。 */
+    private var cachedApiKey: String = ""
+    private var cachedApi: SensorApi? = null
+
+    private fun apiFor(snap: SensorContextStore.Snapshot): SensorApi {
+        val key = snap.serverUrl + "\u0000" + snap.token
+        synchronized(this) {
+            if (key == cachedApiKey) cachedApi?.let { return it }
+            val client = ApiClient(snap.serverUrl).apply { configureAuth(snap.token) }
+            val api = SensorApi(client)
+            cachedApiKey = key
+            cachedApi = api
+            return api
+        }
+    }
+
     fun schedule(context: Context, trigger: String, rawJson: String? = null) {
         val appCtx = context.applicationContext ?: context
         scope.launch {
@@ -128,8 +144,7 @@ object BandSensorReporter {
         bandOs: String,
         trigger: String,
     ): Boolean {
-        val client = ApiClient(snap.serverUrl).apply { configureAuth(snap.token) }
-        val api = SensorApi(client)
+        val api = apiFor(snap)
         var allOk = true
         var guard = 0
         while (guard++ < 10) {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import cn.stickykee.nativeapp.service.WeatherThemeScheduler
 import cn.stickykee.nativeapp.ui.weather.WeatherRepository
+import cn.stickykee.nativeapp.ui.weather.WeatherThemeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,11 @@ class WeatherThemeRefreshReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         when (intent.action) {
             WeatherThemeScheduler.ACTION -> {
+                // 主题未开启时不拉取天气、不启动网络/定位，避免后台无效耗电
+                if (!WeatherThemeStore.isEnabled(app)) {
+                    WeatherThemeScheduler.cancel(app)
+                    return
+                }
                 val pendingResult = goAsync()
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     try {
@@ -29,7 +35,8 @@ class WeatherThemeRefreshReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            Intent.ACTION_BOOT_COMPLETED -> WeatherThemeScheduler.schedule(app)
+            Intent.ACTION_BOOT_COMPLETED ->
+                if (WeatherThemeStore.isEnabled(app)) WeatherThemeScheduler.schedule(app) else WeatherThemeScheduler.cancel(app)
         }
     }
 }

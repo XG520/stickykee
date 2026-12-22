@@ -48,6 +48,23 @@ object SensorGates {
     /** 逆地理地址复用半径：仅当前位置仍在该半径内才可沿用缓存地址。 */
     const val GEOCODE_REUSE_MAX_M = 100.0
 
+    /** 依赖持续定位监听的传感器项：未启用这些项（且未开启轨迹）时不注册 GNSS 监听。 */
+    val LOCATION_SENSOR_KEYS: Set<String> = setOf(
+        "location", "geocoded_location", "car_speed", "car_heading", "driving",
+        "trip_today", "altitude", "gps_accuracy", "gps_satellites",
+    )
+
+    /** 当前启用项是否真的需要定位能力（定位传感器或 device_tracker 轨迹）。 */
+    fun needsLocation(keys: Set<String>, trackEnabled: Boolean): Boolean =
+        trackEnabled || keys.any { it in LOCATION_SENSOR_KEYS }
+
+    /**
+     * 服务端配置刷新节流：首次立即刷新；之后至少间隔 [gapMs] 才再次请求，
+     * 避免每次心跳都额外打一次网络，同时不改变传感器上报周期。
+     */
+    fun configRefreshDue(nowElapsedMs: Long, lastRefreshElapsedMs: Long, gapMs: Long): Boolean =
+        lastRefreshElapsedMs == 0L || nowElapsedMs - lastRefreshElapsedMs >= gapMs
+
     /**
      * 是否允许复用已缓存的逆地理地址。
      * 必须同时具备缓存文本与缓存坐标，且当前位置距缓存坐标小于复用半径；

@@ -56,6 +56,10 @@ class SensorHeartbeatService : Service() {
         private const val ALARM_REQUEST_CODE = 40703
         /** 闹钟比 Handler 心跳晚触发，仅在 CPU 休眠导致 Handler 停摆时兜底。 */
         private const val ALARM_GRACE_MS = 15_000L
+        /** 服务端启用项刷新间隔：不必每次心跳都拉取配置，UI 保存时重启服务会立即生效。 */
+        private const val CONFIG_REFRESH_GAP_MS = 5 * 60_000L
+        /** 单轮采集/上报的 CPU 唤醒上限：完成后立即释放，不再永久持有 PARTIAL_WAKE_LOCK。 */
+        private const val WAKE_LOCK_TIMEOUT_MS = 90_000L
 
         /** 用户主动停止（登出/关开关）：此时 onDestroy 不能触发保活重启。 */
         @Volatile private var userStopped = false
@@ -90,6 +94,7 @@ class SensorHeartbeatService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var lastEventAt = 0L
+    private var lastConfigRefreshAt = 0L
     private var lastBatteryLevel = -1
     private var lastBatteryState = ""
     private var lastTransport = ""
@@ -98,12 +103,17 @@ class SensorHeartbeatService : Service() {
 
     private val heartbeat = object : Runnable {
         override fun run() {
+            // 仅在真正执行采集/上报的这一小段时间持有 CPU 唤醒锁，完成后在 onReported 释放
+            acquireWakeLock(WAKE_LOCK_TIMEOUT_MS)
             val snap = refreshConfig()
             if (snap == null) {
                 KeepAlive.log(this@SensorHeartbeatService, "心跳停止：上下文不完整")
+                releaseWakeLock()
                 stopSelf()
                 return
             }
+            applyLocationRuntime(snap)
+            registerBatteryAndNetwork(snap)
             KeepAlive.log(this@SensorHeartbeatService, "心跳触发", "间隔 ${snap.intervalSec}s")
             val intervalMs = snap.intervalSec.coerceIn(10, 3600) * 1000L
             // 先排下一次：即使本轮网络上报耗时或失败，也不会让心跳链断掉
@@ -120,7 +130,6 @@ class SensorHeartbeatService : Service() {
         handler = Handler(thread.looper)
         createNotificationChannel()
         startForegroundInternal()
-        acquireWakeLock()
         KeepAlive.log(this, "采集服务创建")
     }
 
@@ -143,14 +152,15 @@ class SensorHeartbeatService : Service() {
         }
         ensureReporter(snap)
         if (snap.keys.any { it.startsWith("band_") }) MiBandService.start(this)
-        // 后台地理围栏：定位跨过阈值（如进入家庭范围）立即上报，不依赖下一轮心跳
-        SensorCollector.onSignificantMove = { handler.post { reportEvent("geofence") } }
-        SensorCollector.syncLocationTracking(this)
+        // 仅按启用项注册定位监听：仅订阅电池/网络等传感器时不启动 GNSS
+        applyLocationRuntime(snap)
         registerBatteryAndNetwork(snap)
         handler.removeCallbacks(heartbeat)
         // 调用方已经自己上报过一次时（immediate=false）只重排心跳，避免重复上报；
         // 闹钟兜底触发时强制立刻补一轮，修复深度休眠后 Handler 停摆的问题。
         if (fromAlarm || intent?.getBooleanExtra(EXTRA_IMMEDIATE, true) != false) {
+            // 闹钟唤醒时由系统短暂持锁拉起服务；在切换 Handler 线程前先续上本轮采集所需的短时锁
+            acquireWakeLock(WAKE_LOCK_TIMEOUT_MS)
             handler.post(heartbeat)
         } else {
             val delayMs = snap.intervalSec.coerceIn(10, 3600) * 1000L
@@ -192,15 +202,16 @@ class SensorHeartbeatService : Service() {
     // ---------- 后台心跳保活：CPU 唤醒锁 + AlarmManager 兜底 ----------
 
     @SuppressLint("WakelockTimeout")
-    private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
+    private fun acquireWakeLock(timeoutMs: Long) {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
         runCatching {
-            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "stickykee:sensor-heartbeat")
-            wl.setReferenceCounted(false)
-            wl.acquire()
-            wakeLock = wl
-            KeepAlive.log(this, "持有 CPU 唤醒锁", "后台心跳不再因深度休眠停摆")
+            val wl = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "stickykee:sensor-heartbeat")
+                .also {
+                    it.setReferenceCounted(false)
+                    wakeLock = it
+                }
+            // 到点由系统自动释放，避免网络卡死时 CPU 被永久唤醒
+            wl.acquire(timeoutMs.coerceAtLeast(1_000L))
         }.onFailure { KeepAlive.log(this, "获取 CPU 唤醒锁失败", it.message.orEmpty()) }
     }
 
@@ -270,6 +281,9 @@ class SensorHeartbeatService : Service() {
     private fun refreshConfig(): SensorContextStore.Snapshot? {
         val snap = SensorContextStore.read(this)
         if (!SensorContextStore.complete(snap)) return null
+        val now = SystemClock.elapsedRealtime()
+        if (!cn.stickykee.nativeapp.common.util.SensorGates.configRefreshDue(now, lastConfigRefreshAt, CONFIG_REFRESH_GAP_MS)) return snap
+        lastConfigRefreshAt = now
         val api = sensorApi ?: return null
         val all = runCatching { runBlocking { api.loadAll() } }.getOrNull() ?: return snap
         val mine = all[snap.deviceId] ?: return snap
@@ -290,11 +304,23 @@ class SensorHeartbeatService : Service() {
         val now = System.currentTimeMillis()
         if (now - lastEventAt < EVENT_MIN_GAP_MS) return
         lastEventAt = now
+        acquireWakeLock(WAKE_LOCK_TIMEOUT_MS)
         reporter?.report(trigger) { result -> onReported(trigger, result) }
+    }
+
+    /** 按当前启用项同步定位与地理围栏回调，定位项关闭时立即注销监听。 */
+    private fun applyLocationRuntime(snap: SensorContextStore.Snapshot) {
+        val needLocation = SensorCollector.needsLocation(snap.keys, snap.trackEnabled)
+        SensorCollector.onSignificantMove = if (needLocation) {
+            { handler.post { reportEvent("geofence") } }
+        } else null
+        SensorCollector.syncLocationTrackingFor(this, snap.keys, snap.trackEnabled)
     }
 
     /** 上报结果回写通知（成功显示项数与时间，失败显示原因）。 */
     private fun onReported(trigger: String, result: Result<Int>) {
+        // 本轮采集/上报已结束，立即释放 CPU 唤醒锁
+        releaseWakeLock()
         val text = result.fold(
             onSuccess = { "上次上报 $trigger：$it 项" },
             onFailure = { "上次上报失败：${it.message.orEmpty()}" },
@@ -310,7 +336,13 @@ class SensorHeartbeatService : Service() {
     // ---------- 电量 / 网络事件 ----------
 
     private fun registerBatteryAndNetwork(snap: SensorContextStore.Snapshot) {
-        if (batteryReceiver == null) {
+        val needBattery = "battery_level" in snap.keys || "battery_state" in snap.keys
+        val needNetwork = "connection_type" in snap.keys || "network_quality" in snap.keys
+        if (!needBattery) {
+            batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+            batteryReceiver = null
+        }
+        if (batteryReceiver == null && needBattery) {
             // 先用粘性广播取基线：注册瞬间会投递一次，不比对基线会把启动上报重复触发一遍
             val sticky = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             lastBatteryLevel = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -333,7 +365,11 @@ class SensorHeartbeatService : Service() {
         }
 
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        if (cm != null && networkCallback == null) {
+        if (!needNetwork) {
+            networkCallback?.let { cb -> runCatching { cm?.unregisterNetworkCallback(cb) } }
+            networkCallback = null
+        }
+        if (cm != null && networkCallback == null && needNetwork) {
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) { onTransportChanged() }
                 override fun onLost(network: Network) { onTransportChanged() }
@@ -342,8 +378,6 @@ class SensorHeartbeatService : Service() {
             networkCallback = callback
             runCatching { cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback) }
         }
-        // 采集项里的 connection_type / network_quality 依赖这些回调刷新缓存
-        if (snap.keys.isNotEmpty()) SensorCollector.syncLocationTracking(this)
     }
 
     private fun onTransportChanged() {
