@@ -51,6 +51,7 @@ import cn.stickykee.nativeapp.common.health.SleepQualityAnalyzer
 import cn.stickykee.nativeapp.common.health.SleepQualityReport
 import cn.stickykee.nativeapp.common.health.SleepRawSample
 import cn.stickykee.nativeapp.common.health.SleepStageId
+import cn.stickykee.nativeapp.common.weather.BandWeatherFormatter
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
@@ -214,6 +215,14 @@ object MiBandRuntime {
     private var autoSyncRunnable: Runnable? = null
     private var heartbeatRunnable: Runnable? = null
     private var healthRunnable: Runnable? = null
+    private val weatherSyncLock = Any()
+    @Volatile private var weatherSyncInFlight = false
+    @Volatile private var weatherSyncQueued = false
+    @Volatile private var weatherRetryAttempt = 0
+    @Volatile private var weatherRetryRunnable: Runnable? = null
+    private const val MAX_WEATHER_RETRIES = 2
+    private const val WEATHER_RETRY_DELAY_FIRST_MS = 3_000L
+    private const val WEATHER_RETRY_DELAY_SECOND_MS = 8_000L
     @Volatile private var lastRxAt = 0L
     @Volatile private var probeSentAt = 0L
     private var connectTimeout: Runnable? = null
@@ -1116,48 +1125,117 @@ object MiBandRuntime {
             .onFailure { log(context, "同步手环时间失败：${it.message}") }
     }
 
-    fun syncWeatherNow(context: Context) {
+    fun syncWeatherNow(context: Context, reason: String = "manual") {
         appContext = context.applicationContext
-        val s = session ?: run {
+        if (reason != "queued" && !reason.startsWith("retry#")) {
+            weatherRetryAttempt = 0
+            cancelWeatherRetry()
+        }
+        val s = session
+        if (s == null || !authenticated || !s.isSessionReady()) {
             log(context, "未连接手环，无法同步天气")
             return
         }
-        if (!authenticated) {
-            log(context, "未连接手环，无法同步天气")
-            return
+        synchronized(weatherSyncLock) {
+            if (weatherSyncInFlight) {
+                weatherSyncQueued = true
+                log(context, "天气同步进行中，已排队等待（$reason）")
+                return
+            }
+            weatherSyncInFlight = true
+            weatherSyncQueued = false
         }
         Thread {
-            val snapshot = runBlocking {
-                runCatching {
-                    WeatherRepository.refreshBackground(context)
-                        ?: WeatherThemeStore.loadSnapshot(context)
-                }.getOrNull()
-            }
-            if (snapshot == null) {
-                log(context, "暂无天气缓存，无法同步到手环")
-                return@Thread
-            }
-            val place = snapshot.placeName.ifBlank { "当前位置" }
-            val sunrise = snapshot.sunrise.afterT()
-            val sunset = snapshot.sunset.afterT()
-            runCatching {
-                s.syncWeather(
-                    place = place,
+            var delivered = false
+            var shouldRetry = false
+            try {
+                val snapshot = runBlocking {
+                    runCatching { WeatherRepository.refreshBackground(context) }
+                        .onFailure { log(context, "天气刷新异常：${it.message}") }
+                        .getOrNull()
+                        ?: runCatching { WeatherThemeStore.loadSnapshot(context) }
+                            .onFailure { log(context, "读取天气缓存异常：${it.message}") }
+                            .getOrNull()
+                }
+                if (snapshot == null) {
+                    log(context, "暂无天气缓存，无法同步到手环")
+                    shouldRetry = true
+                    return@Thread
+                }
+                val payload = BandWeatherFormatter.normalize(
+                    place = snapshot.placeName,
                     temperatureC = snapshot.temperature,
                     humidity = snapshot.humidity,
                     windSpeedMs = snapshot.windSpeed,
-                    windDirection = snapshot.windDirection.toInt(),
+                    windDirection = snapshot.windDirection,
                     wmoCode = snapshot.weatherCode,
                     tempMax = snapshot.tempMax,
                     tempMin = snapshot.tempMin,
-                    sunrise = sunrise,
-                    sunset = sunset,
+                    sunrise = snapshot.sunrise,
+                    sunset = snapshot.sunset,
+                    pressureHpa = snapshot.pressureMsl,
                 )
-            }.onFailure { log(context, "同步手环天气失败：${it.message}") }
+                // 拉取天气期间可能断连/切换会话，发送前二次校验连接状态
+                val currentSession = session
+                if (currentSession !== s || !authenticated || !s.isSessionReady()) {
+                    log(context, "天气已获取，但手环连接已断开，等待重连后推送（$reason）")
+                    return@Thread
+                }
+                val ok = runCatching { currentSession.syncWeather(payload) }
+                    .onFailure { log(context, "推送手环天气异常：${it.message}") }
+                    .getOrDefault(false)
+                if (ok) {
+                    delivered = true
+                    weatherRetryAttempt = 0
+                    cancelWeatherRetry()
+                    log(context, "手环天气已推送：${payload.place} ${payload.temperatureC}℃（$reason）")
+                } else {
+                    log(context, "手环天气推送失败：会话未就绪或写入异常")
+                    shouldRetry = true
+                }
+            } catch (t: Throwable) {
+                log(context, "同步手环天气失败：${t.message ?: t.javaClass.simpleName}")
+                shouldRetry = true
+            } finally {
+                val runAgain = synchronized(weatherSyncLock) {
+                    weatherSyncInFlight = false
+                    val queued = weatherSyncQueued
+                    weatherSyncQueued = false
+                    queued
+                }
+                if (!delivered && shouldRetry && !runAgain) scheduleWeatherRetry(context, reason)
+                if (runAgain) main.post { appContext?.let { syncWeatherNow(it, "queued") } }
+            }
         }.start()
     }
 
-    private fun String.afterT(): String = split("T").getOrNull(1)?.take(5) ?: this
+    private fun scheduleWeatherRetry(context: Context, reason: String) {
+        if (weatherRetryAttempt >= MAX_WEATHER_RETRIES) {
+            log(context, "手环天气同步失败，已重试 $MAX_WEATHER_RETRIES 次，等待重连或手动刷新（$reason）")
+            return
+        }
+        val attempt = weatherRetryAttempt + 1
+        val delayMs = if (attempt == 1) WEATHER_RETRY_DELAY_FIRST_MS else WEATHER_RETRY_DELAY_SECOND_MS
+        weatherRetryAttempt = attempt
+        weatherRetryRunnable?.let { main.removeCallbacks(it) }
+        val runnable = Runnable {
+            weatherRetryRunnable = null
+            val ctx = appContext ?: context
+            if (authenticated) {
+                log(ctx, "天气同步第 $attempt 次重试（$reason）")
+                syncWeatherNow(ctx, "retry#$attempt")
+            } else {
+                log(ctx, "手环未连接，取消天气同步重试")
+            }
+        }
+        weatherRetryRunnable = runnable
+        main.postDelayed(runnable, delayMs)
+    }
+
+    private fun cancelWeatherRetry() {
+        weatherRetryRunnable?.let { main.removeCallbacks(it) }
+        weatherRetryRunnable = null
+    }
 
     fun setAssistantFallback(fallback: () -> Unit) {
         assistantFallback = fallback
@@ -2008,12 +2086,16 @@ object MiBandRuntime {
                     runCatching { s.requestDeviceInfo() }
                     runCatching { s.requestDeviceState() }
                     runCatching { s.syncClock() }
+                    runCatching { s.syncWeatherPrefs() }
+                    runCatching { s.requestWeatherLocations() }
                     runCatching { s.requestWatchfaceList() }
                     runCatching { s.listQuickApps() }
                     runCatching { s.requestWorkoutTypes() }
                     runCatching { s.startRealtimeStats() }
                     scheduleAutoSync()
-                    appContext?.let { syncWeatherNow(it) }
+                    weatherRetryAttempt = 0
+                    cancelWeatherRetry()
+                    appContext?.let { syncWeatherNow(it, "connected") }
                     pendingResource?.let { pending ->
                         pendingResource = null
                         appContext?.let { ctx ->
@@ -2160,6 +2242,15 @@ object MiBandRuntime {
 
         override fun onFindPhone(start: Boolean) {
             if (start) startPhoneRing() else stopPhoneRing()
+        }
+
+        override fun onWeatherRequested(locationCode: String?, locationName: String?) {
+            main.post {
+                if (!authenticated) return@post
+                val ctx = appContext ?: return@post
+                log(ctx, "手环请求天气：${locationName ?: locationCode ?: "当前位置"}，立即推送")
+                syncWeatherNow(ctx, "band_request")
+            }
         }
     }
 
@@ -2513,6 +2604,7 @@ object MiBandRuntime {
     @SuppressLint("MissingPermission")
     private fun closeGatt() {
         stopHealthCheck()
+        cancelWeatherRetry()
         autoSyncRunnable?.let { main.removeCallbacks(it) }
         autoSyncRunnable = null
         connectTimeout?.let { main.removeCallbacks(it) }
