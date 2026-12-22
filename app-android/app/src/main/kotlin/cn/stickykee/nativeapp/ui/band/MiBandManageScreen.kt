@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.band.MiBandCache
 import cn.stickykee.nativeapp.band.MiBandRuntime
+import cn.stickykee.nativeapp.band.gnss.GnssEphemerisStatus
 import cn.stickykee.nativeapp.common.health.SleepQualityReport
 import cn.stickykee.nativeapp.common.health.SleepSegment
 import cn.stickykee.nativeapp.common.health.SleepStageId
@@ -1156,6 +1157,17 @@ private fun DeviceSection(
         onApply = { seconds -> MiBandRuntime.setUpdateIntervalSeconds(context, seconds) },
     )
 
+    LaunchedEffect(Unit) {
+        if (state.gnss.phase == GnssEphemerisStatus.Phase.IDLE) {
+            MiBandRuntime.refreshGnssEphemeris(context.applicationContext, force = false)
+        }
+    }
+
+    EphemerisCard(
+        status = state.gnss,
+        onRefresh = { MiBandRuntime.refreshGnssEphemeris(context.applicationContext, force = true) },
+    )
+
     // ---- 设备功能 ----
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         SkSectionLabel(text = "设备功能")
@@ -1190,6 +1202,65 @@ private fun DeviceDetailRows(state: MiBandRuntime.UiState, address: String) {
                 Text(value, style = SkType.body, color = p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+@Composable
+private fun EphemerisCard(
+    status: GnssEphemerisStatus,
+    onRefresh: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val loading = status.phase == GnssEphemerisStatus.Phase.LOADING
+    val rows = buildList {
+        add("状态" to status.stateLabel())
+        add("数据源" to status.sourceLabel.ifBlank { "—" })
+        add("更新于" to if (status.fetchedAtMs > 0L) status.ageLabel else "—")
+        add("历书卫星" to if (status.hasData) "${status.healthyCount} / ${status.recordCount} 颗" else "—")
+        add("可见卫星" to (status.visibility?.label() ?: if (status.hasData) "待定位后计算" else "—"))
+    }
+    SkSurface(modifier = Modifier.fillMaxWidth()) {
+        SkSectionLabel(text = "定位与星历", count = status.stateLabel())
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "拉取公开 GPS 历书（YUMA）推算可见卫星，用于校验手环运动定位链路与诊断定值快慢。" +
+                "手环 8 Pro 的星历无法经公开 BLE 协议注入，运动轨迹定位仍由手机实时提供。",
+            style = SkType.sub,
+            color = p.textMid,
+        )
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rows.forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = SkType.body, color = p.textMid, modifier = Modifier.weight(1f))
+                    Text(
+                        value,
+                        style = SkType.body,
+                        color = p.textHi,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (status.message.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                status.message,
+                style = SkType.sub,
+                color = p.textLow,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        SkButton(
+            text = if (loading) "更新中…" else "立即更新星历",
+            onClick = onRefresh,
+            enabled = !loading,
+            fillWidth = false,
+            style = SkButtonStyle.Secondary,
+        )
     }
 }
 

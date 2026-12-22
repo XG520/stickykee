@@ -67,6 +67,9 @@ import cn.stickykee.nativeapp.band.protocol.BandInstalledApp
 import cn.stickykee.nativeapp.band.protocol.MiBandQuickAppFile
 import cn.stickykee.nativeapp.band.protocol.MiBandSession
 import cn.stickykee.nativeapp.band.protocol.MiBandWatchfaceFile
+import cn.stickykee.nativeapp.band.gnss.GnssEphemerisRepository
+import cn.stickykee.nativeapp.band.gnss.GnssEphemerisStatus
+import cn.stickykee.nativeapp.band.gnss.GnssVisibilityCalculator
 import cn.stickykee.nativeapp.service.BandSensorReporter
 import cn.stickykee.nativeapp.service.MiBandService
 import cn.stickykee.nativeapp.service.NotificationService
@@ -151,6 +154,7 @@ object MiBandRuntime {
         val phoneRinging: Boolean = false,
         val logs: List<String> = emptyList(),
         val updateIntervalSec: Int = BandUpdateFrequencyPolicy.DEFAULT_SECONDS,
+        val gnss: GnssEphemerisStatus = GnssEphemerisStatus(),
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -257,6 +261,15 @@ object MiBandRuntime {
     private var workoutGpsSendFailedLogged = false
     private const val WORKOUT_GPS_OPEN_TIMEOUT_MS = 30_000L
 
+    // ---------- 星历（GPS 历书）子系统 ----------
+    private var gnssRepository: GnssEphemerisRepository? = null
+    private var workoutGpsRequestAtMs = 0L
+    private var workoutGpsVisibilityLogged = false
+    private var workoutGpsSlowFixLogged = false
+    private var workoutGpsProviderEnabled: Boolean? = null
+    private var lastGnssPhase: GnssEphemerisStatus.Phase? = null
+    private var lastGnssMessage = ""
+
     // ---------- 写队列（GATT 一次只允许一个未完成操作） ----------
     private class PendingWrite(val characteristic: BluetoothGattCharacteristic, val data: ByteArray)
     private val writeQueue = ArrayDeque<PendingWrite>()
@@ -280,7 +293,84 @@ object MiBandRuntime {
             connectedName = MiBandStore.deviceName(ctx),
             connectedAddress = MiBandStore.deviceAddress(ctx),
             updateIntervalSec = MiBandStore.updateIntervalSeconds(ctx),
+            gnss = gnssRepo(ctx).cachedStatus(),
         )
+    }
+
+    // ---------- 星历（GPS 历书）对外接口 ----------
+
+    private fun gnssRepo(ctx: Context): GnssEphemerisRepository =
+        gnssRepository ?: GnssEphemerisRepository(ctx).also { gnssRepository = it }
+
+    /**
+     * 刷新 GPS 历书：force=true 为手动刷新（跳过冷却），false 为连接成功等场景的自动刷新。
+     * 结果通过 [UiState.gnss] 推给界面，并在阶段/错误发生变化时写入日志，避免重复刷屏。
+     */
+    fun refreshGnssEphemeris(context: Context, force: Boolean = true) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        gnssRepo(ctx).refresh(force) { status -> main.post { applyGnssStatus(ctx, status) } }
+    }
+
+    private fun applyGnssStatus(ctx: Context, status: GnssEphemerisStatus) {
+        val visibility = status.visibility ?: computeGnssVisibility(ctx, status)
+        val next = status.copy(visibility = visibility)
+        _state.value = _state.value.copy(gnss = next)
+        val phaseChanged = lastGnssPhase != next.phase
+        val messageChanged = lastGnssMessage != next.message
+        lastGnssPhase = next.phase
+        lastGnssMessage = next.message
+        if (!phaseChanged && !messageChanged) return
+        when (next.phase) {
+            GnssEphemerisStatus.Phase.READY -> log(
+                ctx,
+                "星历已更新：${next.sourceLabel}，历书 ${next.healthyCount} 颗（第 ${next.week ?: 0} 周）" +
+                    visibility?.let { "，当前可见卫星 ${it.label()}" }.orEmpty(),
+            )
+            GnssEphemerisStatus.Phase.STALE -> log(
+                ctx,
+                "星历更新失败，暂用本地缓存（${next.ageLabel}，历书 ${next.healthyCount} 颗）：${next.message}",
+            )
+            GnssEphemerisStatus.Phase.FAILED -> log(ctx, "星历不可用：${next.message.ifBlank { "无可用历书" }}")
+            else -> Unit
+        }
+    }
+
+    private fun computeGnssVisibility(
+        ctx: Context,
+        status: GnssEphemerisStatus,
+    ): cn.stickykee.nativeapp.band.gnss.GnssVisibilitySummary? {
+        if (!status.hasData) return null
+        val location = lastKnownPhoneLocation(ctx) ?: return _state.value.gnss.visibility
+        val records = runCatching { gnssRepo(ctx).records() }.getOrDefault(emptyList())
+        return GnssVisibilityCalculator.summarize(
+            records = records,
+            latitude = location.first,
+            longitude = location.second,
+            atUtcMillis = System.currentTimeMillis(),
+            heightM = location.third,
+        )
+    }
+
+    /** 读取系统缓存的手机最后位置（不主动发起定位，避免额外耗电）。 */
+    private fun lastKnownPhoneLocation(ctx: Context): Triple<Double, Double, Double>? {
+        if (!WorkoutGpsAssist.hasFineLocationPermission(ctx)) return null
+        val lm = runCatching {
+            ctx.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+        }.getOrNull() ?: return null
+        val providers = listOf(
+            android.location.LocationManager.GPS_PROVIDER,
+            android.location.LocationManager.NETWORK_PROVIDER,
+        )
+        var best: android.location.Location? = null
+        for (provider in providers) {
+            val loc = runCatching { lm.getLastKnownLocation(provider) }.getOrNull() ?: continue
+            if (loc.latitude == 0.0 && loc.longitude == 0.0) continue
+            if (best == null || loc.time > best.time) best = loc
+        }
+        val loc = best ?: return null
+        val height = if (loc.hasAltitude()) loc.altitude else 0.0
+        return Triple(loc.latitude, loc.longitude, height)
     }
 
     fun summary(context: Context): String {
@@ -1876,6 +1966,9 @@ object MiBandRuntime {
         workoutStarted = false
         workoutGpsPointCount = 0
         workoutGpsSendFailedLogged = false
+        workoutGpsRequestAtMs = System.currentTimeMillis()
+        workoutGpsVisibilityLogged = false
+        workoutGpsSlowFixLogged = false
         if (!WorkoutGpsAssist.hasFineLocationPermission(ctx)) {
             resetWorkoutGps()
             log(ctx, "手环请求运动定位（运动=$sport），缺少精确位置权限，回复 3/2/10")
@@ -1895,10 +1988,21 @@ object MiBandRuntime {
                 context = ctx,
                 onFix = { location -> main.post { handleWorkoutGpsFix(location) } },
                 onError = { message -> main.post { log(ctx, "运动定位异常：$message") } },
+                onSlowFix = { message -> main.post { handleWorkoutGpsSlowFix(ctx, message) } },
+                onProviderState = { enabled -> main.post { handleWorkoutGpsProviderState(ctx, enabled) } },
             )
             workoutGpsAssist = assist
             assist.start()
-            log(ctx, "手环请求运动定位（运动=$sport），开始等待手机 GPS 定值")
+            val gnss = _state.value.gnss
+            log(
+                ctx,
+                "手环请求运动定位（运动=$sport），开始等待手机 GPS 定值；" +
+                    "星历 ${gnss.stateLabel()}${if (gnss.hasData) "（${gnss.healthyCount} 颗，${gnss.ageLabel}）" else ""}",
+            )
+            if (!gnss.hasData) {
+                // 星历缺失不影响手机定位辅助，但会拉长首点时间，这里主动补一次后台更新。
+                refreshGnssEphemeris(ctx, force = false)
+            }
             if (!WorkoutGpsAssist.hasBackgroundLocationPermission(ctx)) {
                 log(ctx, "提示：未授予后台定位权限，锁屏或切后台时可能无法持续提供位置")
             }
@@ -1941,14 +2045,62 @@ object MiBandRuntime {
                 return
             }
             workoutGpsFixAcquired = true
+            val latencyMs = if (workoutGpsRequestAtMs > 0L) {
+                (System.currentTimeMillis() - workoutGpsRequestAtMs).coerceAtLeast(0L)
+            } else {
+                -1L
+            }
             log(
                 ctx,
-                "已获取手机 GPS 定值（精度 ${"%.0f".format(location.accuracy)}m），回复手环 0/2/2",
+                "已获取手机 GPS 定值（精度 ${"%.0f".format(location.accuracy)}m" +
+                    (if (latencyMs >= 0) "，耗时 ${"%.1f".format(latencyMs / 1000.0)}s" else "") +
+                    "），回复手环 0/2/2",
             )
+            logWorkoutGpsVisibility(ctx, location)
         }
         if (workoutStarted) {
             sendWorkoutLocationUpdate(location)
         }
+    }
+
+    private fun handleWorkoutGpsSlowFix(ctx: Context, message: String) {
+        if (workoutGpsSlowFixLogged) return
+        workoutGpsSlowFixLogged = true
+        val gnss = _state.value.gnss
+        val detail = gnss.visibility?.let { "，星历推算当前可见卫星 ${it.label()}（仰角≥${it.minElevationDeg.toInt()}°）" }
+            ?: "，星历 ${gnss.stateLabel()}${if (gnss.hasData) "（${gnss.ageLabel}）" else ""}"
+        log(ctx, "$message$detail")
+    }
+
+    private fun handleWorkoutGpsProviderState(ctx: Context, enabled: Boolean) {
+        val previous = workoutGpsProviderEnabled
+        workoutGpsProviderEnabled = enabled
+        // 首次回调只记录基线，不写日志，避免每次开始运动都多一条无关提示。
+        if (previous == null || previous == enabled) return
+        log(
+            ctx,
+            if (enabled) "手机 GPS 已开启，恢复运动定位监听" else "手机 GPS 已关闭，运动定位暂停（重新开启后自动恢复）",
+        )
+    }
+
+    /** 首点到手后，用历书推算可见卫星数，作为「定值快慢」的可解释依据写入日志并回填界面。 */
+    private fun logWorkoutGpsVisibility(ctx: Context, location: android.location.Location) {
+        if (workoutGpsVisibilityLogged) return
+        workoutGpsVisibilityLogged = true
+        val records = runCatching { gnssRepo(ctx).records() }.getOrDefault(emptyList())
+        val summary = GnssVisibilityCalculator.summarize(
+            records = records,
+            latitude = location.latitude,
+            longitude = location.longitude,
+            atUtcMillis = System.currentTimeMillis(),
+            heightM = if (location.hasAltitude()) location.altitude else 0.0,
+        )
+        if (summary == null) {
+            log(ctx, "星历：暂无可用历书，无法推算可见卫星（不影响手机定位辅助）")
+            return
+        }
+        _state.value = _state.value.copy(gnss = _state.value.gnss.copy(visibility = summary))
+        log(ctx, "星历推算可见卫星 ${summary.label()}（仰角≥${summary.minElevationDeg.toInt()}°，GPS ${summary.gps} 颗）")
     }
 
     private fun handleWorkoutStatusForGps(status: BandWorkoutStatus) {
@@ -2011,6 +2163,10 @@ object MiBandRuntime {
         workoutStarted = false
         workoutGpsPointCount = 0
         workoutGpsSendFailedLogged = false
+        workoutGpsRequestAtMs = 0L
+        workoutGpsVisibilityLogged = false
+        workoutGpsSlowFixLogged = false
+        workoutGpsProviderEnabled = null
         if (had && reason != null) {
             appContext?.let { log(it, reason) }
         }
@@ -2292,6 +2448,8 @@ object MiBandRuntime {
                     runCatching { s.listQuickApps() }
                     runCatching { s.requestWorkoutTypes() }
                     startRealtimeStream(forceDownlink = false)
+                    // 连接建立后按 TTL 自动刷新星历（新鲜则不请求，弱网不会反复打点）。
+                    appContext?.let { ctx -> refreshGnssEphemeris(ctx, force = false) }
                     scheduleAutoSync()
                     weatherRetryAttempt = 0
                     cancelWeatherRetry()
