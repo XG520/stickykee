@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -131,6 +132,12 @@ fun MiBandManageScreen(
     val scope = rememberCoroutineScope()
     val catalogApi = remember { MiWatchfaceApi() }
     val catalogModel = state.activeModel.catalogModel
+
+    // 页面可见时手环实时流常开；离开后由运行时切到按档位开窗采样，降低手环耗电。
+    DisposableEffect(Unit) {
+        MiBandRuntime.setLiveUiVisible(context.applicationContext, true)
+        onDispose { MiBandRuntime.setLiveUiVisible(context.applicationContext, false) }
+    }
 
     var catalogItems by remember { mutableStateOf<List<WatchfaceCatalogItem>>(emptyList()) }
     var catalogPage by remember { mutableStateOf(0) }
@@ -1382,7 +1389,7 @@ private fun UpdateFrequencyCard(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "说明：手环固件实时统计流没有秒级频率字段，无法直接设置 1/5/10/30/60 秒采集周期。应用通过下发实时流开启命令并每 30 秒保活，由手机端按设定档位节流接收、落盘并上报；手环本身推送节奏约 1–5 秒一帧（待机时约 5 秒），1 秒档为手机端最快接收窗口。实时流保持常开，避免反复启停造成丢帧或心率预热空值。",
+            "说明：手环固件实时统计流没有秒级频率字段，无法直接设置 1/5/10/30/60 秒采集周期。应用通过下发实时流开启命令，由手机端按设定档位节流接收、落盘并上报；手环本身推送节奏约 1–5 秒一帧（待机时约 5 秒），1 秒档为手机端最快接收窗口。为降低手环耗电，实时流只在本页可见或运动期间常开；离开本页后改为每 60 秒开窗采样 12 秒（与档位取较大值），避免心率传感器持续工作。",
             style = SkType.sub,
             color = p.textLow,
         )

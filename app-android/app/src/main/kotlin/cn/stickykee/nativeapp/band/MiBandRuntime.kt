@@ -263,6 +263,11 @@ object MiBandRuntime {
     private var pendingWorkoutOpenSport: Int? = null
     private var lastWorkoutGpsLocation: Location? = null
     private var lastWorkoutRepeatReplyLogAt = 0L
+    // 实时流策略：前台（手环页可见）与运动中常开，其余时间改为按档位开窗采样，降低手环耗电。
+    @Volatile private var liveUiVisible = false
+    private var backgroundSampleRunnable: Runnable? = null
+    private const val BACKGROUND_SAMPLE_WINDOW_MS = 12_000L
+    private const val BACKGROUND_SAMPLE_MIN_INTERVAL_SEC = 60
     private const val WORKOUT_GPS_OPEN_TIMEOUT_MS = 30_000L
 
     // ---------- 星历（GPS 历书）子系统 ----------
@@ -447,7 +452,11 @@ object MiBandRuntime {
         log("数据更新频率设为 ${normalized} 秒（接收阈值 ${thresholdMs}ms）")
         lastLiveAcceptAt = 0L
         if (authenticated && session != null) {
-            startRealtimeStream(forceDownlink = true)
+            if (liveUiVisible || workoutGpsAssist != null) {
+                startRealtimeStream(forceDownlink = true)
+            } else {
+                enterBackgroundSampling()
+            }
         } else {
             log("手环当前未连接，将在连接成功后按 ${normalized} 秒周期生效并开启实时流")
         }
@@ -2042,6 +2051,8 @@ object MiBandRuntime {
             )
             workoutGpsAssist = assist
             assist.start()
+            // 运动期间实时流保持常开（后台开窗采样会打断运动中的实时心率与点位节奏）。
+            startRealtimeStream(forceDownlink = false)
             val gnss = _state.value.gnss
             log(
                 ctx,
@@ -2248,6 +2259,10 @@ object MiBandRuntime {
         lastWorkoutRepeatReplyLogAt = 0L
         if (had && reason != null) {
             appContext?.let { log(it, reason) }
+        }
+        // 运动结束后回到按需采样；手环页仍可见时保持常开。
+        if (had && authenticated && session != null) {
+            if (liveUiVisible) startRealtimeStream(forceDownlink = false) else enterBackgroundSampling()
         }
     }
 
@@ -2526,7 +2541,12 @@ object MiBandRuntime {
                     runCatching { s.requestWatchfaceList() }
                     runCatching { s.listQuickApps() }
                     runCatching { s.requestWorkoutTypes() }
-                    startRealtimeStream(forceDownlink = false)
+                    // 手环页可见或运动期间实时流常开，其余时间按档位开窗采样以降低手环耗电。
+                    if (liveUiVisible || workoutGpsAssist != null) {
+                        startRealtimeStream(forceDownlink = false)
+                    } else {
+                        enterBackgroundSampling()
+                    }
                     // 连接建立后按 TTL 自动刷新星历（新鲜则不请求，弱网不会反复打点）。
                     appContext?.let { ctx -> refreshGnssEphemeris(ctx, force = false) }
                     // 认证前挂起的运动定位请求，此时补处理，手环不用一直等「卫星定位中」。
@@ -2909,11 +2929,65 @@ object MiBandRuntime {
      */
     private fun startRealtimeStream(forceDownlink: Boolean) {
         cancelLiveKeepalive()
+        stopBackgroundSampling()
         if (!authenticated || session == null) return
         val seconds = BandUpdateFrequencyPolicy.normalize(_state.value.updateIntervalSec)
         sendRealtimeStreamConfig(force = forceDownlink)
         scheduleLiveKeepalive(seconds)
         log("数据更新频率生效：${seconds} 秒（手环实时流已开启，手机端按 ${seconds} 秒节流接收并上报）")
+    }
+
+    /** 手环页是否可见：可见时实时流常开，离开页面后切到按档位开窗采样。 */
+    fun setLiveUiVisible(context: Context, visible: Boolean) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        if (liveUiVisible == visible) return
+        liveUiVisible = visible
+        if (!authenticated || session == null) return
+        if (visible) {
+            startRealtimeStream(forceDownlink = false)
+        } else if (workoutGpsAssist == null) {
+            enterBackgroundSampling()
+        }
+    }
+
+    private fun stopBackgroundSampling() {
+        backgroundSampleRunnable?.let { main.removeCallbacks(it) }
+        backgroundSampleRunnable = null
+    }
+
+    /**
+     * 后台按需采样：手环实时流常开会让心率传感器持续工作，是手环耗电的主要来源。
+     * 离开手环页后改为「每 max(档位, 60) 秒开窗 12 秒」，采到数据即关闭；
+     * 前台与运动期间仍常开，数据节奏与档位设置保持一致。
+     */
+    private fun enterBackgroundSampling() {
+        cancelLiveKeepalive()
+        stopBackgroundSampling()
+        if (!authenticated || session == null) return
+        val seconds = BandUpdateFrequencyPolicy.normalize(_state.value.updateIntervalSec)
+        val intervalSec = maxOf(seconds, BACKGROUND_SAMPLE_MIN_INTERVAL_SEC).toLong()
+        runCatching { session?.stopRealtimeStats() }
+        liveStreamOn = false
+        log(
+            "实时流改为后台按需采样：每 ${intervalSec} 秒开窗 ${BACKGROUND_SAMPLE_WINDOW_MS / 1000} 秒" +
+                "（手环页可见或运动期间仍常开）",
+        )
+        val r = object : Runnable {
+            override fun run() {
+                if (backgroundSampleRunnable !== this) return
+                if (liveUiVisible || workoutGpsAssist != null || !authenticated || session == null) return
+                runCatching { session?.startRealtimeStats() }
+                main.postDelayed({
+                    if (!liveUiVisible && workoutGpsAssist == null) {
+                        runCatching { session?.stopRealtimeStats() }
+                    }
+                }, BACKGROUND_SAMPLE_WINDOW_MS)
+                main.postDelayed(this, intervalSec * 1000L)
+            }
+        }
+        backgroundSampleRunnable = r
+        main.postDelayed(r, 1_500L)
     }
 
     private fun scheduleAutoSync() {
