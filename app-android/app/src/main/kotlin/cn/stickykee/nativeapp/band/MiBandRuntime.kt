@@ -17,6 +17,7 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -259,6 +260,7 @@ object MiBandRuntime {
     private var workoutStarted = false
     private var workoutGpsPointCount = 0
     private var workoutGpsSendFailedLogged = false
+    private var pendingWorkoutOpenSport: Int? = null
     private const val WORKOUT_GPS_OPEN_TIMEOUT_MS = 30_000L
 
     // ---------- 星历（GPS 历书）子系统 ----------
@@ -1981,15 +1983,28 @@ object MiBandRuntime {
      * 取得首个有效卫星定位后回复 0/2/2，运动期间以 WorkoutLocation 持续上报。
      */
     private fun handleWorkoutOpenRequest(sport: Int) {
-        val ctx = appContext ?: return
-        val s = session ?: return
-        if (!authenticated) return
-        workoutStarted = false
-        workoutGpsPointCount = 0
-        workoutGpsSendFailedLogged = false
-        workoutGpsRequestAtMs = System.currentTimeMillis()
-        workoutGpsVisibilityLogged = false
-        workoutGpsSlowFixLogged = false
+        val ctx = appContext
+        val s = session
+        if (ctx == null || s == null || !authenticated) {
+            // 手环在运动中会重复请求定位；此时若连接/认证未就绪，先挂起并拉起连接，
+            // 认证成功后再补处理，避免手环一直停在「卫星定位中」。
+            pendingWorkoutOpenSport = sport
+            val reason = when {
+                ctx == null -> "缺少应用上下文"
+                s == null -> "手环会话已断开"
+                else -> "尚未完成认证"
+            }
+            val line = "手环请求运动定位（运动=$sport），但$reason，已挂起请求并尝试恢复连接"
+            if (ctx != null) log(ctx, line) else log(line)
+            if (ctx != null && MiBandStore.isEnabled(ctx) && !manualDisconnect) {
+                val phase = _state.value.phase
+                if (phase != Phase.CONNECTED && phase != Phase.CONNECTING) {
+                    connectSaved(ctx, userInitiated = false)
+                }
+            }
+            return
+        }
+        pendingWorkoutOpenSport = null
         if (!WorkoutGpsAssist.hasFineLocationPermission(ctx)) {
             resetWorkoutGps()
             log(ctx, "手环请求运动定位（运动=$sport），缺少精确位置权限，回复 3/2/10")
@@ -2002,7 +2017,18 @@ object MiBandRuntime {
             s.replyWorkoutOpen(MiBandWorkoutProtocol.REPLY_NO_PERMISSION)
             return
         }
-        if (!workoutGpsStarted) {
+        // 注意：判据用「监听是否还在」而不是「本次运动是否已启动过」。
+        // 若用 workoutGpsStarted，断开重连后残留的 true 会让新的运动请求被静默忽略，
+        // 手环就会一直停在「卫星定位中」。
+        if (workoutGpsAssist == null) {
+            // 只有真正新建监听时才重置会话级状态；手环运行中会重复请求，
+            // 重复请求不能把 workoutStarted / 首点标记打回 false，否则会中断上报。
+            workoutStarted = false
+            workoutGpsPointCount = 0
+            workoutGpsSendFailedLogged = false
+            workoutGpsRequestAtMs = System.currentTimeMillis()
+            workoutGpsVisibilityLogged = false
+            workoutGpsSlowFixLogged = false
             workoutGpsStarted = true
             workoutGpsFixAcquired = false
             val assist = WorkoutGpsAssist(
@@ -2071,9 +2097,15 @@ object MiBandRuntime {
             } else {
                 -1L
             }
+            val fromSatellite = location.provider == LocationManager.GPS_PROVIDER
+            val kind = if (fromSatellite) {
+                "手机 GPS 定值"
+            } else {
+                "手机粗定位（卫星未定值，先用最近位置握手）"
+            }
             log(
                 ctx,
-                "已获取手机 GPS 定值（精度 ${"%.0f".format(location.accuracy)}m" +
+                "已获取$kind（精度 ${"%.0f".format(location.accuracy)}m" +
                     (if (latencyMs >= 0) "，耗时 ${"%.1f".format(latencyMs / 1000.0)}s" else "") +
                     "），回复手环 0/2/2",
             )
@@ -2188,6 +2220,7 @@ object MiBandRuntime {
         workoutGpsVisibilityLogged = false
         workoutGpsSlowFixLogged = false
         workoutGpsProviderEnabled = null
+        pendingWorkoutOpenSport = null
         if (had && reason != null) {
             appContext?.let { log(it, reason) }
         }
@@ -2471,6 +2504,8 @@ object MiBandRuntime {
                     startRealtimeStream(forceDownlink = false)
                     // 连接建立后按 TTL 自动刷新星历（新鲜则不请求，弱网不会反复打点）。
                     appContext?.let { ctx -> refreshGnssEphemeris(ctx, force = false) }
+                    // 认证前挂起的运动定位请求，此时补处理，手环不用一直等「卫星定位中」。
+                    pendingWorkoutOpenSport?.let { sport -> handleWorkoutOpenRequest(sport) }
                     scheduleAutoSync()
                     weatherRetryAttempt = 0
                     cancelWeatherRetry()

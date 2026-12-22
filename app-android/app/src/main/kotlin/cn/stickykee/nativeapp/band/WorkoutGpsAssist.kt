@@ -179,7 +179,33 @@ class WorkoutGpsAssist(
         val last = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
         if (last != null && isUsable(last) && now - last.time in 0..SEED_MAX_AGE_MS) {
             deliver(last)
+            return
         }
+        // 室内/遮挡场景 GPS 长时间拿不到定值，手环会一直停在「卫星定位中」。
+        // 此时用系统最近一次的融合/网络定位先握手，后续 GPS 点继续按原策略上报。
+        fallbackSeed()?.let { deliver(it, allowCoarse = true) }
+    }
+
+    /**
+     * 粗定位兜底：GPS 无新鲜定值时，取 10 分钟内、精度 ≤2 km 的融合/网络定位。
+     * 仅用于让手环尽早进入运动轨迹状态，不参与精度门槛判定。
+     */
+    private fun fallbackSeed(): Location? {
+        val lm = manager ?: return null
+        val now = System.currentTimeMillis()
+        val providers = listOf(
+            LocationManager.FUSED_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+        )
+        var best: Location? = null
+        for (provider in providers) {
+            val candidate = runCatching { lm.getLastKnownLocation(provider) }.getOrNull() ?: continue
+            if (!isUsable(candidate)) continue
+            if (candidate.accuracy > FALLBACK_MAX_ACCURACY_M) continue
+            if (now - candidate.time !in 0..FALLBACK_SEED_MAX_AGE_MS) continue
+            if (best == null || candidate.time > best.time) best = candidate
+        }
+        return best
     }
 
     /** 只在开关状态真正变化时回调，避免监听器与系统广播重复触发造成日志刷屏。 */
@@ -196,7 +222,12 @@ class WorkoutGpsAssist(
         val runnable = Runnable {
             slowFixWatchdog = null
             if (listener != null && !hasFix) {
-                onSlowFix("15 秒内仍未取得手机首点定位")
+                // 15 秒仍无卫星定值：先用粗定位兜底握手，手环不至于一直空转。
+                val coarse = fallbackSeed()
+                if (coarse != null) {
+                    deliver(coarse, allowCoarse = true)
+                }
+                if (!hasFix) onSlowFix("15 秒内仍未取得手机首点定位")
             }
         }
         slowFixWatchdog = runnable
@@ -208,13 +239,13 @@ class WorkoutGpsAssist(
         slowFixWatchdog = null
     }
 
-    private fun deliver(location: Location) {
+    private fun deliver(location: Location, allowCoarse: Boolean = false) {
         if (listener == null) return
         if (!isUsable(location)) return
         val time = location.time
         if (time <= lastDeliveredTimeMs) return
-        if (!WorkoutGpsAccuracyPolicy.acceptAccuracy(location.accuracy, hasFix)) return
-        if (!WorkoutGpsAccuracyPolicy.shouldDeliver(
+        if (!allowCoarse && !WorkoutGpsAccuracyPolicy.acceptAccuracy(location.accuracy, hasFix)) return
+        if (!allowCoarse && !WorkoutGpsAccuracyPolicy.shouldDeliver(
                 hasFix = hasFix,
                 prevTimeMs = lastDeliveredTimeMs,
                 prevLatitude = lastLatitude,
@@ -254,6 +285,8 @@ class WorkoutGpsAssist(
         private const val UPDATE_INTERVAL_MS = 1000L
         private const val SEED_MAX_AGE_MS = 5_000L
         private const val SLOW_FIX_WATCHDOG_MS = 15_000L
+        private const val FALLBACK_SEED_MAX_AGE_MS = 10 * 60_000L
+        private const val FALLBACK_MAX_ACCURACY_M = 2_000f
 
         fun hasFineLocationPermission(context: Context): Boolean =
             ContextCompat.checkSelfPermission(
