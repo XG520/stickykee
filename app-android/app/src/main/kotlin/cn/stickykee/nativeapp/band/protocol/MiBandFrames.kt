@@ -105,8 +105,14 @@ class PbReader private constructor(
     val blobs: Map<Int, ByteArray>,
     val blobLists: Map<Int, List<ByteArray>>,
     val fieldNumbers: List<Int>,
+    private val fixed32s: Map<Int, Int>,
+    private val fixed64s: Map<Int, Long>,
 ) {
     fun varint(field: Int): Long? = varints[field]
+    fun fixed32(field: Int): Int? = fixed32s[field]
+    fun fixed64(field: Int): Long? = fixed64s[field]
+    fun float(field: Int): Float? = fixed32s[field]?.let { java.lang.Float.intBitsToFloat(it) }
+    fun double(field: Int): Double? = fixed64s[field]?.let { java.lang.Double.longBitsToDouble(it) }
     fun bytes(field: Int): ByteArray? = blobs[field]
     fun string(field: Int): String? = blobs[field]?.toString(Charsets.UTF_8)
     fun message(field: Int): PbReader? = blobs[field]?.let { parse(it) }
@@ -119,6 +125,8 @@ class PbReader private constructor(
             val blobs = LinkedHashMap<Int, ByteArray>()
             val blobLists = LinkedHashMap<Int, MutableList<ByteArray>>()
             val numbers = ArrayList<Int>()
+            val fixed32s = LinkedHashMap<Int, Int>()
+            val fixed64s = LinkedHashMap<Int, Long>()
             var i = 0
 
             fun readVarint(): Long? {
@@ -145,6 +153,11 @@ class PbReader private constructor(
                     }
                     1 -> {
                         if (data.size - i < 8) return null
+                        var v = 0L
+                        for (j in 0 until 8) {
+                            v = v or ((data[i + j].toLong() and 0xFF) shl (8 * j))
+                        }
+                        fixed64s[field] = v
                         i += 8
                     }
                     2 -> {
@@ -158,13 +171,25 @@ class PbReader private constructor(
                     }
                     5 -> {
                         if (data.size - i < 4) return null
+                        var v = 0
+                        for (j in 0 until 4) {
+                            v = v or ((data[i + j].toInt() and 0xFF) shl (8 * j))
+                        }
+                        fixed32s[field] = v
                         i += 4
                     }
                     else -> return null
                 }
                 numbers.add(field)
             }
-            return PbReader(varints, blobs, blobLists.mapValues { it.value.toList() }, numbers)
+            return PbReader(
+                varints,
+                blobs,
+                blobLists.mapValues { it.value.toList() },
+                numbers,
+                fixed32s,
+                fixed64s,
+            )
         }
     }
 }

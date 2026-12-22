@@ -149,6 +149,8 @@ class MiBandSession(
         fun onWatchfaces(watchfaces: List<BandWatchface>)
         fun onWorkoutTypes(types: List<BandWorkoutType>)
         fun onWorkoutStatus(status: BandWorkoutStatus)
+        /** 手环请求开启需要 GPS 的运动（type 8 / subtype 30，health field 25）。 */
+        fun onWorkoutOpenRequested(sport: Int, unknown2: Int?) {}
         fun onActivityData(data: BandActivityData)
         fun onWatchfaceInstallProgress(percent: Int)
         fun onWatchfaceInstallFinished(success: Boolean, message: String)
@@ -629,6 +631,36 @@ class MiBandSession(
 
     fun requestWorkoutTypes() {
         runBatch { batch -> enqueueOrSend(simpleCommand(2, 39), batch) }
+    }
+
+    /**
+     * 回复手环的运动定位请求（type=8 / subtype=30，health field 26）：
+     * 3,2,10 表示无定位权限；0,2,2 表示手机 GPS 已取得定值。
+     */
+    fun replyWorkoutOpen(
+        unknown1: Int,
+        unknown2: Int = MiBandWorkoutProtocol.REPLY_UNKNOWN2,
+        unknown3: Int = MiBandWorkoutProtocol.REPLY_UNKNOWN3_NOT_READY,
+    ): Boolean {
+        if (!isSessionReady()) return false
+        val command = MiBandWorkoutProtocol.openReplyCommand(unknown1, unknown2, unknown3)
+        val batch = runBatch { b ->
+            if (closed || !started || !authed) return@runBatch
+            log(b, "→ 运动定位回执：unknown1=$unknown1 unknown2=$unknown2 unknown3=$unknown3")
+            enqueueOrSend(command, b)
+        }
+        return batch.writes.isNotEmpty() && !batch.sendFailed
+    }
+
+    /** 运动期间向手环上报手机 GPS 位置（type=8 / subtype=48，health field 40）。 */
+    fun sendWorkoutLocation(point: BandWorkoutLocationPoint): Boolean {
+        if (!isSessionReady()) return false
+        val command = MiBandWorkoutProtocol.locationCommand(point)
+        val batch = runBatch { b ->
+            if (closed || !started || !authed) return@runBatch
+            enqueueOrSend(command, b)
+        }
+        return batch.writes.isNotEmpty() && !batch.sendFailed
     }
 
     fun startRealtimeStats() {
@@ -1717,19 +1749,14 @@ class MiBandSession(
 
     private fun handleWorkoutOpen(command: PbReader, batch: Batch) {
         val health = command.message(10) ?: return
-        val open = health.message(25)
-        val reply = health.message(26)
-        if (open == null && reply == null) return
-        open?.let { log(batch, "← 手环请求开启运动：类型=${it.varint(1) ?: 0}") }
-        reply?.let { log(batch, "← 运动开启回执：状态=${it.varint(1) ?: 0}") }
-        // 当前 APK 不上送 GPS，按 GB 兼容回“位置不可用”，避免手环一直等待手机授权。
-        val replyBody = PbWriter().varint(1, 3).varint(2, 2).varint(3, 10)
-        val replyHealth = PbWriter().message(26, replyBody)
-        val replyCommand = PbWriter()
-            .varint(1, 8)
-            .varint(2, 30)
-            .message(10, replyHealth)
-        enqueueOrSend(replyCommand.toByteArray(), batch)
+        health.message(26)?.let { reply ->
+            log(batch, "← 运动开启回执：状态=${reply.varint(1) ?: 0}")
+        }
+        val open = health.message(25) ?: return
+        val sport = (open.varint(1) ?: 0L).toInt()
+        val unknown2 = open.varint(2)?.toInt()
+        log(batch, "← 手环请求开启运动：类型=$sport")
+        batch.event { listener.onWorkoutOpenRequested(sport, unknown2) }
     }
 
     private fun handleLiveStats(command: PbReader, batch: Batch) {

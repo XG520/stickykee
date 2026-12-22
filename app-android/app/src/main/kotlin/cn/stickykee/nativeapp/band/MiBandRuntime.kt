@@ -16,6 +16,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -36,6 +37,8 @@ import cn.stickykee.nativeapp.band.protocol.BandLiveStats
 import cn.stickykee.nativeapp.band.protocol.BandWatchface
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutStatus
 import cn.stickykee.nativeapp.band.protocol.BandWorkoutType
+import cn.stickykee.nativeapp.band.protocol.BandWorkoutLocationPoint
+import cn.stickykee.nativeapp.band.protocol.MiBandWorkoutProtocol
 import cn.stickykee.nativeapp.band.protocol.BandSleepSummary
 import cn.stickykee.nativeapp.band.protocol.SleepStage
 import cn.stickykee.nativeapp.common.band.BluetoothReconnectController
@@ -243,6 +246,16 @@ object MiBandRuntime {
     @Volatile private var assistantApi: ImApi? = null
     @Volatile private var assistantRunning = false
     private var lastAssistantAt = 0L
+
+    // ---------- 手环运动 GPS 辅助（WorkoutOpenWatch / WorkoutOpenReply / WorkoutLocation） ----------
+    private var workoutGpsAssist: WorkoutGpsAssist? = null
+    private var workoutGpsTimeout: Runnable? = null
+    private var workoutGpsStarted = false
+    private var workoutGpsFixAcquired = false
+    private var workoutStarted = false
+    private var workoutGpsPointCount = 0
+    private var workoutGpsSendFailedLogged = false
+    private const val WORKOUT_GPS_OPEN_TIMEOUT_MS = 30_000L
 
     // ---------- 写队列（GATT 一次只允许一个未完成操作） ----------
     private class PendingWrite(val characteristic: BluetoothGattCharacteristic, val data: ByteArray)
@@ -1070,6 +1083,7 @@ object MiBandRuntime {
         watchfaceDeletingIdReset()
         lastRxAt = 0L
         probeSentAt = 0L
+        resetWorkoutGps("连接已断开，停止运动定位辅助")
         resetInstallStateOnDisconnect("连接已断开，安装已中断")
     }
 
@@ -1848,6 +1862,160 @@ object MiBandRuntime {
         runCatching { s.requestWorkoutTypes() }
     }
 
+    // ---------- 手环运动 GPS 辅助 ----------
+
+    /**
+     * 手环打开需要 GPS 的户外运动时调用（WorkoutOpenWatch）：
+     * 校验手机定位权限与 GPS 状态，启动临时 GPS 监听；权限不足回复 3/2/10，
+     * 取得首个有效卫星定位后回复 0/2/2，运动期间以 WorkoutLocation 持续上报。
+     */
+    private fun handleWorkoutOpenRequest(sport: Int) {
+        val ctx = appContext ?: return
+        val s = session ?: return
+        if (!authenticated) return
+        workoutStarted = false
+        workoutGpsPointCount = 0
+        workoutGpsSendFailedLogged = false
+        if (!WorkoutGpsAssist.hasFineLocationPermission(ctx)) {
+            resetWorkoutGps()
+            log(ctx, "手环请求运动定位（运动=$sport），缺少精确位置权限，回复 3/2/10")
+            s.replyWorkoutOpen(MiBandWorkoutProtocol.REPLY_NO_PERMISSION)
+            return
+        }
+        if (!WorkoutGpsAssist.isGpsEnabled(ctx)) {
+            resetWorkoutGps()
+            log(ctx, "手环请求运动定位（运动=$sport），手机 GPS 未开启，回复 3/2/10")
+            s.replyWorkoutOpen(MiBandWorkoutProtocol.REPLY_NO_PERMISSION)
+            return
+        }
+        if (!workoutGpsStarted) {
+            workoutGpsStarted = true
+            workoutGpsFixAcquired = false
+            val assist = WorkoutGpsAssist(
+                context = ctx,
+                onFix = { location -> main.post { handleWorkoutGpsFix(location) } },
+                onError = { message -> main.post { log(ctx, "运动定位异常：$message") } },
+            )
+            workoutGpsAssist = assist
+            assist.start()
+            log(ctx, "手环请求运动定位（运动=$sport），开始等待手机 GPS 定值")
+            if (!WorkoutGpsAssist.hasBackgroundLocationPermission(ctx)) {
+                log(ctx, "提示：未授予后台定位权限，锁屏或切后台时可能无法持续提供位置")
+            }
+        }
+        scheduleWorkoutGpsTimeout()
+    }
+
+    private fun scheduleWorkoutGpsTimeout() {
+        cancelWorkoutGpsTimeout()
+        val r = Runnable {
+            workoutGpsTimeout = null
+            if (!workoutStarted) {
+                resetWorkoutGps("手环未进入运动状态，停止运动定位辅助")
+            }
+        }
+        workoutGpsTimeout = r
+        main.postDelayed(r, WORKOUT_GPS_OPEN_TIMEOUT_MS)
+    }
+
+    private fun cancelWorkoutGpsTimeout() {
+        workoutGpsTimeout?.let { main.removeCallbacks(it) }
+        workoutGpsTimeout = null
+    }
+
+    private fun handleWorkoutGpsFix(location: Location) {
+        val ctx = appContext ?: return
+        val s = session ?: return
+        if (!authenticated || !workoutGpsStarted) return
+        if (!workoutGpsFixAcquired) {
+            val ok = s.replyWorkoutOpen(
+                unknown1 = MiBandWorkoutProtocol.REPLY_OK,
+                unknown2 = MiBandWorkoutProtocol.REPLY_UNKNOWN2,
+                unknown3 = MiBandWorkoutProtocol.REPLY_UNKNOWN3_READY,
+            )
+            if (!ok) {
+                if (!workoutGpsSendFailedLogged) {
+                    workoutGpsSendFailedLogged = true
+                    log(ctx, "运动定位回执发送失败（会话不可用或写入异常）")
+                }
+                return
+            }
+            workoutGpsFixAcquired = true
+            log(
+                ctx,
+                "已获取手机 GPS 定值（精度 ${"%.0f".format(location.accuracy)}m），回复手环 0/2/2",
+            )
+        }
+        if (workoutStarted) {
+            sendWorkoutLocationUpdate(location)
+        }
+    }
+
+    private fun handleWorkoutStatusForGps(status: BandWorkoutStatus) {
+        when (status.state) {
+            0, 1 -> {
+                // 0 started / 1 resumed：手环已开始或恢复运动，保持定位辅助直到结束
+                val wasStarted = workoutStarted
+                workoutStarted = true
+                cancelWorkoutGpsTimeout()
+                if (!wasStarted && workoutGpsStarted && workoutGpsFixAcquired) {
+                    appContext?.let { log(it, "手环运动进行中，保持手机定位辅助") }
+                }
+            }
+            3 -> {
+                val wasActive = workoutGpsStarted
+                val count = workoutGpsPointCount
+                resetWorkoutGps()
+                if (wasActive) {
+                    appContext?.let { log(it, "运动结束，共发送 $count 个定位点，停止运动定位辅助") }
+                }
+            }
+            else -> {
+                // 2 paused：与 Gadgetbridge 行为一致，暂停期间仍保持定位监听，由手环处理轨迹
+            }
+        }
+    }
+
+    private fun sendWorkoutLocationUpdate(location: Location) {
+        val ctx = appContext ?: return
+        val s = session ?: return
+        val timestampSec = location.time / 1000L
+        if (timestampSec <= 0) return
+        val point = BandWorkoutLocationPoint(
+            timestampSec = timestampSec,
+            latitude = location.latitude,
+            longitude = location.longitude,
+            altitude = if (location.hasAltitude()) location.altitude else 0.0,
+            speed = if (location.hasSpeed()) location.speed else 0f,
+            bearing = if (location.hasBearing()) location.bearing else 0f,
+        )
+        val ok = s.sendWorkoutLocation(point)
+        if (ok) {
+            workoutGpsPointCount += 1
+            if (workoutGpsPointCount == 1) {
+                log(ctx, "开始向手环上报运动定位（约 1Hz）")
+            }
+        } else if (!workoutGpsSendFailedLogged) {
+            workoutGpsSendFailedLogged = true
+            log(ctx, "运动定位上报失败（会话不可用或写入异常）")
+        }
+    }
+
+    private fun resetWorkoutGps(reason: String? = null) {
+        val had = workoutGpsStarted || workoutGpsAssist != null
+        cancelWorkoutGpsTimeout()
+        runCatching { workoutGpsAssist?.stop() }
+        workoutGpsAssist = null
+        workoutGpsStarted = false
+        workoutGpsFixAcquired = false
+        workoutStarted = false
+        workoutGpsPointCount = 0
+        workoutGpsSendFailedLogged = false
+        if (had && reason != null) {
+            appContext?.let { log(it, reason) }
+        }
+    }
+
     // ---------- GATT 回调 ----------
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -2218,9 +2386,14 @@ object MiBandRuntime {
             _state.value = _state.value.copy(workoutTypes = types)
         }
 
+        override fun onWorkoutOpenRequested(sport: Int, unknown2: Int?) {
+            main.post { handleWorkoutOpenRequest(sport) }
+        }
+
         override fun onWorkoutStatus(status: BandWorkoutStatus) {
             log("运动状态：类型=${status.sport} 状态=${status.state}")
             _state.value = _state.value.copy(workoutStatus = status)
+            main.post { handleWorkoutStatusForGps(status) }
         }
 
         override fun onActivityData(data: BandActivityData) {
