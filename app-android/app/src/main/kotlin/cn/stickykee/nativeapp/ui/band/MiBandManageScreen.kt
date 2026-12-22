@@ -1163,6 +1163,13 @@ private fun DeviceSection(
         }
     }
 
+    // 缓存命中（未触网）时补算一次可见卫星，避免卡片长期停在「待定位后计算」。
+    LaunchedEffect(state.gnss.hasData, state.gnss.visibility) {
+        if (state.gnss.hasData && state.gnss.visibility == null) {
+            MiBandRuntime.refreshGnssVisibility(context.applicationContext)
+        }
+    }
+
     EphemerisCard(
         status = state.gnss,
         onRefresh = { MiBandRuntime.refreshGnssEphemeris(context.applicationContext, force = true) },

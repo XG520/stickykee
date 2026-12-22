@@ -269,6 +269,7 @@ object MiBandRuntime {
     private var workoutGpsProviderEnabled: Boolean? = null
     private var lastGnssPhase: GnssEphemerisStatus.Phase? = null
     private var lastGnssMessage = ""
+    private var lastLoggedGnssFetchedAt = -1L
 
     // ---------- 写队列（GATT 一次只允许一个未完成操作） ----------
     private class PendingWrite(val characteristic: BluetoothGattCharacteristic, val data: ByteArray)
@@ -312,21 +313,41 @@ object MiBandRuntime {
         gnssRepo(ctx).refresh(force) { status -> main.post { applyGnssStatus(ctx, status) } }
     }
 
+    /**
+     * 仅补算可见卫星（不触网）：用于缓存命中、界面首次进入等场景，
+     * 避免卡片停留在「待定位后计算」这种无信息状态。
+     */
+    fun refreshGnssVisibility(context: Context) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        val status = _state.value.gnss
+        if (!status.hasData) return
+        val visibility = computeGnssVisibility(ctx, status) ?: return
+        _state.value = _state.value.copy(gnss = status.copy(visibility = visibility))
+    }
+
     private fun applyGnssStatus(ctx: Context, status: GnssEphemerisStatus) {
         val visibility = status.visibility ?: computeGnssVisibility(ctx, status)
         val next = status.copy(visibility = visibility)
         _state.value = _state.value.copy(gnss = next)
         val phaseChanged = lastGnssPhase != next.phase
         val messageChanged = lastGnssMessage != next.message
+        val fetchChanged = next.fetchedAtMs != lastLoggedGnssFetchedAt
         lastGnssPhase = next.phase
         lastGnssMessage = next.message
-        if (!phaseChanged && !messageChanged) return
+        if (!phaseChanged && !messageChanged && !fetchChanged) return
         when (next.phase) {
-            GnssEphemerisStatus.Phase.READY -> log(
-                ctx,
-                "星历已更新：${next.sourceLabel}，历书 ${next.healthyCount} 颗（第 ${next.week ?: 0} 周）" +
-                    visibility?.let { "，当前可见卫星 ${it.label()}" }.orEmpty(),
-            )
+            GnssEphemerisStatus.Phase.READY -> {
+                // 缓存命中（fetchedAt 未变）不算「已更新」，避免重连时反复刷同一行日志。
+                if (fetchChanged) {
+                    lastLoggedGnssFetchedAt = next.fetchedAtMs
+                    log(
+                        ctx,
+                        "星历已更新：${next.sourceLabel}，历书 ${next.healthyCount} 颗（第 ${next.week ?: 0} 周）" +
+                            visibility?.let { "，当前可见卫星 ${it.label()}" }.orEmpty(),
+                    )
+                }
+            }
             GnssEphemerisStatus.Phase.STALE -> log(
                 ctx,
                 "星历更新失败，暂用本地缓存（${next.ageLabel}，历书 ${next.healthyCount} 颗）：${next.message}",
