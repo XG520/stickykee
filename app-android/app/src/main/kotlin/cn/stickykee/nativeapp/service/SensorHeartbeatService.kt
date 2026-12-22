@@ -294,6 +294,8 @@ class SensorHeartbeatService : Service() {
             return null
         }
         val interval = mine["_interval"]?.toIntOrNull()?.coerceIn(10, 3600) ?: snap.intervalSec
+        // 配置未变化时不重复整表写 SharedPreferences
+        if (keys == snap.keys && interval == snap.intervalSec) return snap
         SensorContextStore.save(this, snap.serverUrl, snap.token, snap.instanceId, snap.deviceId, snap.deviceName, keys, interval, snap.trackEnabled)
         return SensorContextStore.read(this)
     }

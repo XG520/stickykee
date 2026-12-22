@@ -524,19 +524,58 @@ object MiBandStore {
 
     // ---------- 调试日志 ----------
 
-    fun logs(context: Context): List<String> {
+    /**
+     * 同步过程中一次会连续产生上百条解析日志；此前每条都整表重写 SharedPreferences，
+     * 造成明显的主线程/磁盘 IO 耗电。现改为内存累积 + 1.5 秒防抖落盘，读取仍即时可见。
+     */
+    private const val LOG_PERSIST_DELAY_MS = 1_500L
+    private val logLock = Any()
+    private var logCache: MutableList<String>? = null
+    private var logPersistPending = false
+    private var logAppContext: Context? = null
+
+    private fun loadLogs(context: Context): MutableList<String> {
         val raw = prefs(context).getString("logs", "") ?: ""
-        if (raw.isEmpty()) return emptyList()
-        return raw.split('\n')
+        return if (raw.isEmpty()) mutableListOf() else raw.split('\n').toMutableList()
+    }
+
+    fun logs(context: Context): List<String> = synchronized(logLock) {
+        (logCache ?: loadLogs(context).also { logCache = it }).toList()
     }
 
     fun appendLog(context: Context, line: String) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-        val next = (logs(context) + "$stamp $line").takeLast(MAX_LOGS)
-        prefs(context).edit().putString("logs", next.joinToString("\n")).apply()
+        synchronized(logLock) {
+            val app = context.applicationContext ?: context
+            logAppContext = app
+            val cache = logCache ?: loadLogs(app).also { logCache = it }
+            cache.add("$stamp $line")
+            while (cache.size > MAX_LOGS) cache.removeAt(0)
+            if (!logPersistPending) {
+                logPersistPending = true
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    { persistLogs() },
+                    LOG_PERSIST_DELAY_MS,
+                )
+            }
+        }
+    }
+
+    private fun persistLogs() {
+        synchronized(logLock) {
+            logPersistPending = false
+            val ctx = logAppContext ?: return
+            val text = logCache.orEmpty().joinToString("\n")
+            prefs(ctx).edit().putString("logs", text).apply()
+        }
     }
 
     fun clearLogs(context: Context) {
-        prefs(context).edit().remove("logs").apply()
+        synchronized(logLock) {
+            logCache = mutableListOf()
+            logAppContext = context.applicationContext ?: context
+            logPersistPending = false
+            prefs(context).edit().remove("logs").apply()
+        }
     }
 }
