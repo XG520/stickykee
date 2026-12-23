@@ -201,20 +201,20 @@ fun MarketWatchSection(marketApi: MarketApi) {
                 loading = false
 
                 // AI 分析完成 → 本地通知（可关闭）
-                val ai = s.ai
-                if (ai?.status == "done" && ai.analysis != null && ai.finishedAtMs > 0) {
-                    val key = "${s.symbol}|${s.interval}|${ai.finishedAtMs}"
+                val aiState = s.ai
+                val analysis = aiState?.analysis
+                if (aiState != null && analysis != null && aiState.status == "done" && aiState.finishedAtMs > 0) {
+                    val key = "${s.symbol}|${s.interval}|${aiState.finishedAtMs}"
                     if (key != lastNotifiedAIKey) {
                         lastNotifiedAIKey = key
-                        val a = ai.analysis
                         val title = "AI 盘面分析完成 · ${s.symbol}"
                         val body = buildString {
-                            if (a.cycle.isNotBlank()) append(a.cycle).append(" · ")
-                            if (a.bias.isNotBlank()) append(a.bias).append(" · ")
-                            append(a.action.ifBlank { "已生成分析" })
-                            if (a.summary.isNotBlank()) append("：").append(a.summary.take(90))
+                            if (analysis.cycle.isNotBlank()) append(analysis.cycle).append(" · ")
+                            if (analysis.bias.isNotBlank()) append(analysis.bias).append(" · ")
+                            append(analysis.action.ifBlank { "已生成分析" })
+                            if (analysis.summary.isNotBlank()) append("：").append(analysis.summary.take(90))
                         }
-                        alertBanner = "$title：${a.summary.take(60).ifBlank { a.action }}"
+                        alertBanner = "$title：${analysis.summary.take(60).ifBlank { analysis.action }}"
                         if (DataMiningPrefs.marketAlertEnabled(context) && DataMiningPrefs.marketAlertAINotify(context)) {
                             NotificationService.showMarketAlert(context, title, body)
                         }

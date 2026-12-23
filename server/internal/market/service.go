@@ -163,9 +163,13 @@ type cacheAny struct {
 func NewService() *Service {
 	fapi := strings.TrimRight(envOr("SN_MARKET_FAPI_BASE", "https://fapi.binance.com"), "/")
 	eapi := strings.TrimRight(envOr("SN_MARKET_EAPI_BASE", "https://eapi.binance.com"), "/")
+	return newService(fapi, eapi)
+}
+
+func newService(fapi, eapi string) *Service {
 	s := &Service{
-		fapiBase:    fapi,
-		eapiBase:    eapi,
+		fapiBase:    strings.TrimRight(fapi, "/"),
+		eapiBase:    strings.TrimRight(eapi, "/"),
 		client:      &http.Client{Timeout: 12 * time.Second},
 		klineCache:  make(map[string]klineCacheEntry),
 		tickerCache: make(map[string]tickerCacheEntry),

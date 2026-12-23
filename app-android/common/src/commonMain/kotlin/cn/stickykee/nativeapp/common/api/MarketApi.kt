@@ -179,7 +179,7 @@ data class MarketStateDto(
 )
 
 /**
- * 实盘看盘 API（对齐 server `/market/*`）。
+ * 实盘看盘 API（对齐 server `/market` 系列接口）。
  * 服务端代理币安公开行情并复用已配置的 AI 做盘面分析；不包含任何下单/交易接口。
  */
 class MarketApi(private val api: ApiClient) {
