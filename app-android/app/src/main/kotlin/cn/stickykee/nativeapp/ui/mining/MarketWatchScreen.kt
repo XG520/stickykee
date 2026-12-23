@@ -669,7 +669,7 @@ fun MarketWatchSection(marketApi: MarketApi, scrollState: ScrollState) {
                         }
                     }
                     SettingSwitchRow("订单流 / 期权辅助", "展示持仓量、主动买卖比、资金费率与币安期权结构", editFlow) { editFlow = it }
-                    SettingSwitchRow("挂单热力图 / 成交量分布", "树上叠加订单簿热力与 72h 成交量分布", editHeat) { editHeat = it }
+                    SettingSwitchRow("挂单热力图 / 成交量分布", "图上叠加订单簿热力与 72h 成交量分布", editHeat) { editHeat = it }
 
                     SkSectionLabel("预警通知")
                     SettingSwitchRow("启用本地预警", "价格到价或 AI 分析完成时发送系统通知", editAlertOn) { editAlertOn = it }
