@@ -1,0 +1,296 @@
+package jdfinance
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"time"
+)
+
+// Profile 用户基础信息（来自资产汇总接口与商品信息接口）。
+type Profile struct {
+	Jrid        string `json:"jrid"`         // 京东账号标识（如 jd_xxxx），非密码类信息
+	GoldAccount string `json:"gold_account"` // 积存金账户号
+	ProductSku  string `json:"product_sku"`  // 标的代码
+	ProductName string `json:"product_name"` // 标的名（如「民生积存金」）
+}
+
+// Assets 账户资产汇总。
+type Assets struct {
+	TotalGram          float64 `json:"total_gram"`           // 累计持仓克重
+	AvailableGram      float64 `json:"available_gram"`       // 可用克重
+	FrozenGram         float64 `json:"frozen_gram"`          // 冻结克重
+	AvgCostPrice       float64 `json:"avg_cost_price"`       // 持仓成本均价
+	TotalBuyGram       float64 `json:"total_buy_gram"`       // 累计买入克重
+	TotalBuyAmount     float64 `json:"total_buy_amount"`     // 累计买入金额
+	TotalSellGram      float64 `json:"total_sell_gram"`      // 累计卖出克重
+	TotalSellAmount    float64 `json:"total_sell_amount"`    // 累计卖出金额
+	TotalIncome        float64 `json:"total_income"`         // 累计收益
+	TotalInterestGram  float64 `json:"total_interest_gram"`  // 累计利息克重
+	BuyUnConfirmGram   float64 `json:"buy_unconfirm_gram"`   // 待确认买入克重
+	BuyUnConfirmAmount float64 `json:"buy_unconfirm_amount"` // 待确认买入金额
+	CreateTime         int64   `json:"create_time"`          // 开户时间（毫秒）
+	LastUpdate         int64   `json:"last_update"`          // 上游最后更新时间（毫秒）
+}
+
+// Price 实时金价。
+type Price struct {
+	BuyPrice       float64 `json:"buy_price"`
+	SellPrice      float64 `json:"sell_price"`
+	YesterdayPrice float64 `json:"yesterday_price"`
+	UpDownAmount   float64 `json:"up_down_amount"`
+	UpDownRate     string  `json:"up_down_rate"`
+	Time           int64   `json:"time"`
+}
+
+// Holding 单笔持仓。
+type Holding struct {
+	OrderID       string  `json:"order_id"`
+	BuyPrice      float64 `json:"buy_price"`
+	Gram          float64 `json:"gram"`
+	AvailableGram float64 `json:"available_gram"`
+	HoldDays      string  `json:"hold_days"`
+	CreateTime    string  `json:"create_time"`
+	CumulativePnL float64 `json:"cumulative_pnl"`
+}
+
+// Snapshot 一次拉取得到的账户全量快照。
+type Snapshot struct {
+	Profile
+	Assets   Assets    `json:"assets"`
+	Price    Price     `json:"price"`
+	Holdings []Holding `json:"holdings"`
+	// 由最新价与持仓成本推算的市值 / 浮动盈亏（仅展示，不构成交易建议）
+	MarketValue     float64  `json:"market_value"`
+	FloatingPnL     float64  `json:"floating_pnl"`
+	FloatingPnLRate float64  `json:"floating_pnl_rate"`
+	Warnings        []string `json:"warnings,omitempty"`
+	FetchedAt       int64    `json:"fetched_at"`
+}
+
+// 上游接口路径（均来自抓包样本）。
+const (
+	pathHoldingStat = "/gw2/generic/hj/h5/m/getHoldingStat"
+	pathAssetList   = "/gw2/generic/CfGoldWeb/h5/m/cfQuerySingleAssetList"
+	pathLatestPrice = "/gw2/generic/hj/h5/m/cfGetLatestPriceInfo"
+	pathIndexData   = "/gw2/generic/jrm/newh5/m/indexData"
+)
+
+// Fetch 拉取账户全量数据。
+//
+// 资产汇总（含账号标识）作为凭证有效性探针：它失败即整次失败，
+// 持仓明细 / 金价 / 标的信息属于增强数据，失败时降级为 warning，
+// 保证「凭证可用即能读到账户」这一主路径不被次要接口抖动打断。
+func (c *Client) Fetch(ctx context.Context, cookie string) (*Snapshot, error) {
+	if err := ValidateCookie(cookie); err != nil {
+		return nil, err
+	}
+	snap := &Snapshot{FetchedAt: time.Now().UnixMilli()}
+
+	raw, err := c.call(ctx, cookie, pathHoldingStat, map[string]any{"productSku": c.productSku}, "账户资产")
+	if err != nil {
+		return nil, err
+	}
+	stat := decodeObject(raw, "账户资产")
+	if stat == nil {
+		return nil, upstreamError("京东金融「账户资产」响应格式异常")
+	}
+	jrid := str(stat, "jrid")
+	if jrid == "" {
+		return nil, credentialError("京东金融凭证无效：未返回账户标识，请在京东金融 App 重新抓取 Cookie 后更新")
+	}
+
+	snap.Profile = Profile{
+		Jrid:        jrid,
+		GoldAccount: str(stat, "goldAccount"),
+		ProductSku:  fallbackSku(str(stat, "productSku"), c.productSku),
+	}
+	snap.Assets = Assets{
+		TotalGram:          num(stat, "totalGram"),
+		AvailableGram:      num(stat, "availableGram"),
+		FrozenGram:         num(stat, "frozenGram"),
+		AvgCostPrice:       num(stat, "avgCostPrice"),
+		TotalBuyGram:       num(stat, "totalBuyGram"),
+		TotalBuyAmount:     num(stat, "totalBuyAmount"),
+		TotalSellGram:      num(stat, "totalSellGram"),
+		TotalSellAmount:    num(stat, "totalSellAmount"),
+		TotalIncome:        num(stat, "totalIncome"),
+		TotalInterestGram:  num(stat, "totalInterestGram"),
+		BuyUnConfirmGram:   num(stat, "buyUnConfirmGram"),
+		BuyUnConfirmAmount: num(stat, "buyUnConfirmAmount"),
+		CreateTime:         uptime(stat, "createTime"),
+		LastUpdate:         uptime(stat, "lastUpdate"),
+	}
+
+	// 持仓明细
+	if holdings, err := c.fetchHoldings(ctx, cookie); err != nil {
+		if IsCredentialError(err) {
+			return nil, err
+		}
+		snap.Warnings = append(snap.Warnings, "持仓明细获取失败："+err.Error())
+	} else {
+		snap.Holdings = holdings
+	}
+
+	// 实时金价
+	if price, err := c.fetchPrice(ctx, cookie); err != nil {
+		if IsCredentialError(err) {
+			return nil, err
+		}
+		snap.Warnings = append(snap.Warnings, "实时金价获取失败："+err.Error())
+	} else {
+		snap.Price = price
+	}
+
+	// 标的名（商品信息）
+	if name, err := c.fetchProductName(ctx, cookie); err == nil {
+		snap.ProductName = name
+	} else if !IsCredentialError(err) {
+		snap.Warnings = append(snap.Warnings, "标的信息获取失败："+err.Error())
+	}
+
+	snap.computeValuation()
+	return snap, nil
+}
+
+// Verify 仅验证凭证是否可用（不拉全量数据）。
+func (c *Client) Verify(ctx context.Context, cookie string) (*Snapshot, error) {
+	return c.Fetch(ctx, cookie)
+}
+
+// fetchHoldings 持仓明细。
+func (c *Client) fetchHoldings(ctx context.Context, cookie string) ([]Holding, error) {
+	raw, err := c.call(ctx, cookie, pathAssetList, map[string]any{
+		"sortType":   "0",
+		"sortOrder":  "0",
+		"productSku": c.productSku,
+		"pageIndex":  1,
+		"pageSize":   50,
+		"queryTime":  "",
+	}, "持仓明细")
+	if err != nil {
+		return nil, err
+	}
+	wrapper := decodeObject(raw, "持仓明细")
+	if code := str(wrapper, "code"); code != "" && code != "00000000" {
+		msg := str(wrapper, "message")
+		if msg == "" {
+			msg = code
+		}
+		if looksLikeAuthFailure(msg) {
+			return nil, credentialError("京东金融凭证已失效：" + msg)
+		}
+		return nil, upstreamError("京东金融「持仓明细」返回异常：" + msg)
+	}
+	data := obj(wrapper, "data")
+	items := list(data, "holdingList")
+	out := make([]Holding, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, Holding{
+			OrderID:       str(m, "orderId"),
+			BuyPrice:      num(m, "buyPrice"),
+			Gram:          num(m, "orderGram"),
+			AvailableGram: num(m, "availableGram"),
+			HoldDays:      str(m, "holdDays"),
+			CreateTime:    str(m, "createTime"),
+			CumulativePnL: num(m, "cumulativePAndL"),
+		})
+	}
+	return out, nil
+}
+
+// fetchPrice 实时金价。上游要求携带 eid（设备指纹），它本身就是 Cookie 的一部分，
+// 因此从用户填写的 Cookie 中提取，不额外硬编码。
+func (c *Client) fetchPrice(ctx context.Context, cookie string) (Price, error) {
+	reqData := map[string]any{"productSku": c.productSku}
+	if eid := cookieValue(cookie, "3AB9D23F7A4B3C9B"); eid != "" {
+		reqData["eid"] = eid
+	}
+	raw, err := c.call(ctx, cookie, pathLatestPrice, reqData, "实时金价")
+	if err != nil {
+		return Price{}, err
+	}
+	wrapper := decodeObject(raw, "实时金价")
+	if code := str(wrapper, "code"); code != "" && code != "00000000" {
+		msg := str(wrapper, "message")
+		if msg == "" {
+			msg = code
+		}
+		if looksLikeAuthFailure(msg) {
+			return Price{}, credentialError("京东金融凭证已失效：" + msg)
+		}
+		return Price{}, upstreamError("京东金融「实时金价」返回异常：" + msg)
+	}
+	data := obj(wrapper, "data")
+	if data == nil {
+		return Price{}, upstreamError("京东金融「实时金价」响应格式异常")
+	}
+	return Price{
+		BuyPrice:       num(data, "buyPrice"),
+		SellPrice:      num(data, "sellPrice"),
+		YesterdayPrice: num(data, "yesterdayPrice"),
+		UpDownAmount:   num(data, "upAndDownAmt"),
+		UpDownRate:     str(data, "upAndDownRate"),
+		Time:           uptime(data, "time"),
+	}, nil
+}
+
+// fetchProductName 标的名称（indexData 接口）。
+func (c *Client) fetchProductName(ctx context.Context, cookie string) (string, error) {
+	raw, err := c.call(ctx, cookie, pathIndexData, nil, "标的资讯")
+	if err != nil {
+		return "", err
+	}
+	top := decodeObject(raw, "标的资讯")
+	datas := obj(top, "datas")
+	info := obj(datas, "goldProductInfo")
+	name := str(info, "productName")
+	if name == "" {
+		return "", upstreamError("京东金融「标的资讯」未返回标的名")
+	}
+	return name, nil
+}
+
+// computeValuation 用最新价推算市值与浮动盈亏。
+func (s *Snapshot) computeValuation() {
+	price := s.Price.SellPrice
+	if price <= 0 {
+		price = s.Price.BuyPrice
+	}
+	if s.Assets.TotalGram <= 0 || price <= 0 {
+		return
+	}
+	s.MarketValue = round2(s.Assets.TotalGram * price)
+	cost := s.Assets.TotalGram * s.Assets.AvgCostPrice
+	if cost > 0 {
+		s.FloatingPnL = round2(s.MarketValue - cost)
+		s.FloatingPnLRate = round2(s.FloatingPnL / cost * 100)
+	}
+}
+
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
+func fallbackSku(sku, def string) string {
+	if sku == "" {
+		return def
+	}
+	return sku
+}
+
+// decodeObject 把 resultData 解析为对象；格式不符时返回 nil。
+func decodeObject(raw json.RawMessage, what string) map[string]any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil
+	}
+	return m
+}

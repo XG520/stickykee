@@ -222,6 +222,13 @@ export const api = {
   // 偏好
   getPrefs: () => api.get('/prefs'),
   putPrefs: (body) => api.put('/prefs', body),
+  // 京东金融账户：凭证由用户在设置页自行填写，保存时服务端即时校验；
+  // 凭据只存服务端，接口只回传「是否已配置」与账户数据。
+  jdStatus: () => api.get('/jd/status'),
+  jdAccount: () => api.get('/jd/account'),
+  jdSaveConfig: (cookie) => api.put('/jd/config', { cookie }),
+  jdVerify: () => api.post('/jd/verify'),
+  jdClearConfig: () => api.del('/jd/config'),
   // AI：OpenAI 兼容转发（key 由后端从用户 ai_config / 管理员全局配置注入）
   aiChat: (messages) => api.post('/ai/chat', { messages }),
   aiTest: () => api.post('/ai/test'),

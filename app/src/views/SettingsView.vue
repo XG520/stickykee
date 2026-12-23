@@ -384,6 +384,138 @@
         <template v-if="aiEffective.base_url"> · {{ aiEffective.base_url }}</template>
       </p>
     </section>
+
+    <!-- 京东金融账户：凭据由用户自填，保存即校验，无需改代码或重启 -->
+    <section id="sec-jd" class="hc-set-card rounded-2xl p-4 sm:p-6 scroll-mt-36 lg:scroll-mt-24">
+      <div class="flex items-center gap-2.5 mb-4">
+        <div class="w-8 h-8 rounded-xl bg-warning/20 flex items-center justify-center">
+          <span class="material-symbols-outlined text-warning text-lg">savings</span>
+        </div>
+        <div class="min-w-0">
+          <h2 class="font-headline text-on-background text-base font-semibold">京东金融账户</h2>
+          <p class="text-muted text-xs mt-0.5">积存金持仓 · 资产与实时金价（只读）</p>
+        </div>
+        <span class="ml-auto flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium"
+          :class="jdConfigured ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+          {{ jdConfigured ? '已配置' : '未配置' }}
+        </span>
+      </div>
+
+      <p class="text-muted text-xs mb-3 leading-relaxed">
+        在京东金融 App 抓包获取登录 Cookie（至少包含 <span class="font-mono">pt_key</span>、<span class="font-mono">pt_pin</span>），
+        粘贴到下方即可。凭据只保存在本机服务端并绑定当前账号，不会回传浏览器；重新抓包后覆盖保存立即生效。
+      </p>
+
+      <textarea v-model="jdCookie" rows="4" spellcheck="false"
+        class="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-mono text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors resize-y"
+        :placeholder="jdConfigured ? '已配置；粘贴新 Cookie 可覆盖更新' : 'pt_key=...; pt_pin=...; 3AB9D23F7A4B3C9B=...'"></textarea>
+
+      <div class="flex flex-wrap items-center gap-2 mt-3">
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium transition-all active:scale-95 disabled:opacity-50"
+          :disabled="jdBusy || !jdCookie.trim()"
+          @click="saveJd"
+        >
+          <span class="material-symbols-outlined text-base">{{ jdBusy ? 'progress_activity' : 'save' }}</span>{{ jdBusy ? '校验中…' : '保存并验证' }}
+        </button>
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-border text-on-surface text-sm font-medium hover:bg-surface-hover transition-colors disabled:opacity-50"
+          :disabled="jdBusy || !jdConfigured"
+          @click="refreshJd"
+        >
+          <span class="material-symbols-outlined text-base">{{ jdBusy ? 'progress_activity' : 'refresh' }}</span>刷新账户
+        </button>
+        <button v-if="jdConfigured"
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-border text-error text-sm font-medium hover:bg-surface-hover transition-colors disabled:opacity-50"
+          :disabled="jdBusy"
+          @click="clearJd"
+        >
+          <span class="material-symbols-outlined text-base">delete</span>清除凭证
+        </button>
+        <span v-if="jdMsg" class="text-xs" :class="jdMsgErr ? 'text-error' : 'text-success'">{{ jdMsg }}</span>
+      </div>
+
+      <div v-if="jdSnap" class="mt-4 space-y-3">
+        <div class="rounded-xl border border-border bg-background px-3 py-2.5 grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2">
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">账户</p>
+            <p class="text-on-surface text-xs font-medium truncate">{{ jdSnap.jrid || '—' }}</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">积存金账户</p>
+            <p class="text-on-surface text-xs font-medium truncate">{{ jdSnap.gold_account || '—' }}</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">标的</p>
+            <p class="text-on-surface text-xs font-medium truncate">{{ jdSnap.product_name || '积存金' }}</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">持仓克重</p>
+            <p class="text-on-surface text-xs font-medium">{{ jdFmt(jdSnap.assets?.total_gram) }} g</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">可用克重</p>
+            <p class="text-on-surface text-xs font-medium">{{ jdFmt(jdSnap.assets?.available_gram) }} g</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">成本均价</p>
+            <p class="text-on-surface text-xs font-medium">¥{{ jdFmt(jdSnap.assets?.avg_cost_price) }}</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">当前卖出价</p>
+            <p class="text-on-surface text-xs font-medium">
+              ¥{{ jdFmt(jdSnap.price?.sell_price) }}
+              <span v-if="jdSnap.price?.up_down_rate" class="text-muted">（{{ jdSnap.price.up_down_rate }}）</span>
+            </p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">持仓市值</p>
+            <p class="text-on-surface text-xs font-medium">¥{{ jdFmt(jdSnap.market_value) }}</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">浮动盈亏</p>
+            <p class="text-xs font-medium" :class="jdSnap.floating_pnl >= 0 ? 'text-success' : 'text-error'">
+              ¥{{ jdFmt(jdSnap.floating_pnl) }}
+              <span class="text-muted">（{{ jdFmt(jdSnap.floating_pnl_rate) }}%）</span>
+            </p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">累计买入 / 卖出</p>
+            <p class="text-on-surface text-xs font-medium">¥{{ jdFmt(jdSnap.assets?.total_buy_amount) }} / ¥{{ jdFmt(jdSnap.assets?.total_sell_amount) }}</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">累计收益</p>
+            <p class="text-on-surface text-xs font-medium">¥{{ jdFmt(jdSnap.assets?.total_income) }}</p>
+          </div>
+          <div class="min-w-0">
+            <p class="text-muted text-[11px]">持仓笔数</p>
+            <p class="text-on-surface text-xs font-medium">{{ jdSnap.holdings?.length || 0 }} 笔</p>
+          </div>
+        </div>
+
+        <div v-if="jdSnap.holdings?.length" class="rounded-xl border border-border bg-background overflow-hidden">
+          <p class="px-3 py-2 text-muted text-[11px] border-b border-border">持仓明细（按创建时间倒序，最多 50 笔）</p>
+          <div class="max-h-56 overflow-y-auto hc-hide-bar divide-y divide-border/60">
+            <div v-for="h in jdSnap.holdings" :key="h.order_id" class="px-3 py-2 flex items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <p class="text-on-surface text-xs font-medium truncate">
+                  {{ jdFmt(h.gram) }} g · 买入价 ¥{{ jdFmt(h.buy_price) }}
+                </p>
+                <p class="text-muted text-[11px] truncate">{{ h.create_time || '—' }} · 持有 {{ h.hold_days || '—' }} 天</p>
+              </div>
+              <span class="text-xs text-muted flex-shrink-0">可用 {{ jdFmt(h.available_gram) }} g</span>
+            </div>
+          </div>
+        </div>
+
+        <p v-if="jdSnap.warnings?.length" class="text-warning text-[11px] leading-relaxed">
+          {{ jdSnap.warnings.join('；') }}
+        </p>
+        <p v-if="jdSnap.fetched_at" class="text-muted text-[11px]">
+          数据时间：{{ new Date(jdSnap.fetched_at).toLocaleString() }}
+        </p>
+      </div>
+    </section>
     </div>
 
     <!-- ===== 连接与设备 ===== -->
@@ -1873,6 +2005,82 @@ const barcodeCfg = reactive({ taobao_app_key: '', taobao_app_secret: '', apizero
 // 地图 Key 使用策略（普通用户）：use_admin=true 用管理员 Key；false 用本人 Key
 const mapConfig = reactive({ use_admin: false, has_own_key: false })
 
+// ---- 京东金融账户：凭据由用户自填，服务端保存并即时校验，不落本地存储 ----
+const jdConfigured = ref(false)
+const jdCookie = ref('')
+const jdBusy = ref(false)
+const jdMsg = ref('')
+const jdMsgErr = ref(false)
+const jdSnap = ref(null)
+let jdMsgTimer = 0
+function jdFlash(text, err = false) {
+  jdMsg.value = text
+  jdMsgErr.value = err
+  clearTimeout(jdMsgTimer)
+  jdMsgTimer = setTimeout(() => { jdMsg.value = '' }, 6000)
+}
+// 金额/克重统一两位小数；空值显示为占位符，避免出现 NaN
+function jdFmt(v) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return '—'
+  return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+async function loadJdStatus() {
+  try {
+    const { data } = await api.jdStatus()
+    jdConfigured.value = !!data?.configured
+    if (jdConfigured.value) refreshJd(true)
+  } catch { /* 后端离线时静默 */ }
+}
+async function saveJd() {
+  const cookie = jdCookie.value.trim()
+  if (!cookie) {
+    jdFlash('请先粘贴京东金融 Cookie', true)
+    return
+  }
+  jdBusy.value = true
+  try {
+    const { data } = await api.jdSaveConfig(cookie)
+    jdConfigured.value = true
+    jdSnap.value = data?.snapshot || null
+    jdCookie.value = ''
+    jdFlash('凭证校验通过，已保存并生效')
+  } catch (e) {
+    // 后端已区分「凭证失效 / 网络异常 / 上游异常」，直接展示其友好提示
+    jdFlash(e?.message || '保存失败，请稍后重试', true)
+  } finally {
+    jdBusy.value = false
+  }
+}
+async function refreshJd(silent = false) {
+  if (!jdConfigured.value) return
+  jdBusy.value = true
+  try {
+    const { data } = await api.jdAccount()
+    jdSnap.value = data?.snapshot || null
+    if (silent !== true) jdFlash('已刷新账户数据')
+  } catch (e) {
+    jdSnap.value = null
+    jdFlash(e?.message || '刷新失败，请稍后重试', true)
+  } finally {
+    jdBusy.value = false
+  }
+}
+async function clearJd() {
+  jdBusy.value = true
+  try {
+    await api.jdClearConfig()
+    jdConfigured.value = false
+    jdSnap.value = null
+    jdCookie.value = ''
+    jdFlash('已清除已保存的凭证')
+  } catch (e) {
+    jdFlash(e?.message || '清除失败', true)
+  } finally {
+    jdBusy.value = false
+  }
+}
+
 // ---- AI 设置：本人配置 + 管理员全局默认（本人有 Key 时优先） ----
 const aiScope = ref(auth.isAdmin ? 'global' : 'user')
 const aiOwn = reactive({ base_url: '', model: '', api_key: '', has_key: false, clear_key: false })
@@ -2624,6 +2832,7 @@ const anchors = {
     { id: 'sec-map', label: '地图 Key' },
     { id: 'sec-barcode', label: '扫码 Key' },
     { id: 'sec-ai', label: 'AI 接口' },
+    { id: 'sec-jd', label: '京东金融' },
   ],
   personal: [
     { id: 'sec-theme', label: '主题' },
@@ -3548,6 +3757,7 @@ onMounted(() => {
   loadVersion()
   loadAppInfo()
   loadPrefs(); loadDevices(); loadSensors(); loadUsers()
+  loadJdStatus() // 京东金融：只需「是否已配置」，已配置时静默拉一次账户数据
   if (canPickRing) { loadRingNames(); window.addEventListener('stickykee-ring', onRingPicked) }
   if (isApk) window.addEventListener('stickykee-apk', onApkEvent) // 应用内更新进度
   if (canInAppUpdate) { refreshNotif(); document.addEventListener('visibilitychange', onVisNotif) } // 通知权限状态（从详情页回来刷新）

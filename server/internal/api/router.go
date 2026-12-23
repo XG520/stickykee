@@ -130,6 +130,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 账本：本地 SQLite 存储 + HA 收支/预算/资产传感器同步
 	financeSync := handler.NewFinanceSync(manager, userRepo, userPrefs, finRepo, serverDev)
 	finance := handler.NewFinance(finRepo, repo, financeSync, ai)
+	// 京东金融账户：凭证由用户在设置页自行填写（按账号隔离），保存即校验、即生效
+	jdFinance := handler.NewJDFinance(userPrefs)
 
 	// 语音通话：内存房间 + 信令事件推送（媒体经 /ws 二进制中继，不经 P2P）。
 	callHandler := handler.NewCall(callManager, hb, userRepo)
@@ -236,6 +238,15 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Put("/monitor", goldMonitor.Update)
 				r.Post("/monitor/refresh", goldMonitor.Refresh)
 				r.Post("/monitor/test", goldMonitor.TestNotify)
+			})
+			// 京东金融账户：凭证由用户在设置页填写，保存时即时校验；
+			// 凭据按账号隔离保存在 user_prefs，接口不回传凭据明文。
+			r.Route("/jd", func(r chi.Router) {
+				r.Get("/status", jdFinance.Status)
+				r.Get("/account", jdFinance.Account)
+				r.Put("/config", jdFinance.Save)
+				r.Post("/verify", jdFinance.Verify)
+				r.Delete("/config", jdFinance.Clear)
 			})
 			// AI 诊断（handler 内部校验管理员）
 			r.Post("/diagnostics/start", diagnostics.Start)
