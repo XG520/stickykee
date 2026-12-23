@@ -228,6 +228,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Get("/heat", marketHandler.Heat)
 				r.Post("/ai/analyze", marketHandler.AIAnalyze)
 				r.Get("/ai/status", marketHandler.AIStatus)
+				r.Post("/quant/gold", marketHandler.QuantGold)
 			})
 			// AI 诊断（handler 内部校验管理员）
 			r.Post("/diagnostics/start", diagnostics.Start)

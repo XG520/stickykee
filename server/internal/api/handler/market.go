@@ -15,10 +15,11 @@ import (
 // MarketHandler 实盘看盘：代理币安公开行情 + 复用现有 AI 配置做盘面分析。
 // 只提供分析与数据接口，不提供下单、仓位或自动交易能力。
 type MarketHandler struct {
-	svc  *market.Service
-	ai   *AI
-	mu   sync.Mutex
-	jobs map[string]*market.AIJobState
+	svc        *market.Service
+	ai         *AI
+	mu         sync.Mutex
+	jobs       map[string]*market.AIJobState
+	quantCache map[string]quantCacheEntry
 }
 
 func NewMarketHandler(svc *market.Service, ai *AI) *MarketHandler {
@@ -326,4 +327,51 @@ func (h *MarketHandler) currentJob(user, symbol, interval string) *market.AIJobS
 		cp.Disclaimer = market.AIDisclaimer
 	}
 	return cp
+}
+
+// QuantGold POST /market/quant/gold {ha:{...}, refresh:bool} 积存金量化决策（确定性计算，无 AI）。
+// 同步返回：指标/相关性/币安资金流/打分/回测/买卖价位，全部中间量可追溯。
+func (h *MarketHandler) QuantGold(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		HA      *market.HAGoldInput `json:"ha"`
+		Refresh bool                `json:"refresh"`
+	}
+	if err := DecodeBody(r, &body); err != nil {
+		WriteErr(w, 400, "bad_request", "请求体格式错误")
+		return
+	}
+	in, err := market.ValidateHAGoldInput(body.HA)
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	user := rUsername(r)
+	h.mu.Lock()
+	if h.quantCache == nil {
+		h.quantCache = make(map[string]quantCacheEntry)
+	}
+	if !body.Refresh {
+		if ent, ok := h.quantCache[user]; ok && time.Now().Before(ent.expires) {
+			h.mu.Unlock()
+			WriteJSON(w, 200, ent.result)
+			return
+		}
+	}
+	h.mu.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	res, err := h.svc.QuantGold(ctx, in)
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	h.mu.Lock()
+	h.quantCache[user] = quantCacheEntry{expires: time.Now().Add(5 * time.Minute), result: res}
+	h.mu.Unlock()
+	WriteJSON(w, 200, res)
+}
+
+type quantCacheEntry struct {
+	expires time.Time
+	result  *market.QuantResult
 }

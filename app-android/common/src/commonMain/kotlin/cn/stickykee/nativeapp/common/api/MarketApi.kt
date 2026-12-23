@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.common.api
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -206,6 +207,85 @@ data class MarketHAGoldAiInput(
     val reference: Map<String, Double?>,
 )
 
+/** 积存金量化决策：打分项。 */
+data class GoldQuantScoreItemDto(val name: String, val pass: Boolean, val detail: String)
+
+/** 积存金量化决策：单段回测。 */
+data class GoldQuantBacktestDto(
+    val start: String = "",
+    val end: String = "",
+    val bars: Int = 0,
+    val totalRetPct: Double = 0.0,
+    val maxDDPct: Double = 0.0,
+    val sharpe: Double = 0.0,
+    val trades: Int = 0,
+    val winRatePct: Double = 0.0,
+    val buyHoldRetPct: Double = 0.0,
+    val buyHoldDDPct: Double = 0.0,
+)
+
+/** 积存金量化决策：BTC×人民币金相关性窗口。 */
+data class GoldQuantCorrDto(val window: Int, val pearson: Double, val spearman: Double)
+
+/** 积存金量化决策：操作建议（价位单位元/克，仅分析不执行交易）。 */
+data class GoldQuantDecisionDto(
+    val action: String = "",
+    val score: Int = 0,
+    val scoreMax: Int = 7,
+    val positionCapPct: Double = 0.0,
+    val newPositionPct: Double = 0.0,
+    val buyZoneLow: Double = 0.0,
+    val buyZoneHigh: Double = 0.0,
+    val confirmRule: String = "",
+    val addTrigger: Double = 0.0,
+    val breakoutTrigger: Double = 0.0,
+    val stopLoss: Double = 0.0,
+    val takeProfit1: Double = 0.0,
+    val takeProfit2: Double = 0.0,
+    val takeProfit3: Double = 0.0,
+    val holderRule: String = "",
+)
+
+/** 积存金量化决策完整结果（服务端 /market/quant/gold）。 */
+data class GoldQuantDto(
+    val asOfMs: Long = 0L,
+    val goldPrice: Double = 0.0,
+    val goldSeriesSource: String = "",
+    val goldBars: Int = 0,
+    val premiumCnyG: Double = 0.0,
+    val usdCny: Double = 0.0,
+    val cycle: String = "",
+    val support: Double = 0.0,
+    val resistance: Double = 0.0,
+    val atr: Double = 0.0,
+    val ema20: Double = 0.0,
+    val ema50: Double = 0.0,
+    val ema200: Double = 0.0,
+    val rsi14: Double = 50.0,
+    val macdHist: Double = 0.0,
+    val vol20AnnPct: Double = 0.0,
+    val vol20Percentile1y: Double = 0.0,
+    val btcCycle: String = "",
+    val btcRet7dPct: Double = 0.0,
+    val btcRet30dPct: Double = 0.0,
+    val btcDdFromHighPct: Double = 0.0,
+    val btcTaker7d: Double = 0.0,
+    val btcTaker30d: Double = 0.0,
+    val correlations: List<GoldQuantCorrDto> = emptyList(),
+    val roll30Last: Double = 0.0,
+    val roll30Min180: Double = 0.0,
+    val roll30Max180: Double = 0.0,
+    val beta90: Double = 0.0,
+    val scoreItems: List<GoldQuantScoreItemDto> = emptyList(),
+    val decision: GoldQuantDecisionDto = GoldQuantDecisionDto(),
+    val backtestFull: GoldQuantBacktestDto = GoldQuantBacktestDto(),
+    val backtestTest: GoldQuantBacktestDto = GoldQuantBacktestDto(),
+    val assumptions: List<String> = emptyList(),
+    val risks: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val disclaimer: String = "",
+)
+
 /**
  * 实盘看盘 API（对齐 server `/market` 系列接口）。
  * 服务端代理币安公开行情并复用已配置的 AI 做盘面分析；不包含任何下单/交易接口。
@@ -271,6 +351,28 @@ class MarketApi(private val api: ApiClient) {
 
     /** 启动 HA 寄存金 AI 分析任务。 */
     suspend fun analyzeHAGold(input: MarketHAGoldAiInput): MarketAIStateDto {
+        val body = buildJsonObject {
+            put("symbol", JsonPrimitive("HAJDJCJ"))
+            put("interval", JsonPrimitive(input.interval))
+            put("source", JsonPrimitive("ha"))
+            put("ha", haGoldPayload(input))
+        }
+        val root = api.postJson("market/ai/analyze", body) as? JsonObject ?: return MarketAIStateDto()
+        return parseAI(root)
+    }
+
+    /** 积存金量化决策（服务端确定性计算，无 AI；全部中间量可追溯）。 */
+    suspend fun quantGold(input: MarketHAGoldAiInput, refresh: Boolean = false): GoldQuantDto {
+        val body = buildJsonObject {
+            put("ha", haGoldPayload(input))
+            put("refresh", JsonPrimitive(refresh))
+        }
+        val root = api.postJson("market/quant/gold", body) as? JsonObject
+            ?: throw ApiException.Data("量化分析响应为空")
+        return parseQuant(root)
+    }
+
+    private fun haGoldPayload(input: MarketHAGoldAiInput): JsonObject {
         val barsJson = JsonArray(input.bars.map(::candleJson))
         val bigBarsJson = JsonArray(input.bigBars.map(::candleJson))
         val refJson = buildJsonObject {
@@ -278,7 +380,7 @@ class MarketApi(private val api: ApiClient) {
                 if (v != null) put(k, JsonPrimitive(v))
             }
         }
-        val ha = buildJsonObject {
+        return buildJsonObject {
             put("entity_id", JsonPrimitive(input.entityId))
             put("name", JsonPrimitive(input.name))
             put("unit", JsonPrimitive(input.unit))
@@ -295,14 +397,87 @@ class MarketApi(private val api: ApiClient) {
             input.costPrice?.let { put("cost_price", JsonPrimitive(it)) }
             put("reference", refJson)
         }
-        val body = buildJsonObject {
-            put("symbol", JsonPrimitive("HAJDJCJ"))
-            put("interval", JsonPrimitive(input.interval))
-            put("source", JsonPrimitive("ha"))
-            put("ha", ha)
+    }
+
+    private fun parseQuant(o: JsonObject): GoldQuantDto {
+        val ind = o["indicators"] as? JsonObject ?: JsonObject(emptyMap())
+        val btc = o["btc"] as? JsonObject ?: JsonObject(emptyMap())
+        val dec = o["decision"] as? JsonObject ?: JsonObject(emptyMap())
+        val zone = dec.arr("buy_zone")?.mapNotNull { it.jsonPrimitive.doubleOrNull } ?: emptyList()
+        fun bt(key: String): GoldQuantBacktestDto {
+            val b = o[key] as? JsonObject ?: return GoldQuantBacktestDto()
+            return GoldQuantBacktestDto(
+                start = b.str("start"), end = b.str("end"), bars = b["bars"]?.jsonPrimitive?.intOrNull ?: 0,
+                totalRetPct = b.dbl("total_ret_pct") ?: 0.0, maxDDPct = b.dbl("max_dd_pct") ?: 0.0,
+                sharpe = b.dbl("sharpe") ?: 0.0, trades = b["trades"]?.jsonPrimitive?.intOrNull ?: 0,
+                winRatePct = b.dbl("win_rate_pct") ?: 0.0,
+                buyHoldRetPct = b.dbl("buyhold_ret_pct") ?: 0.0, buyHoldDDPct = b.dbl("buyhold_dd_pct") ?: 0.0,
+            )
         }
-        val root = api.postJson("market/ai/analyze", body) as? JsonObject ?: return MarketAIStateDto()
-        return parseAI(root)
+        return GoldQuantDto(
+            asOfMs = o.lng("as_of_ms") ?: 0L,
+            goldPrice = o.dbl("gold_price") ?: 0.0,
+            goldSeriesSource = o.str("gold_series_source"),
+            goldBars = o["gold_bars"]?.jsonPrimitive?.intOrNull ?: 0,
+            premiumCnyG = o.dbl("premium_cny_per_g") ?: 0.0,
+            usdCny = o.dbl("usd_cny") ?: 0.0,
+            cycle = ind.str("market_cycle"),
+            support = ind.dbl("support") ?: 0.0,
+            resistance = ind.dbl("resistance") ?: 0.0,
+            atr = ind.dbl("atr") ?: 0.0,
+            ema20 = ind.dbl("ema20") ?: 0.0,
+            ema50 = o.dbl("ema50") ?: 0.0,
+            ema200 = o.dbl("ema200") ?: 0.0,
+            rsi14 = o.dbl("rsi14") ?: 50.0,
+            macdHist = o.dbl("macd_hist") ?: 0.0,
+            vol20AnnPct = o.dbl("vol_20_ann_pct") ?: 0.0,
+            vol20Percentile1y = o.dbl("vol_20_percentile_1y") ?: 0.0,
+            btcCycle = btc.str("cycle"),
+            btcRet7dPct = btc.dbl("ret_7d_pct") ?: 0.0,
+            btcRet30dPct = btc.dbl("ret_30d_pct") ?: 0.0,
+            btcDdFromHighPct = btc.dbl("dd_from_high_pct") ?: 0.0,
+            btcTaker7d = btc.dbl("taker_buy_ratio_7d") ?: 0.0,
+            btcTaker30d = btc.dbl("taker_buy_ratio_30d") ?: 0.0,
+            correlations = o.array("correlations").mapNotNull { el ->
+                val c = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantCorrDto(
+                    window = c["window"]?.jsonPrimitive?.intOrNull ?: 0,
+                    pearson = c.dbl("pearson") ?: 0.0,
+                    spearman = c.dbl("spearman") ?: 0.0,
+                )
+            },
+            roll30Last = o.dbl("roll30_last") ?: 0.0,
+            roll30Min180 = o.dbl("roll30_min_180d") ?: 0.0,
+            roll30Max180 = o.dbl("roll30_max_180d") ?: 0.0,
+            beta90 = o.dbl("beta_gold_on_btc_90d") ?: 0.0,
+            scoreItems = o.array("score_items").mapNotNull { el ->
+                val s = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantScoreItemDto(s.str("name"), s["pass"]?.jsonPrimitive?.booleanOrNull ?: false, s.str("detail"))
+            },
+            decision = GoldQuantDecisionDto(
+                action = dec.str("action"),
+                score = dec["score"]?.jsonPrimitive?.intOrNull ?: 0,
+                scoreMax = dec["score_max"]?.jsonPrimitive?.intOrNull ?: 7,
+                positionCapPct = dec.dbl("position_cap_pct") ?: 0.0,
+                newPositionPct = dec.dbl("new_position_pct") ?: 0.0,
+                buyZoneLow = zone.getOrElse(0) { 0.0 },
+                buyZoneHigh = zone.getOrElse(1) { 0.0 },
+                confirmRule = dec.str("confirm_rule"),
+                addTrigger = dec.dbl("add_trigger") ?: 0.0,
+                breakoutTrigger = dec.dbl("breakout_trigger") ?: 0.0,
+                stopLoss = dec.dbl("stop_loss") ?: 0.0,
+                takeProfit1 = dec.dbl("take_profit_1") ?: 0.0,
+                takeProfit2 = dec.dbl("take_profit_2") ?: 0.0,
+                takeProfit3 = dec.dbl("take_profit_3") ?: 0.0,
+                holderRule = dec.str("holder_rule"),
+            ),
+            backtestFull = bt("backtest_full"),
+            backtestTest = bt("backtest_test30"),
+            assumptions = o.strList("assumptions"),
+            risks = o.strList("risks"),
+            warnings = o.strList("warnings"),
+            disclaimer = o.str("disclaimer"),
+        )
     }
 
     private fun candleJson(c: MarketCandleDto): JsonObject = buildJsonObject {
