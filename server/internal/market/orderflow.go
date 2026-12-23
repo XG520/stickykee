@@ -419,7 +419,10 @@ func (s *Service) fetchOptions(ctx context.Context, symbol string, nowMs int64) 
 	wg.Add(2 + len(exps))
 	go func() {
 		defer wg.Done()
-		markRaw, markErr = s.getJSONAny(ctx, s.eapiBase, "/eapi/v1/mark", nil)
+		// 币安 /eapi/v1/mark 必须携带 symbol 或 underlying，否则返回参数错误；
+		// 这里按标的整体拉取，避免逐个合约请求。
+		q := url.Values{"underlying": {prefix + "USDT"}}
+		markRaw, markErr = s.getJSONAny(ctx, s.eapiBase, "/eapi/v1/mark", q)
 	}()
 	go func() {
 		defer wg.Done()

@@ -198,6 +198,10 @@ func TestServiceWithMockBinance(t *testing.T) {
 				{"symbol": "XAU-" + expStr + "-4100-C", "expiryDate": expMs},
 			}})
 		case "/eapi/v1/mark":
+			if r.URL.Query().Get("underlying") != "XAUUSDT" {
+				http.Error(w, `{"code":-1102,"msg":"Mandatory parameter 'symbol' or 'underlying' was not sent"}`, http.StatusBadRequest)
+				return
+			}
 			_ = json.NewEncoder(w).Encode([]map[string]any{
 				{"symbol": "XAU-" + expStr + "-4000-C", "markIV": "0.5", "delta": "0.5", "gamma": "0.002"},
 				{"symbol": "XAU-" + expStr + "-4000-P", "markIV": "0.55", "delta": "-0.5", "gamma": "0.002"},
