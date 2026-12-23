@@ -75,13 +75,26 @@ stickykee/
 
 ### 方式一：Docker 部署（推荐）
 
-日常发版用部署脚本（容器内自动编译 APK + 前后端 + 重启，详见 [打包指南](docs/打包指南.md)）：
+#### 首次部署（按顺序执行）
 
 ```bash
+# 1. 部署前自检：检查 Docker、必需文件、.env、端口与 APK 产物，并给出修复建议
+bash scripts/deploy.sh check
+
+# 2. 一键部署：容器内编译原生 APK + 构建前后端镜像 + 启动 + 健康检查
 bash scripts/deploy.sh update
 ```
 
-手动分步（主镜像构建前 `release/stickykee-native.apk` 必须存在，否则 `COPY` 失败）：
+部署完成后终端会输出本机/局域网访问地址与首次使用步骤。日常发版继续使用 `bash scripts/deploy.sh update`（详见 [打包指南](docs/打包指南.md)）。
+
+#### 首次使用
+
+1. 打开 `http://<主机IP>:18480`。首次访问尚无账号，登录页会自动切换为「创建管理员账号」，按页面引导创建（首个账号自动成为管理员）。
+2. 登录后自动弹出「快速开始」配置向导：环境自检 → 添加 Home Assistant 地址 → 填写个人长期访问令牌 → 开始使用。可随时选择「稍后设置」，之后在「设置 → 重新打开首次配置向导」继续。
+3. 个人令牌在 Home Assistant「个人资料 → 安全 → 长期访问令牌」中创建；保存后可在向导中点击「测试连接」确认 HA 名称与版本。
+4. 登录页会实时显示后端连接状态；若提示「无法连接后端服务」，按页面排查清单检查服务端、端口与反向代理后点击「重试」。
+
+#### 手动分步（主镜像构建前 `release/stickykee-native.apk` 必须存在，否则 `COPY` 失败）
 
 ```bash
 # 1. 先出 APK（容器编译）
@@ -99,7 +112,15 @@ docker run -d --name stickykee \
   stickykee:latest
 ```
 
-访问 `http://<主机IP>:18480` 即可使用。首次启动后在应用内配置 Home Assistant 地址与 Token。
+#### 首次部署常见问题
+
+| 现象 | 排查与修复 |
+|------|------------|
+| `check` 提示 Docker 不可用 | 安装并启动 Docker；非 root 用户加入 `docker` 组后重新登录 |
+| 登录页显示「无法连接后端服务」 | 执行 `bash scripts/deploy.sh status` / `logs`；确认访问地址与端口（默认 18480），反向代理需同时转发 `/api` 与 `/healthz` |
+| 容器启动失败或健康检查异常 | `docker logs --tail 100 stickykee` 查看报错；确认 18480 未被占用、数据卷权限正常；`bash scripts/deploy.sh restart` 重试 |
+| HA 使用自签名 HTTPS 连接失败 | 在「设置 → Home Assistant 连接」对应实例开启「忽略证书验证」 |
+| 登录页无法进入注册模式 | 系统已有账号时注册自动关闭，直接使用已有账号登录；忘记密码可由管理员在「用户管理」重置 |
 
 ### 方式二：本地开发
 
@@ -114,7 +135,7 @@ cd server
 go run ./cmd/server    # 监听 :18480，默认数据库 data/stickykee.db
 ```
 
-登录后在「设置 → Home Assistant 连接」配置 HA 地址与个人 Token。
+首次启动没有账号，打开页面按引导创建管理员账号；登录后自动弹出配置向导，按步骤添加 HA 地址与个人 Token（也可在「设置 → Home Assistant 连接」手动配置）。
 
 ## 详细文档
 

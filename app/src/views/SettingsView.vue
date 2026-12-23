@@ -79,6 +79,11 @@
         {{ auth.isAdmin ? '也可由管理员在「用户管理」中代配。' : '管理员也可在「用户管理」中为你代配。' }}
         修改或切换后即时生效，无需重启服务器。
       </p>
+      <button type="button" @click="openOnboarding"
+        class="mb-3 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-alt border border-border text-muted hover:text-on-surface hover:border-primary text-xs font-body transition-colors">
+        <span class="material-symbols-outlined text-sm">explore</span>
+        重新打开首次配置向导
+      </button>
       <div class="flex flex-col sm:flex-row gap-2">
         <input v-model="myToken" type="password" autocomplete="new-password" placeholder="粘贴你的 Long-Lived Token（配置后即可访问实体）"
           class="flex-1 bg-background border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors">
@@ -1638,7 +1643,7 @@ import { renderMarkdown } from '@/utils/markdown'
 import { listDevices, ensureDevice, renameDevice, deleteDevice, getDeviceId, currentDevice, readCache } from '@/utils/device'
 import { availableSensors, unavailableReason, startSensorMonitor, buildReportPayload, isNativeSensorMode } from '@/utils/sensors'
 import { showNotify, setBlackout, setScreenBrightness, setScreenWake, blackout, saveBlackoutDismiss, watchAmbientLight } from '@/utils/browserCommands'
-import { loadInstances, switchInstance, changePassword, authLogout, auth, store, backendOnline, haTokenConfigured, haTokenKnown, saveHAToken, siteName, siteNameEn, siteIcon, siteIconImg, loadSiteName, loadSiteIcon, saveSiteName as persistSiteName, saveSiteIcon as persistSiteIcon, saveSiteIconImage as persistSiteIconImage, brandDisplay, applyBrandDisplay, saveMyProfile, deviceAssoc, retryDeviceAssociation } from '@/store'
+import { loadInstances, switchInstance, changePassword, authLogout, auth, store, backendOnline, haTokenConfigured, haTokenKnown, saveHAToken, siteName, siteNameEn, siteIcon, siteIconImg, loadSiteName, loadSiteIcon, saveSiteName as persistSiteName, saveSiteIcon as persistSiteIcon, saveSiteIconImage as persistSiteIconImage, brandDisplay, applyBrandDisplay, saveMyProfile, deviceAssoc, retryDeviceAssociation, openOnboarding } from '@/store'
 import { applyTheme, resolveTheme, THEMES, CUSTOM_COLOR_KEYS, DEFAULT_CUSTOM_COLORS, deriveCustomVars, wcagContrast, contrastLevel, fixContrast, applyFontSize, applyIconStyle, applyBgFx, BGFX_EFFECTS } from '@/themes'
 // 主题设计师技能文档：作为 system prompt 注入 /ai/chat（Vite ?raw 原样内联，维护直接改 md 文件）
 import THEME_DESIGNER_SKILL from '@/ai/theme-designer.md?raw'

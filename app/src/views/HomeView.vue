@@ -21,7 +21,11 @@
     <div v-if="haTokenKnown && !haTokenConfigured && auth.user"
       class="mb-4 flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-body bg-warning/10 border border-warning/30 text-warning animate-slide-in">
       <span class="material-symbols-outlined text-lg shrink-0">key_off</span>
-      <span class="min-w-0">尚未配置你的 Home Assistant 个人 Token，HA 实体访问已禁用。请到「设置 → Home Assistant 连接 → 我的 HA Token」填写后立即生效。</span>
+      <span class="min-w-0 flex-1">尚未配置你的 Home Assistant 个人 Token，HA 实体访问已禁用。请到「设置 → Home Assistant 连接 → 我的 HA Token」填写后立即生效。</span>
+      <button type="button" @click="openOnboarding"
+        class="shrink-0 px-2.5 py-1 rounded-lg bg-warning/15 hover:bg-warning/25 border border-warning/30 text-xs font-medium transition-colors">
+        配置向导
+      </button>
     </div>
 
     <!-- 顶部工具条：左侧是固定宽度的「页签框」（页多了在框内左右滑动选择），右侧是操作按钮。
@@ -512,7 +516,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, onUpdated, onActivated, onDeactivated, nextTick } from 'vue'
-import { ui, entityStates, entityList, registryDevices, loadRegistry, haTokenConfigured, haTokenKnown, auth, openDeviceDrawer, dashboardRev } from '@/store'
+import { ui, entityStates, entityList, registryDevices, loadRegistry, haTokenConfigured, haTokenKnown, auth, openDeviceDrawer, dashboardRev, openOnboarding } from '@/store'
 import { useEntities } from '@/composables/useLive'
 import { useAutoHide } from '@/composables/useAutoHide'
 import { useDashGrid } from '@/composables/useDashGrid'

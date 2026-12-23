@@ -13,6 +13,7 @@
 #   bash scripts/deploy.sh restart        # 不构建，按当前 .env 重新部署；
 #                                         #   并把 release/ 里的 APK 注入容器（发布新包）
 #   bash scripts/deploy.sh status         # 容器状态 + /healthz + 内置版本
+#   bash scripts/deploy.sh check          # 部署环境自检（Docker/文件/.env/APK/端口），给出修复建议
 #   bash scripts/deploy.sh logs [-f]      # 查看日志（-f 跟随）
 #   bash scripts/deploy.sh prune          # 清理悬挂镜像与构建缓存
 #   bash scripts/deploy.sh stop           # 停止并移除容器（数据卷保留）
@@ -63,7 +64,7 @@ usage() {
 # ---------- 解析命令行（子命令与参数可自由穿插） ----------
 for a in "$@"; do
   case "$a" in
-    update|frontend|backend|apk|build|restart|status|logs|prune|stop) CMD="$a" ;;
+    update|frontend|backend|apk|build|restart|status|check|doctor|logs|prune|stop) CMD="$a" ;;
     --no-apk)          NO_APK=1 ;;
     --clean)           CLEAN=1 ;;
     --skip-git)        SKIP_GIT=1 ;;
@@ -91,7 +92,7 @@ get() { # get KEY [DEFAULT]
 
 load_env() {
   if [[ ! -f "$ENV_FILE" ]]; then
-    warn "未找到 $ENV_FILE —— 使用内置默认（stickykee / 18480 / stickykee-data:/data / TZ=Asia/Shanghai）"
+    [[ "${QUIET_ENV_WARN:-0}" == "1" ]] || warn "未找到 $ENV_FILE —— 使用内置默认（stickykee / 18480 / stickykee-data:/data / TZ=Asia/Shanghai）"
   else
     log "加载配置：$ENV_FILE"
     local line k v
@@ -119,16 +120,52 @@ load_env() {
 
 # ---------- 预检 ----------
 precheck() {
-  command -v docker >/dev/null 2>&1 || { err "未找到 docker，请先安装"; exit 1; }
-  [[ -f "$ROOT/Dockerfile" ]] || { err "找不到 $ROOT/Dockerfile，请在仓库根执行"; exit 1; }
-  [[ -f "$ROOT/Dockerfile.native-builder" ]] || { err "找不到 $ROOT/Dockerfile.native-builder"; exit 1; }
-  [[ -d "$ROOT/app-android" ]] || { err "找不到 $ROOT/app-android（原生客户端源码）"; exit 1; }
+  if ! command -v docker >/dev/null 2>&1; then
+    err "未找到 docker 命令"
+    echo "  修复：请先安装 Docker（https://docs.docker.com/engine/install/），确认 docker --version 可用后重试" >&2
+    exit 1
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    err "Docker 服务未运行，或当前用户没有访问权限"
+    echo "  修复：启动 Docker 服务（systemctl start docker）；非 root 用户请加入 docker 组后重新登录" >&2
+    exit 1
+  fi
+  [[ -f "$ROOT/Dockerfile" ]] || { err "找不到 $ROOT/Dockerfile，请在仓库根目录执行"; echo "  修复：cd 到仓库根目录后重新执行，或确认部署包完整" >&2; exit 1; }
+  [[ -f "$ROOT/Dockerfile.native-builder" ]] || { err "找不到 $ROOT/Dockerfile.native-builder"; echo "  修复：确认已完整拉取仓库（git pull 或重新解压部署包）" >&2; exit 1; }
+  [[ -d "$ROOT/app-android" ]] || { err "找不到 $ROOT/app-android（原生客户端源码）"; echo "  修复：确认已完整拉取仓库（git pull 或重新解压部署包）" >&2; exit 1; }
+  if [[ ! -f "$ROOT/app/package.json" || ! -f "$ROOT/server/go.mod" ]]; then
+    err "缺少前后端源码（app/ 或 server/）"
+    echo "  修复：确认已完整拉取仓库后重试" >&2
+    exit 1
+  fi
+}
+
+# 获取宿主机可访问 IP（失败时回退占位符，仅用于展示访问地址）
+host_ip() {
+  local ip=""
+  if command -v hostname >/dev/null 2>&1; then
+    ip="$(hostname -I 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i !~ /^127\./ && $i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {print $i; exit}}' || true)"
+  fi
+  if [[ -z "$ip" ]] && command -v ip >/dev/null 2>&1; then
+    ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}' || true)"
+  fi
+  printf '%s' "${ip:-<主机IP>}"
 }
 
 run_git_pull() {
   if [[ "$SKIP_GIT" -eq 1 ]]; then
     warn "--skip-git：跳过 git pull"
     return 0
+  fi
+  if ! command -v git >/dev/null 2>&1; then
+    err "未找到 git 命令，无法执行 git pull"
+    echo "  修复：安装 git，或使用 --skip-git 以当前代码部署" >&2
+    exit 1
+  fi
+  if [[ ! -d "$ROOT/.git" ]]; then
+    err "当前目录不是 git 仓库，无法执行 git pull：$ROOT"
+    echo "  修复：使用 git clone 获取完整仓库；或改用 bash scripts/deploy.sh update --skip-git 以当前代码部署" >&2
+    exit 1
   fi
   log "git pull"
   git -C "$ROOT" pull
@@ -262,20 +299,30 @@ deploy_container() {
   inject_apk
 }
 
+health_fix_tips() {
+  local port; port="$(get PORT 18480)"
+  echo "  常见原因与修复建议："
+  echo "  1) 端口被占用：确认宿主机 ${port} 未被其它进程占用（ss -ltnp | grep \":${port}\"）"
+  echo "  2) 启动参数/数据卷权限：docker logs --tail 100 $CONTAINER 查看报错；/data 卷属主应为容器用户 sn(10001)"
+  echo "  3) 查看容器与访问状态：bash $0 status；必要时用 bash $0 restart 重新部署"
+  echo "  4) 首次部署若拉取基础镜像失败：配置 Docker 镜像加速后重试"
+}
+
 wait_health() {
   local i st
+  log "等待容器健康检查（每 10 秒探测一次，最多 3 次）"
   for i in 1 2 3; do
     sleep 10
     st="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CONTAINER" 2>/dev/null || echo missing)"
     case "$st" in
       healthy)  log "容器健康 ✔"; return 0 ;;
-      running|starting) : ;;
-      *) err "容器状态异常：$st，最近日志："; docker logs --tail 30 "$CONTAINER" >&2 || true; return 1 ;;
+      running|starting) echo "  第 $i/3 次探测：$st（继续等待…）" ;;
+      *) err "容器状态异常：$st，最近日志："; docker logs --tail 30 "$CONTAINER" >&2 || true; health_fix_tips; return 1 ;;
     esac
   done
   st="$(docker inspect --format '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo missing)"
   [[ "$st" == running ]] && { log "容器已运行（health 评估中），稍后 bash $0 status 确认"; return 0; }
-  err "容器未运行（状态：$st），最近日志："; docker logs --tail 30 "$CONTAINER" >&2 || true; return 1
+  err "容器未运行（状态：$st），最近日志："; docker logs --tail 30 "$CONTAINER" >&2 || true; health_fix_tips; return 1
 }
 
 prune_images() {
@@ -296,6 +343,118 @@ status() {
   log "内置版本"
   echo "  release/app_version.txt：$(cat "$ROOT/release/app_version.txt" 2>/dev/null || echo 缺失)"
   echo "  release/stickykee-native.apk：$( [[ -s "$APK_OUT" ]] && echo "存在（$(du -h "$APK_OUT" | cut -f1)）" || echo 缺失 )"
+}
+
+# ---------- 部署环境自检（首次部署前使用） ----------
+cmd_check() {
+  log "部署环境自检（首次部署前建议先执行）"
+  QUIET_ENV_WARN=1 load_env
+  local fail=0 port state f d
+
+  # 1) Docker
+  if ! command -v docker >/dev/null 2>&1; then
+    err "未安装 docker"
+    echo "  修复：安装 Docker 后重试（https://docs.docker.com/engine/install/）"
+    fail=1
+  elif ! docker info >/dev/null 2>&1; then
+    err "Docker 服务未运行或当前用户无权限"
+    echo "  修复：启动 Docker 服务（systemctl start docker），或将当前用户加入 docker 组后重新登录"
+    fail=1
+  else
+    echo "  [OK]   Docker 可用（$(docker --version 2>/dev/null | cut -d, -f1)）"
+  fi
+
+  # 2) 必需文件与目录
+  for f in Dockerfile Dockerfile.native-builder app/package.json server/go.mod app-android/version.json; do
+    if [[ -f "$ROOT/$f" ]]; then
+      echo "  [OK]   文件 $f"
+    else
+      err "缺少文件 $ROOT/$f"
+      echo "  修复：确认在仓库根目录执行，并已完整拉取代码（git pull / 重新解压部署包）"
+      fail=1
+    fi
+  done
+  for d in app server app-android; do
+    if [[ ! -d "$ROOT/$d" ]]; then
+      err "缺少目录 $ROOT/$d"
+      echo "  修复：确认已完整拉取代码"
+      fail=1
+    fi
+  done
+
+  # 3) .env
+  if [[ -f "$ENV_FILE" ]]; then
+    echo "  [OK]   配置文件 scripts/.env"
+  else
+    warn "未找到 scripts/.env，将使用内置默认值（容器 $CONTAINER / 镜像 $IMAGE / 卷 $VOLUME）"
+    echo "  可选：cp scripts/.env.example scripts/.env 后按服务器实际情况修改"
+  fi
+
+  # 4) 原生 APK 产物
+  if [[ -s "$APK_OUT" ]]; then
+    echo "  [OK]   原生 APK 已就绪（$(du -h "$APK_OUT" | cut -f1)）"
+  else
+    warn "尚未编译原生 APK（release/stickykee-native.apk）"
+    echo "  说明：bash scripts/deploy.sh update 会在容器内自动编译；若只执行 build/frontend，请先执行 bash scripts/deploy.sh apk"
+  fi
+
+  # 5) 端口占用（host 网络模式直接占用 PORT，默认 18480）
+  port="$(get PORT 18480)"
+  if command -v ss >/dev/null 2>&1 || command -v netstat >/dev/null 2>&1; then
+    local listen=""
+    if command -v ss >/dev/null 2>&1; then
+      listen="$(ss -ltn 2>/dev/null | awk '{print $4}' || true)"
+    else
+      listen="$(netstat -ltn 2>/dev/null | awk 'NR>2 {print $4}' || true)"
+    fi
+    if printf '%s\n' "$listen" | grep -Eq "[:.]${port}$"; then
+      if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$CONTAINER"; then
+        echo "  [OK]   端口 ${port} 由现有容器 $CONTAINER 占用（部署时会平滑替换）"
+      else
+        warn "端口 ${port} 已被其它进程占用"
+        echo "  修复：停止占用进程（ss -ltnp | grep \":${port}\"），或在 scripts/.env 调整 PORT 并同步反向代理"
+        fail=1
+      fi
+    else
+      echo "  [OK]   端口 ${port} 空闲"
+    fi
+  else
+    echo "  [--]   未找到 ss/netstat，跳过端口 ${port} 占用检查"
+  fi
+
+  # 6) 现有容器
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    state="$(docker inspect --format '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$CONTAINER" 2>/dev/null || true)"
+    if [[ -n "$state" ]]; then
+      echo "  [OK]   已存在容器 $CONTAINER（状态：$state）"
+    else
+      echo "  [--]   尚未创建容器 $CONTAINER（首次部署将自动创建）"
+    fi
+  fi
+
+  echo
+  if [[ "$fail" -ne 0 ]]; then
+    err "自检未通过：请按上方「修复」提示处理后重新执行 bash scripts/deploy.sh check"
+    exit 1
+  fi
+  log "自检通过，可以开始部署"
+  echo "  首次部署：  bash scripts/deploy.sh update   # 容器内编译 APK + 构建主镜像 + 启动"
+  echo "  部署后确认：bash scripts/deploy.sh status   # 查看容器健康与内置版本"
+  echo "  后续维护：  bash scripts/deploy.sh logs [-f] / restart / stop / prune"
+}
+
+print_access_info() {
+  local port ip
+  port="$(get PORT 18480)"
+  ip="$(host_ip)"
+  log "访问地址"
+  echo "  本机访问：  http://127.0.0.1:${port}"
+  echo "  局域网访问：http://${ip}:${port}"
+  log "首次使用步骤"
+  echo "  1) 打开上方地址，首次访问会自动进入「创建管理员账号」"
+  echo "  2) 登录后按页面引导添加 Home Assistant 地址"
+  echo "  3) 在 HA「个人资料 → 安全」创建长期访问令牌并保存，然后测试连接"
+  echo "  提示：如修改了 scripts/.env 的 PORT，请同步调整镜像内 SN_HTTP_ADDR 与反向代理（默认 18480）"
 }
 
 cmd_logs() { load_env; if [[ "$LOG_FOLLOW" -eq 1 ]]; then docker logs -f --tail 50 "$CONTAINER"; else docker logs --tail 80 "$CONTAINER"; fi; }
@@ -323,12 +482,22 @@ case "$CMD" in
   restart)
     load_env; deploy_container; wait_health ;;
   status)  status ;;
+  check|doctor) cmd_check ;;
   logs)    cmd_logs ;;
   prune)   prune_images ;;
   stop)    cmd_stop ;;
 esac
 
 case "$CMD" in
-  update|apk|frontend|backend|build|restart|prune|stop)
-    log "完成。访问 http://<主机IP>:$(get PORT 18480)" ;;
+  update|frontend|backend|restart)
+    log "完成"
+    print_access_info ;;
+  apk)
+    log "完成。原生 APK 已就绪：$APK_OUT"
+    echo "  下一步：bash scripts/deploy.sh update（全流程）或 bash scripts/deploy.sh frontend（复用现有 APK 重建主镜像并重启）" ;;
+  build)
+    log "完成。主镜像已构建：$IMAGE"
+    echo "  下一步：bash scripts/deploy.sh restart 使新镜像生效并检查健康状态" ;;
+  prune|stop)
+    log "完成" ;;
 esac

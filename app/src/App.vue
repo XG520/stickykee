@@ -106,6 +106,9 @@
           </div>
         </div>
       </transition>
+
+      <!-- 首次配置/新手引导：登录后按需自动弹出（新用户或尚未完成 HA 配置），可跳过并在设置/首页重新打开 -->
+      <OnboardingWizard v-if="!embedMode" />
     </template>
 
     <!-- 俯冲转场全局遮罩：挂在根节点，跨路由保持连续（地图页卸载后仍覆盖过渡缝隙） -->
@@ -135,6 +138,7 @@ import DeviceDrawer from '@/components/DeviceDrawer.vue'
 import CallOverlay from '@/components/CallOverlay.vue'
 import ServerManagerSheet from '@/components/ServerManagerSheet.vue'
 import UiConfirm from '@/components/ui/UiConfirm.vue'
+import OnboardingWizard from '@/components/OnboardingWizard.vue'
 import { auth, loadInstances, ui, applyBrandDisplay, imOpen, openIm, startDive, endDive, diveOverlay, diveStage, diveExit, startDiveExit, startDeviceAssociation, stopDeviceAssociation, refreshUserProfiles } from '@/store'
 import { DIVE_CONFIG } from '@/utils/diveTimeline'
 import { useFullscreen } from '@/composables/useFullscreen'

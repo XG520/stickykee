@@ -1133,6 +1133,11 @@ export default store
 // 编辑操作栏 fixed 在 bottom-0（z-40），会被 z-50 的 Tab 栏整个盖住。
 export const ui = reactive({ immersive: false, dashEditing: false })
 
+// 首次配置/新手引导：手动重新打开的递增信号（首页横幅、设置页入口调用 openOnboarding）。
+// 自动弹出与完成状态由 OnboardingWizard 组件本地管理，不改动后端数据与结构。
+export const onboarding = reactive({ seq: 0 })
+export function openOnboarding() { onboarding.seq++ }
+
 // 全局设备抽屉：概览卡/统计卡/房间概览点击后按条件过滤展示设备。
 // 挂在 App.vue 外壳内，任何页面都能通过 openDeviceDrawer(filter) 打开。
 // seq 自增保证「已打开时再次点击同一条件」也能触发同步（watch 依赖值变化）。
