@@ -24,7 +24,8 @@ func newJDMock(t *testing.T, body string) *Client {
 		if err := r.ParseForm(); err != nil {
 			t.Errorf("解析表单失败：%v", err)
 		}
-		if !strings.Contains(r.Form.Get("reqData"), "productSku") {
+		// 资产汇总必须带 productSku；indexData 兜底通道按抓包约定传空 reqData。
+		if strings.Contains(r.URL.Path, "getHoldingStat") && !strings.Contains(r.Form.Get("reqData"), "productSku") {
 			t.Errorf("reqData 应带 productSku，实际 %q", r.Form.Get("reqData"))
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -89,7 +90,121 @@ func TestFetchStatAlternateJridKey(t *testing.T) {
 	}
 }
 
-// 真的没有账户标识时：报凭证类错误，并把顶层键名带出来（不泄露值）。
+// 账号信息不在 data 顶层，而是再嵌一层（data.account.userInfo）：需要摊平后取。
+func TestFetchStatNestedAccountObject(t *testing.T) {
+	nested := `{"success":true,"resultCode":0,"resultData":{"code":"00000000","data":{
+	  "totalGram":1.5,"avgCostPrice":610,
+	  "account":{"userInfo":{"jrid":"jd_deep"},"goldAccount":"G0002"}}}}`
+	snap, err := newJDMock(t, nested).Summary(context.Background(), testCookie)
+	if err != nil {
+		t.Fatalf("嵌套结构解析失败：%v", err)
+	}
+	if snap.Jrid != "jd_deep" {
+		t.Fatalf("jrid = %q，期望 jd_deep", snap.Jrid)
+	}
+	if snap.Assets.TotalGram != 1.5 || snap.Assets.AvgCostPrice != 610 {
+		t.Errorf("外层资产字段丢失：%+v", snap.Assets)
+	}
+	if snap.GoldAccount != "G0002" {
+		t.Errorf("内层账户号丢失：%q", snap.GoldAccount)
+	}
+}
+
+// 账号信息在数组元素里（data.list[0]）。
+func TestFetchStatArrayWrapped(t *testing.T) {
+	arr := `{"success":true,"resultCode":0,"resultData":{"code":"00000000","data":{
+	  "list":[{"jrid":"jd_list","totalGram":2.25,"productSku":"21001001000001"}]}}}`
+	snap, err := newJDMock(t, arr).Summary(context.Background(), testCookie)
+	if err != nil {
+		t.Fatalf("数组结构解析失败：%v", err)
+	}
+	if snap.Jrid != "jd_list" || snap.Assets.TotalGram != 2.25 {
+		t.Fatalf("数组内字段解析错误：jrid=%q gram=%v", snap.Jrid, snap.Assets.TotalGram)
+	}
+}
+
+// 外层同名字段是空串时，应被内层真实值补位。
+func TestFetchStatEmptyOuterFieldFilledByInner(t *testing.T) {
+	body := `{"success":true,"resultCode":0,"resultData":{"code":"00000000","data":{
+	  "jrid":"","extra":{"jrid":"jd_inner","totalGram":1}}}}`
+	snap, err := newJDMock(t, body).Summary(context.Background(), testCookie)
+	if err != nil {
+		t.Fatalf("空值补位失败：%v", err)
+	}
+	if snap.Jrid != "jd_inner" {
+		t.Fatalf("jrid = %q，期望 jd_inner", snap.Jrid)
+	}
+}
+
+// data 被序列化成字符串返回（"data":"{\"jrid\":...}"）时也要能解出来。
+func TestFetchStatStringifiedData(t *testing.T) {
+	body := `{"success":true,"resultCode":0,"resultData":{"code":"00000000","data":"{\"jrid\":\"jd_str\",\"totalGram\":1.75}"}}`
+	snap, err := newJDMock(t, body).Summary(context.Background(), testCookie)
+	if err != nil {
+		t.Fatalf("字符串化 data 解析失败：%v", err)
+	}
+	if snap.Jrid != "jd_str" || snap.Assets.TotalGram != 1.75 {
+		t.Fatalf("字符串化结构解析错误：jrid=%q gram=%v", snap.Jrid, snap.Assets.TotalGram)
+	}
+}
+
+// 抓包实证的真实形态（jd/ 下 getHoldingStat 样本）：resultData = {datas:{...}, requestSucc, status}，
+// 既没有 code/message/data 包裹，账号字段也在 datas 下。这是「永远取不到 jrid」的直接原因。
+// 键名与抓包逐一对齐（30 个 datas 字段），值全部为 MOCK 假值。
+const capturedStatBody = `{"success":true,"resultCode":0,"resultMsg":"成功","channelEncrypt":0,"resultData":{
+  "datas":{
+    "totalInterestGram":0.02,"totalSellIncome":120.5,"totalSellGram":2,"totalSingleSellAmountWithPending":0,
+    "avgCostPrice":615.5,"totalSingleAvgPrice":615.5,"buyUnConfirmGram":0,"goldAccount":"MOCKGOLDACCOUNT01",
+    "jrid":"MOCKJRID000000001","productSku":"21001001000001","buyUnConfirmAmount":0,
+    "totalSingleSellGramWithPending":0,"availableGram":3,"totalSingleSellGram":0,"totalSellAmount":1230,
+    "totalGiftGram":0,"totalBuyAmount":1846.5,"totalGram":3,"totalSellAmountNoFee":1230,"newAvgPrice":615.5,
+    "totalSingleSellIncome":0,"totalIncome":12.34,"totalSingleSellIncomeWithPending":0,"totalBuyGram":5,
+    "totalOfflineGoldGram":0,"createTime":1700000000000,"frozenGram":0,"lastUpdate":1766000000000,
+    "redemptionUnConfirmAmount":0,"redemptionUnConfirmGram":0},
+  "requestSucc":true,"status":"SUCCESS"}}`
+
+func TestFetchStatCapturedDatasShape(t *testing.T) {
+	snap, err := newJDMock(t, capturedStatBody).Summary(context.Background(), testCookie)
+	if err != nil {
+		t.Fatalf("真实形态解析失败：%v", err)
+	}
+	if snap.Jrid != "MOCKJRID000000001" {
+		t.Fatalf("jrid = %q，期望 MOCKJRID000000001", snap.Jrid)
+	}
+	if snap.GoldAccount != "MOCKGOLDACCOUNT01" {
+		t.Fatalf("goldAccount = %q", snap.GoldAccount)
+	}
+	// datas 里的资产字段全部要落到 Assets 上
+	if snap.Assets.TotalGram != 3 || snap.Assets.AvailableGram != 3 {
+		t.Errorf("克重解析错误：%+v", snap.Assets)
+	}
+	if snap.Assets.AvgCostPrice != 615.5 || snap.Assets.TotalBuyAmount != 1846.5 {
+		t.Errorf("成本/买入金额解析错误：%+v", snap.Assets)
+	}
+	if snap.Assets.TotalSellAmount != 1230 || snap.Assets.TotalSellGram != 2 {
+		t.Errorf("卖出解析错误：%+v", snap.Assets)
+	}
+	if snap.Assets.CreateTime != 1700000000000 || snap.Assets.LastUpdate != 1766000000000 {
+		t.Errorf("时间戳解析错误：%+v", snap.Assets)
+	}
+}
+
+// requestSucc=false：业务未成功，不能当成凭证问题误报。
+func TestFetchStatRequestSuccFalse(t *testing.T) {
+	body := `{"success":true,"resultCode":0,"resultMsg":"成功","resultData":{"requestSucc":false,"status":"SYSTEM_BUSY"}}`
+	_, err := newJDMock(t, body).Summary(context.Background(), testCookie)
+	if err == nil {
+		t.Fatal("requestSucc=false 应报错")
+	}
+	if IsCredentialError(err) {
+		t.Fatalf("不应判定为凭证失效：%v", err)
+	}
+	if !strings.Contains(err.Error(), "SYSTEM_BUSY") {
+		t.Errorf("应透出上游 status，实际 %v", err)
+	}
+}
+
+// 真的没有账户标识时：报凭证类错误，并把嵌套键路径带出来（不泄露值）。
 func TestFetchStatMissingJrid(t *testing.T) {
 	missing := `{"success":true,"resultCode":0,"resultData":{"code":"00000000","data":{"totalGram":0,"bizStatus":"CLOSED"}}}`
 	_, err := newJDMock(t, missing).Summary(context.Background(), testCookie)

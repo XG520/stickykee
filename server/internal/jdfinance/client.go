@@ -391,6 +391,131 @@ func keysOf(m map[string]any) string {
 	return strings.Join(keys, ",")
 }
 
+// mergeObjects 把嵌套对象/数组中的标量字段摊平成单层 map，供字段读取使用。
+//
+// 上游不同接口把账号与资产信息放在不同深度（resultData.data 直接带、
+// data.account.userInfo 里、data.list[0] 里都有出现过），只按固定层级取会漏字段。
+// 合并规则：外层优先；外层是 null / 空串时用内层的值补位；最多下探 6 层。
+func mergeObjects(root any) map[string]any {
+	out := make(map[string]any)
+	var walk func(node any, depth int)
+	walk = func(node any, depth int) {
+		if depth > 6 {
+			return
+		}
+		switch t := node.(type) {
+		case map[string]any:
+			keys := make([]string, 0, len(t))
+			for k := range t {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				switch v := t[k].(type) {
+				case map[string]any, []any:
+					walk(v, depth+1)
+				case string:
+					// 上游偶尔把子对象序列化成字符串返回（如 "data":"{\"jrid\":...}"）。
+					if inner, ok := parseEmbeddedJSON(v); ok {
+						walk(inner, depth+1)
+						continue
+					}
+					if cur, exists := out[k]; !exists || isEmptyScalar(cur) {
+						out[k] = v
+					}
+				default:
+					if cur, exists := out[k]; !exists || isEmptyScalar(cur) {
+						out[k] = t[k]
+					}
+				}
+			}
+		case []any:
+			for _, item := range t {
+				walk(item, depth+1)
+			}
+		}
+	}
+	walk(root, 0)
+	return out
+}
+
+// parseEmbeddedJSON 尝试把「序列化成字符串的子对象」还原为结构，非 JSON 时返回 false。
+func parseEmbeddedJSON(s string) (any, bool) {
+	t := strings.TrimSpace(s)
+	if len(t) < 2 || (t[0] != '{' && t[0] != '[') {
+		return nil, false
+	}
+	var v any
+	if err := json.Unmarshal([]byte(t), &v); err != nil {
+		return nil, false
+	}
+	switch v.(type) {
+	case map[string]any, []any:
+		return v, true
+	}
+	return nil, false
+}
+
+// isEmptyScalar 判断标量是否为空位（nil 或空字符串），空位允许被内层值覆盖。
+func isEmptyScalar(v any) bool {
+	switch s := v.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(s) == ""
+	}
+	return false
+}
+
+// deepPaths 返回对象内部的键路径列表（形如 data.totalGram、list[0].jrid），只列键不列值，
+// 用于在错误信息里暴露字段漂移，同时不泄露任何数据。
+func deepPaths(v any, maxDepth int) string {
+	paths := make([]string, 0, 16)
+	const limit = 16
+	var walk func(prefix string, node any, depth int)
+	walk = func(prefix string, node any, depth int) {
+		if len(paths) >= limit || depth > maxDepth {
+			return
+		}
+		switch t := node.(type) {
+		case map[string]any:
+			keys := make([]string, 0, len(t))
+			for k := range t {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				if len(paths) >= limit {
+					return
+				}
+				p := k
+				if prefix != "" {
+					p = prefix + "." + k
+				}
+				paths = append(paths, p)
+				walk(p, t[k], depth+1)
+			}
+		case []any:
+			for i, item := range t {
+				if len(paths) >= limit {
+					return
+				}
+				p := fmt.Sprintf("%s[%d]", prefix, i)
+				paths = append(paths, p)
+				walk(p, item, depth+1)
+			}
+		}
+	}
+	walk("", v, 0)
+	if len(paths) == 0 {
+		return "空对象"
+	}
+	if len(paths) > 12 {
+		paths = append(paths[:12], "…")
+	}
+	return strings.Join(paths, ",")
+}
+
 func obj(m map[string]any, key string) map[string]any {
 	if m == nil {
 		return nil

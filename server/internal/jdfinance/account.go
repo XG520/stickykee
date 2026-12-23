@@ -124,6 +124,9 @@ func (c *Client) Summary(ctx context.Context, cookie string) (*Snapshot, error) 
 	return c.fetchStat(ctx, cookie)
 }
 
+// jridKeys 账号标识的候选键名，兼容上游字段改名。
+var jridKeys = []string{"jrid", "jrId", "jrIdStr", "userPin", "userId"}
+
 // fetchStat 拉资产汇总，同时充当凭证有效性探针。
 func (c *Client) fetchStat(ctx context.Context, cookie string) (*Snapshot, error) {
 	if err := ValidateCookie(cookie); err != nil {
@@ -131,16 +134,31 @@ func (c *Client) fetchStat(ctx context.Context, cookie string) (*Snapshot, error
 	}
 	snap := &Snapshot{FetchedAt: time.Now().UnixMilli()}
 
+	// 请求参数严格对齐抓包（jd/[2505]）：资产汇总只传 productSku，不带 eid；
+	// 只有金价接口（[2507]）才带 eid。
 	raw, err := c.call(ctx, cookie, pathHoldingStat, map[string]any{"productSku": c.productSku}, "账户资产")
 	if err != nil {
 		return nil, err
 	}
 	wrapper := decodeObject(raw)
+	// 抓包实证的 getHoldingStat 结构（jd/[2505] 样本）：
+	//   resultData = { datas: { jrid, goldAccount, totalGram, ... }, requestSucc: true, status: "..." }
+	// 它既没有 code/message/data 包裹层，账号字段还埋在 datas 下，
+	// 这就是「永远取不到 jrid」的真正原因。
+	// 少数同类接口是 { code, message, data }，两种形态都兼容。
 	if wrapper == nil {
 		return nil, upstreamError("京东金融「账户资产」响应格式异常")
 	}
-	// resultData 统一是 {code, message, data}；金价 / 持仓 / 历史三个接口都是先取 data 再读字段，
-	// 资产汇总早期漏了这层，导致永远取不到 jrid，误报「未返回账户标识」。
+	if v, ok := wrapper["requestSucc"].(bool); ok && !v {
+		status := firstStr(wrapper, "status", "resultMsg", "message")
+		if status == "" {
+			status = "上游未给出原因"
+		}
+		if looksLikeAuthFailure(status) {
+			return nil, credentialError("京东金融凭证已失效：" + status)
+		}
+		return nil, upstreamError("京东金融「账户资产」未成功（requestSucc=false）：" + status)
+	}
 	if code := str(wrapper, "code"); code != "" && code != "00000000" {
 		msg := str(wrapper, "message")
 		if msg == "" {
@@ -151,22 +169,39 @@ func (c *Client) fetchStat(ctx context.Context, cookie string) (*Snapshot, error
 		}
 		return nil, upstreamError("京东金融「账户资产」返回异常：" + msg)
 	}
-	stat := obj(wrapper, "data")
+	stat := obj(wrapper, "datas") // getHoldingStat 实际形态
+	if stat == nil {
+		stat = obj(wrapper, "data") // {code,message,data} 形态
+	}
 	if stat == nil {
 		// 兼容 resultData 直接就是资产对象的响应格式。
 		stat = wrapper
 	}
-	jrid := firstStr(stat, "jrid", "jrId", "userPin", "userId")
+	// 账号标识不一定在最外层：有的响应把账户信息放在 data.account / data.userInfo /
+	// data.list[0] 下。把嵌套的标量字段摊平后再读，兼容任意包裹深度。
+	stat = mergeObjects(stat)
+	jrid := firstStr(stat, jridKeys...)
 	if jrid == "" {
-		// 附上顶层键名（不含值），便于下一次直接看出字段漂移，不必再抓包。
-		return nil, credentialError("京东金融未返回账户标识（jrid）：Cookie 可能已失效、该账号未开通积存金，" +
-			"或上游字段已调整。响应字段：" + keysOf(stat))
+		// 兜底通道：indexData 的 datas.goldStockStat 同样带全量资产与 jrid
+		// （抓包 jd/[2408] 证实）。getHoldingStat 结构变化时用它顶上，避免整个功能瘫掉。
+		if alt, altErr := c.statFromIndex(ctx, cookie); altErr == nil {
+			return alt, nil
+		}
+		// 附上嵌套键路径（不含值），便于下一次直接看出字段漂移，不必再抓包。
+		return nil, credentialError("京东金融未返回账户标识（jrid）：Cookie 可能已失效、该账号未开通积存金、" +
+			"或上游字段已调整。响应字段路径：" + deepPaths(wrapper, 3))
 	}
 
+	applyStat(snap, stat, jrid, c.productSku)
+	return snap, nil
+}
+
+// applyStat 把摊平后的资产对象写进快照。
+func applyStat(snap *Snapshot, stat map[string]any, jrid, defaultSku string) {
 	snap.Profile = Profile{
 		Jrid:        jrid,
 		GoldAccount: str(stat, "goldAccount"),
-		ProductSku:  fallbackSku(str(stat, "productSku"), c.productSku),
+		ProductSku:  fallbackSku(str(stat, "productSku"), defaultSku),
 	}
 	snap.Assets = Assets{
 		TotalGram:          num(stat, "totalGram"),
@@ -184,6 +219,39 @@ func (c *Client) fetchStat(ctx context.Context, cookie string) (*Snapshot, error
 		CreateTime:         uptime(stat, "createTime"),
 		LastUpdate:         uptime(stat, "lastUpdate"),
 	}
+}
+
+// statFromIndex 备用资产汇总：走 indexData，从 datas.goldStockStat 取资产，
+// 缺 jrid 时再看 datas.accInfoRes。结构与 getHoldingStat 的 datas 完全一致。
+func (c *Client) statFromIndex(ctx context.Context, cookie string) (*Snapshot, error) {
+	raw, err := c.call(ctx, cookie, pathIndexData, nil, "标的资讯")
+	if err != nil {
+		return nil, err
+	}
+	wrapper := decodeObject(raw)
+	if wrapper == nil {
+		return nil, upstreamError("京东金融「标的资讯」响应格式异常")
+	}
+	datas := obj(wrapper, "datas")
+	if datas == nil {
+		return nil, upstreamError("京东金融「标的资讯」未返回数据")
+	}
+	stat := obj(datas, "goldStockStat")
+	if stat == nil {
+		stat = datas
+	}
+	stat = mergeObjects(stat)
+	jrid := firstStr(stat, jridKeys...)
+	if jrid == "" {
+		if acc := obj(datas, "accInfoRes"); acc != nil {
+			jrid = firstStr(acc, jridKeys...)
+		}
+	}
+	if jrid == "" {
+		return nil, upstreamError("京东金融「标的资讯」未返回账户标识")
+	}
+	snap := &Snapshot{FetchedAt: time.Now().UnixMilli()}
+	applyStat(snap, stat, jrid, c.productSku)
 	return snap, nil
 }
 
