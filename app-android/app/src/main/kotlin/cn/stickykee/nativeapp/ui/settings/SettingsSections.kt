@@ -1398,13 +1398,30 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
         aiBusy = false
     }
 
-    // 京东金融（积存金）凭据：只存服务端，不回传明文
+    // 京东金融（积存金）凭据：按字段逐条填写，保存时由客户端拼成标准 Cookie 串
     var jdConfigured by remember { mutableStateOf(false) }
-    var jdCookie by remember { mutableStateOf("") }
+    var jdPtKey by remember { mutableStateOf("") }
+    var jdPtPin by remember { mutableStateOf("") }
+    var jdEid by remember { mutableStateOf("") }
+    var jdSid by remember { mutableStateOf("") }
     var jdBusy by remember { mutableStateOf(false) }
     var jdMsg by remember { mutableStateOf("") }
     var jdErr by remember { mutableStateOf(false) }
     var jdInfo by remember { mutableStateOf("") }
+
+    fun jdFields() {
+        jdPtKey = ""; jdPtPin = ""; jdEid = ""; jdSid = ""
+    }
+
+    // 逐字段拼装：只拼接已填写的项，避免出现空的 key=
+    fun jdCookieString(): String {
+        val parts = mutableListOf<String>()
+        if (jdPtKey.isNotBlank()) parts += "pt_key=${jdPtKey.trim()}"
+        if (jdPtPin.isNotBlank()) parts += "pt_pin=${jdPtPin.trim()}"
+        if (jdEid.isNotBlank()) parts += "3AB9D23F7A4B3C9B=${jdEid.trim()}"
+        if (jdSid.isNotBlank()) parts += "sid=${jdSid.trim()}"
+        return parts.joinToString("; ")
+    }
 
     fun applyJdConfigured(v: Boolean) {
         jdConfigured = v
@@ -1412,16 +1429,16 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
     }
 
     fun saveJd() = scope.launch {
-        val cookie = jdCookie.trim()
-        if (cookie.isEmpty()) {
-            jdMsg = "请先粘贴京东金融 Cookie"; jdErr = true; return@launch
+        if (jdPtKey.isBlank() || jdPtPin.isBlank()) {
+            jdMsg = "请至少填写 pt_key 与 pt_pin 两项"; jdErr = true; return@launch
         }
+        val cookie = jdCookieString()
         jdBusy = true; jdMsg = ""; jdErr = false
         runCatching {
             ctx.apiClient.putJson("jd/config", buildJsonObject { put("cookie", cookie) })
         }.onSuccess { el ->
             applyJdConfigured(true)
-            jdCookie = ""
+            jdFields()
             jdInfo = jdSummaryText((el as? JsonObject)?.get("snapshot") as? JsonObject)
             jdMsg = "凭证校验通过，已保存并生效"
         }.onFailure {
@@ -1445,7 +1462,7 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
         jdBusy = true; jdMsg = ""; jdErr = false
         runCatching { ctx.apiClient.exec(io.ktor.http.HttpMethod.Delete, "jd/config") }.onSuccess {
             applyJdConfigured(false)
-            jdCookie = ""
+            jdFields()
             jdMsg = "已清除已保存的凭证"
         }.onFailure {
             jdMsg = errText(it); jdErr = true
@@ -1513,6 +1530,66 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
             }
         }
 
+        Section("京东金融（积存金）") {
+            Text(
+                "在京东金融 App 抓包获取登录 Cookie（至少含 pt_key、pt_pin），保存时服务端会立即校验并加密存储；" +
+                    "凭据只存在服务端并绑定当前账号，不会回传手机。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+            LabeledValue("状态", if (jdConfigured) "已配置" else "未配置")
+            FieldRow(
+                "pt_key（必填）",
+                jdPtKey,
+                { jdPtKey = it },
+                if (jdConfigured) "已配置，留空表示不修改" else "抓包 Cookie 里的 pt_key 值",
+                hint = "登录态主凭据，通常以 AAJ 开头",
+            )
+            FieldRow(
+                "pt_pin（必填）",
+                jdPtPin,
+                { jdPtPin = it },
+                if (jdConfigured) "已配置，留空表示不修改" else "抓包 Cookie 里的 pt_pin 值",
+                hint = "京东账号标识，形如 jd_xxxxxx",
+            )
+            FieldRow(
+                "3AB9D23F7A4B3C9B（选填）",
+                jdEid,
+                { jdEid = it },
+                "设备指纹 eid，用于获取实时金价",
+                hint = "选填；用于实时金价接口，缺失时该接口可能失败",
+            )
+            FieldRow(
+                "sid（选填）",
+                jdSid,
+                { jdSid = it },
+                "风险校验 sid",
+                hint = "选填；大部分场景可不填",
+            )
+            StatusLine(jdMsg, jdErr)
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SkButton(
+                    style = SkButtonStyle.Secondary,
+                    text = if (jdBusy) "处理中…" else "保存并验证",
+                    onClick = { if (!jdBusy) saveJd() },
+                )
+                if (jdConfigured) {
+                    SkButton(
+                        style = SkButtonStyle.Secondary,
+                        text = "刷新账户",
+                        onClick = { if (!jdBusy) refreshJd() },
+                    )
+                    SkButton(
+                        style = SkButtonStyle.Secondary,
+                        text = "清除",
+                        onClick = { if (!jdBusy) clearJd() },
+                    )
+                }
+            }
+            if (jdInfo.isNotBlank()) {
+                Text(jdInfo, style = t.fontSM.copy(color = p.textHi))
+            }
+        }
+
         Section("AI 配置") {
             if (isAdmin) {
                 Text(
@@ -1566,45 +1643,6 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
                 FieldRow("ApiZero Key", apizeroKey, { apizeroKey = it }, "留空则使用匿名额度（约 5 次/天）")
                 StatusLine(barcodeMsg, barcodeErr)
                 SkButton(style = SkButtonStyle.Secondary, text = "保存", onClick = { saveBarcode() })
-            }
-        }
-
-        Section("京东金融（积存金）") {
-            Text(
-                "在京东金融 App 抓包获取登录 Cookie（至少含 pt_key、pt_pin），保存时服务端会立即校验；" +
-                    "凭据只存在服务端并绑定当前账号，不会回传手机。",
-                style = t.fontXS.copy(color = p.textLow),
-            )
-            LabeledValue("状态", if (jdConfigured) "已配置" else "未配置")
-            FieldRow(
-                "Cookie",
-                jdCookie,
-                { jdCookie = it },
-                if (jdConfigured) "已配置；粘贴新 Cookie 可覆盖更新" else "pt_key=…; pt_pin=…; 3AB9D23F7A4B3C9B=…",
-                hint = "可整段粘贴（含 Cookie: 前缀也可以）",
-            )
-            StatusLine(jdMsg, jdErr)
-            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                SkButton(
-                    style = SkButtonStyle.Secondary,
-                    text = if (jdBusy) "处理中…" else "保存并验证",
-                    onClick = { if (!jdBusy) saveJd() },
-                )
-                if (jdConfigured) {
-                    SkButton(
-                        style = SkButtonStyle.Secondary,
-                        text = "刷新账户",
-                        onClick = { if (!jdBusy) refreshJd() },
-                    )
-                    SkButton(
-                        style = SkButtonStyle.Secondary,
-                        text = "清除",
-                        onClick = { if (!jdBusy) clearJd() },
-                    )
-                }
-            }
-            if (jdInfo.isNotBlank()) {
-                Text(jdInfo, style = t.fontSM.copy(color = p.textHi))
             }
         }
     }
