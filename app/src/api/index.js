@@ -326,6 +326,7 @@ export const api = {
   financeBudgets: (month = '') => api.get(`/finance/budgets${month ? `?month=${month}` : ''}`),
   setFinanceBudgets: (month, items) => api.put(`/finance/budgets?month=${month}`, { items }),
   financeTrend: (months = 6) => api.get(`/finance/trend?months=${months}`),
+  financeGoldHoldings: () => api.get('/finance/gold/holdings'),
   financeReportData: (filters) => api.post('/finance/reports/data', { filters }),
   financeReportTransactions: (filters, page = 1, pageSize = 20) => api.post('/finance/reports/transactions', { filters, page, page_size: pageSize }),
   financeReports: () => api.get('/finance/reports'),

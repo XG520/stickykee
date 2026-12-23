@@ -30,6 +30,18 @@ scripts/_*.js
 # 代码层面用 CREATE TABLE IF NOT EXISTS 增量迁移，不会重置已有数据
 server/data/
 
+
+*.local.csv
+*.local.json
+*.local.xlsx
+*.local.xls
+*.local.txt
+bills-private/
+**/bills-private/
+**/credentials*.json
+**/*.pem
+**/*.p12
+
 # 依赖目录：由 npm 安装生成，不入版本库
 node_modules/
 node_modules_old/

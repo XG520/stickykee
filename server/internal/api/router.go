@@ -323,6 +323,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 					r.Get("/budgets", finance.ListBudgets)
 					r.Get("/trend", finance.Trend)
 					r.Get("/export", finance.Export)
+					r.Get("/gold/holdings", finance.GoldHoldings)
 					r.Get("/reports", finance.ListReports)
 					r.Post("/reports/preview", finance.ReportPreview)
 					r.Post("/reports/data", finance.ReportDataPreview)

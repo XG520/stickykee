@@ -62,3 +62,19 @@ func (h *Finance) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, res)
 }
+
+// GoldHoldings GET /finance/gold/holdings
+// 汇总已导入的京东金融积存金流水：当前克重、净投入、平均成本、FIFO 已实现盈亏。
+// 缺克重的流水不参与计算，Complete=false 并在 warnings 里说明，不返回估算值。
+func (h *Finance) GoldHoldings(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.active(w, r)
+	if !ok {
+		return
+	}
+	res, err := h.repo.SumGoldHoldings(r.Context(), id)
+	if err != nil {
+		WriteErr(w, 500, "internal", err.Error())
+		return
+	}
+	WriteJSON(w, 200, res)
+}

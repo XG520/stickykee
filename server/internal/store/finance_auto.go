@@ -307,6 +307,9 @@ type FinImportItem struct {
 	Duplicate    bool   `json:"duplicate"`
 	Skipped      bool   `json:"skipped"`
 	Reason       string `json:"reason,omitempty"`
+	// 京东金融积存金流水才有值，其余来源保持零值（omitempty 不输出）。
+	Gold      bool    `json:"gold,omitempty"`
+	GoldGrams float64 `json:"gold_grams,omitempty"`
 }
 
 // FinImportResult 导入 / 预览汇总。
@@ -508,7 +511,7 @@ func txRefExists(ctx context.Context, ex interface {
 	return ok
 }
 
-// ImportBill 解析支付宝 / 微信官方账单、鲨鱼记账等账本 CSV；Commit=true 时写入流水（幂等）。
+// ImportBill 解析支付宝 / 微信 / 京东金融官方账单、鲨鱼记账等账本 CSV；Commit=true 时写入流水（幂等）。
 func (r *FinanceRepo) ImportBill(ctx context.Context, instanceID int64, in FinImportInput, user string) (FinImportResult, error) {
 	out := FinImportResult{Items: []FinImportItem{}, Errors: []string{}}
 	content := strings.TrimSpace(strings.TrimPrefix(in.Content, "\uFEFF"))
@@ -520,18 +523,27 @@ func (r *FinanceRepo) ImportBill(ctx context.Context, instanceID int64, in FinIm
 		return out, err
 	}
 	cols, headerAt, isBill := findBillColumns(records)
+	var jdCols jdColumns
+	var jdHeaderAt int
+	isJD := false
+	if !isBill {
+		jdCols, jdHeaderAt, isJD = findJDColumns(records, content)
+	}
 	var ledgerCols ledgerColumns
 	var ledgerHeaderAt int
 	isLedger := false
-	if !isBill {
+	if !isBill && !isJD {
 		ledgerCols, ledgerHeaderAt, isLedger = findLedgerColumns(records)
 	}
-	if !isBill && !isLedger {
-		return out, errors.New("未识别到账单表头（支持支付宝 / 微信官方账单与鲨鱼记账等账本导出的 CSV，需包含日期和金额列）")
+	if !isBill && !isJD && !isLedger {
+		return out, errors.New("未识别到账单表头（支持支付宝 / 微信 / 京东金融官方账单与鲨鱼记账等账本导出的 CSV，需包含日期和金额列）")
 	}
-	if isBill {
+	switch {
+	case isBill:
 		out.Source = detectBillSource(content)
-	} else {
+	case isJD:
+		out.Source = "jd_finance"
+	default:
 		out.Source = detectLedgerSource(content)
 	}
 	if err := r.ensureDefaults(ctx, instanceID); err != nil {
@@ -564,6 +576,10 @@ func (r *FinanceRepo) ImportBill(ctx context.Context, instanceID int64, in FinIm
 
 	if isBill {
 		if err := r.importBillRows(ctx, ex, instanceID, accountID, records, cols, headerAt, &out, in.Commit, user); err != nil {
+			return out, err
+		}
+	} else if isJD {
+		if err := r.importJDRows(ctx, ex, instanceID, accountID, records, jdCols, jdHeaderAt, &out, in.Commit, user); err != nil {
 			return out, err
 		}
 	} else if err := r.importLedgerRows(ctx, ex, instanceID, accountID, records, ledgerCols, ledgerHeaderAt, &out, in.Commit, user); err != nil {
