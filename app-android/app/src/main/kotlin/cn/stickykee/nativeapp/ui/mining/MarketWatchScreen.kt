@@ -915,6 +915,8 @@ fun MarketWatchSection(
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,
+                // 由 GlassSheet 内部 BackHandler 处理返回键，避免 Dialog 与页面同时消费导致退出应用。
+                dismissOnBackPress = false,
             ),
         ) {
             GlassSheet(
