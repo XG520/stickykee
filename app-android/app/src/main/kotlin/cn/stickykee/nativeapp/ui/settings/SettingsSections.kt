@@ -129,8 +129,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1396,6 +1398,72 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
         aiBusy = false
     }
 
+    // 京东金融（积存金）凭据：只存服务端，不回传明文
+    var jdConfigured by remember { mutableStateOf(false) }
+    var jdCookie by remember { mutableStateOf("") }
+    var jdBusy by remember { mutableStateOf(false) }
+    var jdMsg by remember { mutableStateOf("") }
+    var jdErr by remember { mutableStateOf(false) }
+    var jdInfo by remember { mutableStateOf("") }
+
+    fun applyJdConfigured(v: Boolean) {
+        jdConfigured = v
+        if (!v) jdInfo = ""
+    }
+
+    fun saveJd() = scope.launch {
+        val cookie = jdCookie.trim()
+        if (cookie.isEmpty()) {
+            jdMsg = "请先粘贴京东金融 Cookie"; jdErr = true; return@launch
+        }
+        jdBusy = true; jdMsg = ""; jdErr = false
+        runCatching {
+            ctx.apiClient.putJson("jd/config", buildJsonObject { put("cookie", cookie) })
+        }.onSuccess { el ->
+            applyJdConfigured(true)
+            jdCookie = ""
+            jdInfo = jdSummaryText((el as? JsonObject)?.get("snapshot") as? JsonObject)
+            jdMsg = "凭证校验通过，已保存并生效"
+        }.onFailure {
+            jdMsg = errText(it); jdErr = true
+        }
+        jdBusy = false
+    }
+
+    fun refreshJd() = scope.launch {
+        jdBusy = true; jdMsg = ""; jdErr = false
+        runCatching { ctx.apiClient.getJson("jd/account") }.onSuccess { el ->
+            jdInfo = jdSummaryText((el as? JsonObject)?.get("snapshot") as? JsonObject)
+            jdMsg = "已刷新账户数据"
+        }.onFailure {
+            jdInfo = ""; jdMsg = errText(it); jdErr = true
+        }
+        jdBusy = false
+    }
+
+    fun clearJd() = scope.launch {
+        jdBusy = true; jdMsg = ""; jdErr = false
+        runCatching { ctx.apiClient.exec(io.ktor.http.HttpMethod.Delete, "jd/config") }.onSuccess {
+            applyJdConfigured(false)
+            jdCookie = ""
+            jdMsg = "已清除已保存的凭证"
+        }.onFailure {
+            jdMsg = errText(it); jdErr = true
+        }
+        jdBusy = false
+    }
+
+    // 进入页面时读取「是否已配置」；已配置则静默拉一次账户摘要
+    LaunchedEffect(ctx.apiClient) {
+        runCatching { ctx.apiClient.getJson("jd/status") }.onSuccess { el ->
+            val configured = ((el as? JsonObject)?.get("configured") as? JsonPrimitive)?.booleanOrNull ?: false
+            applyJdConfigured(configured)
+            if (configured) runCatching { ctx.apiClient.getJson("jd/account") }.onSuccess { acc ->
+                jdInfo = jdSummaryText((acc as? JsonObject)?.get("snapshot") as? JsonObject)
+            }
+        }
+    }
+
     fun saveBarcode() = scope.launch {
         barcodeMsg = ""; barcodeErr = false
         runCatching {
@@ -1500,6 +1568,45 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
                 SkButton(style = SkButtonStyle.Secondary, text = "保存", onClick = { saveBarcode() })
             }
         }
+
+        Section("京东金融（积存金）") {
+            Text(
+                "在京东金融 App 抓包获取登录 Cookie（至少含 pt_key、pt_pin），保存时服务端会立即校验；" +
+                    "凭据只存在服务端并绑定当前账号，不会回传手机。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+            LabeledValue("状态", if (jdConfigured) "已配置" else "未配置")
+            FieldRow(
+                "Cookie",
+                jdCookie,
+                { jdCookie = it },
+                if (jdConfigured) "已配置；粘贴新 Cookie 可覆盖更新" else "pt_key=…; pt_pin=…; 3AB9D23F7A4B3C9B=…",
+                hint = "可整段粘贴（含 Cookie: 前缀也可以）",
+            )
+            StatusLine(jdMsg, jdErr)
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SkButton(
+                    style = SkButtonStyle.Secondary,
+                    text = if (jdBusy) "处理中…" else "保存并验证",
+                    onClick = { if (!jdBusy) saveJd() },
+                )
+                if (jdConfigured) {
+                    SkButton(
+                        style = SkButtonStyle.Secondary,
+                        text = "刷新账户",
+                        onClick = { if (!jdBusy) refreshJd() },
+                    )
+                    SkButton(
+                        style = SkButtonStyle.Secondary,
+                        text = "清除",
+                        onClick = { if (!jdBusy) clearJd() },
+                    )
+                }
+            }
+            if (jdInfo.isNotBlank()) {
+                Text(jdInfo, style = t.fontSM.copy(color = p.textHi))
+            }
+        }
     }
 }
 
@@ -1516,6 +1623,28 @@ private object PrefsJson {
 private fun errText(e: Throwable): String =
     (e as? cn.stickykee.nativeapp.common.api.ApiException)?.friendly()
         ?: (e.message ?: "操作失败，请稍后重试")
+
+/** 京东金融账户摘要：只取关键几项，避免在设置页堆砌长文本。 */
+private fun jdSummaryText(snap: JsonObject?): String {
+    if (snap == null) return ""
+    fun str(k: String): String = (snap[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    fun obj(k: String): JsonObject? = snap[k] as? JsonObject
+    fun num(o: JsonObject?, k: String): Double =
+        ((o?.get(k) as? JsonPrimitive)?.contentOrNull)?.toDoubleOrNull() ?: 0.0
+    fun fmt(v: Double): String = String.format(java.util.Locale.ROOT, "%.2f", v)
+
+    val assets = obj("assets")
+    val price = obj("price")
+    val account = listOf(str("jrid"), str("gold_account")).filter { it.isNotBlank() }.joinToString(" · ")
+    val lines = mutableListOf<String>()
+    if (account.isNotBlank()) lines += "账户：$account"
+    lines += "持仓 ${fmt(num(assets, "total_gram"))} 克（可用 ${fmt(num(assets, "available_gram"))} 克）" +
+        " · 成本均价 ¥${fmt(num(assets, "avg_cost_price"))}"
+    lines += "卖出价 ¥${fmt(num(price, "sell_price"))} · 持仓市值 ¥${fmt(num(snap, "market_value"))}"
+    lines += "浮动盈亏 ¥${fmt(num(snap, "floating_pnl"))}（${fmt(num(snap, "floating_pnl_rate"))}%）" +
+        " · 持仓 ${((snap["holdings"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0)} 笔"
+    return lines.joinToString("\n")
+}
 
 private fun JsonObject.str(k: String): String? =
     (this[k] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.contentOrNull
