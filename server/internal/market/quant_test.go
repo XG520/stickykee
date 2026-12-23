@@ -2,6 +2,7 @@ package market
 
 import (
 	"math"
+	"math/rand"
 	"strings"
 	"testing"
 )
@@ -144,6 +145,15 @@ func TestWalkForwardRollingWindows(t *testing.T) {
 	if wf.PositiveFolds < 0 || wf.PositiveFolds > wf.FoldCount || wf.BeatBuyHoldFolds > wf.FoldCount {
 		t.Fatalf("invalid fold counts: %+v", wf)
 	}
+	if wf.FoldBarsMin < 20 || wf.FoldBarsMax > quantWFTestBars || wf.FoldBarsMin > wf.FoldBarsMax {
+		t.Fatalf("invalid fold length stats: %+v", wf)
+	}
+	if wf.SignTestP <= 0 || wf.SignTestP > 1 || !strings.Contains(wf.Summary, "p≈") {
+		t.Fatalf("sign test must be reported: %+v", wf)
+	}
+	if wf.BootP10Pct > wf.BootP90Pct {
+		t.Fatalf("bootstrap CI must be ordered: %+v", wf)
+	}
 	// 数据过短时不生成窗口。
 	shortWF := quantWalkForward(bars[:100])
 	if shortWF.FoldCount != 0 || shortWF.Summary == "" {
@@ -241,5 +251,186 @@ func TestATRSeriesMatchesComputeIndicators(t *testing.T) {
 	ind := ComputeIndicators(bars)
 	if math.Abs(series[len(series)-1]-ind.ATR) > 1e-9 {
 		t.Fatalf("ATR 序列末值 %v 与 ComputeIndicators %v 不一致", series[len(series)-1], ind.ATR)
+	}
+}
+
+// 窗口口径：策略与买入持有必须同点起算，窗口末仍持仓的头寸计为一次强制平仓交易。
+func TestWindowMetricsAndForcedExit(t *testing.T) {
+	closes := make([]float64, 400)
+	for i := range closes {
+		closes[i] = 500 + float64(i)*0.8
+	}
+	bars := synthBars(closes)
+	folds := quantFoldRanges(len(bars))
+	if len(folds) < 2 {
+		t.Fatalf("expected multiple folds, got %d", len(folds))
+	}
+	prevEnd := 0
+	for _, f := range folds {
+		if f.start < quantWFWarmupBars || f.end > len(bars) || f.end-f.start < 20 {
+			t.Fatalf("fold out of spec: %+v", f)
+		}
+		if prevEnd > 0 && f.start != prevEnd {
+			t.Fatalf("folds must be contiguous and non-overlapping: %+v (prev end %d)", f, prevEnd)
+		}
+		prevEnd = f.end
+		run := quantRunBacktestWindow(bars[:f.end], defaultQuantParams(), f.start)
+		if run.Bars != len(run.equityCurve) || run.Bars != len(run.bhCurve) {
+			t.Fatalf("Bars must equal curve points: %d vs %d/%d", run.Bars, len(run.equityCurve), len(run.bhCurve))
+		}
+		if run.bhCurve[0] != 1 || run.equityCurve[0] > 1 {
+			t.Fatalf("strategy and buy-and-hold must start at the same bar: bh=%v eq=%v", run.bhCurve[0], run.equityCurve[0])
+		}
+		// 单边上涨不会触发止损：窗口末的持仓必须计为一次交易，否则胜率统计漏掉最大的一笔
+		if run.Trades != 1 || run.WinRatePct != 100 {
+			t.Fatalf("window-end position must count as a forced-exit trade: %+v", run.QuantBacktest)
+		}
+		if run.TotalRetPct >= run.BuyHoldRetPct {
+			t.Fatalf("cost and T+1 must show up: strategy %v%% vs buy-and-hold %v%%", run.TotalRetPct, run.BuyHoldRetPct)
+		}
+	}
+}
+
+// 窗口开始处的指标只能用窗口前的历史：单独用窗口前的数据计算必须得到同一个值。
+func TestFoldIndicatorsUseOnlyPastData(t *testing.T) {
+	closes := make([]float64, 480)
+	for i := range closes {
+		closes[i] = 500 + float64(i)*0.25 + 30*math.Sin(float64(i)/15)
+	}
+	folds := quantFoldRanges(len(closes))
+	if len(folds) < 2 {
+		t.Fatalf("expected folds, got %d", len(folds))
+	}
+	fullFast, fullSlow := emaSeries(closes, 20), emaSeries(closes, 50)
+	for _, f := range folds {
+		headFast, headSlow := emaSeries(closes[:f.start], 20), emaSeries(closes[:f.start], 50)
+		if math.Abs(fullFast[f.start-1]-headFast[len(headFast)-1]) > 1e-12 {
+			t.Fatalf("EMA20 at fold start %d leaked future data", f.start)
+		}
+		if math.Abs(fullSlow[f.start-1]-headSlow[len(headSlow)-1]) > 1e-12 {
+			t.Fatalf("EMA50 at fold start %d leaked future data", f.start)
+		}
+	}
+}
+
+func TestBinomTwoSidedPValue(t *testing.T) {
+	if p := binomTwoSidedP(10, 10); math.Abs(p-0.001953125) > 1e-9 {
+		t.Fatalf("10/10 正收益窗口的双侧 p 应约为 0.001953，得到 %v", p)
+	}
+	if p := binomTwoSidedP(10, 5); p != 1 {
+		t.Fatalf("半数正收益不应给出显著 p，得到 %v", p)
+	}
+	if p := binomTwoSidedP(10, 4); p >= 1 || p <= 0 {
+		t.Fatalf("4/10 应给出 (0,1) 内的双侧 p，得到 %v", p)
+	}
+	if p := binomTwoSidedP(0, 0); p != 1 {
+		t.Fatalf("无窗口时 p 应为 1，得到 %v", p)
+	}
+	closes := make([]float64, 480)
+	for i := range closes {
+		closes[i] = 500 + float64(i)*0.25 + 30*math.Sin(float64(i)/15)
+	}
+	wf := quantWalkForward(synthBars(closes))
+	if wf.FoldCount > 0 && (wf.SignTestP <= 0 || wf.SignTestP > 1) {
+		t.Fatalf("p must be a probability: %v", wf.SignTestP)
+	}
+}
+
+func TestBootstrapPercentilesReproducible(t *testing.T) {
+	vals := []float64{3.2, -1.1, 0.5, 2.4, 4.0, -0.3, 1.7, 3.1}
+	lo1, hi1 := bootstrapMeanPercentiles(vals, 500, rand.New(rand.NewSource(7)))
+	lo2, hi2 := bootstrapMeanPercentiles(vals, 500, rand.New(rand.NewSource(7)))
+	if lo1 != lo2 || hi1 != hi2 {
+		t.Fatalf("同一种子必须可复现：%.4f/%.4f vs %.4f/%.4f", lo1, hi1, lo2, hi2)
+	}
+	if lo1 > hi1 {
+		t.Fatalf("百分位必须有序：%v > %v", lo1, hi1)
+	}
+	minV, maxV := math.Inf(-1), math.Inf(1)
+	for _, v := range vals {
+		if v < minV {
+			minV = v
+		}
+		if v > maxV {
+			maxV = v
+		}
+	}
+	if lo1 < minV || hi1 > maxV {
+		t.Fatalf("置信区间必须落在窗口收益区间 [%v, %v] 内，得到 %v/%v", minV, maxV, lo1, hi1)
+	}
+	if lo, hi := bootstrapMeanPercentiles(vals[:1], 500, rand.New(rand.NewSource(1))); lo != 0 || hi != 0 {
+		t.Fatalf("单窗口样本太小不应给出置信区间：%v/%v", lo, hi)
+	}
+}
+
+func TestBreakEvenCostAndCostMonotonicity(t *testing.T) {
+	// 边际很小的序列：盈亏平衡成本落在 (基准假设, 求解上限) 之间
+	closes := make([]float64, 100)
+	for i := range closes {
+		closes[i] = 500 * (1 + 0.0005*float64(i)) * (1 + 0.0001*math.Sin(float64(i)/4))
+	}
+	bars := synthBars(closes)
+	p := defaultQuantParams()
+	cost, note := quantBreakEvenCostPct(bars)
+	if math.Abs(quantRunBacktestWithParams(bars, p).TotalRetPct) < 1e-9 {
+		t.Fatalf("构造序列应能成交并产生成本前正收益")
+	}
+	if cost <= quantCostRT*100 || cost >= 5 {
+		t.Fatalf("盈亏平衡成本应高于基准假设且低于上限，得到 %v%%（%s）", cost, note)
+	}
+	if got := quantRunBacktestWithParams(bars, quantParamsWithCost(p, cost/100)).TotalRetPct; math.Abs(got) > 1e-6 {
+		t.Fatalf("盈亏平衡成本处收益应约为 0，得到 %v%%", got)
+	}
+	if got := quantRunBacktestWithParams(bars, quantParamsWithCost(p, cost/100+0.005)).TotalRetPct; got > 0 {
+		t.Fatalf("高于盈亏平衡成本必须转负，得到 %v%%", got)
+	}
+	low := quantRunBacktestWithParams(bars, quantParamsWithCost(p, 0.001)).TotalRetPct
+	high := quantRunBacktestWithParams(bars, quantParamsWithCost(p, 0.003)).TotalRetPct
+	if low <= high {
+		t.Fatalf("成本上升收益必须单调下降：%.4f%% vs %.4f%%", low, high)
+	}
+
+	// 无成本前优势：直接返回 0 并说明原因
+	if got, n := quantBreakEvenCostPct(synthBars(make([]float64, 140))); got != 0 || !strings.Contains(n, "零成本") {
+		t.Fatalf("无正收益时应给出零成本结论，得到 %v%%（%s）", got, n)
+	}
+
+	// 边际大于上限：标记上限而不是无解
+	big := make([]float64, 400)
+	for i := range big {
+		big[i] = 500 + float64(i)*0.8
+	}
+	if got, n := quantBreakEvenCostPct(synthBars(big)); got != 5 || !strings.Contains(n, "上限") {
+		t.Fatalf("边际超过求解上限时应标记上限，得到 %v%%（%s）", got, n)
+	}
+}
+
+func TestSensitivityReportsFoldCountsAndBreakEven(t *testing.T) {
+	closes := make([]float64, 400)
+	for i := range closes {
+		closes[i] = 500 + float64(i)*0.8
+	}
+	bars := synthBars(closes)
+	sen := quantParamSensitivity(bars)
+	if sen.FoldCount < 2 {
+		t.Fatalf("expected folds for sensitivity, got %d", sen.FoldCount)
+	}
+	// 单边上涨每窗都盈利：基准逐窗正收益数应等于窗口数
+	if sen.BaseFoldWins != sen.FoldCount {
+		t.Fatalf("uptrend should win every fold: %d/%d", sen.BaseFoldWins, sen.FoldCount)
+	}
+	if sen.MinFoldWins < 0 || sen.MinFoldWins > sen.BaseFoldWins {
+		t.Fatalf("invalid min fold wins: %+v", sen)
+	}
+	for _, row := range sen.Rows {
+		if row.PositiveFolds < 0 || row.PositiveFolds > sen.FoldCount {
+			t.Fatalf("row fold wins out of range: %+v", row)
+		}
+	}
+	if !strings.Contains(sen.Summary, "逐窗") || !strings.Contains(sen.Summary, "盈亏平衡") {
+		t.Fatalf("summary must report per-fold wins and break-even cost: %q", sen.Summary)
+	}
+	if sen.BreakEvenCostPct < 0 || sen.BreakEvenCostPct > 5 || sen.BreakEvenNote == "" {
+		t.Fatalf("invalid break-even report: %+v", sen)
 	}
 }

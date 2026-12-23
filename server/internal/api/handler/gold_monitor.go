@@ -24,10 +24,12 @@ import (
 //   - 轮询 HA 积存金实体价格，复用 market.Service.QuantGold（与 App 看盘页同一套量化逻辑）计算关键价位；
 //   - 在进入买入区间、到达止盈①②③、触及止损、突破加仓、评分/操作建议变化时实时提醒；
 //   - 通知统一走 HA：自动发现 notify.mobile_app_* 推送到手机/手表，并写一条 persistent_notification 记录；
-//   - 状态全局唯一，不按账号隔离；只做分析与提醒，不包含任何下单/自动交易能力。
+//   - 状态全局唯一，不按账号隔离；边沿触发状态持久化到 prefs（重启后不会把已提醒过的节点重刷一遍）；
+//   - 只做分析与提醒，不包含任何下单/自动交易能力。
 
 const (
 	goldMonitorConfigKey               = "gold_monitor_config"
+	goldMonitorSignalsKey              = "gold_monitor_signals"
 	goldMonitorDefaultPriceIntervalSec = 30
 	goldMonitorDefaultDecisionRefresh  = 15 // 分钟
 	goldMonitorNotifyCacheTTL          = time.Hour
@@ -108,22 +110,32 @@ type GoldMonitorAlert struct {
 	NotifyError string   `json:"notify_error,omitempty"`
 }
 
+// goldMonitorSignalSnapshot 持久化到 prefs 的边沿触发状态：
+// 服务重启后如果状态只在内存里，已提醒过的节点会被重新判定为“首次触发”，
+// 于是启动瞬间把历史已成立条件刷成一整批通知。状态与实体绑定，换实体不能沿用旧状态位。
+type goldMonitorSignalSnapshot struct {
+	EntityID string                 `json:"entity_id"`
+	Signals  market.GoldSignalState `json:"signals"`
+	SavedAt  int64                  `json:"saved_at_ms"`
+}
+
 // GoldMonitorStatus GET /market/monitor 返回的全局状态快照。
 type GoldMonitorStatus struct {
-	Config            GoldMonitorConfig      `json:"config"`
-	SupportedProducts []string               `json:"supported_products"`
-	Running           bool                   `json:"running"`
-	Price             float64                `json:"price,omitempty"`
-	PriceAtMs         int64                  `json:"price_at_ms,omitempty"`
-	LastCheckAtMs     int64                  `json:"last_check_at_ms,omitempty"`
-	LastCheckError    string                 `json:"last_check_error,omitempty"`
-	DecisionAtMs      int64                  `json:"decision_at_ms,omitempty"`
-	DecisionError     string                 `json:"decision_error,omitempty"`
-	Decision          *GoldMonitorDecision   `json:"decision,omitempty"`
-	NotifyTargets     []string               `json:"notify_targets"`
-	Signals           market.GoldSignalState `json:"signals"`
-	LastAlerts        []GoldMonitorAlert     `json:"last_alerts"`
-	Disclaimer        string                 `json:"disclaimer"`
+	Config             GoldMonitorConfig      `json:"config"`
+	SupportedProducts  []string               `json:"supported_products"`
+	Running            bool                   `json:"running"`
+	Price              float64                `json:"price,omitempty"`
+	PriceAtMs          int64                  `json:"price_at_ms,omitempty"`
+	LastCheckAtMs      int64                  `json:"last_check_at_ms,omitempty"`
+	LastCheckError     string                 `json:"last_check_error,omitempty"`
+	DecisionAtMs       int64                  `json:"decision_at_ms,omitempty"`
+	DecisionError      string                 `json:"decision_error,omitempty"`
+	Decision           *GoldMonitorDecision   `json:"decision,omitempty"`
+	NotifyTargets      []string               `json:"notify_targets"`
+	Signals            market.GoldSignalState `json:"signals"`
+	SignalStateSavedAt int64                  `json:"signal_state_saved_at_ms,omitempty"`
+	LastAlerts         []GoldMonitorAlert     `json:"last_alerts"`
+	Disclaimer         string                 `json:"disclaimer"`
 }
 
 // GoldMonitor 全局监控器。
@@ -146,6 +158,7 @@ type GoldMonitor struct {
 	decisionAt   time.Time
 	forceRefresh bool
 	signals      market.GoldSignalState
+	signalsSaved int64 // 状态最后一次写入 prefs 的时间（毫秒）
 
 	price          float64
 	priceAtMs      int64
@@ -176,6 +189,7 @@ func NewGoldMonitor(svc *market.Service, manager *ha.Manager, repo *store.Instan
 		notifyTargets: []string{"persistent_notification"},
 	}
 	m.loadConfig(context.Background())
+	m.loadSignals(context.Background())
 	return m
 }
 
@@ -188,6 +202,42 @@ func (m *GoldMonitor) loadConfig(ctx context.Context) {
 	if json.Unmarshal([]byte(raw), &cfg) == nil {
 		m.cfg = normalizeGoldMonitorConfig(cfg)
 	}
+}
+
+// loadSignals 恢复上次运行的边沿触发状态（仅当实体与保存时一致）。
+func (m *GoldMonitor) loadSignals(ctx context.Context) {
+	raw, err := m.repo.GetPref(ctx, goldMonitorSignalsKey)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return
+	}
+	var snap goldMonitorSignalSnapshot
+	if json.Unmarshal([]byte(raw), &snap) != nil {
+		return
+	}
+	if snap.EntityID != m.cfg.EntityID {
+		return
+	}
+	m.signals = copyGoldSignalState(snap.Signals)
+	m.signalsSaved = snap.SavedAt
+}
+
+// persistSignalsLocked 写入状态快照，调用方必须持有 m.mu。
+// 只在状态真正变化时由调用方写入（首次建立基线、产生提醒或显式重置），避免每轮轮询都写库。
+func (m *GoldMonitor) persistSignalsLocked(ctx context.Context) {
+	snap := goldMonitorSignalSnapshot{
+		EntityID: m.cfg.EntityID,
+		Signals:  copyGoldSignalState(m.signals),
+		SavedAt:  time.Now().UnixMilli(),
+	}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return
+	}
+	if err := m.repo.SetPref(ctx, goldMonitorSignalsKey, string(raw)); err != nil {
+		m.log.Warn("gold monitor: persist signal state failed", "err", err.Error())
+		return
+	}
+	m.signalsSaved = snap.SavedAt
 }
 
 func (m *GoldMonitor) currentConfig() GoldMonitorConfig {
@@ -314,10 +364,12 @@ func (m *GoldMonitor) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	old := m.cfg
+	stateChanged := false
 	if next.Product != old.Product || next.EntityID != old.EntityID {
 		m.decision = nil
 		m.decisionAt = time.Time{}
 		m.signals.Reset()
+		stateChanged = true
 		m.alerts = nil
 		m.notifyServices = nil
 		m.notifyAt = time.Time{}
@@ -325,6 +377,7 @@ func (m *GoldMonitor) Update(w http.ResponseWriter, r *http.Request) {
 	if next.Enabled && !old.Enabled {
 		m.forceRefresh = true
 		m.signals.Reset()
+		stateChanged = true
 		// 清掉停用前的旧决策，避免启用瞬间用过期价位评估；
 		// 本次轮询会立即重算，失败时因 decision==nil 会在下一轮继续重试。
 		m.decision = nil
@@ -344,6 +397,10 @@ func (m *GoldMonitor) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.cfg = next
+	if stateChanged {
+		// 重置后的空状态也要写回，否则重启会恢复重置前的状态位
+		m.persistSignalsLocked(r.Context())
+	}
 	WriteJSON(w, 200, m.snapshotLocked())
 	go m.wakeLoop()
 }
@@ -391,18 +448,19 @@ func (m *GoldMonitor) snapshot() GoldMonitorStatus {
 
 func (m *GoldMonitor) snapshotLocked() GoldMonitorStatus {
 	st := GoldMonitorStatus{
-		Config:            m.cfg,
-		SupportedProducts: []string{market.GoldMonitorProduct},
-		Running:           m.running,
-		Price:             m.price,
-		PriceAtMs:         m.priceAtMs,
-		LastCheckAtMs:     m.lastCheckAtMs,
-		LastCheckError:    m.lastCheckError,
-		DecisionError:     m.decisionError,
-		NotifyTargets:     m.notifyTargetsCopyLocked(),
-		Signals:           copyGoldSignalState(m.signals),
-		LastAlerts:        append([]GoldMonitorAlert{}, m.alerts...),
-		Disclaimer:        market.AIDisclaimer,
+		Config:             m.cfg,
+		SupportedProducts:  []string{market.GoldMonitorProduct},
+		Running:            m.running,
+		Price:              m.price,
+		PriceAtMs:          m.priceAtMs,
+		LastCheckAtMs:      m.lastCheckAtMs,
+		LastCheckError:     m.lastCheckError,
+		DecisionError:      m.decisionError,
+		NotifyTargets:      m.notifyTargetsCopyLocked(),
+		Signals:            copyGoldSignalState(m.signals),
+		SignalStateSavedAt: m.signalsSaved,
+		LastAlerts:         append([]GoldMonitorAlert{}, m.alerts...),
+		Disclaimer:         market.AIDisclaimer,
 	}
 	if !m.decisionAt.IsZero() {
 		st.DecisionAtMs = m.decisionAt.UnixMilli()
@@ -546,7 +604,12 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		m.mu.Unlock()
 		return
 	}
+	wasInit := m.signals.Initialized
 	alerts := market.EvaluateGoldSignals(&m.signals, decRes.Decision, in.Price, nowMs)
+	if len(alerts) > 0 || !wasInit {
+		// 基线与边沿状态落盘：重启后不会把已提醒过的节点重新触发
+		m.persistSignalsLocked(ctx)
+	}
 	m.mu.Unlock()
 
 	for _, a := range alerts {

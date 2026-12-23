@@ -184,6 +184,86 @@ func TestGoldMonitorUpdateAndStatus(t *testing.T) {
 	}
 }
 
+// 边沿触发状态必须持久化：重启后不能把已提醒过的节点重新触发一遍。
+func TestGoldMonitorSignalStatePersistedAcrossRestart(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	repo := store.NewInstanceRepo(st.DB())
+	users := store.NewUserRepo(st.DB())
+	prefs := store.NewUserPrefs(st.DB())
+	mgr := ha.NewManager(repo, prefs, hub.New(slog.Default()), slog.Default(), false)
+	ctx := context.Background()
+
+	dec := market.QuantDecision{ScoreMax: 7, Score: 3, Action: "观望", TakeProfit1: 1000}
+	const atMs = int64(1700000000000)
+
+	first := NewGoldMonitor(market.NewService(), mgr, repo, users, prefs)
+	// 基线（价格未越线）只建立状态、不推送
+	if alerts := market.EvaluateGoldSignals(&first.signals, dec, 990, atMs); len(alerts) != 0 {
+		t.Fatalf("首次评估应只建立基线，得到 %v", alerts)
+	}
+	if snap := first.snapshot(); snap.SignalStateSavedAt != 0 {
+		t.Fatalf("落盘前不应有保存时间: %+v", snap)
+	}
+	first.persistSignalsLocked(ctx)
+	if snap := first.snapshot(); snap.SignalStateSavedAt == 0 {
+		t.Fatalf("status must report the persisted state timestamp")
+	}
+	alerts := market.EvaluateGoldSignals(&first.signals, dec, 1010, atMs+60_000)
+	if len(alerts) != 1 || alerts[0].Kind != market.GoldAlertTakeProfit1 {
+		t.Fatalf("止盈越线应触发一次提醒，得到 %v", alerts)
+	}
+	first.persistSignalsLocked(ctx)
+
+	// 重启后：状态位与冷却期都必须延续
+	second := NewGoldMonitor(market.NewService(), mgr, repo, users, prefs)
+	if !second.signals.Initialized || !second.signals.TP1Hit {
+		t.Fatalf("state not restored after restart: %+v", second.signals)
+	}
+	if len(second.signals.LastAlertAt) == 0 {
+		t.Fatalf("cooldown history must survive restart: %+v", second.signals)
+	}
+	if alerts := market.EvaluateGoldSignals(&second.signals, dec, 990, atMs+120_000); len(alerts) != 0 {
+		t.Fatalf("回落不应产生提醒: %v", alerts)
+	}
+	if alerts := market.EvaluateGoldSignals(&second.signals, dec, 1010, atMs+180_000); len(alerts) != 0 {
+		t.Fatalf("重启后同一节点在冷却期内不应重刷: %v", alerts)
+	}
+
+	// 对照组：状态丢失时同一节点在冷却期内会被重刷
+	lost := NewGoldMonitor(market.NewService(), mgr, repo, users, prefs)
+	lost.signals.Reset()
+	if alerts := market.EvaluateGoldSignals(&lost.signals, dec, 990, atMs+120_000); len(alerts) != 0 {
+		t.Fatalf("对照组基线不应推送: %v", alerts)
+	}
+	if alerts := market.EvaluateGoldSignals(&lost.signals, dec, 1010, atMs+180_000); len(alerts) != 1 || alerts[0].Kind != market.GoldAlertTakeProfit1 {
+		t.Fatalf("无持久化时同一节点在冷却期内会重刷，得到 %v", alerts)
+	}
+
+	// 显式重置也要落盘，否则重启会恢复重置前的状态位
+	first.signals.Reset()
+	first.persistSignalsLocked(ctx)
+	third := NewGoldMonitor(market.NewService(), mgr, repo, users, prefs)
+	if third.signals.Initialized || third.signals.TP1Hit {
+		t.Fatalf("重置必须落盘: %+v", third.signals)
+	}
+
+	// 状态与实体绑定：换实体不能沿用旧状态位
+	if err := repo.SetPref(ctx, goldMonitorConfigKey, `{"enabled":true,"product":"HAJDJCJ","entity_id":"sensor.other_gold"}`); err != nil {
+		t.Fatalf("set config pref: %v", err)
+	}
+	fourth := NewGoldMonitor(market.NewService(), mgr, repo, users, prefs)
+	if fourth.cfg.EntityID != "sensor.other_gold" {
+		t.Fatalf("config not loaded: %+v", fourth.cfg)
+	}
+	if fourth.signals.Initialized || len(fourth.signals.LastAlertAt) > 0 {
+		t.Fatalf("state must not be reused across entities: %+v", fourth.signals)
+	}
+}
+
 func TestNormalizeGoldMonitorConfig(t *testing.T) {
 	c := normalizeGoldMonitorConfig(GoldMonitorConfig{})
 	if c.Product != "HAJDJCJ" || c.EntityID != "sensor.jing_dong_huang_jin_ji_cun_jin" ||

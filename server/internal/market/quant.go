@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand"
 	"net/http"
 	"net/url"
 	"sort"
@@ -75,6 +76,8 @@ type QuantWalkForward struct {
 	TestBars         int             `json:"test_bars"`
 	WarmupBars       int             `json:"warmup_bars"`
 	FoldCount        int             `json:"fold_count"`
+	FoldBarsMin      int             `json:"fold_bars_min"`
+	FoldBarsMax      int             `json:"fold_bars_max"`
 	PositiveFolds    int             `json:"positive_folds"`
 	BeatBuyHoldFolds int             `json:"beat_buyhold_folds"`
 	Folds            []QuantBacktest `json:"folds"`
@@ -85,35 +88,45 @@ type QuantWalkForward struct {
 	WinRatePct       float64         `json:"win_rate_pct"`
 	BuyHoldRetPct    float64         `json:"buyhold_ret_pct"`
 	BuyHoldDDPct     float64         `json:"buyhold_dd_pct"`
+	SignTestP        float64         `json:"sign_test_p"`
+	BootMeanPct      float64         `json:"bootstrap_mean_pct"`
+	BootP10Pct       float64         `json:"bootstrap_p10_pct"`
+	BootP90Pct       float64         `json:"bootstrap_p90_pct"`
 	Summary          string          `json:"summary"`
 }
 
 // QuantParamRow 单组参数扰动回测结果。
 type QuantParamRow struct {
-	Group       string  `json:"group"`
-	Value       string  `json:"value"`
-	IsBase      bool    `json:"is_base,omitempty"`
-	TotalRetPct float64 `json:"total_ret_pct"`
-	CAGRPct     float64 `json:"cagr_pct"`
-	MaxDDPct    float64 `json:"max_dd_pct"`
-	Sharpe      float64 `json:"sharpe"`
-	Trades      int     `json:"trades"`
-	WinRatePct  float64 `json:"win_rate_pct"`
+	Group         string  `json:"group"`
+	Value         string  `json:"value"`
+	IsBase        bool    `json:"is_base,omitempty"`
+	TotalRetPct   float64 `json:"total_ret_pct"`
+	CAGRPct       float64 `json:"cagr_pct"`
+	MaxDDPct      float64 `json:"max_dd_pct"`
+	Sharpe        float64 `json:"sharpe"`
+	Trades        int     `json:"trades"`
+	WinRatePct    float64 `json:"win_rate_pct"`
+	PositiveFolds int     `json:"positive_folds,omitempty"`
 }
 
 // QuantSensitivity 单参数邻域敏感性分析。
 type QuantSensitivity struct {
-	Rows           []QuantParamRow `json:"rows"`
-	TotalCount     int             `json:"total_count"`
-	PositiveCount  int             `json:"positive_count"`
-	TotalRetMinPct float64         `json:"total_ret_min_pct"`
-	TotalRetMaxPct float64         `json:"total_ret_max_pct"`
-	SharpeMin      float64         `json:"sharpe_min"`
-	SharpeMax      float64         `json:"sharpe_max"`
-	BaseRetPct     float64         `json:"base_ret_pct"`
-	BaseSharpe     float64         `json:"base_sharpe"`
-	BuyHoldRetPct  float64         `json:"buyhold_ret_pct"`
-	Summary        string          `json:"summary"`
+	Rows             []QuantParamRow `json:"rows"`
+	TotalCount       int             `json:"total_count"`
+	PositiveCount    int             `json:"positive_count"`
+	TotalRetMinPct   float64         `json:"total_ret_min_pct"`
+	TotalRetMaxPct   float64         `json:"total_ret_max_pct"`
+	SharpeMin        float64         `json:"sharpe_min"`
+	SharpeMax        float64         `json:"sharpe_max"`
+	BaseRetPct       float64         `json:"base_ret_pct"`
+	BaseSharpe       float64         `json:"base_sharpe"`
+	BuyHoldRetPct    float64         `json:"buyhold_ret_pct"`
+	FoldCount        int             `json:"fold_count"`
+	BaseFoldWins     int             `json:"base_positive_folds"`
+	MinFoldWins      int             `json:"min_positive_folds"`
+	BreakEvenCostPct float64         `json:"breakeven_cost_pct"`
+	BreakEvenNote    string          `json:"breakeven_note"`
+	Summary          string          `json:"summary"`
 }
 
 // QuantCorrWindow 一个窗口的相关性。
@@ -586,6 +599,8 @@ type quantBacktestRun struct {
 
 // quantRunBacktestWindow 在 bars 上计算指标，从 evalStart 开始独立空仓回测（evalStart 之前仅作指标暖机）。
 // 用于滚动 walk-forward：每个窗口只使用窗口开始前的历史计算指标，交易与净值只统计窗口内。
+// 口径统一：策略与买入持有都从 evalStart 这根收盘起算（策略按前一日信号在 evalStart 收盘建仓，该根不产生收益）；
+// 窗口最后一根只结算、不再开仓，仍持仓视为窗口末强制平仓，计入笔数、胜负与平仓成本。
 func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBacktestRun {
 	if p.emaFast <= 1 {
 		p.emaFast = 20
@@ -623,10 +638,11 @@ func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBa
 		vol20[i] = stdSample(seg) * math.Sqrt(252)
 	}
 	cst := time.FixedZone("CST", 8*3600)
-	baseIdx := evalStart - 1
+	lastIdx := len(bars) - 1
+	baseIdx := evalStart // 策略与买入持有一点起算，避免买入持有比策略多赚一根
 	res.Start = time.Unix(bars[baseIdx].T, 0).In(cst).Format("2006-01-02")
-	res.End = time.Unix(bars[len(bars)-1].T, 0).In(cst).Format("2006-01-02")
-	res.Bars = len(bars) - evalStart + 1
+	res.End = time.Unix(bars[lastIdx].T, 0).In(cst).Format("2006-01-02")
+	res.Bars = len(bars) - evalStart
 
 	pos := false
 	var entry, peak, weight float64
@@ -644,7 +660,8 @@ func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBa
 				peak = row.Close
 			}
 			stop := math.Min(eFast[i-1]-p.stopATR*atr[i-1], peak-p.trailATR*atr[i-1])
-			if row.Close < stop || !sigLong {
+			// 窗口末没有未来行情可持有：按最后一根收盘强制平仓
+			if i == lastIdx || row.Close < stop || !sigLong {
 				equity *= 1 - weight*p.costRT/2
 				trades++
 				if row.Close > entry {
@@ -653,7 +670,7 @@ func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBa
 				pos = false
 			}
 		}
-		if !pos && sigLong && vol20[i] > 0 {
+		if !pos && i < lastIdx && sigLong && vol20[i] > 0 {
 			pos = true
 			entry = row.Close
 			peak = row.Close
@@ -757,12 +774,106 @@ func curveSharpe(curve []float64) float64 {
 	return (mean*252 - quantRF) / sd
 }
 
-func quantWalkForwardFoldStart(bars []Candle) int {
-	// 至少保留约 90 根暖机 + 20 根评估；过短数据时返回 -1（不生成窗口）。
-	if len(bars) < quantWFWarmupBars+20 {
-		return -1
+// quantFoldRange 一个滚动样本外窗口：[start, end)，start 之前只用于指标暖机。
+type quantFoldRange struct {
+	start int
+	end   int
+}
+
+// quantFoldRanges 按时间顺序切分不重叠窗口；不足 20 根的尾窗丢弃，避免单个极短窗口主导结论。
+func quantFoldRanges(n int) []quantFoldRange {
+	var folds []quantFoldRange
+	for start := quantWFWarmupBars; start+10 < n; {
+		end := start + quantWFTestBars
+		if end > n {
+			end = n
+		}
+		if end-start < 20 {
+			break
+		}
+		folds = append(folds, quantFoldRange{start: start, end: end})
+		start = end
 	}
-	return quantWFWarmupBars
+	return folds
+}
+
+const (
+	quantBootSeed  = 20261223 // 固定种子：同一输入得到同一置信区间，便于复现与单测
+	quantBootIters = 2000
+)
+
+// binomTwoSidedP 精确二项双侧 p 值（H0：窗口正负收益等概率），判断正收益窗口数是否只是随机水平。
+func binomTwoSidedP(n, k int) float64 {
+	if n <= 0 {
+		return 1
+	}
+	pmf := math.Pow(0.5, float64(n))
+	geq, leq := 0.0, 0.0
+	for i := 0; i <= n; i++ {
+		if i >= k {
+			geq += pmf
+		}
+		if i <= k {
+			leq += pmf
+		}
+		pmf = pmf * float64(n-i) / float64(i+1)
+	}
+	p := 2 * math.Min(geq, leq)
+	if p > 1 {
+		return 1
+	}
+	return p
+}
+
+// bootstrapMeanPercentiles 对窗口收益做有放回重采样，取均值分布的 10% / 90% 分位（窗口数少时仅供参考）。
+func bootstrapMeanPercentiles(vals []float64, iterations int, rng *rand.Rand) (float64, float64) {
+	n := len(vals)
+	if n < 2 || iterations < 10 {
+		return 0, 0
+	}
+	means := make([]float64, iterations)
+	for b := 0; b < iterations; b++ {
+		sum := 0.0
+		for j := 0; j < n; j++ {
+			sum += vals[rng.Intn(n)]
+		}
+		means[b] = sum / float64(n)
+	}
+	sort.Float64s(means)
+	return means[iterations/10], means[iterations-1-iterations/10]
+}
+
+// quantParamsWithCost 复制参数并替换往返成本（其余条件不变，保证成本敏感性可比）。
+func quantParamsWithCost(p quantParams, cost float64) quantParams {
+	q := p
+	q.costRT = cost
+	return q
+}
+
+// quantBreakEvenCostPct 盈亏平衡往返成本（%）：全样本收益降为 0 时的成本。
+// 入场/出场条件与成本无关，交易集合固定，收益对成本单调不增，可直接二分求解。
+func quantBreakEvenCostPct(bars []Candle) (float64, string) {
+	if len(bars) < 80 {
+		return 0, "样本不足，无法估算盈亏平衡成本"
+	}
+	p := defaultQuantParams()
+	if quantRunBacktestWithParams(bars, quantParamsWithCost(p, 0)).TotalRetPct <= 0 {
+		return 0, "零成本下已无正收益：盈亏平衡成本为 0，参数在样本内没有成本前的优势"
+	}
+	if quantRunBacktestWithParams(bars, quantParamsWithCost(p, 0.05)).TotalRetPct > 0 {
+		return 5, fmt.Sprintf("盈亏平衡成本高于 5%% 往返上限，对成本假设不敏感（基准 %.2f%%）", quantCostRT*100)
+	}
+	lo, hi := 0.0, 0.05
+	for i := 0; i < 60; i++ {
+		mid := (lo + hi) / 2
+		if quantRunBacktestWithParams(bars, quantParamsWithCost(p, mid)).TotalRetPct > 0 {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	cost := (lo + hi) / 2 * 100
+	return cost, fmt.Sprintf("盈亏平衡往返成本约 %.2f%%：超过该成本全样本收益转负（基准假设 %.2f%%，积存金实际买卖点差常在 0.4%%–1%%）", cost, quantCostRT*100)
 }
 
 const (
@@ -773,34 +884,36 @@ const (
 // quantWalkForward 滚动 walk-forward 样本外验证（参数先验固定，不做滚动寻优）：
 // 按时间顺序把样本切成不重叠的窗口，每个窗口只用窗口前历史做指标暖机，窗口内独立空仓起步并统计净值，
 // 最后把各窗口净值首尾相接得到样本外累计曲线。避免单次 70/30 切分对切分点敏感。
+// 结论附带精确符号检验 p 值与窗口收益自助法置信区间——窗口数少时只能作为参考，不能当作显著性证明。
 func quantWalkForward(bars []Candle) QuantWalkForward {
 	p := defaultQuantParams()
 	wf := QuantWalkForward{
 		TestBars:   quantWFTestBars,
 		WarmupBars: quantWFWarmupBars,
-		Note:       "参数先验固定，不滚动寻优；按时间顺序切分不重叠样本外窗口；每窗指标仅用窗口前历史暖机，窗口内独立空仓起步，窗口净值首尾相接。",
+		Note:       "参数先验固定，不滚动寻优；按时间顺序切分不重叠样本外窗口；每窗指标仅用窗口前历史暖机，窗口内独立空仓起步、窗口末强制平仓，窗口净值首尾相接。",
 	}
-	start := quantWalkForwardFoldStart(bars)
-	if start < 0 {
-		wf.Summary = "历史日线不足，未生成滚动 walk-forward 窗口"
+	folds := quantFoldRanges(len(bars))
+	if len(folds) == 0 {
+		wf.Summary = "历史日线不足（需至少 110 根），未生成滚动 walk-forward 窗口"
 		return wf
 	}
 	chain := []float64{1}
 	bhChain := []float64{1}
 	wins := 0
-	for start+10 < len(bars) {
-		end := start + quantWFTestBars
-		if end > len(bars) {
-			end = len(bars)
-		}
-		if end-start < 20 && len(wf.Folds) > 0 {
-			break
-		}
-		run := quantRunBacktestWindow(bars[:end], p, start)
+	foldRets := make([]float64, 0, len(folds))
+	for _, f := range folds {
+		run := quantRunBacktestWindow(bars[:f.end], p, f.start)
 		if run.Bars == 0 || len(run.equityCurve) == 0 {
-			break
+			continue
 		}
 		wf.Folds = append(wf.Folds, run.QuantBacktest)
+		foldRets = append(foldRets, run.TotalRetPct)
+		if wf.FoldBarsMin == 0 || run.Bars < wf.FoldBarsMin {
+			wf.FoldBarsMin = run.Bars
+		}
+		if run.Bars > wf.FoldBarsMax {
+			wf.FoldBarsMax = run.Bars
+		}
 		if run.TotalRetPct > 0 {
 			wf.PositiveFolds++
 		}
@@ -815,7 +928,6 @@ func quantWalkForward(bars []Candle) QuantWalkForward {
 		for _, e := range run.bhCurve {
 			bhChain = append(bhChain, bhChain[len(bhChain)-1]*e)
 		}
-		start = end
 	}
 	wf.FoldCount = len(wf.Folds)
 	if wf.FoldCount == 0 {
@@ -830,18 +942,43 @@ func quantWalkForward(bars []Candle) QuantWalkForward {
 	if wf.Trades > 0 {
 		wf.WinRatePct = float64(wins) / float64(wf.Trades) * 100
 	}
+	wf.SignTestP = binomTwoSidedP(wf.FoldCount, wf.PositiveFolds)
+	for _, r := range foldRets {
+		wf.BootMeanPct += r
+	}
+	if len(foldRets) > 0 {
+		wf.BootMeanPct /= float64(len(foldRets))
+	}
+	wf.BootP10Pct, wf.BootP90Pct = bootstrapMeanPercentiles(foldRets, quantBootIters, rand.New(rand.NewSource(quantBootSeed)))
+
 	verdict := "样本外结果不稳定，需谨慎参考"
 	if wf.PositiveFolds == wf.FoldCount && wf.TotalRetPct > 0 {
 		verdict = "各滚动窗口均为正收益，样本外表现较稳定"
 	} else if wf.PositiveFolds*2 >= wf.FoldCount && wf.TotalRetPct > 0 {
 		verdict = "多数滚动窗口为正收益，样本外表现中等"
 	}
-	wf.Summary = fmt.Sprintf("共 %d 个滚动样本外窗口（每窗约 %d 个交易日）：%d 个窗口正收益、%d 个窗跑赢买入持有；累计 %+.1f%%（买入持有 %+.1f%%），最大回撤 %.1f%%，Sharpe %.2f。%s",
-		wf.FoldCount, quantWFTestBars, wf.PositiveFolds, wf.BeatBuyHoldFolds, wf.TotalRetPct, wf.BuyHoldRetPct, wf.MaxDDPct, wf.Sharpe, verdict)
+	wf.Summary = fmt.Sprintf("共 %d 个滚动样本外窗口（每窗 %d–%d 个交易日）：%d 个窗口正收益、%d 个窗跑赢买入持有；累计 %+.1f%%（买入持有 %+.1f%%），最大回撤 %.1f%%，Sharpe %.2f。"+
+		"随机涨跌下达到 %d/%d 正收益窗口的双侧 p≈%.4f，窗口收益均值 %.2f%% 的自助法 10%%–90%% 置信区间 %+.2f%% ~ %+.2f%%（窗口数偏少，置信区间仅供参考）。%s",
+		wf.FoldCount, wf.FoldBarsMin, wf.FoldBarsMax, wf.PositiveFolds, wf.BeatBuyHoldFolds,
+		wf.TotalRetPct, wf.BuyHoldRetPct, wf.MaxDDPct, wf.Sharpe,
+		wf.PositiveFolds, wf.FoldCount, wf.SignTestP, wf.BootMeanPct, wf.BootP10Pct, wf.BootP90Pct, verdict)
 	return wf
 }
 
+// quantPositiveFolds 同一窗口划分下，该参数组有多少个窗口为正收益。
+func quantPositiveFolds(bars []Candle, folds []quantFoldRange, p quantParams) int {
+	n := 0
+	for _, f := range folds {
+		if quantRunBacktestWindow(bars[:f.end], p, f.start).TotalRetPct > 0 {
+			n++
+		}
+	}
+	return n
+}
+
 // quantParamSensitivity 单参数邻域敏感性分析：围绕默认参数逐项扰动，检查结论是否依赖某个特定取值。
+// 除全样本指标外，还统计每个扰动组在滚动窗口上的正收益窗口数（同一样本、同一窗口划分，保证可比），
+// 并给出盈亏平衡往返成本。单样本、未做多重检验校正，只能作为稳健性的弱证据。
 func quantParamSensitivity(bars []Candle) QuantSensitivity {
 	base := defaultQuantParams()
 	baseRes := quantRunBacktestWithParams(bars, base)
@@ -849,6 +986,11 @@ func quantParamSensitivity(bars []Candle) QuantSensitivity {
 		BaseRetPct:    baseRes.TotalRetPct,
 		BaseSharpe:    baseRes.Sharpe,
 		BuyHoldRetPct: baseRes.BuyHoldRetPct,
+	}
+	folds := quantFoldRanges(len(bars))
+	sen.FoldCount = len(folds)
+	if sen.FoldCount > 0 {
+		sen.MinFoldWins = -1
 	}
 	type variant struct {
 		group string
@@ -878,15 +1020,24 @@ func quantParamSensitivity(bars []Candle) QuantSensitivity {
 	for i, v := range variants {
 		res := quantRunBacktestWithParams(bars, v.p)
 		row := QuantParamRow{
-			Group:       v.group,
-			Value:       v.value,
-			IsBase:      v.base,
-			TotalRetPct: res.TotalRetPct,
-			CAGRPct:     res.CAGRPct,
-			MaxDDPct:    res.MaxDDPct,
-			Sharpe:      res.Sharpe,
-			Trades:      res.Trades,
-			WinRatePct:  res.WinRatePct,
+			Group:         v.group,
+			Value:         v.value,
+			IsBase:        v.base,
+			TotalRetPct:   res.TotalRetPct,
+			CAGRPct:       res.CAGRPct,
+			MaxDDPct:      res.MaxDDPct,
+			Sharpe:        res.Sharpe,
+			Trades:        res.Trades,
+			WinRatePct:    res.WinRatePct,
+			PositiveFolds: quantPositiveFolds(bars, folds, v.p),
+		}
+		if sen.FoldCount > 0 {
+			if v.base {
+				sen.BaseFoldWins = row.PositiveFolds
+			}
+			if sen.MinFoldWins < 0 || row.PositiveFolds < sen.MinFoldWins {
+				sen.MinFoldWins = row.PositiveFolds
+			}
 		}
 		if i == 0 {
 			sen.TotalRetMinPct, sen.TotalRetMaxPct = row.TotalRetPct, row.TotalRetPct
@@ -911,17 +1062,29 @@ func quantParamSensitivity(bars []Candle) QuantSensitivity {
 		sen.Rows = append(sen.Rows, row)
 	}
 	sen.TotalCount = len(sen.Rows)
+	cost, note := quantBreakEvenCostPct(bars)
+	sen.BreakEvenCostPct = cost
+	sen.BreakEvenNote = note
+	robustFold := sen.FoldCount > 0 && sen.MinFoldWins*2 >= sen.FoldCount
 	verdict := "参数结果对取值较敏感，结论需谨慎参考"
-	if sen.PositiveCount*2 >= sen.TotalCount && sen.SharpeMin > -0.5 {
-		verdict = "多数参数扰动仍为正收益，结论稳健性中等"
+	if sen.PositiveCount*2 >= sen.TotalCount && sen.SharpeMin > -0.5 && robustFold {
+		verdict = "多数参数扰动仍为正收益且逐窗多数为正，稳健性中等（单样本、未做多重检验校正）"
 	}
-	if sen.PositiveCount == sen.TotalCount {
-		verdict = "全部参数扰动均为正收益，参数邻域稳健性较好"
+	if sen.PositiveCount == sen.TotalCount && robustFold {
+		verdict = "全部参数扰动均为正收益且逐窗多数为正，参数邻域稳健性较好（单样本、未做多重检验校正）"
 	}
-	sen.Summary = fmt.Sprintf("共 %d 组参数（含基准）：%d 组正收益；全样本收益 %.1f%% ~ %+.1f%%（跨度 %.1f 个百分点），Sharpe %.2f ~ %.2f；基准 %+.1f%% / Sharpe %.2f，买入持有 %+.1f%%。%s",
+	foldPart := ""
+	if sen.FoldCount > 0 {
+		foldPart = fmt.Sprintf("逐窗看基准 %d/%d 窗为正、最差扰动组 %d/%d 窗为正；", sen.BaseFoldWins, sen.FoldCount, sen.MinFoldWins, sen.FoldCount)
+	}
+	bePart := ""
+	if note != "" {
+		bePart = "；" + note
+	}
+	sen.Summary = fmt.Sprintf("共 %d 组参数（含基准）：%d 组正收益；全样本收益 %.1f%% ~ %+.1f%%（跨度 %.1f 个百分点），Sharpe %.2f ~ %.2f；基准 %+.1f%% / Sharpe %.2f，买入持有 %+.1f%%。%s%s%s",
 		sen.TotalCount, sen.PositiveCount, sen.TotalRetMinPct, sen.TotalRetMaxPct,
 		sen.TotalRetMaxPct-sen.TotalRetMinPct, sen.SharpeMin, sen.SharpeMax,
-		sen.BaseRetPct, sen.BaseSharpe, sen.BuyHoldRetPct, verdict)
+		sen.BaseRetPct, sen.BaseSharpe, sen.BuyHoldRetPct, foldPart, verdict, bePart)
 	return sen
 }
 
@@ -1378,10 +1541,11 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 			"exit":        "收盘 < min(EMA20−0.5×ATR14, 持仓峰值−3×ATR14) 或趋势条件失效",
 			"sizing":      fmt.Sprintf("min(1, %.2f/20日已实现波动)，入场时锁定", quantVolTarget),
 			"cost":        fmt.Sprintf("往返 %.2f%%（积存金点差+摩擦假设）", quantCostRT*100),
+			"fill":        "按收盘价成交，未计滑点；跳空按重开价处理，日内止损无法覆盖缺口",
 			"rf":          fmt.Sprintf("%.1f%%", quantRF*100),
 			"params_note": "参数先验固定，不做寻优；训练/样本外分段仅用于稳健性检验",
-			"walkforward": fmt.Sprintf("滚动样本外窗口：暖机 %d 根、每窗 %d 个交易日、窗口不重叠；参数固定不寻优；窗口独立空仓起步", quantWFWarmupBars, quantWFTestBars),
-			"sensitivity": "单参数邻域扰动（EMA 快慢线、止损/移损 ATR 倍数、波动目标、往返成本），全样本同口径回测",
+			"walkforward": fmt.Sprintf("滚动样本外窗口：暖机 %d 根、每窗 %d 个交易日、窗口不重叠；参数固定不寻优；窗口独立空仓起步，策略与买入持有同点起算，窗口末强制平仓并计入统计", quantWFWarmupBars, quantWFTestBars),
+			"sensitivity": "单参数邻域扰动（EMA 快慢线、止损/移损 ATR 倍数、波动目标、往返成本），全样本同口径回测 + 逐窗正收益数 + 盈亏平衡成本",
 		},
 		Assumptions: []string{
 			"积存金报价≈上金所 AU9999 + 银行点差，买卖价位以银行实际报价为准",
@@ -1391,10 +1555,13 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		},
 		Risks: []string{
 			"合成序列与实盘存在收盘时点差，精确挂单以实盘口径为准",
+			"回测按收盘价成交且未计滑点：跳空（隔夜/周末重开价）只能按重开价处理，日内 ATR 止损无法覆盖缺口，实际成交价通常劣于模型",
+			"成本用固定往返值近似点差，实际点差逐笔差异与买卖两侧不对称；参数敏感性给出的盈亏平衡成本是结论对成本假设的敏感度上限",
 			"趋势策略在震荡市会反复小亏，靠盈亏比与回撤控制取胜；历史表现不代表未来",
 			"相关性状态会切换（滚动相关每日重算），不假设当前联动/脱钩永久成立",
 			"宏观事件（议息、地缘、汇率波动）可能使技术位失效；USDCNY 每波动 1% 人民币金价约同向波动 1%",
 			"跌破 40 日支撑后下方支撑参考更早历史平台，止损纪律优先",
+			"样本量小：walk-forward 窗口数有限，符号检验 p 值与自助法置信区间只说明样本内一致性，不能证明策略显著；参数扰动基于同一样本且未做多重检验校正",
 		},
 		Warnings:   warnings,
 		Disclaimer: AIDisclaimer,
