@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -12,23 +13,37 @@ import (
 	"stickykee/server/internal/auth"
 	"stickykee/server/internal/jdfinance"
 	"stickykee/server/internal/market"
+	"stickykee/server/internal/secure"
 	"stickykee/server/internal/store"
 )
 
 // 京东金融账户对接。
 //
-// 凭据完全由用户在「设置 → 接口与密钥 → 京东金融」中自行填写：
-//   - 保存在 user_prefs（按登录账号隔离），代码中不含任何 Cookie / Token；
+// 凭据完全由用户在「设置 → 接口与密钥 → 京东金融」中自行填写，服务端侧安全策略：
+//   - 落库前用 AES-256-GCM（secure.Keyring）加密，数据库里不出现明文 Cookie；
+//   - 旧版本明文数据在读取时自动迁移为密文，无需用户重新填写；
 //   - 保存时立即调用上游接口验证，校验通过才落库，用完即生效，无需改代码或重启；
-//   - 凭据永不明文回传前端，GET 只返回「是否已配置」与保存时间。
+//   - 凭据永不明文回传前端，接口只返回「是否已配置」、保存时间与账户数据；
+//   - 所有读写动作都写审计日志（只记账号、动作、结果与指纹，不记凭据原文）。
 const jdPrefKey = "jd_finance"
 
 // jdRequestTimeout 凭证校验 / 拉取账户的单次总超时（略大于上游单请求超时）。
 const jdRequestTimeout = 25 * time.Second
 
+// 凭据写入频率限制：防止脚本化暴力重试上游接口。
+const (
+	jdWriteWindow = time.Minute
+	jdWriteLimit  = 8
+)
+
 // jdCredential 持久化结构。
+//
+// v2 起只保存密文：Cipher 为 "v1:" + base64(nonce||ciphertext||tag)；
+// Cookie 字段仅用于兼容读取旧版本明文数据，落库时永远为空。
 type jdCredential struct {
-	Cookie  string `json:"cookie"`
+	V       int    `json:"v"`
+	Cipher  string `json:"ct,omitempty"`
+	Cookie  string `json:"cookie,omitempty"` // legacy: 仅读取，写入不再使用
 	SavedAt int64  `json:"saved_at"`
 }
 
@@ -36,9 +51,11 @@ type jdCredential struct {
 type JDFinance struct {
 	userPrefs *store.UserPrefs
 	client    *jdfinance.Client
+	vault     *secure.Keyring
 
 	mu         sync.Mutex
 	quantCache map[string]jdQuantCacheEntry
+	writeLog   map[string][]time.Time
 }
 
 // jdQuantCacheTTL 量化数据源缓存时长：与量化结果缓存（5 分钟）同量级，避免重复打上游。
@@ -49,16 +66,72 @@ type jdQuantCacheEntry struct {
 	src *market.QuantJDInput
 }
 
-// NewJDFinance 构造 handler。
-func NewJDFinance(userPrefs *store.UserPrefs) *JDFinance {
+// NewJDFinance 构造 handler。vault 为 nil 时拒绝保存凭据（避免退化为明文存储）。
+func NewJDFinance(userPrefs *store.UserPrefs, vault *secure.Keyring) *JDFinance {
 	return &JDFinance{
 		userPrefs:  userPrefs,
 		client:     jdfinance.NewClient(),
+		vault:      vault,
 		quantCache: make(map[string]jdQuantCacheEntry),
+		writeLog:   make(map[string][]time.Time),
 	}
 }
 
-// loadCredential 读取当前账号保存的凭证。
+// auditJD 审计日志：只记录账号、动作、结果与凭据指纹，绝不记录凭据原文。
+func auditJD(action, username, outcome string, extra ...any) {
+	args := []any{"action", action, "user", username, "outcome", outcome}
+	args = append(args, extra...)
+	slog.Info("[audit] jd_finance", args...)
+}
+
+// allowWrite 简单的滑动窗口限流（按账号）。
+func (h *JDFinance) allowWrite(username string) bool {
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	hist := h.writeLog[username]
+	keep := hist[:0]
+	for _, t := range hist {
+		if now.Sub(t) < jdWriteWindow {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) >= jdWriteLimit {
+		h.writeLog[username] = keep
+		return false
+	}
+	h.writeLog[username] = append(keep, now)
+	return true
+}
+
+// saveCredential 加密后落库。
+func (h *JDFinance) saveCredential(ctx context.Context, username, cookie string) error {
+	if !h.vault.Ready() {
+		return errors.New("服务端加密密钥未就绪，已拒绝明文存储")
+	}
+	sealed, err := h.vault.SealText(cookie)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(jdCredential{V: 2, Cipher: sealed, SavedAt: time.Now().UnixMilli()})
+	if err != nil {
+		return err
+	}
+	if err := h.userPrefs.Set(ctx, username, jdPrefKey, string(raw)); err != nil {
+		return err
+	}
+	h.dropQuant(username)
+	return nil
+}
+
+// dropQuant 凭据变化时立即失效量化数据源缓存，避免继续用旧凭据的数据。
+func (h *JDFinance) dropQuant(username string) {
+	h.mu.Lock()
+	delete(h.quantCache, username)
+	h.mu.Unlock()
+}
+
+// loadCredential 读取并解密当前账号保存的凭证；旧明文数据会自动迁移为密文。
 func (h *JDFinance) loadCredential(ctx context.Context, username string) (jdCredential, bool) {
 	if username == "" {
 		return jdCredential{}, false
@@ -69,12 +142,31 @@ func (h *JDFinance) loadCredential(ctx context.Context, username string) (jdCred
 	}
 	var cred jdCredential
 	if err := json.Unmarshal([]byte(raw), &cred); err != nil {
+		auditJD("load", username, "fail", "reason", "decode_error")
 		return jdCredential{}, false
 	}
-	if strings.TrimSpace(cred.Cookie) == "" {
-		return jdCredential{}, false
+
+	if strings.TrimSpace(cred.Cipher) != "" {
+		cookie, err := h.vault.OpenText(cred.Cipher)
+		if err != nil {
+			auditJD("load", username, "fail", "reason", "decrypt_error")
+			return jdCredential{}, false
+		}
+		cred.Cookie = cookie
+		return cred, cookie != ""
 	}
-	return cred, true
+
+	// 兼容旧版本明文：立即就地迁移，迁移失败也不影响本次使用
+	if cookie := strings.TrimSpace(cred.Cookie); cookie != "" {
+		auditJD("migrate", username, "start", "fingerprint", secure.SecretFingerprint(cookie))
+		if err := h.saveCredential(ctx, username, cookie); err != nil {
+			auditJD("migrate", username, "fail", "reason", err.Error())
+		} else {
+			auditJD("migrate", username, "ok")
+		}
+		return cred, true
+	}
+	return jdCredential{}, false
 }
 
 // Status GET /jd/status 返回是否已配置（不含凭据明文）。
@@ -96,16 +188,28 @@ func (h *JDFinance) Save(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 401, "unauthorized", "missing token")
 		return
 	}
+	if !h.allowWrite(ident.Username) {
+		auditJD("save", ident.Username, "rate_limited")
+		WriteErr(w, 429, "too_many_requests", "操作过于频繁，请稍后再试")
+		return
+	}
 	var body struct {
 		Cookie string `json:"cookie"`
 	}
 	if err := DecodeBody(r, &body); err != nil {
+		auditJD("save", ident.Username, "fail", "reason", "bad_request")
 		WriteErr(w, 400, "bad_request", "请求格式不正确")
 		return
 	}
 	cookie := jdfinance.NormalizeCookie(body.Cookie)
 	if err := jdfinance.ValidateCookie(cookie); err != nil {
+		auditJD("save", ident.Username, "fail", "reason", "validation")
 		writeJdError(w, err)
+		return
+	}
+	if !h.vault.Ready() {
+		auditJD("save", ident.Username, "fail", "reason", "keyring_unavailable")
+		WriteErr(w, 503, "secure_unavailable", "服务端加密密钥未就绪，已拒绝保存凭据（不允许明文存储）")
 		return
 	}
 
@@ -113,24 +217,21 @@ func (h *JDFinance) Save(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	snap, err := h.client.Verify(ctx, cookie)
 	if err != nil {
+		auditJD("save", ident.Username, "fail", "reason", "upstream_verify")
 		writeJdError(w, err)
 		return
 	}
 
-	cred := jdCredential{Cookie: cookie, SavedAt: time.Now().UnixMilli()}
-	raw, err := json.Marshal(cred)
-	if err != nil {
+	if err := h.saveCredential(r.Context(), ident.Username, cookie); err != nil {
+		auditJD("save", ident.Username, "fail", "reason", err.Error())
 		WriteErr(w, 500, "internal", "凭证保存失败")
 		return
 	}
-	if err := h.userPrefs.Set(r.Context(), ident.Username, jdPrefKey, string(raw)); err != nil {
-		WriteErr(w, 500, "internal", "凭证保存失败："+err.Error())
-		return
-	}
+	auditJD("save", ident.Username, "ok", "fingerprint", secure.SecretFingerprint(cookie), "encrypted", true)
 	WriteJSON(w, 200, map[string]any{
 		"configured": true,
-		"saved_at":   cred.SavedAt,
-		"message":    "凭证校验通过，已保存",
+		"saved_at":   time.Now().UnixMilli(),
+		"message":    "凭证校验通过，已加密保存",
 		"snapshot":   snap,
 	})
 }
@@ -151,9 +252,11 @@ func (h *JDFinance) Verify(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	snap, err := h.client.Verify(ctx, cred.Cookie)
 	if err != nil {
+		auditJD("verify", ident.Username, "fail", "reason", "upstream")
 		writeJdError(w, err)
 		return
 	}
+	auditJD("verify", ident.Username, "ok")
 	WriteJSON(w, 200, map[string]any{"configured": true, "saved_at": cred.SavedAt, "snapshot": snap})
 }
 
@@ -173,9 +276,11 @@ func (h *JDFinance) Account(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	snap, err := h.client.Fetch(ctx, cred.Cookie)
 	if err != nil {
+		auditJD("account", ident.Username, "fail", "reason", "upstream")
 		writeJdError(w, err)
 		return
 	}
+	auditJD("account", ident.Username, "ok")
 	WriteJSON(w, 200, map[string]any{"configured": true, "saved_at": cred.SavedAt, "snapshot": snap})
 }
 
@@ -187,9 +292,12 @@ func (h *JDFinance) Clear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.userPrefs.Set(r.Context(), ident.Username, jdPrefKey, ""); err != nil {
+		auditJD("clear", ident.Username, "fail", "reason", err.Error())
 		WriteErr(w, 500, "internal", "清除失败："+err.Error())
 		return
 	}
+	h.dropQuant(ident.Username)
+	auditJD("clear", ident.Username, "ok")
 	WriteJSON(w, 200, map[string]any{"configured": false})
 }
 

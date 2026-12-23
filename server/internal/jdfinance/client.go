@@ -134,13 +134,26 @@ func NormalizeCookie(raw string) string {
 	return strings.TrimSpace(out)
 }
 
-// ValidateCookie 本地格式校验（真正的有效性由上游接口验证）。
+// MaxCookieLength Cookie 字符串长度上限，防止超长输入撑爆存储与请求头。
+const MaxCookieLength = 8192
+
+// ValidateCookie 本地格式校验（真正的有效性由上游接口验证）：
+// 非空、长度受限、含键值对、不含控制字符（换行已在归一化阶段处理）。
 func ValidateCookie(cookie string) error {
-	if strings.TrimSpace(cookie) == "" {
+	s := strings.TrimSpace(cookie)
+	if s == "" {
 		return &Error{Status: 400, Code: CodeBadCookie, Message: "请填写京东金融 Cookie（至少包含 pt_key 与 pt_pin）"}
 	}
-	if len(cookie) < 20 || !strings.Contains(cookie, "=") {
+	if len(s) > MaxCookieLength {
+		return &Error{Status: 400, Code: CodeBadCookie, Message: "Cookie 过长，请确认粘贴的是单条 Cookie 而不是整段抓包内容"}
+	}
+	if len(s) < 20 || !strings.Contains(s, "=") {
 		return &Error{Status: 400, Code: CodeBadCookie, Message: "Cookie 格式不正确，请粘贴完整的 Cookie 字符串（形如 pt_key=...; pt_pin=...）"}
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return &Error{Status: 400, Code: CodeBadCookie, Message: "Cookie 含非法控制字符，请重新复制"}
+		}
 	}
 	return nil
 }
