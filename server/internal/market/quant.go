@@ -755,22 +755,23 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		Vol20AnnPct:   realizedVolAnn(btc, 20, 365) * 100,
 	}
 
-	// 相关性：按共同日期对齐 BTC 与人民币金日对数收益
-	btcRet := map[int64]float64{}
+	// 相关性：按共同日历日期对齐 BTC（UTC 日）与人民币金（北京时间日）日对数收益
+	cst := time.FixedZone("CST", 8*3600)
+	btcRet := map[string]float64{}
 	for i := 1; i < len(btc); i++ {
-		d := time.Unix(btc[i].T, 0).UTC().Truncate(24 * time.Hour).Unix()
+		d := time.Unix(btc[i].T, 0).UTC().Format("2006-01-02")
 		btcRet[d] = math.Log(btc[i].Close / btc[i-1].Close)
 	}
-	var dates []int64
-	goldRet := map[int64]float64{}
+	var dates []string
+	goldRet := map[string]float64{}
 	for i := 1; i < len(gold); i++ {
-		d := time.Unix(gold[i].T, 0).UTC().Truncate(24 * time.Hour).Unix()
+		d := time.Unix(gold[i].T, 0).In(cst).Format("2006-01-02")
 		goldRet[d] = math.Log(gold[i].Close / gold[i-1].Close)
 		if _, ok := btcRet[d]; ok {
 			dates = append(dates, d)
 		}
 	}
-	sort.Slice(dates, func(a, b int) bool { return dates[a] < dates[b] })
+	sort.Strings(dates)
 	var bx, gy []float64
 	for _, d := range dates {
 		bx = append(bx, btcRet[d])
