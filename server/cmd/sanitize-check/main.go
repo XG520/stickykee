@@ -208,8 +208,9 @@ func isDecimalPart(line string, start, end int) bool {
 }
 
 // noiseNumber 过滤明显不是敏感数据的数字：
-//   · 全同字符（测试里的 99999999999999999999）
-//   · 时间戳形态（13/16/19 位且以 1 开头的 Unix 时间）
+//
+//	· 全同字符（测试里的 99999999999999999999）
+//	· 时间戳形态（13/16/19 位且以 1 开头的 Unix 时间）
 func noiseNumber(s string) bool {
 	if s == "" {
 		return false

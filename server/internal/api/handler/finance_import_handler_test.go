@@ -136,4 +136,3 @@ func TestGoldHoldingsHandler(t *testing.T) {
 		t.Errorf("完整数据 complete 应为 true，warnings=%v", got.Warnings)
 	}
 }
-
