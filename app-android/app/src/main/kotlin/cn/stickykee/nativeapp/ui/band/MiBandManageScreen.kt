@@ -617,6 +617,21 @@ private fun fmt1(value: Double): String = String.format(Locale.US, "%.1f", value
 @Composable
 private fun Spo2Card(cache: MiBandCache) {
     val p = LocalPalette.current
+    val avg = cache.spo2Avg?.takeIf { it in 50..100 }
+    val min = cache.spo2Min?.takeIf { it in 50..100 }
+    val max = cache.spo2Max?.takeIf { it in 50..100 }
+    val tone = when {
+        avg == null -> p.textLow
+        avg >= 95 -> p.ok
+        avg >= 90 -> p.warn
+        else -> p.err
+    }
+    val verdict = when {
+        avg == null -> "暂无数据"
+        avg >= 95 -> "正常"
+        avg >= 90 -> "偏低"
+        else -> "明显偏低"
+    }
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SkIconBadge(icon = Icons.Outlined.Favorite, tone = p.info, size = Sk.badge)
@@ -624,11 +639,22 @@ private fun Spo2Card(cache: MiBandCache) {
             Column(Modifier.weight(1f)) {
                 Text("血氧饱和度", style = SkType.rowTitle, color = p.textHi)
                 Spacer(Modifier.height(2.dp))
-                Text("正常范围 95%–100%", style = SkType.sub, color = p.textMid)
+                Text(
+                    when {
+                        avg == null -> "手环日汇总暂无血氧采样，需手环开启全天血氧并佩戴"
+                        else -> buildString {
+                            append("正常范围 95%–100%")
+                            if (min != null && max != null) append(" · 当日 ${min}–${max}%") 
+                            if (cache.spo2Date.isNotBlank()) append(" · ${cache.spo2Date}")
+                        }
+                    },
+                    style = SkType.sub,
+                    color = p.textLow,
+                )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("98%", style = SkType.number, color = p.info)
-                Text("正常", style = SkType.sub, color = p.ok)
+                Text(if (avg != null) "$avg%" else "—", style = SkType.number, color = tone)
+                Text(verdict, style = SkType.sub, color = tone)
             }
         }
     }

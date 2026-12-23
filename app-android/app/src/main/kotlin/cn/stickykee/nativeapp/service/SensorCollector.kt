@@ -113,7 +113,7 @@ object SensorCollector {
     /** 手环传感器 key 清单：采集与即时上报共用，不按 8 Pro / 9 Pro 型号分支。 */
     val BAND_SENSOR_KEYS: Set<String> = setOf(
         "band_battery", "band_charging", "band_steps", "band_calories", "band_distance",
-        "band_heart_rate", "band_hr_resting", "band_standing", "band_sleep",
+        "band_heart_rate", "band_hr_resting", "band_standing", "band_sleep", "band_spo2",
     )
 
     /**
@@ -348,6 +348,17 @@ object SensorCollector {
         "band_heart_rate" -> band.liveHeartRate?.takeIf { it > 0 }?.let { buildJsonObject { put("state", it) } }
         "band_hr_resting" -> band.todayHrResting?.takeIf { it > 0 }?.let { buildJsonObject { put("state", it) } }
         "band_standing" -> band.liveStandingHours?.let { buildJsonObject { put("state", it) } }
+        "band_spo2" -> band.spo2Avg?.takeIf { it in 50..100 }?.let { avg ->
+            buildJsonObject {
+                put("state", avg)
+                put("attributes", buildJsonObject {
+                    band.spo2Min?.takeIf { it in 50..100 }?.let { put("min_percent", it) }
+                    band.spo2Max?.takeIf { it in 50..100 }?.let { put("max_percent", it) }
+                    if (band.spo2Date.isNotBlank()) put("date", band.spo2Date)
+                    put("source", "band_daily_details")
+                })
+            }
+        }
         "band_sleep" -> band.todaySleepMinutes?.let { total ->
             val report = band.sleepReportJson?.let { raw ->
                 runCatching {

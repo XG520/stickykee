@@ -232,7 +232,7 @@ private val SENSOR_GROUPS = listOf(
     "网络与连接" to setOf("connection_type", "network_quality", "wifi_ssid", "bssid", "public_ip"),
     "位置与出行" to setOf("geocoded_location", "car_speed", "car_heading", "driving", "trip_today", "altitude", "gps_accuracy", "gps_satellites"),
     "系统与设备" to setOf("screen_state", "light_sensor", "proximity", "current_time_zone", "last_update_trigger", "app_version"),
-    "小米手环" to setOf("band_battery", "band_charging", "band_steps", "band_calories", "band_distance", "band_heart_rate", "band_hr_resting", "band_standing", "band_sleep"),
+    "小米手环" to setOf("band_battery", "band_charging", "band_steps", "band_calories", "band_distance", "band_heart_rate", "band_hr_resting", "band_standing", "band_sleep", "band_spo2"),
     // 服务端计算型：设备不采集，由后端按北京时间算好推送（设置里打开即生效）
     "日历与节假日" to setOf("holiday", "holiday_next"),
 )

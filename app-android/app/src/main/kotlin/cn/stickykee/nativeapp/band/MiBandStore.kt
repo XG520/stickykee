@@ -26,6 +26,12 @@ data class MiBandCache(
     val sleepAwakeMinutes: Int? = null,
     val sleepScore: Double? = null,
     val sleepReportJson: String? = null,
+    /** 手环日汇总里的血氧（SpO2）均值/最低/最高，来自 DAILY_DETAILS 第 16/18/20 槽位。 */
+    val spo2Avg: Int? = null,
+    val spo2Min: Int? = null,
+    val spo2Max: Int? = null,
+    val spo2Date: String = "",
+    val spo2UpdatedAt: Long = 0L,
     val syncedAt: Long = 0L,
     val deviceInfo: String = "",
     val model: String = "",
@@ -449,6 +455,11 @@ object MiBandStore {
             sleepAwakeMinutes = p.intOrNull(k("sleep_awake_min")),
             sleepScore = if (p.contains(k("sleep_score"))) p.getFloat(k("sleep_score"), 0f).toDouble() else null,
             sleepReportJson = p.getString(k("sleep_report_json"), null),
+            spo2Avg = p.intOrNull(k("spo2_avg")),
+            spo2Min = p.intOrNull(k("spo2_min")),
+            spo2Max = p.intOrNull(k("spo2_max")),
+            spo2Date = p.getString(k("spo2_date"), "") ?: "",
+            spo2UpdatedAt = p.getLong(k("spo2_updated_at"), 0L),
             syncedAt = p.getLong(k("synced_at"), 0L),
             deviceInfo = p.getString(k("device_info"), "") ?: "",
             model = p.getString(k("device_model"), "") ?: "",
@@ -537,6 +548,19 @@ object MiBandStore {
             .putLong(cacheKey(p, "synced_at"), System.currentTimeMillis())
         if (score != null) e.putFloat(cacheKey(p, "sleep_score"), score.toFloat()) else e.remove(cacheKey(p, "sleep_score"))
         if (reportJson != null) e.putString(cacheKey(p, "sleep_report_json"), reportJson) else e.remove(cacheKey(p, "sleep_report_json"))
+        e.apply()
+    }
+
+    /** 保存手环日汇总里的血氧（SpO2）；三个值都为空时表示当天手环没有血氧采样，保留旧值不动。 */
+    fun putSpo2(context: Context, date: String, avg: Int?, min: Int?, max: Int?) {
+        if (avg == null && min == null && max == null) return
+        val p = prefs(context)
+        val e = p.edit()
+            .putString(cacheKey(p, "spo2_date"), date)
+            .putLong(cacheKey(p, "spo2_updated_at"), System.currentTimeMillis())
+        if (avg != null) e.putInt(cacheKey(p, "spo2_avg"), avg) else e.remove(cacheKey(p, "spo2_avg"))
+        if (min != null) e.putInt(cacheKey(p, "spo2_min"), min) else e.remove(cacheKey(p, "spo2_min"))
+        if (max != null) e.putInt(cacheKey(p, "spo2_max"), max) else e.remove(cacheKey(p, "spo2_max"))
         e.apply()
     }
 

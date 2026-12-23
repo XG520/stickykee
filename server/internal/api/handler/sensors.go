@@ -72,6 +72,7 @@ var SENSOR_DEFS = []SensorDef{
 	{Key: "band_hr_resting", Name: "手环静息心率", Icon: "mdi:heart-outline", Unit: "bpm", StateClass: "measurement", Label: "手环静息心率", Desc: "小米手环当日静息心率"},
 	{Key: "band_standing", Name: "手环活动小时", Icon: "mdi:human-handsup", Unit: "小时", StateClass: "measurement", Label: "手环活动小时数", Desc: "小米手环当日达标站立小时数"},
 	{Key: "band_sleep", Name: "手环睡眠", Icon: "mdi:sleep", Unit: "min", StateClass: "measurement", Label: "手环睡眠时长", Desc: "小米手环最近一次睡眠总时长（分钟，属性含深睡/浅睡/REM/清醒）"},
+	{Key: "band_spo2", Name: "手环血氧", Icon: "mdi:water-percent", Unit: "%", StateClass: "measurement", Label: "手环血氧饱和度", Desc: "小米手环日汇总血氧饱和度均值（属性含当日最低/最高）"},
 }
 
 // sensorDefVersion 传感器定义版本：每次修改 SENSOR_DEFS 的元数据（device_class/state_class/unit）

@@ -2739,6 +2739,17 @@ object MiBandRuntime {
         if (daily != null) {
             val date = daily.dateEpochSec?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate().format(fmt) } ?: todayStr
             MiBandStore.putToday(ctx, date, daily.steps, daily.calories, daily.distanceMeters, daily.hrResting)
+            // 血氧只取「最近一天」的日汇总：手环日汇总里带 SpO2 均值/最低/最高（%），
+            // 没有采样的日子三个槽位都是空，此时保留上一次有效值，避免卡片被空值刷掉。
+            if (daily.spo2Avg != null || daily.spo2Min != null || daily.spo2Max != null) {
+                MiBandStore.putSpo2(ctx, date, daily.spo2Avg, daily.spo2Min, daily.spo2Max)
+                log(
+                    "血氧：$date 日均 ${daily.spo2Avg ?: "-"}%" +
+                        "（${daily.spo2Min ?: "-"}–${daily.spo2Max ?: "-"}%），来自手环日汇总",
+                )
+            } else {
+                log("血氧：$date 手环日汇总未带血氧采样（手环全天血氧未开启或当日未佩戴测量）")
+            }
         }
         val sleep = data.sleep.maxByOrNull { it.dateEpochSec ?: 0L } ?: data.sleep.maxByOrNull { it.totalMinutes }
         if (sleep != null) {
