@@ -209,12 +209,21 @@ fun MarketWatchSection(marketApi: MarketApi) {
                         lastNotifiedAIKey = key
                         val title = "AI 盘面分析完成 · ${s.symbol}"
                         val body = buildString {
-                            if (analysis.cycle.isNotBlank()) append(analysis.cycle).append(" · ")
-                            if (analysis.bias.isNotBlank()) append(analysis.bias).append(" · ")
-                            append(analysis.action.ifBlank { "已生成分析" })
-                            if (analysis.summary.isNotBlank()) append("：").append(analysis.summary.take(90))
+                            if (!analysis.parsed) {
+                                append("模型返回格式异常，已保留原始内容供查看")
+                            } else {
+                                if (analysis.cycle.isNotBlank()) append(analysis.cycle).append(" · ")
+                                if (analysis.bias.isNotBlank()) append(analysis.bias).append(" · ")
+                                append(analysis.action.ifBlank { "已生成分析" })
+                                if (analysis.summary.isNotBlank()) append("：").append(analysis.summary.take(90))
+                            }
                         }
-                        alertBanner = "$title：${analysis.summary.take(60).ifBlank { analysis.action }}"
+                        val bannerTail = if (!analysis.parsed) {
+                            "模型返回格式异常，已保留原始内容"
+                        } else {
+                            analysis.summary.take(60).ifBlank { analysis.action }
+                        }
+                        alertBanner = "$title：$bannerTail"
                         if (DataMiningPrefs.marketAlertEnabled(context) && DataMiningPrefs.marketAlertAINotify(context)) {
                             NotificationService.showMarketAlert(context, title, body)
                         }
@@ -702,6 +711,13 @@ private fun AiAnalysisCard(
                     if (a.cycle.isNotBlank()) InfoPill(a.cycle, p.accentInk)
                     if (a.bias.isNotBlank()) InfoPill(a.bias, if (a.bias.contains("多")) p.err else if (a.bias.contains("空")) p.ok else p.textMid)
                     if (a.action.isNotBlank()) InfoPill(a.action, p.textMid)
+                }
+                if (!a.parsed) {
+                    Text(
+                        "模型返回格式异常，以下为原始输出；可点击「重新分析」重试。",
+                        style = t.sub,
+                        color = p.warn,
+                    )
                 }
                 if (a.summary.isNotBlank()) {
                     Text(a.summary, style = t.body, color = p.textHi)
