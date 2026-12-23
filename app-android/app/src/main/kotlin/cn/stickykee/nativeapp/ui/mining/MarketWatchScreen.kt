@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.mining
 
 import android.content.Context
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +43,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,7 +52,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import cn.stickykee.nativeapp.common.api.ApiException
+import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
 import cn.stickykee.nativeapp.common.api.MarketAIStateDto
 import cn.stickykee.nativeapp.common.api.MarketApi
 import cn.stickykee.nativeapp.common.api.MarketCandleDto
@@ -70,6 +77,7 @@ import cn.stickykee.nativeapp.ui.design.SkSwitch
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,6 +87,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 private val DEFAULT_SYMBOLS = listOf(
     "XAUUSDT" to "黄金", "XAGUSDT" to "白银", "BTCUSDT" to "比特币",
@@ -87,6 +96,17 @@ private val DEFAULT_SYMBOLS = listOf(
 private val DEFAULT_INTERVALS = listOf("5m", "15m", "30m", "1h", "4h")
 private const val AI_DISCLAIMER = "分析仅基于公开行情数据自动生成，仅供研究参考，不构成投资建议；系统不会自动下单或执行交易。"
 private const val ALERT_COOLDOWN_MS = 10 * 60 * 1000L
+private const val ANCHOR_DEBOUNCE_MS = 160L
+private const val ANCHOR_SETTLE_MS = 420L
+
+/** 滚动锚点状态：普通字段保存，避免 onGloballyPositioned 回调写 State 触发重组循环。 */
+private class WatchScrollAnchor {
+    var baselineY: Float? = null
+    var pendingDelta: Float = 0f
+    var lastUserScrollAt: Long = 0L
+    var applying: Boolean = false
+    var job: Job? = null
+}
 
 internal fun marketErrorMessage(e: Throwable): String = when (e) {
     is ApiException.Server -> e.msg
@@ -130,7 +150,7 @@ private fun toChartCandle(c: MarketCandleDto): Candle =
  * 只做公开行情分析、AI 解读与本地预警通知；不提供任何下单、仓位或自动交易功能。
  */
 @Composable
-fun MarketWatchSection(marketApi: MarketApi) {
+fun MarketWatchSection(marketApi: MarketApi, scrollState: ScrollState) {
     val p = LocalPalette.current
     val t = SkType
     val context = LocalContext.current
@@ -156,7 +176,13 @@ fun MarketWatchSection(marketApi: MarketApi) {
     var aiError by remember { mutableStateOf("") }
     var alertBanner by remember { mutableStateOf("") }
     var lastNotifiedAIKey by remember { mutableStateOf("") }
+    var aiSeenDataKey by remember { mutableStateOf("") }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var sheetError by remember { mutableStateOf("") }
+    // 最近一次成功的 AI 结果：重新分析期间继续展示旧结果，避免卡片高度骤变导致视图跳动。
+    var lastAnalysis by remember { mutableStateOf<MarketAIAnalysisDto?>(null) }
+    var lastAnalysisFor by remember { mutableStateOf("") }
+    var lastAnalysisKey by remember { mutableStateOf("") }
 
     // 设置弹层编辑态
     var editSymbol by remember { mutableStateOf(symbol) }
@@ -167,6 +193,61 @@ fun MarketWatchSection(marketApi: MarketApi) {
     var editAlertAI by remember { mutableStateOf(DataMiningPrefs.marketAlertAINotify(context)) }
     var editUpper by remember { mutableStateOf(DataMiningPrefs.marketAlertUpper(context)?.let(::fmtPrice) ?: "") }
     var editLower by remember { mutableStateOf(DataMiningPrefs.marketAlertLower(context)?.let(::fmtPrice) ?: "") }
+
+    // 视图锚点：记录 AI 卡片底部位置，上方数据行高度变化时在滚动时补偿偏移。
+    val anchor = remember { WatchScrollAnchor() }
+    LaunchedEffect(scrollState) {
+        var wasScrolling = false
+        snapshotFlow { scrollState.isScrollInProgress }.collect { scrolling ->
+            if (!anchor.applying && (scrolling || wasScrolling)) {
+                anchor.lastUserScrollAt = System.currentTimeMillis()
+            }
+            wasScrolling = scrolling
+        }
+    }
+    val onAnchorPositioned: (Float) -> Unit = { y ->
+        val prev = anchor.baselineY
+        if (prev == null) {
+            anchor.baselineY = y
+        } else if (abs(y - prev) >= 0.5f) {
+            val diff = y - prev
+            anchor.baselineY = y
+            val now = System.currentTimeMillis()
+            val userActive = scrollState.isScrollInProgress ||
+                now - anchor.lastUserScrollAt < ANCHOR_SETTLE_MS
+            if (anchor.applying || userActive || scrollState.value <= 0) {
+                anchor.pendingDelta = 0f
+            } else {
+                anchor.pendingDelta += diff
+                anchor.job?.cancel()
+                anchor.job = scope.launch {
+                    delay(ANCHOR_DEBOUNCE_MS)
+                    val delta = anchor.pendingDelta
+                    anchor.pendingDelta = 0f
+                    if (abs(delta) < 0.5f) return@launch
+                    val now2 = System.currentTimeMillis()
+                    if (anchor.applying || scrollState.isScrollInProgress ||
+                        now2 - anchor.lastUserScrollAt < ANCHOR_SETTLE_MS) return@launch
+                    val oldValue = scrollState.value
+                    val target = (oldValue + delta).roundToInt().coerceIn(0, scrollState.maxValue)
+                    if (target == oldValue) return@launch
+                    val currentY = anchor.baselineY ?: return@launch
+                    anchor.applying = true
+                    try {
+                        scrollState.scrollTo(target)
+                        anchor.baselineY = currentY - (target - oldValue)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // 滚动补偿失败不影响行情展示
+                    } finally {
+                        delay(40)
+                        anchor.applying = false
+                    }
+                }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -184,27 +265,44 @@ fun MarketWatchSection(marketApi: MarketApi) {
         }
     }
 
-    LaunchedEffect(symbol, interval, flowOn, reloadKey) {
+    LaunchedEffect(symbol, interval, flowOn, heatOn, reloadKey) {
         loading = true
         error = ""
-        state = null
-        heat = null
-        selectedIndex = null
         aiError = ""
-        lastNotifiedAIKey = ""
         var tick = 0
         while (isActive) {
             try {
                 val s = marketApi.state(symbol, interval, flowOn)
+                val prevSymbol = state?.symbol
+                val prevInterval = state?.interval
+                if (prevSymbol != null && (prevSymbol != s.symbol || prevInterval != s.interval)) {
+                    selectedIndex = null
+                    h1Selected = null
+                    alertBanner = ""
+                }
                 state = s
                 error = ""
                 loading = false
+
+                // 首次拉到某品种/周期时只记录基线，不把历史已完成的 AI 结果当成新完成事件提醒，
+                // 避免刚进入看盘页或切换品种时横幅突然出现导致视图跳动。
+                val dataKeyNow = "${s.symbol}|${s.interval}"
+                if (aiSeenDataKey != dataKeyNow) {
+                    aiSeenDataKey = dataKeyNow
+                    lastNotifiedAIKey = "$dataKeyNow|${s.ai?.finishedAtMs ?: 0}"
+                }
 
                 // AI 分析完成 → 本地通知（可关闭）
                 val aiState = s.ai
                 val analysis = aiState?.analysis
                 if (aiState != null && analysis != null && aiState.status == "done" && aiState.finishedAtMs > 0) {
-                    val key = "${s.symbol}|${s.interval}|${aiState.finishedAtMs}"
+                    val dataKey = "${s.symbol}|${s.interval}"
+                    val key = "$dataKey|${aiState.finishedAtMs}"
+                    if (key != lastAnalysisKey) {
+                        lastAnalysisKey = key
+                        lastAnalysisFor = dataKey
+                        lastAnalysis = analysis
+                    }
                     if (key != lastNotifiedAIKey) {
                         lastNotifiedAIKey = key
                         val title = "AI 盘面分析完成 · ${s.symbol}"
@@ -232,7 +330,7 @@ fun MarketWatchSection(marketApi: MarketApi) {
                 // 到价预警
                 checkMarketPriceAlert(context, s) { msg -> alertBanner = msg }
 
-                if (heatOn && tick % 3 == 0) {
+                if (heatOn && (tick % 3 == 0 || heat?.symbol != s.symbol)) {
                     runCatching { marketApi.heat(symbol, 60, 180) }.onSuccess { heat = it }
                 }
             } catch (e: CancellationException) {
@@ -253,8 +351,10 @@ fun MarketWatchSection(marketApi: MarketApi) {
             state?.forming?.let { add(toChartCandle(it)) }
         }.takeLast(90)
     }
-    val profile: MarketVolumeProfileDto? = heat?.profile ?: state?.heat?.profile
+    val activeHeat = heat?.takeIf { h -> state == null || h.symbol == state?.symbol }
+    val profile: MarketVolumeProfileDto? = activeHeat?.profile ?: state?.heat?.profile
     val selIdx = selectedIndex?.takeIf { candles.isNotEmpty() && it in candles.indices }
+    val fallbackAnalysis = lastAnalysis.takeIf { lastAnalysisFor == "${state?.symbol}|${state?.interval}" }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // ---------- 顶部行情头 ----------
@@ -270,12 +370,12 @@ fun MarketWatchSection(marketApi: MarketApi) {
                                     .background(p.accent.copy(alpha = 0.16f))
                                     .padding(horizontal = 8.dp, vertical = 2.dp),
                             ) {
-                                Text(interval, style = t.label, color = p.accentInk)
+                                Text(state?.interval ?: interval, style = t.label, color = p.accentInk)
                             }
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "$symbol · 币安 U 本位永续公开行情",
+                            "${state?.symbol ?: symbol} · 币安 U 本位永续公开行情",
                             style = t.sub,
                             color = p.textLow,
                             maxLines = 1,
@@ -283,6 +383,7 @@ fun MarketWatchSection(marketApi: MarketApi) {
                         )
                     }
                     SmallAction("设置", onClick = {
+                        sheetError = ""
                         editSymbol = symbol
                         editInterval = interval
                         editFlow = flowOn
@@ -325,7 +426,13 @@ fun MarketWatchSection(marketApi: MarketApi) {
                         )
                     }
                     if (s.warnings.isNotEmpty()) {
-                        Text(s.warnings.joinToString("；"), style = t.sub, color = p.warn)
+                        Text(
+                            s.warnings.joinToString("；"),
+                            style = t.sub,
+                            color = p.warn,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 } else if (loading) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -375,31 +482,38 @@ fun MarketWatchSection(marketApi: MarketApi) {
         }
 
         // ---------- AI 盘面分析 ----------
-        AiAnalysisCard(
-            ai = state?.ai,
-            starting = aiStarting,
-            error = aiError,
-            onAnalyze = {
-                if (!aiStarting) {
-                    scope.launch {
-                        aiStarting = true
-                        aiError = ""
-                        try {
-                            val job = marketApi.analyze(symbol, interval)
-                            val cur = state
-                            if (cur != null) state = cur.copy(ai = job)
-                            alertBanner = ""
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            aiError = marketErrorMessage(e)
-                        } finally {
-                            aiStarting = false
+        Box(
+            Modifier.onGloballyPositioned { coords ->
+                onAnchorPositioned(coords.positionInRoot().y + coords.size.height)
+            },
+        ) {
+            AiAnalysisCard(
+                ai = state?.ai,
+                fallback = fallbackAnalysis,
+                starting = aiStarting,
+                error = aiError,
+                onAnalyze = {
+                    if (!aiStarting) {
+                        scope.launch {
+                            aiStarting = true
+                            aiError = ""
+                            try {
+                                val job = marketApi.analyze(symbol, interval)
+                                val cur = state
+                                if (cur != null) state = cur.copy(ai = job)
+                                alertBanner = ""
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                aiError = marketErrorMessage(e)
+                            } finally {
+                                aiStarting = false
+                            }
                         }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
 
         // ---------- 主图 K 线（热力图 + 成交量分布叠加） ----------
         if (candles.isNotEmpty()) {
@@ -421,7 +535,7 @@ fun MarketWatchSection(marketApi: MarketApi) {
                     )
                     MarketCandleChart(
                         candles = candles,
-                        heat = if (heatOn && showHeat) heat else null,
+                        heat = if (heatOn && showHeat) activeHeat else null,
                         profile = if (showHeat && showVP) profile else null,
                         intervalSec = state?.intervalSec ?: 900L,
                         selectedIndex = selIdx,
@@ -508,88 +622,146 @@ fun MarketWatchSection(marketApi: MarketApi) {
 
         // ---------- 热力图与成交量分布说明 ----------
         if (heatOn) {
-            HeatProfileCard(heat = heat, profile = profile)
+            HeatProfileCard(heat = activeHeat, profile = profile)
         }
     }
 
-    // ---------- 设置弹层 ----------
+    // ---------- 设置弹层（独立 Dialog 窗口，避免嵌套在外层 verticalScroll 中触发无限高度测量崩溃）----------
     if (settingsOpen) {
-        GlassSheet(
-            title = "看盘设置",
+        Dialog(
             onDismissRequest = { settingsOpen = false },
-            scrollableContent = true,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SkSectionLabel("交易品种（币安 U 本位永续）")
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    presets.forEach { (sym, name) ->
-                        SkChip("$name $sym", editSymbol == sym, { editSymbol = sym })
+            GlassSheet(
+                title = "看盘设置",
+                onDismissRequest = { settingsOpen = false },
+                scrollableContent = true,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SkSectionLabel("交易品种（币安 U 本位永续）")
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        presets.forEach { (sym, name) ->
+                            SkChip("$name $sym", editSymbol == sym, { editSymbol = sym })
+                        }
                     }
-                }
-                MarketInput(
-                    value = editSymbol,
-                    onValueChange = { v -> editSymbol = v.uppercase().filter { it.isLetterOrDigit() }.take(20) },
-                    placeholder = "自定义代码，如 XAUUSDT / BTCUSDT",
-                    keyboardType = KeyboardType.Text,
-                )
-                SkSectionLabel("K 线周期")
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    intervals.forEach { iv ->
-                        SkChip(iv, editInterval == iv, { editInterval = iv })
+                    MarketInput(
+                        value = editSymbol,
+                        onValueChange = { v ->
+                            editSymbol = v.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(20)
+                            if (sheetError.isNotBlank()) sheetError = ""
+                        },
+                        placeholder = "自定义代码，如 XAUUSDT / BTCUSDT",
+                        keyboardType = KeyboardType.Text,
+                    )
+                    SkSectionLabel("K 线周期")
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        intervals.forEach { iv ->
+                            SkChip(iv, editInterval == iv, { editInterval = iv })
+                        }
                     }
-                }
-                SettingSwitchRow("订单流 / 期权辅助", "展示持仓量、主动买卖比、资金费率与币安期权结构", editFlow) { editFlow = it }
-                SettingSwitchRow("挂单热力图 / 成交量分布", "树上叠加订单簿热力与 72h 成交量分布", editHeat) { editHeat = it }
+                    SettingSwitchRow("订单流 / 期权辅助", "展示持仓量、主动买卖比、资金费率与币安期权结构", editFlow) { editFlow = it }
+                    SettingSwitchRow("挂单热力图 / 成交量分布", "树上叠加订单簿热力与 72h 成交量分布", editHeat) { editHeat = it }
 
-                SkSectionLabel("预警通知")
-                SettingSwitchRow("启用本地预警", "价格到价或 AI 分析完成时发送系统通知", editAlertOn) { editAlertOn = it }
-                if (editAlertOn) {
-                    SettingSwitchRow("AI 分析完成时通知", "分析任务完成后弹出一条通知", editAlertAI) { editAlertAI = it }
-                    MarketInput(
-                        value = editUpper,
-                        onValueChange = { v -> editUpper = v.filter { it.isDigit() || it == '.' }.take(16) },
-                        placeholder = "上方预警价（可留空）",
-                        keyboardType = KeyboardType.Decimal,
-                    )
-                    MarketInput(
-                        value = editLower,
-                        onValueChange = { v -> editLower = v.filter { it.isDigit() || it == '.' }.take(16) },
-                        placeholder = "下方预警价（可留空）",
-                        keyboardType = KeyboardType.Decimal,
-                    )
-                    Text(
-                        "仅在打开本应用并停留在看盘页时轮询触发；通知只做提醒，不包含任何下单入口。",
-                        style = t.sub,
-                        color = p.textLow,
-                    )
+                    SkSectionLabel("预警通知")
+                    SettingSwitchRow("启用本地预警", "价格到价或 AI 分析完成时发送系统通知", editAlertOn) { editAlertOn = it }
+                    if (editAlertOn) {
+                        SettingSwitchRow("AI 分析完成时通知", "分析任务完成后弹出一条通知", editAlertAI) { editAlertAI = it }
+                        MarketInput(
+                            value = editUpper,
+                            onValueChange = { v ->
+                                editUpper = v.filter { it.isDigit() || it == '.' }.take(16)
+                                if (sheetError.isNotBlank()) sheetError = ""
+                            },
+                            placeholder = "上方预警价（可留空）",
+                            keyboardType = KeyboardType.Decimal,
+                        )
+                        MarketInput(
+                            value = editLower,
+                            onValueChange = { v ->
+                                editLower = v.filter { it.isDigit() || it == '.' }.take(16)
+                                if (sheetError.isNotBlank()) sheetError = ""
+                            },
+                            placeholder = "下方预警价（可留空）",
+                            keyboardType = KeyboardType.Decimal,
+                        )
+                        Text(
+                            "仅在打开本应用并停留在看盘页时轮询触发；通知只做提醒，不包含任何下单入口。",
+                            style = t.sub,
+                            color = p.textLow,
+                        )
+                    }
+                    if (sheetError.isNotBlank()) {
+                        Text(sheetError, style = t.sub, color = p.err)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    SkButton("应用并刷新", onClick = applySettings@{
+                        val sym = editSymbol.trim().uppercase()
+                            .filter { it in 'A'..'Z' || it in '0'..'9' }
+                            .take(20)
+                        if (sym.length < 3 || sym.none { it in 'A'..'Z' }) {
+                            sheetError = "品种代码格式不正确，请输入类似 XAUUSDT 的代码"
+                            return@applySettings
+                        }
+                        val iv = editInterval.trim().ifBlank { "15m" }
+                        val upper = editUpper.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                        val lower = editLower.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                        if (editAlertOn) {
+                            if (editUpper.isNotBlank() && (upper == null || upper <= 0.0 || upper.isNaN() || upper.isInfinite())) {
+                                sheetError = "上方预警价格式不正确，请输入大于 0 的数字"
+                                return@applySettings
+                            }
+                            if (editLower.isNotBlank() && (lower == null || lower <= 0.0 || lower.isNaN() || lower.isInfinite())) {
+                                sheetError = "下方预警价格式不正确，请输入大于 0 的数字"
+                                return@applySettings
+                            }
+                            if (upper != null && lower != null && upper <= lower) {
+                                sheetError = "上方预警价需要高于下方预警价"
+                                return@applySettings
+                            }
+                        }
+                        val saved = runCatching {
+                            DataMiningPrefs.setMarketWatchSymbol(context, sym)
+                            DataMiningPrefs.setMarketWatchInterval(context, iv)
+                            DataMiningPrefs.setMarketWatchFlow(context, editFlow)
+                            DataMiningPrefs.setMarketWatchHeat(context, editHeat)
+                            DataMiningPrefs.setMarketAlertEnabled(context, editAlertOn)
+                            DataMiningPrefs.setMarketAlertAINotify(context, editAlertAI)
+                            DataMiningPrefs.setMarketAlertUpper(context, upper)
+                            DataMiningPrefs.setMarketAlertLower(context, lower)
+                            DataMiningPrefs.setMarketAlertLastState(context, "")
+                        }
+                        if (saved.isFailure) {
+                            sheetError = "保存设置失败：${saved.exceptionOrNull()?.message ?: "未知错误"}"
+                            return@applySettings
+                        }
+                        val dataChanged = sym != symbol || iv != interval
+                        symbol = sym
+                        interval = iv
+                        flowOn = editFlow
+                        heatOn = editHeat
+                        sheetError = ""
+                        if (dataChanged) {
+                            // 品种/周期切换属于主动导航：回到顶部并重置锚点，避免旧锚点误补偿。
+                            anchor.job?.cancel()
+                            anchor.pendingDelta = 0f
+                            anchor.baselineY = null
+                            lastAnalysisFor = ""
+                            scope.launch {
+                                runCatching { scrollState.scrollTo(0) }
+                            }
+                        }
+                        settingsOpen = false
+                    })
                 }
-                Spacer(Modifier.height(4.dp))
-                SkButton("应用并刷新", onClick = {
-                    val sym = editSymbol.trim().uppercase().ifBlank { "XAUUSDT" }
-                    val iv = editInterval.ifBlank { "15m" }
-                    val upper = editUpper.trim().toDoubleOrNull()
-                    val lower = editLower.trim().toDoubleOrNull()
-                    symbol = sym
-                    interval = iv
-                    flowOn = editFlow
-                    heatOn = editHeat
-                    DataMiningPrefs.setMarketWatchSymbol(context, sym)
-                    DataMiningPrefs.setMarketWatchInterval(context, iv)
-                    DataMiningPrefs.setMarketWatchFlow(context, editFlow)
-                    DataMiningPrefs.setMarketWatchHeat(context, editHeat)
-                    DataMiningPrefs.setMarketAlertEnabled(context, editAlertOn)
-                    DataMiningPrefs.setMarketAlertAINotify(context, editAlertAI)
-                    DataMiningPrefs.setMarketAlertUpper(context, upper)
-                    DataMiningPrefs.setMarketAlertLower(context, lower)
-                    DataMiningPrefs.setMarketAlertLastState(context, "")
-                    settingsOpen = false
-                })
             }
         }
     }
@@ -654,6 +826,7 @@ private fun IndicatorGrid(ind: MarketIndicatorsDto, downColor: Color, warnColor:
 @Composable
 private fun AiAnalysisCard(
     ai: MarketAIStateDto?,
+    fallback: MarketAIAnalysisDto?,
     starting: Boolean,
     error: String,
     onAnalyze: () -> Unit,
@@ -661,6 +834,8 @@ private fun AiAnalysisCard(
     val p = LocalPalette.current
     val t = SkType
     val running = starting || ai?.status == "running"
+    val a = if (running) (ai?.analysis ?: fallback) else ai?.analysis
+    val showingFallback = running && ai?.analysis == null && fallback != null
     SkSurface(contentPadding = PaddingValues(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -668,7 +843,7 @@ private fun AiAnalysisCard(
                     Text("AI 盘面分析", style = t.title, color = p.textHi)
                     Text(
                         when {
-                            running -> "分析中，请稍候…"
+                            running -> if (fallback != null) "正在重新分析…" else "分析中，请稍候…"
                             ai?.status == "done" -> "最近完成 ${if (ai.finishedAtMs > 0) fmtTime(ai.finishedAtMs, "HH:mm") else ""}"
                             ai?.status == "error" -> "上次分析失败"
                             else -> "基于 K 线、订单流、期权与成交量分布生成解读"
@@ -702,11 +877,18 @@ private fun AiAnalysisCard(
             if (running) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                    Text("模型正在读取行情快照并生成结构化分析（通常需要十余秒）…", style = t.sub, color = p.textMid)
+                    Text(
+                        if (fallback != null) "正在重新分析，下方暂保留上一次结果…"
+                        else "模型正在读取行情快照并生成结构化分析（通常需要十余秒）…",
+                        style = t.sub,
+                        color = p.textMid,
+                    )
                 }
             }
-            val a = ai?.analysis
-            if (ai?.status == "done" && a != null) {
+            if (a != null && (ai?.status == "done" || running)) {
+                if (showingFallback) {
+                    Text("新分析进行中，完成前继续展示上一次结果。", style = t.sub, color = p.textLow)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (a.cycle.isNotBlank()) InfoPill(a.cycle, p.accentInk)
                     if (a.bias.isNotBlank()) InfoPill(a.bias, if (a.bias.contains("多")) p.err else if (a.bias.contains("空")) p.ok else p.textMid)
@@ -749,7 +931,7 @@ private fun AiAnalysisCard(
                         Text("• $line", style = t.sub, color = p.warn)
                     }
                 }
-                Text(ai.disclaimer.ifBlank { AI_DISCLAIMER }, style = t.sub, color = p.textLow)
+                Text(ai?.disclaimer?.ifBlank { AI_DISCLAIMER } ?: AI_DISCLAIMER, style = t.sub, color = p.textLow)
             } else if (!running && ai?.status != "error" && error.isBlank()) {
                 Text(
                     "点击「AI 分析」，系统会把当前主/大周期 K 线、技术指标、订单流/期权与成交量分布摘要发送给已配置的 AI 模型，返回周期、方向倾向、关键价位与情景推演。",
@@ -775,7 +957,13 @@ private fun OrderflowCard(state: MarketStateDto) {
                 Text("币安公开衍生品数据", style = t.sub, color = p.textLow)
             }
             if (of.warnings.isNotEmpty()) {
-                Text(of.warnings.joinToString("；"), style = t.sub, color = p.warn)
+                Text(
+                    of.warnings.joinToString("；"),
+                    style = t.sub,
+                    color = p.warn,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SkStat(
@@ -901,6 +1089,8 @@ private fun HeatProfileCard(heat: MarketHeatDto?, profile: MarketVolumeProfileDt
                     "成交量分布：近 ${profile.hours}h 1m K 线估算（量沿高低价均摊），格子 ${fmtPrice(profile.bin)}",
                     style = t.sub,
                     color = p.textLow,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             } else {
                 Text("成交量分布正在回填 72h 1m K 线，稍后自动出现。", style = t.sub, color = p.textLow)
@@ -911,6 +1101,8 @@ private fun HeatProfileCard(heat: MarketHeatDto?, profile: MarketVolumeProfileDt
                     heat?.error?.takeIf { it.isNotBlank() } ?: "挂单热力图正在采集（约每 10 秒采样一次；币安不提供历史挂单，只能从本次服务启动后累积）。",
                     style = t.sub,
                     color = if (heat?.error.isNullOrBlank()) p.textLow else p.warn,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             } else {
                 val lastT = cols.last().t
@@ -918,10 +1110,12 @@ private fun HeatProfileCard(heat: MarketHeatDto?, profile: MarketVolumeProfileDt
                     "挂单热力图已采集 ${fmtTime(cols.first().t * 1000, "HH:mm")} ~ ${fmtTime(lastT * 1000, "HH:mm")}（${cols.size} 列，青=买盘 红=卖盘）",
                     style = t.sub,
                     color = p.textLow,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (!heat?.error.isNullOrBlank() && cols.isNotEmpty()) {
-                Text(heat.error, style = t.sub, color = p.warn)
+                Text(heat.error, style = t.sub, color = p.warn, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Text("热力图只覆盖订单簿当前可见深度；成交量分布为估算值，非逐笔成交。", style = t.sub, color = p.textLow)
         }

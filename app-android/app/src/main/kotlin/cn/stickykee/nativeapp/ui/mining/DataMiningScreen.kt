@@ -134,13 +134,15 @@ fun DataMiningScreen(
     var sensorSource by remember { mutableStateOf(DataMiningPrefs.sensorSource(context)) }
     var assetId by remember { mutableStateOf(MARKET_ASSETS.first().id) }
     var marketSource by remember(assetId) { mutableStateOf(DataMiningPrefs.marketSource(context, assetId)) }
+    // 看盘页数据每 3 秒刷新，滚动状态提升到页面级，用于锚点补偿与防抖。
+    val pageScrollState = rememberScrollState()
 
     Box(Modifier.fillMaxSize().skGlow(p.accentInk)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(pageScrollState)
                 .navigationBarsPadding()
                 .padding(horizontal = Sk.pageH)
                 .padding(top = 4.dp, bottom = 28.dp),
@@ -180,7 +182,7 @@ fun DataMiningScreen(
                             onSelectAsset = { assetId = it },
                         )
                     }
-                    else -> MarketWatchSection(marketApi)
+                    else -> MarketWatchSection(marketApi, pageScrollState)
                 }
             }
         }
