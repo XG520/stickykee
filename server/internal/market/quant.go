@@ -982,8 +982,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 	}
 	test := quantRunBacktest(gold[testStart:])
 
-	if src == "sina_xau_usdcny_synthetic" {
-		warnings = append(warnings, "长历史为伦敦金×USDCNY 合成并按积存金实时价校准溢价，与上金所实盘存在收盘时点差；关键价位以实盘口径为准")
+	if src == "sina_xau_usdcny_synthetic" || src == "binance_paxg_fx_synthetic" {
+		warnings = append(warnings, "长历史为合成序列并按积存金实时价校准溢价，与上金所实盘存在收盘时点差；关键价位以实盘口径为准")
 	}
 	return &QuantResult{
 		AsOfMs:        time.Now().UnixMilli(),
