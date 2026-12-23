@@ -1188,6 +1188,34 @@ private fun checkMarketPriceAlert(context: Context, s: MarketStateDto, onAlert: 
     onAlert(body)
 }
 
+private fun checkHaGoldPriceAlert(context: Context, price: Double, onAlert: (String) -> Unit) {
+    if (!DataMiningPrefs.marketAlertEnabled(context)) return
+    if (price <= 0.0 || price.isNaN() || price.isInfinite()) return
+    val upper = DataMiningPrefs.haGoldAlertUpper(context)
+    val lower = DataMiningPrefs.haGoldAlertLower(context)
+    if (upper == null && lower == null) return
+    val side = when {
+        upper != null && price >= upper -> "upper"
+        lower != null && price <= lower -> "lower"
+        else -> ""
+    }
+    val lastState = DataMiningPrefs.haGoldAlertLastState(context)
+    if (side.isEmpty()) {
+        if (lastState.isNotEmpty()) DataMiningPrefs.setHaGoldAlertLastState(context, "")
+        return
+    }
+    val now = System.currentTimeMillis()
+    val cooldownOk = now - DataMiningPrefs.haGoldAlertLastSentAt(context) >= ALERT_COOLDOWN_MS
+    if (lastState == side && !cooldownOk) return
+    DataMiningPrefs.setHaGoldAlertLastState(context, side)
+    DataMiningPrefs.setHaGoldAlertLastSentAt(context, now)
+    val target = if (side == "upper") upper else lower
+    val title = "$HA_GOLD_NAME 到价提醒"
+    val body = "现价 ${fmtPrice(price)} 元/克 已${if (side == "upper") "触及上方" else "触及下方"}预警价 ${fmtPrice(target ?: 0.0)} 元/克"
+    runCatching { NotificationService.showMarketAlert(context, title, body) }
+    onAlert(body)
+}
+
 @Composable
 private fun IndicatorGrid(ind: MarketIndicatorsDto, downColor: Color, warnColor: Color) {
     val t = SkType
