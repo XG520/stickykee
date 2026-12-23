@@ -550,6 +550,78 @@ object DataMiningPrefs {
     fun setMarketSource(context: Context, assetId: String, entityId: String) {
         prefs(context).edit().putString("market_source_$assetId", entityId).apply()
     }
+
+    // ---- 实盘看盘：品种/周期/辅助开关 ----
+    fun marketWatchSymbol(context: Context): String =
+        prefs(context).getString("mw_symbol", "XAUUSDT").orEmpty().ifBlank { "XAUUSDT" }
+
+    fun setMarketWatchSymbol(context: Context, symbol: String) {
+        prefs(context).edit().putString("mw_symbol", symbol).apply()
+    }
+
+    fun marketWatchInterval(context: Context): String =
+        prefs(context).getString("mw_interval", "15m").orEmpty().ifBlank { "15m" }
+
+    fun setMarketWatchInterval(context: Context, interval: String) {
+        prefs(context).edit().putString("mw_interval", interval).apply()
+    }
+
+    fun marketWatchFlow(context: Context): Boolean =
+        prefs(context).getBoolean("mw_flow", true)
+
+    fun setMarketWatchFlow(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("mw_flow", on).apply()
+    }
+
+    fun marketWatchHeat(context: Context): Boolean =
+        prefs(context).getBoolean("mw_heat", true)
+
+    fun setMarketWatchHeat(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("mw_heat", on).apply()
+    }
+
+    // ---- 实盘看盘：本地预警通知（阈值到达 / AI 分析完成） ----
+    fun marketAlertEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("mw_alert_enabled", false)
+
+    fun setMarketAlertEnabled(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("mw_alert_enabled", on).apply()
+    }
+
+    fun marketAlertUpper(context: Context): Double? =
+        prefs(context).getString("mw_alert_upper", "").orEmpty().toDoubleOrNull()
+
+    fun setMarketAlertUpper(context: Context, v: Double?) {
+        prefs(context).edit().putString("mw_alert_upper", v?.toString().orEmpty()).apply()
+    }
+
+    fun marketAlertLower(context: Context): Double? =
+        prefs(context).getString("mw_alert_lower", "").orEmpty().toDoubleOrNull()
+
+    fun setMarketAlertLower(context: Context, v: Double?) {
+        prefs(context).edit().putString("mw_alert_lower", v?.toString().orEmpty()).apply()
+    }
+
+    fun marketAlertAINotify(context: Context): Boolean =
+        prefs(context).getBoolean("mw_alert_ai", true)
+
+    fun setMarketAlertAINotify(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("mw_alert_ai", on).apply()
+    }
+
+    fun marketAlertLastState(context: Context): String =
+        prefs(context).getString("mw_alert_last_state", "").orEmpty()
+
+    fun setMarketAlertLastState(context: Context, state: String) {
+        prefs(context).edit().putString("mw_alert_last_state", state).apply()
+    }
+
+    fun marketAlertLastSentAt(context: Context): Long =
+        prefs(context).getLong("mw_alert_last_sent", 0L)
+
+    fun setMarketAlertLastSentAt(context: Context, ms: Long) {
+        prefs(context).edit().putLong("mw_alert_last_sent", ms).apply()
+    }
 }
 
 /** 桌面折线图卡片用的历史缓存；返回空历史时由卡片层保留当前真实状态，不自动替换模拟数据。 */

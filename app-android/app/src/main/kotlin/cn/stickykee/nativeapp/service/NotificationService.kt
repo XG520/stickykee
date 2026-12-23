@@ -35,6 +35,7 @@ object NotificationService {
     private const val CHANNEL_CALL = "stickykee_native_call"
     private const val CHANNEL_CALL_INCOMING = "stickykee_native_call_incoming"
     private const val CHANNEL_STOCK = "stickykee_native_stock"
+    private const val CHANNEL_MARKET = "stickykee_native_market"
     private const val CHANNEL_BILL = "stickykee_native_bill"
     private const val CHANNEL_BUDGET = "stickykee_native_budget"
     private const val CHANNEL_SYSTEM = "stickykee_native_system"
@@ -47,6 +48,7 @@ object NotificationService {
     private const val BUDGET_NOTIFICATION_ID = 20305
     private const val SYSTEM_NOTIFICATION_ID = 20306
     private const val PHONE_RING_NOTIFICATION_ID = 20307
+    private const val MARKET_NOTIFICATION_ID = 20308
 
     fun showMessage(context: Context, title: String, body: String, silent: Boolean = false) {
         if (!hasPostNotificationPermission(context)) return
@@ -334,6 +336,27 @@ object NotificationService {
         manager(context).notify(STOCK_NOTIFICATION_ID, notification)
     }
 
+    /**
+     * 行情分析预警：价格到价或 AI 分析完成时由看盘页本地触发。
+     * 只做提醒展示，不包含任何下单入口；开关由看盘页自身的设置控制。
+     */
+    fun showMarketAlert(context: Context, title: String, body: String) {
+        if (!hasPostNotificationPermission(context)) return
+        ensureChannels(context)
+        val text = body.ifBlank { "打开数据分析查看盘面" }
+        val notification = NotificationCompat.Builder(context, CHANNEL_MARKET)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle(title.ifBlank { "行情提醒" })
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(launchIntent(context, MARKET_NOTIFICATION_ID))
+            .build()
+        manager(context).notify(MARKET_NOTIFICATION_ID, notification)
+    }
+
     /** 账单到期提醒：正文是 RecurringScreen 最近一次刷新时算好的「今天/明天到期」摘要。 */
     fun showBillReminder(context: Context, body: String) {
         if (!canRemind(context, NativePrefs.NotifyType.BILL)) return
@@ -581,6 +604,20 @@ object NotificationService {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_BUDGET, "预算提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "月度预算接近或超出时提醒"
+                    setSound(Settings.System.DEFAULT_NOTIFICATION_URI, attrs)
+                    enableVibration(true)
+                },
+            )
+        }
+
+        if (nm.getNotificationChannel(CHANNEL_MARKET) == null) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_MARKET, "行情预警", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "自选价位到价与盘面 AI 分析完成提醒"
                     setSound(Settings.System.DEFAULT_NOTIFICATION_URI, attrs)
                     enableVibration(true)
                 },

@@ -1,0 +1,251 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"stickykee/server/internal/market"
+)
+
+// MarketHandler 实盘看盘：代理币安公开行情 + 复用现有 AI 配置做盘面分析。
+// 只提供分析与数据接口，不提供下单、仓位或自动交易能力。
+type MarketHandler struct {
+	svc  *market.Service
+	ai   *AI
+	mu   sync.Mutex
+	jobs map[string]*market.AIJobState
+}
+
+func NewMarketHandler(svc *market.Service, ai *AI) *MarketHandler {
+	return &MarketHandler{svc: svc, ai: ai, jobs: make(map[string]*market.AIJobState)}
+}
+
+func marketJobKey(user, symbol, interval string) string {
+	return user + "|" + symbol + "|" + interval
+}
+
+func cloneAIJob(src *market.AIJobState) *market.AIJobState {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.Analysis != nil {
+		a := *src.Analysis
+		if src.Analysis.Scenarios != nil {
+			a.Scenarios = append([]string(nil), src.Analysis.Scenarios...)
+		}
+		if src.Analysis.Risks != nil {
+			a.Risks = append([]string(nil), src.Analysis.Risks...)
+		}
+		cp.Analysis = &a
+	}
+	return &cp
+}
+
+func writeMarketError(w http.ResponseWriter, err error) {
+	var me *market.Error
+	if errors.As(err, &me) {
+		WriteErr(w, me.Status, me.Code, me.Message)
+		return
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		WriteErr(w, 504, "market_timeout", "行情请求超时，请稍后重试")
+		return
+	}
+	WriteErr(w, 502, "market_upstream", "行情服务请求失败："+err.Error())
+}
+
+// Symbols GET /market/symbols 返回预置品种、周期与说明。
+func (h *MarketHandler) Symbols(w http.ResponseWriter, r *http.Request) {
+	WriteJSON(w, 200, map[string]any{
+		"presets":    market.Presets,
+		"intervals":  market.Intervals,
+		"source":     "binance",
+		"disclaimer": market.AIDisclaimer,
+	})
+}
+
+// Bars GET /market/bars?symbol=&interval=&limit=
+func (h *MarketHandler) Bars(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	interval := r.URL.Query().Get("interval")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	res, err := h.svc.GetBars(r.Context(), symbol, interval, limit)
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	WriteJSON(w, 200, res)
+}
+
+// State GET /market/state?symbol=&interval=&flow=1&heat=0 看盘聚合快照（含当前用户的 AI 分析状态）。
+func (h *MarketHandler) State(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	includeFlow := q.Get("flow") != "0"
+	includeHeat := q.Get("heat") == "1"
+	res, err := h.svc.GetState(r.Context(), q.Get("symbol"), q.Get("interval"), includeFlow, includeHeat)
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	res.AI = h.currentJob(rUsername(r), res.Symbol, res.Interval)
+	WriteJSON(w, 200, res)
+}
+
+// Heat GET /market/heat?symbol=&col_sec=60&minutes=120 挂单热力图 + 成交量分布。
+func (h *MarketHandler) Heat(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	colSec, _ := strconv.Atoi(q.Get("col_sec"))
+	minutes, _ := strconv.Atoi(q.Get("minutes"))
+	res, err := h.svc.GetHeat(r.Context(), q.Get("symbol"), colSec, minutes)
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	WriteJSON(w, 200, res)
+}
+
+// AIAnalyze POST /market/ai/analyze {symbol, interval} 启动异步盘面分析任务。
+// 模型耗时较长，因此立即返回 running 状态，客户端轮询 /market/ai/status。
+func (h *MarketHandler) AIAnalyze(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Symbol   string `json:"symbol"`
+		Interval string `json:"interval"`
+	}
+	if err := DecodeBody(r, &body); err != nil {
+		WriteErr(w, 400, "bad_request", "请求体格式错误")
+		return
+	}
+	sym, err := market.NormalizeSymbol(body.Symbol)
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	iv, err := market.NormalizeInterval(body.Interval)
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	user := rUsername(r)
+	ctx := r.Context()
+	cfg, _ := h.ai.resolveConfigFor(ctx, user)
+	if strings.TrimSpace(cfg.APIKey) == "" {
+		WriteErr(w, 400, "ai_not_configured", "请先在「设置 → AI」配置 API Key（或由管理员配置全局 AI）")
+		return
+	}
+	if strings.TrimSpace(cfg.Model) == "" {
+		WriteErr(w, 400, "ai_not_configured", "请先在「设置 → AI」配置模型名称")
+		return
+	}
+
+	key := marketJobKey(user, sym, iv)
+	now := time.Now().UnixMilli()
+	h.mu.Lock()
+	if existing, ok := h.jobs[key]; ok && existing.Status == "running" {
+		cp := cloneAIJob(existing)
+		h.mu.Unlock()
+		WriteJSON(w, 200, cp)
+		return
+	}
+	job := &market.AIJobState{
+		Status:      "running",
+		Symbol:      sym,
+		Interval:    iv,
+		StartedAtMs: now,
+		Disclaimer:  market.AIDisclaimer,
+	}
+	h.jobs[key] = job
+	// 清理已完成超过 2 小时的任务，防止内存长期增长。
+	for k, v := range h.jobs {
+		if v.Status != "running" && v.FinishedAtMs > 0 && now-v.FinishedAtMs > 2*3600*1000 {
+			delete(h.jobs, k)
+		}
+	}
+	h.mu.Unlock()
+
+	go h.runAnalysis(context.Background(), user, key, sym, iv)
+	WriteJSON(w, 200, cloneAIJob(job))
+}
+
+func (h *MarketHandler) runAnalysis(parent context.Context, user, key, symbol, interval string) {
+	ctx, cancel := context.WithTimeout(parent, 150*time.Second)
+	defer cancel()
+
+	fail := func(msg string) {
+		h.mu.Lock()
+		if job := h.jobs[key]; job != nil {
+			job.Status = "error"
+			job.Error = msg
+			job.FinishedAtMs = time.Now().UnixMilli()
+			job.Disclaimer = market.AIDisclaimer
+		}
+		h.mu.Unlock()
+	}
+
+	state, err := h.svc.GetState(ctx, symbol, interval, true, true)
+	if err != nil {
+		fail("获取盘面数据失败：" + err.Error())
+		return
+	}
+	contextText := market.BuildMarketContext(state)
+	messages := market.BuildAIMessages(state)
+	raw, err := h.ai.CompleteByUser(ctx, user, messages, 0.25)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	analysis := market.ParseAIResponse(raw)
+
+	h.mu.Lock()
+	if job := h.jobs[key]; job != nil {
+		job.Status = "done"
+		job.Analysis = analysis
+		job.ContextText = contextText
+		job.FinishedAtMs = time.Now().UnixMilli()
+		job.Disclaimer = market.AIDisclaimer
+	}
+	h.mu.Unlock()
+}
+
+// AIStatus GET /market/ai/status?symbol=&interval= 查询当前用户的盘面分析任务状态。
+func (h *MarketHandler) AIStatus(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	sym, err := market.NormalizeSymbol(q.Get("symbol"))
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	iv, err := market.NormalizeInterval(q.Get("interval"))
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	job := h.currentJob(rUsername(r), sym, iv)
+	if job == nil {
+		job = &market.AIJobState{Status: "idle", Symbol: sym, Interval: iv, Disclaimer: market.AIDisclaimer}
+	}
+	WriteJSON(w, 200, job)
+}
+
+func (h *MarketHandler) currentJob(user, symbol, interval string) *market.AIJobState {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	job := h.jobs[marketJobKey(user, symbol, interval)]
+	if job == nil {
+		return nil
+	}
+	cp := cloneAIJob(job)
+	if job.Status == "running" {
+		cp.Analysis = nil
+		cp.ContextText = ""
+	}
+	if cp.Disclaimer == "" {
+		cp.Disclaimer = market.AIDisclaimer
+	}
+	return cp
+}

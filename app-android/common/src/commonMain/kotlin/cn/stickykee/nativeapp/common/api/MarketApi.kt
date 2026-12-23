@@ -1,0 +1,425 @@
+package cn.stickykee.nativeapp.common.api
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+/** 实盘看盘预置品种。 */
+data class MarketSymbolDto(val symbol: String, val name: String)
+
+data class MarketSymbolsDto(
+    val presets: List<MarketSymbolDto> = emptyList(),
+    val intervals: List<String> = emptyList(),
+    val disclaimer: String = "",
+)
+
+data class MarketCandleDto(
+    val t: Long,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+    val volume: Double,
+    val quoteVolume: Double = 0.0,
+)
+
+data class MarketIndicatorsDto(
+    val atr: Double = 0.0,
+    val ema20: Double = 0.0,
+    val ma5: Double = 0.0,
+    val ma10: Double = 0.0,
+    val marketCycle: String = "震荡区间",
+    val support: Double = 0.0,
+    val resistance: Double = 0.0,
+    val volatilityPct: Double = 0.0,
+    val changePct: Double = 0.0,
+)
+
+data class MarketFlowPointDto(val timeMs: Long = 0, val value: Double = 0.0)
+
+data class MarketFuturesDto(
+    val symbol: String = "",
+    val period: String = "",
+    val oi: Double? = null,
+    val oiChangePct: Double? = null,
+    val takerRatio: Double? = null,
+    val buyVol: Double? = null,
+    val sellVol: Double? = null,
+    val accountRatio: Double? = null,
+    val longFraction: Double? = null,
+    val shortFraction: Double? = null,
+    val fundingRate: Double? = null,
+    val nextFundingTimeMs: Long? = null,
+    val oiHistory: List<MarketFlowPointDto> = emptyList(),
+    val takerHistory: List<MarketFlowPointDto> = emptyList(),
+    val missing: List<String> = emptyList(),
+)
+
+data class MarketOptionWallDto(val strike: Double = 0.0, val oi: Double = 0.0, val oiUsd: Double? = null)
+
+data class MarketOptionExpiryDto(
+    val expiry: String = "",
+    val expiryMs: Long = 0,
+    val hoursToExpiry: Double = 0.0,
+    val pcrOi: Double? = null,
+    val maxPain: Double? = null,
+    val atmStrike: Double? = null,
+    val atmIv: Double? = null,
+    val rr25: Double? = null,
+    val callWall: Double? = null,
+    val putWall: Double? = null,
+    val callOi: Double? = null,
+    val putOi: Double? = null,
+    val gammaPeakStrike: Double? = null,
+    val callWalls: List<MarketOptionWallDto> = emptyList(),
+    val putWalls: List<MarketOptionWallDto> = emptyList(),
+    val missing: List<String> = emptyList(),
+)
+
+data class MarketOptionsDto(
+    val underlying: String = "",
+    val indexPrice: Double? = null,
+    val expiries: List<MarketOptionExpiryDto> = emptyList(),
+    val missing: List<String> = emptyList(),
+)
+
+data class MarketOrderflowDto(
+    val symbol: String = "",
+    val period: String = "",
+    val observedAtMs: Long = 0,
+    val futures: MarketFuturesDto = MarketFuturesDto(),
+    val options: MarketOptionsDto = MarketOptionsDto(),
+    val text: String = "",
+    val warnings: List<String> = emptyList(),
+)
+
+data class MarketAIAnalysisDto(
+    val cycle: String = "",
+    val bias: String = "",
+    val action: String = "",
+    val summary: String = "",
+    val support: Double? = null,
+    val resistance: Double? = null,
+    val entryZone: Double? = null,
+    val stopLoss: Double? = null,
+    val takeProfit1: Double? = null,
+    val takeProfit2: Double? = null,
+    val riskReward: Double? = null,
+    val scenarios: List<String> = emptyList(),
+    val risks: List<String> = emptyList(),
+    val parsed: Boolean = false,
+)
+
+data class MarketAIStateDto(
+    val status: String = "idle",
+    val symbol: String = "",
+    val interval: String = "",
+    val startedAtMs: Long = 0,
+    val finishedAtMs: Long = 0,
+    val analysis: MarketAIAnalysisDto? = null,
+    val error: String = "",
+    val disclaimer: String = "",
+)
+
+data class MarketProfileRowDto(val price: Double, val volume: Double, val ratio: Double)
+
+data class MarketVolumeProfileDto(
+    val method: String = "estimated",
+    val bin: Double = 1.0,
+    val hours: Int = 72,
+    val poc: Double = 0.0,
+    val valPrice: Double = 0.0,
+    val vah: Double = 0.0,
+    val total: Double = 0.0,
+    val rows: List<MarketProfileRowDto> = emptyList(),
+    val hvn: List<Double> = emptyList(),
+)
+
+data class MarketHeatColumnDto(val t: Long, val cells: List<Pair<Int, Double>>)
+
+data class MarketHeatDto(
+    val symbol: String = "",
+    val bin: Double = 1.0,
+    val columnSec: Int = 60,
+    val windowMinutes: Int = 120,
+    val startedAtMs: Long = 0,
+    val error: String = "",
+    val columns: List<MarketHeatColumnDto> = emptyList(),
+    val profile: MarketVolumeProfileDto? = null,
+    val observedAtMs: Long = 0,
+)
+
+data class MarketStateDto(
+    val symbol: String,
+    val name: String = "",
+    val interval: String,
+    val intervalSec: Long = 900,
+    val bigInterval: String = "",
+    val bigIntervalSec: Long = 3600,
+    val source: String = "binance",
+    val price: Double = 0.0,
+    val priceTimeMs: Long = 0,
+    val changePct: Double = 0.0,
+    val change24hPct: Double? = null,
+    val bars: List<MarketCandleDto> = emptyList(),
+    val forming: MarketCandleDto? = null,
+    val indicators: MarketIndicatorsDto = MarketIndicatorsDto(),
+    val bigBars: List<MarketCandleDto> = emptyList(),
+    val bigIndicators: MarketIndicatorsDto? = null,
+    val orderflow: MarketOrderflowDto? = null,
+    val heat: MarketHeatDto? = null,
+    val ai: MarketAIStateDto? = null,
+    val warnings: List<String> = emptyList(),
+    val asOfMs: Long = 0,
+)
+
+/**
+ * 实盘看盘 API（对齐 server `/market/*`）。
+ * 服务端代理币安公开行情并复用已配置的 AI 做盘面分析；不包含任何下单/交易接口。
+ */
+class MarketApi(private val api: ApiClient) {
+    suspend fun symbols(): MarketSymbolsDto {
+        val root = api.getJson("market/symbols") as? JsonObject ?: return MarketSymbolsDto()
+        return MarketSymbolsDto(
+            presets = root.array("presets").mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val sym = o.str("symbol")
+                if (sym.isBlank()) null else MarketSymbolDto(sym, o.str("name"))
+            },
+            intervals = root.array("intervals").mapNotNull { it.jsonPrimitive.contentOrNull },
+            disclaimer = root.str("disclaimer"),
+        )
+    }
+
+    suspend fun state(symbol: String, interval: String, flow: Boolean = true): MarketStateDto {
+        val root = api.getJson(
+            "market/state",
+            mapOf("symbol" to symbol, "interval" to interval, "flow" to if (flow) "1" else "0"),
+        ) as? JsonObject ?: throw ApiException.Data("行情响应为空")
+        return parseState(root)
+    }
+
+    suspend fun heat(symbol: String, columnSec: Int = 60, minutes: Int = 120): MarketHeatDto {
+        val root = api.getJson(
+            "market/heat",
+            mapOf("symbol" to symbol, "col_sec" to columnSec.toString(), "minutes" to minutes.toString()),
+        ) as? JsonObject ?: return MarketHeatDto(symbol = symbol)
+        return parseHeat(root)
+    }
+
+    suspend fun analyze(symbol: String, interval: String): MarketAIStateDto {
+        val body = JsonObject(
+            mapOf("symbol" to JsonPrimitive(symbol), "interval" to JsonPrimitive(interval)),
+        )
+        val root = api.postJson("market/ai/analyze", body) as? JsonObject ?: return MarketAIStateDto()
+        return parseAI(root)
+    }
+
+    private fun parseState(o: JsonObject): MarketStateDto {
+        val bigIndicators = (o["big_indicators"] as? JsonObject)?.let { parseIndicators(it) }
+        return MarketStateDto(
+            symbol = o.str("symbol"),
+            name = o.str("name"),
+            interval = o.str("interval"),
+            intervalSec = o.lng("interval_sec") ?: 900L,
+            bigInterval = o.str("big_interval"),
+            bigIntervalSec = o.lng("big_interval_sec") ?: 3600L,
+            source = o.str("source"),
+            price = o.dbl("price") ?: 0.0,
+            priceTimeMs = o.lng("price_time_ms") ?: 0L,
+            changePct = o.dbl("change_pct") ?: 0.0,
+            change24hPct = o.dbl("change_24h_pct"),
+            bars = o.array("bars").mapNotNull { (it as? JsonObject)?.let(::parseCandle) },
+            forming = (o["forming"] as? JsonObject)?.let(::parseCandle),
+            indicators = (o["indicators"] as? JsonObject)?.let(::parseIndicators) ?: MarketIndicatorsDto(),
+            bigBars = o.array("big_bars").mapNotNull { (it as? JsonObject)?.let(::parseCandle) },
+            bigIndicators = bigIndicators,
+            orderflow = (o["orderflow"] as? JsonObject)?.let(::parseOrderflow),
+            heat = (o["heat"] as? JsonObject)?.let(::parseHeat),
+            ai = (o["ai"] as? JsonObject)?.let(::parseAI),
+            warnings = o.strList("warnings"),
+            asOfMs = o.lng("as_of_ms") ?: 0L,
+        )
+    }
+
+    private fun parseCandle(o: JsonObject): MarketCandleDto = MarketCandleDto(
+        t = o.lng("t") ?: 0L,
+        open = o.dbl("open") ?: 0.0,
+        high = o.dbl("high") ?: 0.0,
+        low = o.dbl("low") ?: 0.0,
+        close = o.dbl("close") ?: 0.0,
+        volume = o.dbl("volume") ?: 0.0,
+        quoteVolume = o.dbl("quote_volume") ?: 0.0,
+    )
+
+    private fun parseIndicators(o: JsonObject): MarketIndicatorsDto = MarketIndicatorsDto(
+        atr = o.dbl("atr") ?: 0.0,
+        ema20 = o.dbl("ema20") ?: 0.0,
+        ma5 = o.dbl("ma5") ?: 0.0,
+        ma10 = o.dbl("ma10") ?: 0.0,
+        marketCycle = o.str("market_cycle").ifBlank { "震荡区间" },
+        support = o.dbl("support") ?: 0.0,
+        resistance = o.dbl("resistance") ?: 0.0,
+        volatilityPct = o.dbl("volatility_pct") ?: 0.0,
+        changePct = o.dbl("change_pct") ?: 0.0,
+    )
+
+    private fun parseFlowPoints(arr: JsonArray): List<MarketFlowPointDto> = arr.mapNotNull { el ->
+        val m = el as? JsonObject ?: return@mapNotNull null
+        MarketFlowPointDto(m.lng("time_ms") ?: 0L, m.dbl("value") ?: 0.0)
+    }
+
+    private fun parseOrderflow(o: JsonObject): MarketOrderflowDto {
+        val f = o["futures"] as? JsonObject
+        val opt = o["options"] as? JsonObject
+        return MarketOrderflowDto(
+            symbol = o.str("symbol"),
+            period = o.str("period"),
+            observedAtMs = o.lng("observed_at_ms") ?: 0L,
+            futures = if (f == null) MarketFuturesDto() else MarketFuturesDto(
+                symbol = f.str("symbol"),
+                period = f.str("period"),
+                oi = f.dbl("oi"),
+                oiChangePct = f.dbl("oi_change_pct"),
+                takerRatio = f.dbl("taker_ratio"),
+                buyVol = f.dbl("buy_vol"),
+                sellVol = f.dbl("sell_vol"),
+                accountRatio = f.dbl("account_ratio"),
+                longFraction = f.dbl("long_fraction"),
+                shortFraction = f.dbl("short_fraction"),
+                fundingRate = f.dbl("last_funding_rate"),
+                nextFundingTimeMs = f.lng("next_funding_time_ms"),
+                oiHistory = (f["oi_history"] as? JsonArray)?.let(::parseFlowPoints) ?: emptyList(),
+                takerHistory = (f["taker_history"] as? JsonArray)?.let(::parseFlowPoints) ?: emptyList(),
+                missing = f.strList("missing"),
+            ),
+            options = if (opt == null) MarketOptionsDto() else MarketOptionsDto(
+                underlying = opt.str("underlying"),
+                indexPrice = opt.dbl("index_price"),
+                expiries = opt.array("expiries").mapNotNull { el ->
+                    val e = el as? JsonObject ?: return@mapNotNull null
+                    val walls = { key: String ->
+                        e.array(key).mapNotNull { w ->
+                            val wo = w as? JsonObject ?: return@mapNotNull null
+                            MarketOptionWallDto(wo.dbl("strike") ?: 0.0, wo.dbl("oi") ?: 0.0, wo.dbl("oi_usd"))
+                        }
+                    }
+                    MarketOptionExpiryDto(
+                        expiry = e.str("expiry"),
+                        expiryMs = e.lng("expiry_ms") ?: 0L,
+                        hoursToExpiry = e.dbl("hours_to_expiry") ?: 0.0,
+                        pcrOi = e.dbl("pcr_oi"),
+                        maxPain = e.dbl("max_pain"),
+                        atmStrike = e.dbl("atm_strike"),
+                        atmIv = e.dbl("atm_iv"),
+                        rr25 = e.dbl("rr25"),
+                        callWall = e.dbl("call_wall"),
+                        putWall = e.dbl("put_wall"),
+                        callOi = e.dbl("call_oi"),
+                        putOi = e.dbl("put_oi"),
+                        gammaPeakStrike = e.dbl("gamma_peak_strike"),
+                        callWalls = walls("call_walls"),
+                        putWalls = walls("put_walls"),
+                        missing = e.strList("missing"),
+                    )
+                },
+                missing = opt.strList("missing"),
+            ),
+            text = o.str("text"),
+            warnings = o.strList("warnings"),
+        )
+    }
+
+    private fun parseAI(o: JsonObject): MarketAIStateDto {
+        val a = o["analysis"] as? JsonObject
+        return MarketAIStateDto(
+            status = o.str("status").ifBlank { "idle" },
+            symbol = o.str("symbol"),
+            interval = o.str("interval"),
+            startedAtMs = o.lng("started_at_ms") ?: 0L,
+            finishedAtMs = o.lng("finished_at_ms") ?: 0L,
+            analysis = a?.let {
+                MarketAIAnalysisDto(
+                    cycle = it.str("cycle"),
+                    bias = it.str("bias"),
+                    action = it.str("action"),
+                    summary = it.str("summary"),
+                    support = it.dbl("support"),
+                    resistance = it.dbl("resistance"),
+                    entryZone = it.dbl("entry_zone"),
+                    stopLoss = it.dbl("stop_loss"),
+                    takeProfit1 = it.dbl("take_profit_1"),
+                    takeProfit2 = it.dbl("take_profit_2"),
+                    riskReward = it.dbl("risk_reward"),
+                    scenarios = it.strList("scenarios"),
+                    risks = it.strList("risks"),
+                    parsed = it["parsed"]?.jsonPrimitive?.contentOrNull == "true",
+                )
+            },
+            error = o.str("error"),
+            disclaimer = o.str("disclaimer"),
+        )
+    }
+
+    private fun parseHeat(o: JsonObject): MarketHeatDto {
+        val prof = o["profile"] as? JsonObject
+        return MarketHeatDto(
+            symbol = o.str("symbol"),
+            bin = o.dbl("bin") ?: 1.0,
+            columnSec = o.lng("column_sec")?.toInt() ?: 60,
+            windowMinutes = o.lng("window_minutes")?.toInt() ?: 120,
+            startedAtMs = o.lng("started_at_ms") ?: 0L,
+            error = o.str("error"),
+            columns = o.array("columns").mapNotNull { el ->
+                val c = el as? JsonObject ?: return@mapNotNull null
+                val cells = c.array("c").mapNotNull { ce ->
+                    val pair = ce as? JsonArray ?: return@mapNotNull null
+                    if (pair.size < 2) return@mapNotNull null
+                    val idx = pair[0].jsonPrimitive.doubleOrNull?.toInt() ?: return@mapNotNull null
+                    val v = pair[1].jsonPrimitive.doubleOrNull ?: return@mapNotNull null
+                    idx to v
+                }
+                if (cells.isEmpty()) null else MarketHeatColumnDto(c.lng("t") ?: 0L, cells)
+            },
+            profile = prof?.let {
+                MarketVolumeProfileDto(
+                    method = it.str("method").ifBlank { "estimated" },
+                    bin = it.dbl("bin") ?: 1.0,
+                    hours = it.lng("hours")?.toInt() ?: 72,
+                    poc = it.dbl("poc") ?: 0.0,
+                    valPrice = it.dbl("val") ?: 0.0,
+                    vah = it.dbl("vah") ?: 0.0,
+                    total = it.dbl("total") ?: 0.0,
+                    rows = it.array("rows").mapNotNull { row ->
+                        val ro = row as? JsonObject ?: return@mapNotNull null
+                        MarketProfileRowDto(
+                            price = ro.dbl("price") ?: 0.0,
+                            volume = ro.dbl("volume") ?: 0.0,
+                            ratio = ro.dbl("ratio") ?: 0.0,
+                        )
+                    },
+                    hvn = it.array("hvn").mapNotNull { d -> d.jsonPrimitive.doubleOrNull },
+                )
+            },
+            observedAtMs = o.lng("observed_at_ms") ?: 0L,
+        )
+    }
+}
+
+private fun JsonObject.arr(key: String): JsonArray? = this[key] as? JsonArray
+private fun JsonObject.array(key: String): JsonArray = arr(key) ?: JsonArray(emptyList())
+private fun JsonObject.str(key: String): String {
+    val el = this[key] ?: return ""
+    val p = el.jsonPrimitive
+    return if (p is kotlinx.serialization.json.JsonNull) "" else p.contentOrNull ?: ""
+}
+private fun JsonObject.strList(key: String): List<String> =
+    array(key).mapNotNull { it.jsonPrimitive.contentOrNull }
+private fun JsonObject.dbl(key: String): Double? = this[key]?.jsonPrimitive?.doubleOrNull
+private fun JsonObject.lng(key: String): Long? = this[key]?.jsonPrimitive?.longOrNull
+private fun JsonObject.intVal(key: String): Int? = this[key]?.jsonPrimitive?.intOrNull

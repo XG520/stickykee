@@ -16,6 +16,7 @@ import (
 	"stickykee/server/internal/diag"
 	"stickykee/server/internal/ha"
 	"stickykee/server/internal/hub"
+	"stickykee/server/internal/market"
 	"stickykee/server/internal/secure"
 	"stickykee/server/internal/store"
 
@@ -86,6 +87,9 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	birthdays := handler.NewBirthdays(manager, repo, userPrefs, userRepo, serverDev)
 	prefs := handler.NewPrefs(repo, userPrefs, manager, hb, birthdays)
 	ai := handler.NewAI(userPrefs, repo)
+	// 实盘看盘：币安公开行情代理 + 现有 AI 配置做盘面分析（不涉及下单/仓位）。
+	marketSvc := market.NewService()
+	marketHandler := handler.NewMarketHandler(marketSvc, ai)
 	// AI 诊断：默认关闭；开启后收集日志，到期后台自动生成报告。
 	diagnostics := handler.NewDiagnostics(diag.Default(), ai, userRepo)
 	diagnostics.StartTicker(context.Background())
@@ -215,6 +219,15 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			r.Put("/prefs", prefs.Put)
 			r.Post("/ai/chat", ai.Chat)
 			r.Post("/ai/test", ai.Test)
+			// 看盘数据与分析（只做行情分析与提醒，不含任何交易执行）
+			r.Route("/market", func(r chi.Router) {
+				r.Get("/symbols", marketHandler.Symbols)
+				r.Get("/bars", marketHandler.Bars)
+				r.Get("/state", marketHandler.State)
+				r.Get("/heat", marketHandler.Heat)
+				r.Post("/ai/analyze", marketHandler.AIAnalyze)
+				r.Get("/ai/status", marketHandler.AIStatus)
+			})
 			// AI 诊断（handler 内部校验管理员）
 			r.Post("/diagnostics/start", diagnostics.Start)
 			r.Post("/diagnostics/stop", diagnostics.Stop)

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.common.api.EntityApi
+import cn.stickykee.nativeapp.common.api.MarketApi
 import cn.stickykee.nativeapp.common.model.DisplayEntity
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
@@ -116,6 +117,7 @@ private fun simUnitFor(sourceId: String): String = when {
 fun DataMiningScreen(
     entities: Map<String, DisplayEntity>,
     entityApi: EntityApi,
+    marketApi: MarketApi,
 ) {
     val p = LocalPalette.current
     val t = SkType
@@ -145,7 +147,7 @@ fun DataMiningScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
                 SegmentedControl(
-                    options = listOf("实时数据", "趋势分析", "行情K线"),
+                    options = listOf("实时数据", "趋势分析", "行情K线", "实盘看盘"),
                     selectedIndex = tab,
                     onSelect = { tab = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -167,7 +169,7 @@ fun DataMiningScreen(
                         sourceId = sensorSource,
                         onChangeSource = { sensorPickerOpen = true },
                     )
-                    else -> {
+                    2 -> {
                         val asset = MARKET_ASSETS.firstOrNull { it.id == assetId } ?: MARKET_ASSETS.first()
                         MarketKlineSection(
                             asset = asset,
@@ -178,6 +180,7 @@ fun DataMiningScreen(
                             onSelectAsset = { assetId = it },
                         )
                     }
+                    else -> MarketWatchSection(marketApi)
                 }
             }
         }

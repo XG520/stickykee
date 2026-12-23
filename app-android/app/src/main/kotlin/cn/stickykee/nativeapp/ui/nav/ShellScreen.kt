@@ -46,6 +46,7 @@ import cn.stickykee.nativeapp.common.api.SensorApi
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.FinanceApi
 import cn.stickykee.nativeapp.common.api.LauncherApi
+import cn.stickykee.nativeapp.common.api.MarketApi
 import cn.stickykee.nativeapp.common.api.MessageGate
 import cn.stickykee.nativeapp.common.event.EventBus
 import cn.stickykee.nativeapp.common.event.SyncFailed
@@ -204,6 +205,7 @@ fun ShellScreen(
     val trackApi = remember(apiClient, instanceId) { TrackApi(apiClient, instanceId) }
     val calendarApi = remember(apiClient, instanceId) { CalendarApi(apiClient, instanceId) }
     val prefsApi = remember(apiClient) { PrefsApi(apiClient) }
+    val marketApi = remember(apiClient) { MarketApi(apiClient) }
 
     val wsClient = remember { WsClient(store) }
     val wsStatus by wsClient.status.collectAsState()
@@ -905,6 +907,7 @@ fun ShellScreen(
             Detail.DataMining -> DataMiningScreen(
                 entities = store.states.collectAsState().value,
                 entityApi = entityApi,
+                marketApi = marketApi,
             )
 
             Detail.Schedule -> ScheduleScreen(

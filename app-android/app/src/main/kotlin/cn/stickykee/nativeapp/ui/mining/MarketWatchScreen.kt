@@ -1,0 +1,1176 @@
+package cn.stickykee.nativeapp.ui.mining
+
+import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cn.stickykee.nativeapp.common.api.ApiException
+import cn.stickykee.nativeapp.common.api.MarketAIStateDto
+import cn.stickykee.nativeapp.common.api.MarketApi
+import cn.stickykee.nativeapp.common.api.MarketCandleDto
+import cn.stickykee.nativeapp.common.api.MarketHeatDto
+import cn.stickykee.nativeapp.common.api.MarketIndicatorsDto
+import cn.stickykee.nativeapp.common.api.MarketOptionExpiryDto
+import cn.stickykee.nativeapp.common.api.MarketStateDto
+import cn.stickykee.nativeapp.common.api.MarketVolumeProfileDto
+import cn.stickykee.nativeapp.service.NotificationService
+import cn.stickykee.nativeapp.ui.components.GlassSheet
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkButtonStyle
+import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkStat
+import cn.stickykee.nativeapp.ui.design.SkSurface
+import cn.stickykee.nativeapp.ui.design.SkSwitch
+import cn.stickykee.nativeapp.ui.design.SkType
+import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+private val DEFAULT_SYMBOLS = listOf(
+    "XAUUSDT" to "黄金", "XAGUSDT" to "白银", "BTCUSDT" to "比特币",
+    "ETHUSDT" to "以太坊", "SOLUSDT" to "Solana",
+)
+private val DEFAULT_INTERVALS = listOf("5m", "15m", "30m", "1h", "4h")
+private const val AI_DISCLAIMER = "分析仅基于公开行情数据自动生成，仅供研究参考，不构成投资建议；系统不会自动下单或执行交易。"
+private const val ALERT_COOLDOWN_MS = 10 * 60 * 1000L
+
+internal fun marketErrorMessage(e: Throwable): String = when (e) {
+    is ApiException.Server -> e.msg
+    is ApiException -> e.friendly()
+    else -> e.message ?: "请求失败"
+}
+
+private fun fmtPrice(v: Double): String {
+    if (v <= 0.0) return "-"
+    val a = abs(v)
+    return when {
+        a >= 100 -> String.format(Locale.ROOT, "%.2f", v)
+        a >= 1 -> String.format(Locale.ROOT, "%.3f", v)
+        a >= 0.01 -> String.format(Locale.ROOT, "%.5f", v)
+        else -> String.format(Locale.ROOT, "%.6f", v)
+    }
+}
+
+private fun fmtOptPrice(v: Double?): String = if (v == null || v <= 0.0) "-" else fmtPrice(v)
+
+private fun fmtCompact(v: Double): String {
+    val a = abs(v)
+    return when {
+        a >= 1e8 -> String.format(Locale.ROOT, "%.2f亿", v / 1e8)
+        a >= 1e4 -> String.format(Locale.ROOT, "%.2f万", v / 1e4)
+        a >= 1 -> String.format(Locale.ROOT, "%.2f", v)
+        else -> String.format(Locale.ROOT, "%.4g", v)
+    }
+}
+
+private fun fmtPct(v: Double): String = String.format(Locale.ROOT, "%+.2f%%", v)
+
+private fun fmtTime(ms: Long, pattern: String = "MM-dd HH:mm"): String =
+    SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
+
+private fun toChartCandle(c: MarketCandleDto): Candle =
+    Candle(c.t, c.open, c.high, c.low, c.close, c.volume)
+
+/**
+ * 实盘看盘（数据分析新增页签）。
+ * 只做公开行情分析、AI 解读与本地预警通知；不提供任何下单、仓位或自动交易功能。
+ */
+@Composable
+fun MarketWatchSection(marketApi: MarketApi) {
+    val p = LocalPalette.current
+    val t = SkType
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var presets by remember { mutableStateOf(DEFAULT_SYMBOLS) }
+    var intervals by remember { mutableStateOf(DEFAULT_INTERVALS) }
+    var symbol by remember { mutableStateOf(DataMiningPrefs.marketWatchSymbol(context)) }
+    var interval by remember { mutableStateOf(DataMiningPrefs.marketWatchInterval(context)) }
+    var flowOn by remember { mutableStateOf(DataMiningPrefs.marketWatchFlow(context)) }
+    var heatOn by remember { mutableStateOf(DataMiningPrefs.marketWatchHeat(context)) }
+    var state by remember { mutableStateOf<MarketStateDto?>(null) }
+    var heat by remember { mutableStateOf<MarketHeatDto?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+    var reloadKey by remember { mutableStateOf(0) }
+    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    var showHeat by remember { mutableStateOf(true) }
+    var showVP by remember { mutableStateOf(true) }
+    var h1Selected by remember { mutableStateOf<Int?>(null) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var aiStarting by remember { mutableStateOf(false) }
+    var aiError by remember { mutableStateOf("") }
+    var alertBanner by remember { mutableStateOf("") }
+    var lastNotifiedAIKey by remember { mutableStateOf("") }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    // 设置弹层编辑态
+    var editSymbol by remember { mutableStateOf(symbol) }
+    var editInterval by remember { mutableStateOf(interval) }
+    var editFlow by remember { mutableStateOf(flowOn) }
+    var editHeat by remember { mutableStateOf(heatOn) }
+    var editAlertOn by remember { mutableStateOf(DataMiningPrefs.marketAlertEnabled(context)) }
+    var editAlertAI by remember { mutableStateOf(DataMiningPrefs.marketAlertAINotify(context)) }
+    var editUpper by remember { mutableStateOf(DataMiningPrefs.marketAlertUpper(context)?.let(::fmtPrice) ?: "") }
+    var editLower by remember { mutableStateOf(DataMiningPrefs.marketAlertLower(context)?.let(::fmtPrice) ?: "") }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { marketApi.symbols() }.onSuccess { s ->
+            if (s.presets.isNotEmpty()) {
+                presets = s.presets.map { it.symbol to it.name }
+            }
+            if (s.intervals.isNotEmpty()) intervals = s.intervals
+        }
+    }
+
+    LaunchedEffect(symbol, interval, flowOn, reloadKey) {
+        loading = true
+        error = ""
+        state = null
+        heat = null
+        selectedIndex = null
+        aiError = ""
+        lastNotifiedAIKey = ""
+        var tick = 0
+        while (isActive) {
+            try {
+                val s = marketApi.state(symbol, interval, flowOn)
+                state = s
+                error = ""
+                loading = false
+
+                // AI 分析完成 → 本地通知（可关闭）
+                val ai = s.ai
+                if (ai?.status == "done" && ai.analysis != null && ai.finishedAtMs > 0) {
+                    val key = "${s.symbol}|${s.interval}|${ai.finishedAtMs}"
+                    if (key != lastNotifiedAIKey) {
+                        lastNotifiedAIKey = key
+                        val a = ai.analysis
+                        val title = "AI 盘面分析完成 · ${s.symbol}"
+                        val body = buildString {
+                            if (a.cycle.isNotBlank()) append(a.cycle).append(" · ")
+                            if (a.bias.isNotBlank()) append(a.bias).append(" · ")
+                            append(a.action.ifBlank { "已生成分析" })
+                            if (a.summary.isNotBlank()) append("：").append(a.summary.take(90))
+                        }
+                        alertBanner = "$title：${a.summary.take(60).ifBlank { a.action }}"
+                        if (DataMiningPrefs.marketAlertEnabled(context) && DataMiningPrefs.marketAlertAINotify(context)) {
+                            NotificationService.showMarketAlert(context, title, body)
+                        }
+                    }
+                }
+                // 到价预警
+                checkMarketPriceAlert(context, s) { msg -> alertBanner = msg }
+
+                if (heatOn && tick % 3 == 0) {
+                    runCatching { marketApi.heat(symbol, 60, 180) }.onSuccess { heat = it }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = marketErrorMessage(e)
+                loading = false
+            }
+            tick++
+            delay(3000)
+        }
+    }
+
+    val bars = state?.bars.orEmpty()
+    val candles: List<Candle> = remember(state) {
+        buildList {
+            bars.forEach { add(toChartCandle(it)) }
+            state?.forming?.let { add(toChartCandle(it)) }
+        }.takeLast(90)
+    }
+    val profile: MarketVolumeProfileDto? = heat?.profile ?: state?.heat?.profile
+    val selIdx = selectedIndex?.takeIf { candles.isNotEmpty() && it in candles.indices }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // ---------- 顶部行情头 ----------
+        SkSurface(contentPadding = PaddingValues(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(state?.name ?: symbol, style = t.title, color = p.textHi, maxLines = 1)
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(p.accent.copy(alpha = 0.16f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(interval, style = t.label, color = p.accentInk)
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "$symbol · 币安 U 本位永续公开行情",
+                            style = t.sub,
+                            color = p.textLow,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    SmallAction("设置", onClick = {
+                        editSymbol = symbol
+                        editInterval = interval
+                        editFlow = flowOn
+                        editHeat = heatOn
+                        editAlertOn = DataMiningPrefs.marketAlertEnabled(context)
+                        editAlertAI = DataMiningPrefs.marketAlertAINotify(context)
+                        editUpper = DataMiningPrefs.marketAlertUpper(context)?.let(::fmtPrice) ?: ""
+                        editLower = DataMiningPrefs.marketAlertLower(context)?.let(::fmtPrice) ?: ""
+                        settingsOpen = true
+                    })
+                }
+
+                if (state != null) {
+                    val s = state!!
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(fmtPrice(s.price), style = t.display, color = p.textHi)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.padding(bottom = 4.dp)) {
+                            val up = s.changePct >= 0
+                            Text(
+                                "本周期 ${fmtPct(s.changePct)}",
+                                style = t.sub.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (up) p.err else p.ok,
+                            )
+                            s.change24hPct?.let { c24 ->
+                                Text("24h ${fmtPct(c24)}", style = t.sub, color = if (c24 >= 0) p.err else p.ok)
+                            }
+                        }
+                    }
+                    val formingT = s.forming?.t ?: bars.lastOrNull()?.t?.plus(s.intervalSec)
+                    if (formingT != null) {
+                        val remain = ((formingT + s.intervalSec) * 1000 - nowMs).coerceAtLeast(0L) / 1000
+                        val mm = remain / 60
+                        val ss = remain % 60
+                        val nextFunding = s.orderflow?.futures?.nextFundingTimeMs?.let { String.format(Locale.ROOT, " · 下次资金费 %s", fmtTime(it, "HH:mm")) }.orEmpty()
+                        Text(
+                            "距本根收盘 %02d:%02d · 已收盘 ${bars.size} 根$nextFunding".format(mm, ss),
+                            style = t.sub,
+                            color = p.textLow,
+                        )
+                    }
+                    if (s.warnings.isNotEmpty()) {
+                        Text(s.warnings.joinToString("；"), style = t.sub, color = p.warn)
+                    }
+                } else if (loading) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        Text("正在获取币安行情…", style = t.sub, color = p.textMid)
+                    }
+                }
+                if (error.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (state == null) "行情加载失败：$error" else "刷新失败：$error（保留上次数据）",
+                            style = t.sub,
+                            color = p.err,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state == null) {
+                            Spacer(Modifier.width(8.dp))
+                            SmallAction("重试", onClick = { reloadKey++ })
+                        }
+                    }
+                }
+                if (alertBanner.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .background(p.accent.copy(alpha = 0.12f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(alertBanner, style = t.sub, color = p.accentInk, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "关闭",
+                            style = t.sub.copy(fontWeight = FontWeight.SemiBold),
+                            color = p.textMid,
+                            modifier = Modifier.clickable { alertBanner = "" },
+                        )
+                    }
+                }
+                Text(
+                    "数据来自币安公开接口，仅作行情分析与提醒，不构成投资建议，也不会自动下单。",
+                    style = t.sub,
+                    color = p.textLow,
+                )
+            }
+        }
+
+        // ---------- AI 盘面分析 ----------
+        AiAnalysisCard(
+            ai = state?.ai,
+            starting = aiStarting,
+            error = aiError,
+            onAnalyze = {
+                if (!aiStarting) {
+                    scope.launch {
+                        aiStarting = true
+                        aiError = ""
+                        try {
+                            val job = marketApi.analyze(symbol, interval)
+                            val cur = state
+                            if (cur != null) state = cur.copy(ai = job)
+                            alertBanner = ""
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            aiError = marketErrorMessage(e)
+                        } finally {
+                            aiStarting = false
+                        }
+                    }
+                }
+            },
+        )
+
+        // ---------- 主图 K 线（热力图 + 成交量分布叠加） ----------
+        if (candles.isNotEmpty()) {
+            SkSurface(contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${state?.interval ?: interval} K 线", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
+                        if (heatOn) {
+                            SkChip("热力", showHeat, { showHeat = !showHeat })
+                            Spacer(Modifier.width(6.dp))
+                            SkChip("量分布", showVP, { showVP = !showVP })
+                        }
+                    }
+                    Text(
+                        "MA5 黄 / MA10 蓝 · 热力：青=买盘 红=卖盘 · 量分布：POC 金线 / 虚线价值区",
+                        style = t.sub,
+                        color = p.textLow,
+                        maxLines = 2,
+                    )
+                    MarketCandleChart(
+                        candles = candles,
+                        heat = if (heatOn && showHeat) heat else null,
+                        profile = if (showHeat && showVP) profile else null,
+                        intervalSec = state?.intervalSec ?: 900L,
+                        selectedIndex = selIdx,
+                        onSelect = { selectedIndex = it },
+                        upColor = p.err,
+                        downColor = p.ok,
+                        gridColor = p.textMid,
+                        ma5Color = p.warn,
+                        ma10Color = p.info,
+                        pocColor = Color(0xFFFFC857),
+                        modifier = Modifier.height(320.dp),
+                    )
+                    if (selIdx != null) {
+                        val c = candles[selIdx]
+                        val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+                        Text(
+                            "${fmt.format(Date(c.t * 1000))}  开 ${fmtPrice(c.open)}  高 ${fmtPrice(c.high)}  低 ${fmtPrice(c.low)}  收 ${fmtPrice(c.close)}  量 ${fmtCompact(c.volume)}",
+                            style = t.sub,
+                            color = p.textMid,
+                            maxLines = 2,
+                        )
+                    } else {
+                        Text("点击 K 线可查看单根开高低收与成交量", style = t.sub, color = p.textLow)
+                    }
+                    state?.indicators?.let { ind ->
+                        IndicatorGrid(ind, p.ok, p.warn)
+                    }
+                }
+            }
+        }
+
+        // ---------- 大周期参考 ----------
+        val bigCandles = remember(state) {
+            state?.bigBars.orEmpty().map { Candle(it.t, it.open, it.high, it.low, it.close, it.volume) }
+        }
+        if (bigCandles.size >= 2) {
+            val bigPoints = bigCandles.map { ChartPoint(it.t * 1000, it.close) }
+            val bigEma = DataMiningEngine.movingAverage(bigCandles, 20)
+            val bigSel = h1Selected?.coerceIn(0, bigPoints.lastIndex)
+            val bi = state?.bigIndicators
+            SkSurface(contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("大周期 ${state?.bigInterval.orEmpty()} 参考", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
+                        if (bi != null) {
+                            Text("${bi.marketCycle} · EMA20 ${fmtPrice(bi.ema20)}", style = t.sub, color = p.textMid)
+                        }
+                    }
+                    InteractiveLineChart(
+                        points = bigPoints,
+                        lineColor = p.accentInk,
+                        gridColor = p.textMid,
+                        selectedIndex = bigSel,
+                        onSelect = { h1Selected = it },
+                        height = 126.dp,
+                        extraLines = listOf(bigEma to p.warn.copy(alpha = 0.85f)),
+                    )
+                    if (bigSel != null) {
+                        val c = bigCandles[bigSel]
+                        Text(
+                            "${fmtTime(c.t * 1000)}  收盘 ${fmtPrice(c.close)}  高 ${fmtPrice(c.high)}  低 ${fmtPrice(c.low)}",
+                            style = t.sub,
+                            color = p.textMid,
+                        )
+                    } else if (bi != null) {
+                        Text(
+                            "支撑 ${fmtPrice(bi.support)} · 阻力 ${fmtPrice(bi.resistance)} · ATR14 ${fmtPrice(bi.atr)}",
+                            style = t.sub,
+                            color = p.textLow,
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---------- 订单流与期权 ----------
+        if (flowOn && state?.orderflow != null) {
+            OrderflowCard(state!!)
+        } else if (!flowOn) {
+            SkSurface(contentPadding = PaddingValues(14.dp)) {
+                Text("已关闭订单流/期权数据；可在右上角「设置」中开启。", style = t.sub, color = p.textLow)
+            }
+        }
+
+        // ---------- 热力图与成交量分布说明 ----------
+        if (heatOn) {
+            HeatProfileCard(heat = heat, profile = profile)
+        }
+    }
+
+    // ---------- 设置弹层 ----------
+    if (settingsOpen) {
+        GlassSheet(
+            title = "看盘设置",
+            onDismissRequest = { settingsOpen = false },
+            scrollableContent = true,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SkSectionLabel("交易品种（币安 U 本位永续）")
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    presets.forEach { (sym, name) ->
+                        SkChip("$name $sym", editSymbol == sym, { editSymbol = sym })
+                    }
+                }
+                MarketInput(
+                    value = editSymbol,
+                    onValueChange = { v -> editSymbol = v.uppercase().filter { it.isLetterOrDigit() }.take(20) },
+                    placeholder = "自定义代码，如 XAUUSDT / BTCUSDT",
+                    keyboardType = KeyboardType.Text,
+                )
+                SkSectionLabel("K 线周期")
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    intervals.forEach { iv ->
+                        SkChip(iv, editInterval == iv, { editInterval = iv })
+                    }
+                }
+                SettingSwitchRow("订单流 / 期权辅助", "展示持仓量、主动买卖比、资金费率与币安期权结构", editFlow) { editFlow = it }
+                SettingSwitchRow("挂单热力图 / 成交量分布", "树上叠加订单簿热力与 72h 成交量分布", editHeat) { editHeat = it }
+
+                SkSectionLabel("预警通知")
+                SettingSwitchRow("启用本地预警", "价格到价或 AI 分析完成时发送系统通知", editAlertOn) { editAlertOn = it }
+                if (editAlertOn) {
+                    SettingSwitchRow("AI 分析完成时通知", "分析任务完成后弹出一条通知", editAlertAI) { editAlertAI = it }
+                    MarketInput(
+                        value = editUpper,
+                        onValueChange = { v -> editUpper = v.filter { it.isDigit() || it == '.' }.take(16) },
+                        placeholder = "上方预警价（可留空）",
+                        keyboardType = KeyboardType.Decimal,
+                    )
+                    MarketInput(
+                        value = editLower,
+                        onValueChange = { v -> editLower = v.filter { it.isDigit() || it == '.' }.take(16) },
+                        placeholder = "下方预警价（可留空）",
+                        keyboardType = KeyboardType.Decimal,
+                    )
+                    Text(
+                        "仅在打开本应用并停留在看盘页时轮询触发；通知只做提醒，不包含任何下单入口。",
+                        style = t.sub,
+                        color = p.textLow,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                SkButton("应用并刷新", onClick = {
+                    val sym = editSymbol.trim().uppercase().ifBlank { "XAUUSDT" }
+                    val iv = editInterval.ifBlank { "15m" }
+                    val upper = editUpper.trim().toDoubleOrNull()
+                    val lower = editLower.trim().toDoubleOrNull()
+                    symbol = sym
+                    interval = iv
+                    flowOn = editFlow
+                    heatOn = editHeat
+                    DataMiningPrefs.setMarketWatchSymbol(context, sym)
+                    DataMiningPrefs.setMarketWatchInterval(context, iv)
+                    DataMiningPrefs.setMarketWatchFlow(context, editFlow)
+                    DataMiningPrefs.setMarketWatchHeat(context, editHeat)
+                    DataMiningPrefs.setMarketAlertEnabled(context, editAlertOn)
+                    DataMiningPrefs.setMarketAlertAINotify(context, editAlertAI)
+                    DataMiningPrefs.setMarketAlertUpper(context, upper)
+                    DataMiningPrefs.setMarketAlertLower(context, lower)
+                    DataMiningPrefs.setMarketAlertLastState(context, "")
+                    settingsOpen = false
+                })
+            }
+        }
+    }
+}
+
+private fun checkMarketPriceAlert(context: Context, s: MarketStateDto, onAlert: (String) -> Unit) {
+    if (!DataMiningPrefs.marketAlertEnabled(context)) return
+    val price = s.price
+    if (price <= 0.0) return
+    val upper = DataMiningPrefs.marketAlertUpper(context)
+    val lower = DataMiningPrefs.marketAlertLower(context)
+    val key = "${s.symbol}|${s.interval}"
+    val side = when {
+        upper != null && price >= upper -> "upper"
+        lower != null && price <= lower -> "lower"
+        else -> ""
+    }
+    val lastState = DataMiningPrefs.marketAlertLastState(context)
+    if (side.isEmpty()) {
+        if (lastState.endsWith("|$key")) DataMiningPrefs.setMarketAlertLastState(context, "")
+        return
+    }
+    val tag = "$side|$key"
+    val now = System.currentTimeMillis()
+    val cooldownOk = now - DataMiningPrefs.marketAlertLastSentAt(context) >= ALERT_COOLDOWN_MS
+    if (lastState == tag && !cooldownOk) return
+    DataMiningPrefs.setMarketAlertLastState(context, tag)
+    DataMiningPrefs.setMarketAlertLastSentAt(context, now)
+    val target = if (side == "upper") upper else lower
+    val title = "${s.symbol} 到价提醒"
+    val body = "现价 ${fmtPrice(price)} 已${if (side == "upper") "触及上方" else "触及下方"}预警价 ${fmtPrice(target ?: 0.0)}（${s.interval}）"
+    NotificationService.showMarketAlert(context, title, body)
+    onAlert(body)
+}
+
+@Composable
+private fun IndicatorGrid(ind: MarketIndicatorsDto, downColor: Color, warnColor: Color) {
+    val t = SkType
+    val p = LocalPalette.current
+    val cycleColor = when {
+        ind.marketCycle.contains("上涨") -> p.err
+        ind.marketCycle.contains("下跌") -> p.ok
+        else -> p.textHi
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkStat("市场周期", ind.marketCycle, Modifier.weight(1f), tone = cycleColor)
+            SkStat("支撑 / 阻力", "${fmtPrice(ind.support)} / ${fmtPrice(ind.resistance)}", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkStat("ATR14", fmtPrice(ind.atr), Modifier.weight(1f), sub = "波动 ${String.format(Locale.ROOT, "%.2f%%", ind.volatilityPct)}", tone = warnColor)
+            SkStat("EMA20", fmtPrice(ind.ema20), Modifier.weight(1f), sub = "MA5 ${fmtPrice(ind.ma5)} · MA10 ${fmtPrice(ind.ma10)}")
+        }
+        Text(
+            "指标基于已收盘 K 线计算，仅作分析参考",
+            style = t.sub,
+            color = p.textLow,
+        )
+    }
+}
+
+@Composable
+private fun AiAnalysisCard(
+    ai: MarketAIStateDto?,
+    starting: Boolean,
+    error: String,
+    onAnalyze: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    val running = starting || ai?.status == "running"
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("AI 盘面分析", style = t.title, color = p.textHi)
+                    Text(
+                        when {
+                            running -> "分析中，请稍候…"
+                            ai?.status == "done" -> "最近完成 ${if (ai.finishedAtMs > 0) fmtTime(ai.finishedAtMs, "HH:mm") else ""}"
+                            ai?.status == "error" -> "上次分析失败"
+                            else -> "基于 K 线、订单流、期权与成交量分布生成解读"
+                        },
+                        style = t.sub,
+                        color = p.textLow,
+                    )
+                }
+                SkButton(
+                    text = when {
+                        running -> "分析中"
+                        ai?.status == "done" -> "重新分析"
+                        else -> "AI 分析"
+                    },
+                    onClick = onAnalyze,
+                    modifier = Modifier.width(112.dp),
+                    style = SkButtonStyle.Secondary,
+                    enabled = !running,
+                    loading = running,
+                    fillWidth = false,
+                )
+            }
+            if (error.isNotBlank()) {
+                Text(error, style = t.sub, color = p.err)
+                Text("可检查：服务器网络是否可访问币安、是否已在「设置 → AI」配置 API Key 与模型。", style = t.sub, color = p.textLow)
+            }
+            if (ai?.status == "error" && ai.error.isNotBlank()) {
+                Text("分析失败：${ai.error}", style = t.sub, color = p.err)
+                Text("请在「设置 → AI」确认 API Key、模型名称与网络可用性后重试。", style = t.sub, color = p.textLow)
+            }
+            if (running) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    Text("模型正在读取行情快照并生成结构化分析（通常需要十余秒）…", style = t.sub, color = p.textMid)
+                }
+            }
+            val a = ai?.analysis
+            if (ai?.status == "done" && a != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (a.cycle.isNotBlank()) InfoPill(a.cycle, p.accentInk)
+                    if (a.bias.isNotBlank()) InfoPill(a.bias, if (a.bias.contains("多")) p.err else if (a.bias.contains("空")) p.ok else p.textMid)
+                    if (a.action.isNotBlank()) InfoPill(a.action, p.textMid)
+                }
+                if (a.summary.isNotBlank()) {
+                    Text(a.summary, style = t.body, color = p.textHi)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MiniKv("支撑", a.support?.let(::fmtPrice) ?: "-", Modifier.weight(1f))
+                        MiniKv("阻力", a.resistance?.let(::fmtPrice) ?: "-", Modifier.weight(1f))
+                        MiniKv("入场参考", a.entryZone?.let(::fmtPrice) ?: "-", Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MiniKv("止损参考", a.stopLoss?.let(::fmtPrice) ?: "-", Modifier.weight(1f), p.ok)
+                        MiniKv("止盈1", a.takeProfit1?.let(::fmtPrice) ?: "-", Modifier.weight(1f), p.err)
+                        MiniKv("止盈2", a.takeProfit2?.let(::fmtPrice) ?: "-", Modifier.weight(1f), p.err)
+                    }
+                    if (a.riskReward != null) {
+                        Text("参考盈亏比 ${String.format(Locale.ROOT, "%.2f", a.riskReward)}", style = t.sub, color = p.textMid)
+                    }
+                }
+                if (a.scenarios.isNotEmpty()) {
+                    Text("情景推演", style = t.label, color = p.textLow)
+                    a.scenarios.take(3).forEach { line ->
+                        Text("• $line", style = t.sub, color = p.textMid)
+                    }
+                }
+                if (a.risks.isNotEmpty()) {
+                    Text("风险提示", style = t.label, color = p.textLow)
+                    a.risks.take(3).forEach { line ->
+                        Text("• $line", style = t.sub, color = p.warn)
+                    }
+                }
+                Text(ai.disclaimer.ifBlank { AI_DISCLAIMER }, style = t.sub, color = p.textLow)
+            } else if (!running && ai?.status != "error" && error.isBlank()) {
+                Text(
+                    "点击「AI 分析」，系统会把当前主/大周期 K 线、技术指标、订单流/期权与成交量分布摘要发送给已配置的 AI 模型，返回周期、方向倾向、关键价位与情景推演。",
+                    style = t.sub,
+                    color = p.textLow,
+                )
+                Text(AI_DISCLAIMER, style = t.sub, color = p.textLow)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderflowCard(state: MarketStateDto) {
+    val p = LocalPalette.current
+    val t = SkType
+    val of = state.orderflow ?: return
+    val f = of.futures
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("订单流与期权结构", style = t.title, color = p.textHi, modifier = Modifier.weight(1f))
+                Text("币安公开衍生品数据", style = t.sub, color = p.textLow)
+            }
+            if (of.warnings.isNotEmpty()) {
+                Text(of.warnings.joinToString("；"), style = t.sub, color = p.warn)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkStat(
+                    "持仓量 OI",
+                    f.oi?.let(::fmtCompact) ?: "-",
+                    Modifier.weight(1f),
+                    sub = f.oiChangePct?.let { String.format(Locale.ROOT, "样本变化 %+.2f%%", it) } ?: "数据缺失",
+                    tone = when {
+                        f.oiChangePct == null -> p.textMid
+                        f.oiChangePct!! >= 0 -> p.err
+                        else -> p.ok
+                    },
+                )
+                SkStat(
+                    "主动买卖比",
+                    f.takerRatio?.let { String.format(Locale.ROOT, "%.2f", it) } ?: "-",
+                    Modifier.weight(1f),
+                    sub = if (f.buyVol != null && f.sellVol != null) "买 ${fmtCompact(f.buyVol!!)} / 卖 ${fmtCompact(f.sellVol!!)}" else "数据缺失",
+                    tone = when {
+                        f.takerRatio == null -> p.textMid
+                        f.takerRatio!! >= 1 -> p.err
+                        else -> p.ok
+                    },
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkStat(
+                    "账户多空比",
+                    f.accountRatio?.let { String.format(Locale.ROOT, "%.2f", it) } ?: "-",
+                    Modifier.weight(1f),
+                    sub = if (f.longFraction != null && f.shortFraction != null) {
+                        String.format(Locale.ROOT, "多 %.1f%% / 空 %.1f%%", f.longFraction!! * 100, f.shortFraction!! * 100)
+                    } else "数据缺失",
+                )
+                SkStat(
+                    "资金费率",
+                    f.fundingRate?.let { String.format(Locale.ROOT, "%+.4f%%", it * 100) } ?: "-",
+                    Modifier.weight(1f),
+                    sub = f.nextFundingTimeMs?.let { "下次 ${fmtTime(it, "HH:mm")}" } ?: "数据缺失",
+                    tone = when {
+                        f.fundingRate == null -> p.textMid
+                        f.fundingRate!! >= 0 -> p.err
+                        else -> p.ok
+                    },
+                )
+            }
+
+            if (of.options.expiries.isEmpty()) {
+                Text(
+                    if (of.options.missing.contains("options.unmapped")) "该品种暂不支持币安期权数据，仅展示永续合约结构。"
+                    else "暂未获取到币安期权到期数据。",
+                    style = t.sub,
+                    color = p.textLow,
+                )
+            } else {
+                SkSectionLabel("币安期权（${of.options.underlying}）")
+                of.options.expiries.take(2).forEach { exp -> OptionExpiryBlock(exp, of.options.indexPrice) }
+            }
+            Text(
+                "衍生品数据为中性结构参考，不推断交易方向；仅作分析与提醒。",
+                style = t.sub,
+                color = p.textLow,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OptionExpiryBlock(exp: MarketOptionExpiryDto, indexPrice: Double?) {
+    val p = LocalPalette.current
+    val t = SkType
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .background(Sk.surfaceHigh())
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${exp.expiry} 到期", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
+            Text(
+                String.format(Locale.ROOT, "余 %.1f 小时", exp.hoursToExpiry),
+                style = t.sub,
+                color = p.textLow,
+            )
+        }
+        if (indexPrice != null) {
+            Text("期权指数价 ${fmtPrice(indexPrice)}", style = t.sub, color = p.textLow)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniKv("看涨OI峰", fmtOptPrice(exp.callWall), Modifier.weight(1f), p.err)
+            MiniKv("看跌OI峰", fmtOptPrice(exp.putWall), Modifier.weight(1f), p.ok)
+            MiniKv("Max Pain", fmtOptPrice(exp.maxPain), Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniKv("持仓PCR", exp.pcrOi?.let { String.format(Locale.ROOT, "%.2f", it) } ?: "-", Modifier.weight(1f))
+            MiniKv("ATM IV", exp.atmIv?.let { String.format(Locale.ROOT, "%.1f%%", it * 100) } ?: "-", Modifier.weight(1f))
+            MiniKv("RR25", exp.rr25?.let { String.format(Locale.ROOT, "%+.1f%%", it * 100) } ?: "-", Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniKv("Gamma峰", fmtOptPrice(exp.gammaPeakStrike), Modifier.weight(1f))
+            MiniKv("看涨OI", exp.callOi?.let(::fmtCompact) ?: "-", Modifier.weight(1f))
+            MiniKv("看跌OI", exp.putOi?.let(::fmtCompact) ?: "-", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun HeatProfileCard(heat: MarketHeatDto?, profile: MarketVolumeProfileDto?) {
+    val p = LocalPalette.current
+    val t = SkType
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("挂单热力图与成交量分布", style = t.title, color = p.textHi)
+            if (profile != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MiniKv("POC", fmtPrice(profile.poc), Modifier.weight(1f), Color(0xFFFFC857))
+                    MiniKv("VAH", fmtPrice(profile.vah), Modifier.weight(1f))
+                    MiniKv("VAL", fmtPrice(profile.valPrice), Modifier.weight(1f))
+                }
+                Text(
+                    "成交量分布：近 ${profile.hours}h 1m K 线估算（量沿高低价均摊），格子 ${fmtPrice(profile.bin)}",
+                    style = t.sub,
+                    color = p.textLow,
+                )
+            } else {
+                Text("成交量分布正在回填 72h 1m K 线，稍后自动出现。", style = t.sub, color = p.textLow)
+            }
+            val cols = heat?.columns.orEmpty()
+            if (cols.isEmpty()) {
+                Text(
+                    heat?.error?.takeIf { it.isNotBlank() } ?: "挂单热力图正在采集（约每 10 秒采样一次；币安不提供历史挂单，只能从本次服务启动后累积）。",
+                    style = t.sub,
+                    color = if (heat?.error.isNullOrBlank()) p.textLow else p.warn,
+                )
+            } else {
+                val lastT = cols.last().t
+                Text(
+                    "挂单热力图已采集 ${fmtTime(cols.first().t * 1000, "HH:mm")} ~ ${fmtTime(lastT * 1000, "HH:mm")}（${cols.size} 列，青=买盘 红=卖盘）",
+                    style = t.sub,
+                    color = p.textLow,
+                )
+            }
+            if (!heat?.error.isNullOrBlank() && cols.isNotEmpty()) {
+                Text(heat.error, style = t.sub, color = p.warn)
+            }
+            Text("热力图只覆盖订单簿当前可见深度；成交量分布为估算值，非逐笔成交。", style = t.sub, color = p.textLow)
+        }
+    }
+}
+
+@Composable
+private fun MiniKv(label: String, value: String, modifier: Modifier = Modifier, tone: Color? = null) {
+    val p = LocalPalette.current
+    val t = SkType
+    Column(modifier) {
+        Text(label, style = t.label, color = p.textLow, maxLines = 1)
+        Text(value, style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = tone ?: p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun InfoPill(text: String, color: Color) {
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.16f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(text, style = SkType.sub.copy(fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SmallAction(text: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(Sk.surfaceHigh())
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = SkType.sub.copy(fontWeight = FontWeight.SemiBold), color = p.textMid)
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    val t = SkType
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = t.rowTitle, color = p.textHi)
+            Text(sub, style = t.sub, color = p.textLow, maxLines = 2)
+        }
+        SkSwitch(checked, onChange)
+    }
+}
+
+@Composable
+private fun MarketInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .background(Sk.surfaceHigh(), CircleShape)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = t.body.copy(color = p.textHi),
+            cursorBrush = SolidColor(p.accentInk),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, style = t.body, color = p.textLow)
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 看盘 K 线：蜡烛 + MA5/MA10 + 成交量，并在图上叠加挂单热力图与成交量分布。
+ * 时间轴按 K 线时间对齐，点击可查看单根详情。
+ */
+@Composable
+private fun MarketCandleChart(
+    candles: List<Candle>,
+    heat: MarketHeatDto?,
+    profile: MarketVolumeProfileDto?,
+    intervalSec: Long,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    upColor: Color,
+    downColor: Color,
+    gridColor: Color,
+    ma5Color: Color,
+    ma10Color: Color,
+    pocColor: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 300.dp,
+) {
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .pointerInput(candles, intervalSec) {
+                detectTapGestures { pos ->
+                    if (candles.isNotEmpty() && size.width > 0) {
+                        val firstT = candles.first().t
+                        val spanT = ((candles.last().t + intervalSec) - firstT).coerceAtLeast(1L).toDouble()
+                        val tAt = firstT + (pos.x / size.width) * spanT
+                        val idx = candles.indices.minByOrNull { abs((candles[it].t + intervalSec / 2.0) - tAt) } ?: 0
+                        onSelect(idx)
+                    }
+                }
+            },
+    ) {
+        if (candles.isEmpty()) return@Canvas
+        val n = candles.size
+        val plotH = size.height * 0.74f
+        val volTop = size.height * 0.83f
+        val volH = size.height - volTop
+        val padY = 8.dp.toPx()
+
+        val hi = candles.maxOf { it.high }
+        val lo = candles.minOf { it.low }
+        val span = (hi - lo).coerceAtLeast(1e-9)
+        val volMax = candles.maxOf { it.volume }.coerceAtLeast(1e-9)
+        val firstT = candles.first().t
+        val lastT = candles.last().t
+        val spanT = ((lastT + intervalSec) - firstT).coerceAtLeast(1L).toDouble()
+
+        fun xOf(t: Double): Float = ((t - firstT) / spanT).toFloat() * size.width
+        fun y(v: Double): Float = padY + ((hi - v) / span).toFloat() * (plotH - padY * 1.6f)
+        val plotBottom = plotH - padY * 0.6f
+        val slotW = (intervalSec / spanT * size.width).toFloat()
+        val bodyW = (slotW * 0.62f).coerceIn(2.dp.toPx(), 11.dp.toPx())
+
+        // 1) 挂单热力图：按价位格子与采样列绘制，青=买盘为主，红=卖盘为主
+        if (heat != null && heat.bin > 0 && heat.columns.isNotEmpty()) {
+            val maxAbs = heat.columns.asSequence()
+                .flatMap { it.cells.asSequence() }
+                .map { abs(it.second) }
+                .maxOrNull()?.coerceAtLeast(1e-9) ?: 1e-9
+            val colW = max(1f, (heat.columnSec / spanT).toFloat() * size.width)
+            val cellH = max(1.5f, (heat.bin / span * (plotH - padY * 1.6f)).toFloat())
+            heat.columns.forEach { col ->
+                val x = xOf(col.t.toDouble())
+                if (x + colW < 0f || x > size.width) return@forEach
+                col.cells.forEach { (idx, v) ->
+                    val price = (idx + 0.5) * heat.bin
+                    if (price < lo || price > hi) return@forEach
+                    val cy = y(price)
+                    if (cy < 0f || cy > plotBottom) return@forEach
+                    val ratio = (abs(v) / maxAbs).toFloat().coerceIn(0f, 1f)
+                    val color = if (v >= 0) Color(0xFF22D3EE) else Color(0xFFEF4444)
+                    drawRect(
+                        color = color.copy(alpha = 0.10f + 0.52f * ratio),
+                        topLeft = Offset(x, cy - cellH / 2f),
+                        size = Size(colW + 0.5f, cellH),
+                    )
+                }
+            }
+        }
+
+        // 2) 成交量分布：右侧横向估算量柱 + POC/VAH/VAL
+        if (profile != null && profile.rows.isNotEmpty()) {
+            val maxRatio = profile.rows.maxOf { it.ratio }.coerceAtLeast(1e-9)
+            profile.rows.forEach { row ->
+                if (row.price < lo || row.price > hi) return@forEach
+                val cy = y(row.price)
+                if (cy < 0f || cy > plotBottom) return@forEach
+                val w = (row.ratio / maxRatio).toFloat() * size.width * 0.24f
+                drawRect(
+                    color = pocColor.copy(alpha = 0.13f),
+                    topLeft = Offset(size.width - w, cy - 1.5f),
+                    size = Size(w, 3f),
+                )
+            }
+            val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+            fun hLine(price: Double, color: Color, dashed: Boolean) {
+                if (price <= 0.0 || price < lo || price > hi) return
+                val cy = y(price)
+                drawLine(
+                    color = color,
+                    start = Offset(0f, cy),
+                    end = Offset(size.width, cy),
+                    strokeWidth = if (dashed) 1f else 1.4.dp.toPx(),
+                    pathEffect = if (dashed) dash else null,
+                )
+            }
+            hLine(profile.poc, pocColor, dashed = false)
+            hLine(profile.vah, gridColor.copy(alpha = 0.55f), dashed = true)
+            hLine(profile.valPrice, gridColor.copy(alpha = 0.55f), dashed = true)
+        }
+
+        // 3) 网格与成交量分隔
+        for (g in 0..3) {
+            val gy = padY + (plotH - padY * 1.6f) * g / 3f
+            drawLine(gridColor.copy(alpha = 0.13f), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
+        }
+        drawLine(gridColor.copy(alpha = 0.16f), Offset(0f, volTop - 4.dp.toPx()), Offset(size.width, volTop - 4.dp.toPx()), strokeWidth = 1f)
+
+        // 4) K 线与量柱
+        candles.forEachIndexed { i, c ->
+            val up = c.close >= c.open
+            val color = if (up) upColor else downColor
+            val x = xOf(c.t + intervalSec / 2.0)
+            drawLine(color, Offset(x, y(c.high)), Offset(x, y(c.low)), strokeWidth = 1.2.dp.toPx())
+            val yo = y(c.open)
+            val yc = y(c.close)
+            val top = min(yo, yc)
+            val bh = max(1.5.dp.toPx(), abs(yc - yo))
+            drawRect(
+                color = if (up) color.copy(alpha = 0.92f) else color.copy(alpha = 0.86f),
+                topLeft = Offset(x - bodyW / 2f, top),
+                size = Size(bodyW, bh),
+            )
+            val vh = (c.volume / volMax).toFloat() * volH
+            drawRect(
+                color = color.copy(alpha = 0.40f),
+                topLeft = Offset(x - bodyW / 2f, volTop + (volH - vh)),
+                size = Size(bodyW, max(1f, vh)),
+            )
+        }
+
+        // 5) MA5 / MA10
+        val ma5 = DataMiningEngine.movingAverage(candles, 5)
+        val ma10 = DataMiningEngine.movingAverage(candles, 10)
+        fun drawMa(values: List<Double?>, color: Color) {
+            val path = Path()
+            var started = false
+            values.forEachIndexed { i, v ->
+                if (v != null) {
+                    val x = xOf(candles[i].t + intervalSec / 2.0)
+                    val py = y(v)
+                    if (!started) {
+                        path.moveTo(x, py)
+                        started = true
+                    } else {
+                        path.lineTo(x, py)
+                    }
+                }
+            }
+            if (started) drawPath(path, color, style = Stroke(width = 1.2.dp.toPx()))
+        }
+        drawMa(ma5, ma5Color)
+        drawMa(ma10, ma10Color)
+
+        // 6) 选中竖线
+        if (selectedIndex != null && selectedIndex in candles.indices) {
+            val sx = xOf(candles[selectedIndex].t + intervalSec / 2.0)
+            drawLine(gridColor.copy(alpha = 0.35f), Offset(sx, 0f), Offset(sx, size.height), strokeWidth = 1f)
+        }
+    }
+}
