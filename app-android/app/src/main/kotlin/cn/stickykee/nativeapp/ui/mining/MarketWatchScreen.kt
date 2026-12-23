@@ -120,6 +120,14 @@ internal fun marketErrorMessage(e: Throwable): String = when (e) {
     else -> e.message ?: "请求失败"
 }
 
+/** 量化接口错误文案：服务端未部署新版时给出明确指引，而不是裸 404。 */
+private fun quantErrorMessage(e: Throwable): String =
+    if ((e as? ApiException.Server)?.httpStatus == 404) {
+        "服务端尚未部署量化接口，更新服务端后此处自动生效"
+    } else {
+        marketErrorMessage(e)
+    }
+
 private fun fmtPrice(v: Double): String {
     if (v <= 0.0) return "-"
     val a = abs(v)
@@ -474,7 +482,7 @@ fun MarketWatchSection(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                quantError = marketErrorMessage(e)
+                quantError = quantErrorMessage(e)
             } finally {
                 quantLoading = false
             }
@@ -768,7 +776,7 @@ fun MarketWatchSection(
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    quantError = marketErrorMessage(e)
+                                    quantError = quantErrorMessage(e)
                                 } finally {
                                     quantLoading = false
                                 }
