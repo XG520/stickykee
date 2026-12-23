@@ -66,6 +66,7 @@ import cn.stickykee.nativeapp.common.api.MarketApi
 import cn.stickykee.nativeapp.common.api.MarketCandleDto
 import cn.stickykee.nativeapp.common.api.MarketHeatDto
 import cn.stickykee.nativeapp.common.api.MarketIndicatorsDto
+import cn.stickykee.nativeapp.common.api.MarketMonitorStatusDto
 import cn.stickykee.nativeapp.common.api.MarketOptionExpiryDto
 import cn.stickykee.nativeapp.common.api.MarketStateDto
 import cn.stickykee.nativeapp.common.model.DisplayEntity
@@ -225,6 +226,26 @@ fun MarketWatchSection(
     var editCost by remember { mutableStateOf(DataMiningPrefs.haGoldCostPrice(context)?.let(::fmtPrice) ?: "") }
     var editHaUpper by remember { mutableStateOf(DataMiningPrefs.haGoldAlertUpper(context)?.let(::fmtPrice) ?: "") }
     var editHaLower by remember { mutableStateOf(DataMiningPrefs.haGoldAlertLower(context)?.let(::fmtPrice) ?: "") }
+    // 服务端积存金监控（全局；HA 推送手机/手表，App 关闭也生效）
+    var monitorStatus by remember { mutableStateOf<MarketMonitorStatusDto?>(null) }
+    var monitorLoading by remember { mutableStateOf(false) }
+    var monitorError by remember { mutableStateOf("") }
+    var monitorNotice by remember { mutableStateOf("") }
+    var editBackendMonitor by remember { mutableStateOf(false) }
+
+    LaunchedEffect(settingsOpen) {
+        if (!settingsOpen) return@LaunchedEffect
+        monitorLoading = true
+        monitorError = ""
+        monitorNotice = ""
+        runCatching { marketApi.monitorStatus() }
+            .onSuccess { st ->
+                monitorStatus = st
+                editBackendMonitor = st.config.enabled
+            }
+            .onFailure { e -> monitorError = "读取后端监控失败：${marketErrorMessage(e)}" }
+        monitorLoading = false
+    }
 
     // 视图锚点：记录 AI 卡片底部位置，上方数据行高度变化时在滚动时补偿偏移。
     val anchor = remember { WatchScrollAnchor() }
@@ -1097,6 +1118,108 @@ fun MarketWatchSection(
                             color = p.textLow,
                         )
                     }
+                    if (editSource == HA_GOLD_SOURCE) {
+                        SkSectionLabel("服务端智能监控（HA 通知）")
+                        SettingSwitchRow(
+                            "启用后端积存金监控",
+                            "服务端持续轮询 HA 积存金，复用 App 同一套量化决策；进入买入区、到达止盈①②③、触及止损、突破加仓、评分变化时经 HA 推送手机/手表（App 关闭也生效）",
+                            editBackendMonitor,
+                        ) { checked ->
+                            editBackendMonitor = checked
+                            monitorError = ""
+                            monitorNotice = ""
+                            monitorLoading = true
+                            scope.launch {
+                                val iv = editInterval.trim().ifBlank { "15m" }
+                                runCatching { marketApi.updateMonitor(checked, HA_GOLD_SYMBOL, iv) }
+                                    .onSuccess { st ->
+                                        monitorStatus = st
+                                        editBackendMonitor = st.config.enabled
+                                        monitorNotice = if (checked) "已启用后端监控" else "已停用后端监控"
+                                    }
+                                    .onFailure { e ->
+                                        editBackendMonitor = !checked
+                                        monitorError = "更新后端监控失败：${marketErrorMessage(e)}"
+                                    }
+                                monitorLoading = false
+                            }
+                        }
+                        if (monitorLoading) {
+                            Text("正在同步后端监控状态…", style = t.sub, color = p.textLow)
+                        }
+                        monitorNotice.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = t.sub, color = p.ok)
+                        }
+                        monitorError.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = t.sub, color = p.err)
+                        }
+                        monitorStatus?.let { st ->
+                            val d = st.decision
+                            val lines = buildList {
+                                add(if (st.config.enabled) "后端监控已启用（全局共享，不按账号隔离）" else "后端监控未启用")
+                                if (st.notifyTargets.isNotEmpty()) {
+                                    add("HA 通知通道：${st.notifyTargets.joinToString("、")}")
+                                }
+                                if (st.lastCheckError.isNotBlank()) add("最近检查失败：${st.lastCheckError}")
+                                if (st.decisionError.isNotBlank()) add("分析刷新失败：${st.decisionError}")
+                                if (d != null) {
+                                    add("量化评分 ${d.score}/${d.scoreMax} · ${d.action}")
+                                    if (d.buyZone.size >= 2) {
+                                        add("买入区 ${fmtPrice(d.buyZone[0])}–${fmtPrice(d.buyZone[1])} · 止损 ${fmtPrice(d.stopLoss)}")
+                                    }
+                                    add("止盈 ${fmtPrice(d.takeProfit1)} / ${fmtPrice(d.takeProfit2)} / ${fmtPrice(d.takeProfit3)} · 突破 ${fmtPrice(d.breakoutTrigger)}")
+                                }
+                                st.lastAlerts.firstOrNull()?.let { a ->
+                                    add("最近提醒：${fmtTime(a.atMs)} ${a.title}")
+                                }
+                            }
+                            Text(lines.joinToString("\n"), style = t.sub, color = p.textMid)
+                            if (st.config.enabled) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    SmallAction(if (monitorLoading) "刷新中…" else "立即刷新分析", {
+                                        if (!monitorLoading) {
+                                            monitorLoading = true
+                                            monitorError = ""
+                                            monitorNotice = ""
+                                            scope.launch {
+                                                runCatching { marketApi.refreshMonitor() }
+                                                    .onSuccess { monitorNotice = "已触发分析刷新，稍后重新打开设置查看" }
+                                                    .onFailure { e -> monitorError = "刷新失败：${marketErrorMessage(e)}" }
+                                                monitorLoading = false
+                                            }
+                                        }
+                                    })
+                                    SmallAction("发送 HA 测试通知", {
+                                        if (!monitorLoading) {
+                                            monitorLoading = true
+                                            monitorError = ""
+                                            monitorNotice = ""
+                                            scope.launch {
+                                                runCatching { marketApi.testMonitorNotify() }
+                                                    .onSuccess { res ->
+                                                        monitorNotice = if (res.ok) {
+                                                            "测试通知已发送：${res.channels.joinToString("、")}"
+                                                        } else {
+                                                            "测试通知未送达：${res.errors.joinToString("；").ifBlank { "未发现可用通知服务" }}"
+                                                        }
+                                                    }
+                                                    .onFailure { e -> monitorError = "发送测试通知失败：${marketErrorMessage(e)}" }
+                                                monitorLoading = false
+                                            }
+                                        }
+                                    })
+                                }
+                            }
+                            Text(
+                                "后端监控只做分析与提醒，不包含任何下单或自动交易；实际买卖请以银行报价为准。",
+                                style = t.sub,
+                                color = p.textLow,
+                            )
+                        }
+                    }
                     if (sheetError.isNotBlank()) {
                         Text(sheetError, style = t.sub, color = p.err)
                     }
@@ -1171,6 +1294,13 @@ fun MarketWatchSection(
                         if (saved.isFailure) {
                             sheetError = "保存设置失败：${saved.exceptionOrNull()?.message ?: "未知错误"}"
                             return@applySettings
+                        }
+                        // 本地周期变化时同步给已启用的后端监控（全局配置，不按账号隔离）。
+                        if (isHaEdit && editBackendMonitor) {
+                            scope.launch {
+                                runCatching { marketApi.updateMonitor(true, HA_GOLD_SYMBOL, iv) }
+                                    .onSuccess { monitorStatus = it }
+                            }
                         }
                         val dataChanged = editSource != watchSource || (!isHaEdit && sym != symbol) || iv != interval
                         watchSource = editSource

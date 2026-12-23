@@ -158,6 +158,13 @@ func (c *Rest) GetStates(ctx context.Context) ([]model.EntityState, error) {
 	return out, nil
 }
 
+// GetState 拉取单个实体状态。
+func (c *Rest) GetState(ctx context.Context, entityID string) (model.EntityState, error) {
+	var out model.EntityState
+	err := c.do(ctx, http.MethodGet, "/api/states/"+url.PathEscape(entityID), nil, &out)
+	return out, err
+}
+
 // GetConfig 拉取 HA 配置（instance_name 等）。
 func (c *Rest) GetConfig(ctx context.Context) (map[string]any, error) {
 	var out map[string]any

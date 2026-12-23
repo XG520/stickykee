@@ -286,6 +286,78 @@ data class GoldQuantDto(
     val disclaimer: String = "",
 )
 
+/** 积存金后端监控配置（全局，不按账号隔离）。 */
+data class MarketMonitorConfigDto(
+    val enabled: Boolean = false,
+    val product: String = "HAJDJCJ",
+    val entityId: String = "",
+    val instanceId: Long = 0L,
+    val priceIntervalSec: Int = 30,
+    val decisionRefreshMin: Int = 15,
+    val interval: String = "15m",
+)
+
+/** 后端监控使用的量化决策摘要（与看盘页同一套 QuantGold 结果）。 */
+data class MarketMonitorDecisionDto(
+    val asOfMs: Long = 0L,
+    val product: String = "",
+    val price: Double = 0.0,
+    val score: Int = 0,
+    val scoreMax: Int = 7,
+    val action: String = "",
+    val buyZone: List<Double> = emptyList(),
+    val confirmRule: String = "",
+    val addTrigger: Double = 0.0,
+    val breakoutTrigger: Double = 0.0,
+    val stopLoss: Double = 0.0,
+    val takeProfit1: Double = 0.0,
+    val takeProfit2: Double = 0.0,
+    val takeProfit3: Double = 0.0,
+    val positionCapPct: Double = 0.0,
+    val newPositionPct: Double = 0.0,
+    val warnings: List<String> = emptyList(),
+    val disclaimer: String = "",
+)
+
+/** 后端监控已触发的一条关键节点提醒。 */
+data class MarketMonitorAlertDto(
+    val id: String = "",
+    val kind: String = "",
+    val title: String = "",
+    val message: String = "",
+    val price: Double = 0.0,
+    val level: Double? = null,
+    val atMs: Long = 0L,
+    val delivered: Boolean = false,
+    val channels: List<String> = emptyList(),
+    val notifyError: String = "",
+)
+
+/** 积存金后端监控状态（GET /market/monitor）。 */
+data class MarketMonitorStatusDto(
+    val config: MarketMonitorConfigDto = MarketMonitorConfigDto(),
+    val supportedProducts: List<String> = emptyList(),
+    val running: Boolean = false,
+    val price: Double = 0.0,
+    val priceAtMs: Long = 0L,
+    val lastCheckAtMs: Long = 0L,
+    val lastCheckError: String = "",
+    val decisionAtMs: Long = 0L,
+    val decisionError: String = "",
+    val decision: MarketMonitorDecisionDto? = null,
+    val notifyTargets: List<String> = emptyList(),
+    val lastAlerts: List<MarketMonitorAlertDto> = emptyList(),
+    val disclaimer: String = "",
+)
+
+/** HA 测试通知结果（POST /market/monitor/test）。 */
+data class MarketMonitorNotifyTestDto(
+    val ok: Boolean = false,
+    val channels: List<String> = emptyList(),
+    val errors: List<String> = emptyList(),
+    val targets: List<String> = emptyList(),
+)
+
 /**
  * 实盘看盘 API（对齐 server `/market` 系列接口）。
  * 服务端代理币安公开行情并复用已配置的 AI 做盘面分析；不包含任何下单/交易接口。
@@ -370,6 +442,107 @@ class MarketApi(private val api: ApiClient) {
         val root = api.postJson("market/quant/gold", body) as? JsonObject
             ?: throw ApiException.Data("量化分析响应为空")
         return parseQuant(root)
+    }
+
+    /** 读取积存金后端监控全局状态（不按账号隔离）。 */
+    suspend fun monitorStatus(): MarketMonitorStatusDto {
+        val root = api.getJson("market/monitor") as? JsonObject ?: return MarketMonitorStatusDto()
+        return parseMonitor(root)
+    }
+
+    /** 启用/停用后端积存金监控并设置分析周期（全局配置）。 */
+    suspend fun updateMonitor(
+        enabled: Boolean,
+        product: String = "HAJDJCJ",
+        interval: String? = null,
+    ): MarketMonitorStatusDto {
+        val body = buildJsonObject {
+            put("enabled", JsonPrimitive(enabled))
+            put("product", JsonPrimitive(product))
+            if (!interval.isNullOrBlank()) put("interval", JsonPrimitive(interval))
+        }
+        val root = api.putJson("market/monitor", body) as? JsonObject ?: return MarketMonitorStatusDto()
+        return parseMonitor(root)
+    }
+
+    /** 立即触发后端重算量化决策。 */
+    suspend fun refreshMonitor(): MarketMonitorStatusDto {
+        val root = api.postJson("market/monitor/refresh") as? JsonObject ?: return MarketMonitorStatusDto()
+        return parseMonitor(root)
+    }
+
+    /** 发送一条 HA 测试通知，验证手机/手表推送通道。 */
+    suspend fun testMonitorNotify(): MarketMonitorNotifyTestDto {
+        val root = api.postJson("market/monitor/test") as? JsonObject ?: return MarketMonitorNotifyTestDto()
+        return MarketMonitorNotifyTestDto(
+            ok = root["ok"]?.jsonPrimitive?.booleanOrNull ?: false,
+            channels = root.strList("channels"),
+            errors = root.strList("errors"),
+            targets = root.strList("targets"),
+        )
+    }
+
+    private fun parseMonitor(o: JsonObject): MarketMonitorStatusDto {
+        val cfg = o["config"] as? JsonObject ?: JsonObject(emptyMap())
+        val dec = o["decision"] as? JsonObject
+        return MarketMonitorStatusDto(
+            config = MarketMonitorConfigDto(
+                enabled = cfg["enabled"]?.jsonPrimitive?.booleanOrNull ?: false,
+                product = cfg.str("product"),
+                entityId = cfg.str("entity_id"),
+                instanceId = cfg.lng("instance_id") ?: 0L,
+                priceIntervalSec = cfg.intVal("price_interval_sec") ?: 30,
+                decisionRefreshMin = cfg.intVal("decision_refresh_min") ?: 15,
+                interval = cfg.str("interval"),
+            ),
+            supportedProducts = o.strList("supported_products"),
+            running = o["running"]?.jsonPrimitive?.booleanOrNull ?: false,
+            price = o.dbl("price") ?: 0.0,
+            priceAtMs = o.lng("price_at_ms") ?: 0L,
+            lastCheckAtMs = o.lng("last_check_at_ms") ?: 0L,
+            lastCheckError = o.str("last_check_error"),
+            decisionAtMs = o.lng("decision_at_ms") ?: 0L,
+            decisionError = o.str("decision_error"),
+            decision = dec?.let { d ->
+                MarketMonitorDecisionDto(
+                    asOfMs = d.lng("as_of_ms") ?: 0L,
+                    product = d.str("product"),
+                    price = d.dbl("price") ?: 0.0,
+                    score = d.intVal("score") ?: 0,
+                    scoreMax = d.intVal("score_max") ?: 7,
+                    action = d.str("action"),
+                    buyZone = d.array("buy_zone").mapNotNull { it.jsonPrimitive.doubleOrNull },
+                    confirmRule = d.str("confirm_rule"),
+                    addTrigger = d.dbl("add_trigger") ?: 0.0,
+                    breakoutTrigger = d.dbl("breakout_trigger") ?: 0.0,
+                    stopLoss = d.dbl("stop_loss") ?: 0.0,
+                    takeProfit1 = d.dbl("take_profit_1") ?: 0.0,
+                    takeProfit2 = d.dbl("take_profit_2") ?: 0.0,
+                    takeProfit3 = d.dbl("take_profit_3") ?: 0.0,
+                    positionCapPct = d.dbl("position_cap_pct") ?: 0.0,
+                    newPositionPct = d.dbl("new_position_pct") ?: 0.0,
+                    warnings = d.strList("warnings"),
+                    disclaimer = d.str("disclaimer"),
+                )
+            },
+            notifyTargets = o.strList("notify_targets"),
+            lastAlerts = o.array("last_alerts").mapNotNull { el ->
+                val a = el as? JsonObject ?: return@mapNotNull null
+                MarketMonitorAlertDto(
+                    id = a.str("id"),
+                    kind = a.str("kind"),
+                    title = a.str("title"),
+                    message = a.str("message"),
+                    price = a.dbl("price") ?: 0.0,
+                    level = a.dbl("level"),
+                    atMs = a.lng("at_ms") ?: 0L,
+                    delivered = a["delivered"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    channels = a.strList("channels"),
+                    notifyError = a.str("notify_error"),
+                )
+            },
+            disclaimer = o.str("disclaimer"),
+        )
     }
 
     private fun haGoldPayload(input: MarketHAGoldAiInput): JsonObject {

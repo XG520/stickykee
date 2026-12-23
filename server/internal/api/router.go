@@ -90,6 +90,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 实盘看盘：币安公开行情代理 + 现有 AI 配置做盘面分析（不涉及下单/仓位）。
 	marketSvc := market.NewService()
 	marketHandler := handler.NewMarketHandler(marketSvc, ai)
+	// 积存金后端智能监控：复用同一套量化决策，全局轮询 HA 实体并在关键节点经 HA 通知提醒。
+	goldMonitor := handler.NewGoldMonitor(marketSvc, manager, repo, userRepo, userPrefs)
 	// AI 诊断：默认关闭；开启后收集日志，到期后台自动生成报告。
 	diagnostics := handler.NewDiagnostics(diag.Default(), ai, userRepo)
 	diagnostics.StartTicker(context.Background())
@@ -229,6 +231,11 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Post("/ai/analyze", marketHandler.AIAnalyze)
 				r.Get("/ai/status", marketHandler.AIStatus)
 				r.Post("/quant/gold", marketHandler.QuantGold)
+				// 积存金后端监控（全局，不按账号隔离；仅分析提醒，不自动下单）
+				r.Get("/monitor", goldMonitor.Status)
+				r.Put("/monitor", goldMonitor.Update)
+				r.Post("/monitor/refresh", goldMonitor.Refresh)
+				r.Post("/monitor/test", goldMonitor.TestNotify)
 			})
 			// AI 诊断（handler 内部校验管理员）
 			r.Post("/diagnostics/start", diagnostics.Start)
@@ -416,6 +423,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	go inventorySync.StartTicker(context.Background())
 	// 账本传感器每小时全量同步。
 	go financeSync.StartTicker(context.Background())
+	// 积存金后端监控轮询（配置启用后才访问 HA，不按账号隔离）。
+	go goldMonitor.Start(context.Background())
 
 	return r
 }
