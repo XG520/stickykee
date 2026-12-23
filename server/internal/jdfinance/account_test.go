@@ -12,7 +12,8 @@ import (
 	"testing"
 )
 
-const testCookie = "pt_key=AAJtestkey; pt_pin=jd_testuser;"
+// 全为占位值：不含任何真实 pt_key / pt_pin，且带 MOCK 标记以便脱敏自检放行。
+const testCookie = "pt_key=MOCKJDTESTKEY0001; pt_pin=mock_user;"
 
 func newJDMock(t *testing.T, body string) *Client {
 	t.Helper()

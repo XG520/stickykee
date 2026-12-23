@@ -37,8 +37,23 @@ var rules = []rule{
 	{"Bearer 令牌", regexp.MustCompile(`Bearer\s+[A-Za-z0-9._\-]{20,}`)},
 	{"OpenAI 风格密钥", regexp.MustCompile(`\bsk-[A-Za-z0-9]{16,}`)},
 	{"GitHub 令牌", regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}`)},
+	{"云厂商 AccessKey", regexp.MustCompile(`\b(?:AKID|LTAI|AKIA)[0-9A-Za-z]{12,}`)},
+	{"私钥", regexp.MustCompile(`BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY`)},
+	// 京东登录态：真实的 pt_key 值是 40+ 位随机串，模板写法（pt_key=${pk} / pt_key=...）不会命中。
+	{"京东 Cookie(pt_key)", regexp.MustCompile(`pt_key=\s*[A-Za-z0-9_\-]{16,}`)},
+	{"京东设备指纹", regexp.MustCompile(`3AB9D23F7A4B3C9B=\s*[A-Za-z0-9\-]{16,}`)},
+	// 无线 ADB 服务名形如 adb-<随机串>-<随机串>._adb-tls-connect._tcp，泄露即可直连他人设备。
+	{"无线调试服务名", regexp.MustCompile(`adb-[a-z0-9]{6,}-[A-Za-z0-9_\-]{4,}`)},
 	// 邮箱：顶级域必须是≥2 位纯字母，避免把 npm 的「包名@版本」(vue@3.5.47) 当成邮箱。
 	{"邮箱地址", regexp.MustCompile(`[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)*\.[a-zA-Z]{2,6}\b`)},
+}
+
+// allowPatterns 行内出现这些片段时视为模板 / 占位，不做判定：
+// 覆盖 pt_key=${pk}、threeAB9D23F7A4B3C9B=...</...>、adb-**** 这类写法。
+var allowPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`\$\{`),
+	regexp.MustCompile(`<\s*[^>]{1,20}\s*>`),
+	regexp.MustCompile(`\.\.\.`),
 }
 
 // 命中行里出现这些标记就视为 mock，跳过。
@@ -175,7 +190,7 @@ func scanFile(path, content string) int {
 				continue
 			}
 			loc := line[idx[0]:idx[1]]
-			if noiseNumber(loc) || isDecimalPart(line, idx[0], idx[1]) {
+			if noiseNumber(loc) || (isAllDigits(loc) && isDecimalPart(line, idx[0], idx[1])) {
 				continue
 			}
 			fmt.Printf("%s:%d  [%s] %s\n", display, i+1, r.name, mask(loc))
@@ -192,7 +207,25 @@ func isMockLine(line string) bool {
 			return true
 		}
 	}
+	for _, re := range allowPatterns {
+		if re.MatchString(line) {
+			return true
+		}
+	}
 	return false
+}
+
+// isAllDigits 判断片段是否全为数字（只有数字才可能落在浮点小数位上）。
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // isDecimalPart 判断命中片段是不是浮点数的小数部分（3D 模型、坐标表里满屏都是），
