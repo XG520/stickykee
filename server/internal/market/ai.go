@@ -369,10 +369,10 @@ const haGoldSymbol = "HAJDJCJ"
 // ValidateHAGoldInput 校验并裁剪客户端上报的 HA 数据，避免异常数值或超长内容进入模型上下文。
 func ValidateHAGoldInput(in *HAGoldInput) (*HAGoldInput, error) {
 	if in == nil {
-		return nil, badRequest("缺少寄存金行情数据")
+		return nil, badRequest("缺少积存金行情数据")
 	}
 	if math.IsNaN(in.Price) || math.IsInf(in.Price, 0) || in.Price <= 0 || in.Price > 1e9 {
-		return nil, badRequest("寄存金价格数据无效")
+		return nil, badRequest("积存金价格数据无效")
 	}
 	out := &HAGoldInput{
 		EntityID:    clipRunes(strings.TrimSpace(in.EntityID), 120),
@@ -419,7 +419,7 @@ func ValidateHAGoldInput(in *HAGoldInput) (*HAGoldInput, error) {
 	return out, nil
 }
 
-// HAGoldSymbol 返回 HA 寄存金分析任务使用的内部品种代码。
+// HAGoldSymbol 返回 HA 积存金分析任务使用的内部品种代码。
 func HAGoldSymbol() string { return haGoldSymbol }
 
 func clipRunes(s string, max int) string {
@@ -477,7 +477,7 @@ func cleanCandles(in []Candle, limit int) []Candle {
 	return out
 }
 
-// BuildHAGoldContext 构造寄存金分析上下文（价格、聚合走势、持仓参考与黄金对比）。
+// BuildHAGoldContext 构造积存金分析上下文（价格、聚合走势、持仓参考与黄金对比）。
 func BuildHAGoldContext(in *HAGoldInput) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "数据来源：Home Assistant 传感器（%s / %s），为银行积存金报价与 HA 历史状态聚合，不是交易所逐笔 K 线。\n", in.Name, in.EntityID)
@@ -558,7 +558,7 @@ func BuildHAGoldContext(in *HAGoldInput) string {
 				line += fmt.Sprintf("（隐含 USD/CNY 汇率 %.4f）", *r.ImpliedUSDCNY)
 			}
 			if r.SpreadVsXauCny != nil {
-				line += fmt.Sprintf("，寄存金相对折算价价差 %s 元/克", formatNum(*r.SpreadVsXauCny))
+				line += fmt.Sprintf("，积存金相对折算价价差 %s 元/克", formatNum(*r.SpreadVsXauCny))
 				if r.SpreadVsXauPct != nil {
 					line += fmt.Sprintf("（%+.2f%%）", *r.SpreadVsXauPct)
 				}
@@ -571,7 +571,7 @@ func BuildHAGoldContext(in *HAGoldInput) string {
 				line += fmt.Sprintf("（涨跌 %+.2f%%）", *r.GoldTDChangePct)
 			}
 			if r.SpreadVsTd != nil {
-				line += fmt.Sprintf("，寄存金相对价差 %s 元/克", formatNum(*r.SpreadVsTd))
+				line += fmt.Sprintf("，积存金相对价差 %s 元/克", formatNum(*r.SpreadVsTd))
 				if r.SpreadVsTdPct != nil {
 					line += fmt.Sprintf("（%+.2f%%）", *r.SpreadVsTdPct)
 				}
@@ -593,7 +593,7 @@ func BuildHAGoldContext(in *HAGoldInput) string {
 	return b.String()
 }
 
-// BuildHAGoldMessages 构造 HA 寄存金分析的 OpenAI 兼容消息。
+// BuildHAGoldMessages 构造 HA 积存金分析的 OpenAI 兼容消息。
 func BuildHAGoldMessages(in *HAGoldInput) []map[string]any {
 	system := "你是一名严谨的黄金积存金行情分析助手。仅依据给定的 HA 传感器报价、历史聚合走势、持仓参考与黄金对比数据分析；" +
 		"不承诺收益、不预测必然涨跌，不输出加减仓数量、仓位比例、杠杆倍数或任何自动下单/交易执行指令，所有价位仅供观察参考，不构成投资建议。\n" +

@@ -46,7 +46,7 @@ data class HaGoldComparison(
         get() = xauPrice != null || goldTdPrice != null
 }
 
-/** HA 寄存金快照：复用 MarketStateDto 承载图表/AI 状态，并附带持仓与对比信息。 */
+/** HA 积存金快照：复用 MarketStateDto 承载图表/AI 状态，并附带持仓与对比信息。 */
 data class HaGoldSnapshot(
     val market: MarketStateDto,
     val prevClose: Double?,
@@ -283,7 +283,7 @@ fun buildHaIndicators(
 }
 
 /**
- * 构造 HA 寄存金看盘快照；实体状态不是有效数字时返回 null。
+ * 构造 HA 积存金看盘快照；实体状态不是有效数字时返回 null。
  * 历史由 HA 状态记录聚合，只用于趋势参考，不代表交易所逐笔 K 线。
  */
 fun buildHaGoldSnapshot(

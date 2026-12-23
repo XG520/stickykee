@@ -580,7 +580,7 @@ object DataMiningPrefs {
         prefs(context).edit().putBoolean("mw_heat", on).apply()
     }
 
-    // ---- 实盘看盘：数据来源与 HA 寄存金（持仓仅用于分析提醒，不涉及交易） ----
+    // ---- 实盘看盘：数据来源与 HA 积存金（持仓仅用于分析提醒，不涉及交易） ----
     fun marketWatchSource(context: Context): String =
         prefs(context).getString("mw_source", "binance").orEmpty().ifBlank { "binance" }
 

@@ -471,7 +471,7 @@ fun MarketWatchSection(
     val fallbackAnalysis = lastAnalysis.takeIf { lastAnalysisFor == "${state?.symbol}|${state?.interval}" }
     val isHaGold = watchSource == HA_GOLD_SOURCE
 
-    // 进入 HA 寄存金看盘且快照就绪后自动跑一次量化决策；刷新按钮可强制重算。
+    // 进入 HA 积存金看盘且快照就绪后自动跑一次量化决策；刷新按钮可强制重算。
     LaunchedEffect(isHaGold, haSnap != null) {
         val snap = haSnap
         if (isHaGold && snap != null && quantRes == null && !quantLoading) {
@@ -601,7 +601,7 @@ fun MarketWatchSection(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         Text(
-                            if (isHaGold) "正在读取 HA 寄存金数据与历史…" else "正在获取币安行情…",
+                            if (isHaGold) "正在读取 HA 积存金数据与历史…" else "正在获取币安行情…",
                             style = t.sub,
                             color = p.textMid,
                         )
@@ -652,7 +652,7 @@ fun MarketWatchSection(
             }
         }
 
-        // ---------- HA 寄存金：持仓参考（只分析提醒，不提供交易） ----------
+        // ---------- HA 积存金：持仓参考（只分析提醒，不提供交易） ----------
         if (isHaGold && haSnap?.hasHoldings == true) {
             val snap = haSnap!!
             SkSurface(contentPadding = PaddingValues(16.dp)) {
@@ -690,7 +690,7 @@ fun MarketWatchSection(
             }
         }
 
-        // ---------- HA 寄存金：黄金价格对比（XAUUSDT / 黄金T+D） ----------
+        // ---------- HA 积存金：黄金价格对比（XAUUSDT / 黄金T+D） ----------
         if (isHaGold && haSnap != null) {
             val cmpHolder = haSnap!!
             val cmp = cmpHolder.comparison
@@ -756,7 +756,7 @@ fun MarketWatchSection(
             }
         }
 
-        // ---------- HA 寄存金：量化决策（币安×积存金，服务端确定性计算） ----------
+        // ---------- HA 积存金：量化决策（币安×积存金，服务端确定性计算） ----------
         if (isHaGold && haSnap != null) {
             GoldQuantCard(
                 res = quantRes,
@@ -807,7 +807,7 @@ fun MarketWatchSection(
                                 val job = if (isHaGold) {
                                     val snap = haSnap
                                     if (snap == null) {
-                                        aiError = "寄存金行情尚未加载完成，请稍后再试"
+                                        aiError = "积存金行情尚未加载完成，请稍后再试"
                                         return@launch
                                     }
                                     marketApi.analyzeHAGold(haGoldAiInput(snap))
@@ -936,7 +936,7 @@ fun MarketWatchSection(
             }
         }
 
-        // ---------- 订单流与期权（HA 寄存金无合约/期权数据，不展示） ----------
+        // ---------- 订单流与期权（HA 积存金无合约/期权数据，不展示） ----------
         if (!isHaGold) {
             if (flowOn && state?.orderflow != null) {
                 OrderflowCard(state!!)
@@ -976,7 +976,7 @@ fun MarketWatchSection(
                             editSource = "binance"
                             sheetError = ""
                         })
-                        SkChip("HA 寄存金", editSource == HA_GOLD_SOURCE, {
+                        SkChip("HA 积存金", editSource == HA_GOLD_SOURCE, {
                             editSource = HA_GOLD_SOURCE
                             sheetError = ""
                         })
@@ -1851,7 +1851,7 @@ private fun MarketCandleChart(
     }
 }
 
-/** 由 HA 寄存金快照构造上报后端的行情输入（AI 分析与量化决策共用）。 */
+/** 由 HA 积存金快照构造上报后端的行情输入（AI 分析与量化决策共用）。 */
 private fun haGoldAiInput(snap: HaGoldSnapshot): MarketHAGoldAiInput = MarketHAGoldAiInput(
     entityId = HA_GOLD_ENTITY_ID,
     name = HA_GOLD_NAME,

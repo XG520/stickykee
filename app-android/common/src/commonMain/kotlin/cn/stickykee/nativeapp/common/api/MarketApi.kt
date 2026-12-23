@@ -188,7 +188,7 @@ data class MarketPriceDto(
     val asOfMs: Long = 0L,
 )
 
-/** iOS/Android 端采集的 HA 寄存金快照，用于请求后端 AI 分析（仅数据，不含交易指令）。 */
+/** iOS/Android 端采集的 HA 积存金快照，用于请求后端 AI 分析（仅数据，不含交易指令）。 */
 data class MarketHAGoldAiInput(
     val entityId: String,
     val name: String,
@@ -340,7 +340,7 @@ class MarketApi(private val api: ApiClient) {
         )
     }
 
-    /** 查询 AI 分析任务状态（币安与 HA 寄存金共用，按 symbol+interval 区分）。 */
+    /** 查询 AI 分析任务状态（币安与 HA 积存金共用，按 symbol+interval 区分）。 */
     suspend fun aiStatus(symbol: String, interval: String): MarketAIStateDto {
         val root = api.getJson(
             "market/ai/status",
@@ -349,7 +349,7 @@ class MarketApi(private val api: ApiClient) {
         return parseAI(root)
     }
 
-    /** 启动 HA 寄存金 AI 分析任务。 */
+    /** 启动 HA 积存金 AI 分析任务。 */
     suspend fun analyzeHAGold(input: MarketHAGoldAiInput): MarketAIStateDto {
         val body = buildJsonObject {
             put("symbol", JsonPrimitive("HAJDJCJ"))

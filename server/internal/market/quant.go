@@ -36,22 +36,22 @@ type QuantScoreItem struct {
 
 // QuantDecision 可执行决策（价位单位：元/克）。
 type QuantDecision struct {
-	Action             string     `json:"action"`
-	Score              int        `json:"score"`
-	ScoreMax           int        `json:"score_max"`
-	PositionCapPct     float64    `json:"position_cap_pct"`
-	NewPositionPct     float64    `json:"new_position_pct"`
-	BuyZone            [2]float64 `json:"buy_zone"`
-	ConfirmRule        string     `json:"confirm_rule"`
-	AddTrigger         float64    `json:"add_trigger"`
-	BreakoutTrigger    float64    `json:"breakout_trigger"`
-	StopLoss           float64    `json:"stop_loss"`
-	TakeProfit1        float64    `json:"take_profit_1"`
-	TakeProfit2        float64    `json:"take_profit_2"`
-	TakeProfit3        float64    `json:"take_profit_3"`
-	HolderRule         string     `json:"holder_rule"`
-	PositionFormula    string     `json:"position_formula"`
-	StopFormula        string     `json:"stop_formula"`
+	Action          string     `json:"action"`
+	Score           int        `json:"score"`
+	ScoreMax        int        `json:"score_max"`
+	PositionCapPct  float64    `json:"position_cap_pct"`
+	NewPositionPct  float64    `json:"new_position_pct"`
+	BuyZone         [2]float64 `json:"buy_zone"`
+	ConfirmRule     string     `json:"confirm_rule"`
+	AddTrigger      float64    `json:"add_trigger"`
+	BreakoutTrigger float64    `json:"breakout_trigger"`
+	StopLoss        float64    `json:"stop_loss"`
+	TakeProfit1     float64    `json:"take_profit_1"`
+	TakeProfit2     float64    `json:"take_profit_2"`
+	TakeProfit3     float64    `json:"take_profit_3"`
+	HolderRule      string     `json:"holder_rule"`
+	PositionFormula string     `json:"position_formula"`
+	StopFormula     string     `json:"stop_formula"`
 }
 
 // QuantBacktest 单段回测结果。
@@ -79,16 +79,16 @@ type QuantCorrWindow struct {
 
 // QuantBTC 币安风险偏好快照。
 type QuantBTC struct {
-	LastClose      float64 `json:"last_close"`
-	Cycle          string  `json:"cycle"`
-	RSI14          float64 `json:"rsi14"`
-	Ret7dPct       float64 `json:"ret_7d_pct"`
-	Ret30dPct      float64 `json:"ret_30d_pct"`
-	DDFromHighPct  float64 `json:"dd_from_high_pct"`
-	TakerBuy7d     float64 `json:"taker_buy_ratio_7d"`
-	TakerBuy30d    float64 `json:"taker_buy_ratio_30d"`
-	Vol7dVs30d     float64 `json:"vol_7d_vs_30d"`
-	Vol20AnnPct    float64 `json:"vol_20_ann_pct"`
+	LastClose     float64 `json:"last_close"`
+	Cycle         string  `json:"cycle"`
+	RSI14         float64 `json:"rsi14"`
+	Ret7dPct      float64 `json:"ret_7d_pct"`
+	Ret30dPct     float64 `json:"ret_30d_pct"`
+	DDFromHighPct float64 `json:"dd_from_high_pct"`
+	TakerBuy7d    float64 `json:"taker_buy_ratio_7d"`
+	TakerBuy30d   float64 `json:"taker_buy_ratio_30d"`
+	Vol7dVs30d    float64 `json:"vol_7d_vs_30d"`
+	Vol20AnnPct   float64 `json:"vol_20_ann_pct"`
 }
 
 // QuantResult 量化决策完整输出。
@@ -141,27 +141,37 @@ type goldDailyCache struct {
 
 var goldCache goldDailyCache
 
-// getRaw 通用 HTTP GET（新浪接口需要 Referer）。
+// getRaw 通用 HTTP GET（新浪接口需要 Referer），失败重试一次。
 func (s *Service) getRaw(ctx context.Context, url string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", err
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+		req.Header.Set("Referer", "https://finance.sina.com.cn")
+		resp, err := s.client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
+			continue
+		}
+		return string(body), nil
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-	req.Header.Set("Referer", "https://finance.sina.com.cn")
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
-	}
-	return string(body), nil
+	return "", lastErr
 }
 
 func beijingToday() string {
@@ -210,6 +220,45 @@ func (s *Service) quantBTCDaily(ctx context.Context) ([]Candle, error) {
 }
 
 var btcDailyCache struct {
+	mu      sync.Mutex
+	expires time.Time
+	bars    []Candle
+}
+
+// quantPAXGDaily 币安 PAXGUSDT（1:1 实物黄金背书代币）日线，作为伦敦金代理序列。
+// 新浪黄金接口不可达时的回退源；与 XAU 存在 <1% 基差，水平差由实时溢价校准吸收。
+func (s *Service) quantPAXGDaily(ctx context.Context) ([]Candle, error) {
+	paxgDailyCache.mu.Lock()
+	defer paxgDailyCache.mu.Unlock()
+	if time.Now().Before(paxgDailyCache.expires) && len(paxgDailyCache.bars) > 0 {
+		return paxgDailyCache.bars, nil
+	}
+	base := envOr("SN_MARKET_SPOT_BASE", "https://data-api.binance.vision")
+	params := url.Values{}
+	params.Set("symbol", "PAXGUSDT")
+	params.Set("interval", "1d")
+	params.Set("limit", "400")
+	v, err := s.getJSONAny(ctx, base, "/api/v3/klines", params)
+	if err != nil {
+		return nil, err
+	}
+	arr := arrVal(v)
+	raw := make([][]any, 0, len(arr))
+	for _, row := range arr {
+		if r := arrVal(row); len(r) >= 11 {
+			raw = append(raw, r)
+		}
+	}
+	bars, _ := decodeKlines(raw, 400, time.Now().UnixMilli())
+	if len(bars) < 120 {
+		return nil, fmt.Errorf("PAXG 日线不足（%d 根）", len(bars))
+	}
+	paxgDailyCache.bars = bars
+	paxgDailyCache.expires = time.Now().Add(10 * time.Minute)
+	return bars, nil
+}
+
+var paxgDailyCache struct {
 	mu      sync.Mutex
 	expires time.Time
 	bars    []Candle
@@ -583,7 +632,13 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 	var gold []Candle
 	src := "sina_xau_usdcny_synthetic"
 	var premium, fxLast float64
-	xau, fx, gerr := s.goldDaily(ctx)
+	var xau, fx []Candle
+	var gerr error
+	if envOr("SN_QUANT_GOLD_SOURCE", "") == "paxg" {
+		gerr = fmt.Errorf("已配置强制使用 PAXG 回退源")
+	} else {
+		xau, fx, gerr = s.goldDaily(ctx)
+	}
 	if gerr == nil {
 		today := beijingToday()
 		fxSorted := make([]Candle, len(fx))
@@ -631,11 +686,45 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		}
 	}
 	if gerr != nil {
-		// 退化：HA 聚合日线（样本短，结论降级并警告）
+		// 回退一：币安 PAXG（实物黄金背书代币，≈伦敦金）× 汇率。
+		// 汇率优先新浪外汇，其次客户端上报的 HA 隐含汇率（伦敦金 vs 黄金T+D 推算）。
+		paxg, perr := s.quantPAXGDaily(ctx)
+		if perr == nil {
+			fxv := 0.0
+			fxSrc := ""
+			if fxs, ferr := s.fetchSinaFX(ctx); ferr == nil && len(fxs) > 0 {
+				fxv = fxs[len(fxs)-1].Close
+				fxSrc = "新浪外汇"
+			} else if in.Reference != nil && in.Reference.ImpliedUSDCNY != nil &&
+				*in.Reference.ImpliedUSDCNY > 4 && *in.Reference.ImpliedUSDCNY < 10 {
+				fxv = *in.Reference.ImpliedUSDCNY
+				fxSrc = "HA 隐含汇率"
+			}
+			if fxv > 0 {
+				last := paxg[len(paxg)-1]
+				fxLast = fxv
+				premium = in.Price - last.Close*fxv/quantOzToGram
+				k := fxv / quantOzToGram
+				for _, b := range paxg {
+					gold = append(gold, Candle{
+						T: b.T, Open: b.Open*k + premium, High: b.High*k + premium,
+						Low: b.Low*k + premium, Close: b.Close*k + premium,
+					})
+				}
+				src = "binance_paxg_fx_synthetic"
+				warnings = append(warnings, fmt.Sprintf(
+					"新浪黄金历史不可用（%v），改用 PAXG×%s（%.4f）合成；PAXG 与伦敦金存在小幅基差，水平差已按实时价校准，回测窗口约 %d 天",
+					gerr, fxSrc, fxv, len(paxg)))
+				gerr = nil
+			}
+		}
+	}
+	if gerr != nil {
+		// 回退二：HA 聚合日线（样本短，结论降级并警告）
 		if in.Interval == "1d" && len(in.Bars) >= 20 {
 			gold = in.Bars
 			src = "ha_daily_aggregated"
-			warnings = append(warnings, "新浪黄金/汇率历史不可用："+gerr.Error()+"；改用 HA 聚合日线，样本较短，长周期指标与回测仅供参考")
+			warnings = append(warnings, "黄金/汇率历史不可用："+gerr.Error()+"；改用 HA 聚合日线，样本较短，长周期指标与回测仅供参考")
 		} else {
 			return nil, fmt.Errorf("黄金历史数据不可用：%w", gerr)
 		}
