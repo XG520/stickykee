@@ -135,13 +135,32 @@ func (c *Client) fetchStat(ctx context.Context, cookie string) (*Snapshot, error
 	if err != nil {
 		return nil, err
 	}
-	stat := decodeObject(raw)
-	if stat == nil {
+	wrapper := decodeObject(raw)
+	if wrapper == nil {
 		return nil, upstreamError("京东金融「账户资产」响应格式异常")
 	}
-	jrid := str(stat, "jrid")
+	// resultData 统一是 {code, message, data}；金价 / 持仓 / 历史三个接口都是先取 data 再读字段，
+	// 资产汇总早期漏了这层，导致永远取不到 jrid，误报「未返回账户标识」。
+	if code := str(wrapper, "code"); code != "" && code != "00000000" {
+		msg := str(wrapper, "message")
+		if msg == "" {
+			msg = code
+		}
+		if looksLikeAuthFailure(msg) {
+			return nil, credentialError("京东金融凭证已失效：" + msg)
+		}
+		return nil, upstreamError("京东金融「账户资产」返回异常：" + msg)
+	}
+	stat := obj(wrapper, "data")
+	if stat == nil {
+		// 兼容 resultData 直接就是资产对象的响应格式。
+		stat = wrapper
+	}
+	jrid := firstStr(stat, "jrid", "jrId", "userPin", "userId")
 	if jrid == "" {
-		return nil, credentialError("京东金融未返回账户标识：Cookie 可能已失效，或该京东账号尚未开通积存金")
+		// 附上顶层键名（不含值），便于下一次直接看出字段漂移，不必再抓包。
+		return nil, credentialError("京东金融未返回账户标识（jrid）：Cookie 可能已失效、该账号未开通积存金，" +
+			"或上游字段已调整。响应字段：" + keysOf(stat))
 	}
 
 	snap.Profile = Profile{

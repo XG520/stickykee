@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -98,6 +99,13 @@ func NewClient() *Client {
 			},
 		},
 	}
+}
+
+// NewClientWithBaseURL 构造指向自定义网关地址的客户端（单元测试 / 私有网关用）。
+func NewClientWithBaseURL(baseURL string) *Client {
+	c := NewClient()
+	c.baseURL = strings.TrimRight(baseURL, "/")
+	return c
 }
 
 // ProductSku 当前使用的标的代码。
@@ -355,6 +363,32 @@ func uptime(m map[string]any, key string) int64 {
 		return n
 	}
 	return 0
+}
+
+// firstStr 按候选键顺序取第一个非空字符串，兼容上游字段改名（如 jrid / jrId）。
+func firstStr(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v := str(m, k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// keysOf 返回对象的键名列表（只看键、不取值），最多 12 个，用于在错误信息里暴露字段漂移而不泄露数据。
+func keysOf(m map[string]any) string {
+	if len(m) == 0 {
+		return "空对象"
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) > 12 {
+		keys = append(keys[:12], "…")
+	}
+	return strings.Join(keys, ",")
 }
 
 func obj(m map[string]any, key string) map[string]any {
