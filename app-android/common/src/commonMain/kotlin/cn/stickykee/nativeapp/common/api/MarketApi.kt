@@ -3,11 +3,13 @@ package cn.stickykee.nativeapp.common.api
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
 /** 实盘看盘预置品种。 */
 data class MarketSymbolDto(val symbol: String, val name: String)
@@ -178,6 +180,32 @@ data class MarketStateDto(
     val asOfMs: Long = 0,
 )
 
+data class MarketPriceDto(
+    val symbol: String = "",
+    val price: Double = 0.0,
+    val change24hPct: Double? = null,
+    val asOfMs: Long = 0L,
+)
+
+/** iOS/Android 端采集的 HA 寄存金快照，用于请求后端 AI 分析（仅数据，不含交易指令）。 */
+data class MarketHAGoldAiInput(
+    val entityId: String,
+    val name: String,
+    val unit: String,
+    val price: Double,
+    val prevClose: Double?,
+    val changePct: Double?,
+    val changeAmount: Double?,
+    val updatedAtMs: Long,
+    val interval: String,
+    val bars: List<MarketCandleDto>,
+    val bigInterval: String,
+    val bigBars: List<MarketCandleDto>,
+    val holdingsGrams: Double?,
+    val costPrice: Double?,
+    val reference: Map<String, Double?>,
+)
+
 /**
  * 实盘看盘 API（对齐 server `/market` 系列接口）。
  * 服务端代理币安公开行情并复用已配置的 AI 做盘面分析；不包含任何下单/交易接口。
@@ -218,6 +246,72 @@ class MarketApi(private val api: ApiClient) {
         )
         val root = api.postJson("market/ai/analyze", body) as? JsonObject ?: return MarketAIStateDto()
         return parseAI(root)
+    }
+
+    /** 轻量最新价（黄金对比用）。 */
+    suspend fun price(symbol: String): MarketPriceDto {
+        val root = api.getJson("market/price", mapOf("symbol" to symbol)) as? JsonObject
+            ?: return MarketPriceDto(symbol = symbol)
+        return MarketPriceDto(
+            symbol = root.str("symbol"),
+            price = root.dbl("price") ?: 0.0,
+            change24hPct = root.dbl("change_24h_pct"),
+            asOfMs = root.lng("as_of_ms") ?: 0L,
+        )
+    }
+
+    /** 查询 AI 分析任务状态（币安与 HA 寄存金共用，按 symbol+interval 区分）。 */
+    suspend fun aiStatus(symbol: String, interval: String): MarketAIStateDto {
+        val root = api.getJson(
+            "market/ai/status",
+            mapOf("symbol" to symbol, "interval" to interval),
+        ) as? JsonObject ?: return MarketAIStateDto()
+        return parseAI(root)
+    }
+
+    /** 启动 HA 寄存金 AI 分析任务。 */
+    suspend fun analyzeHAGold(input: MarketHAGoldAiInput): MarketAIStateDto {
+        val barsJson = JsonArray(input.bars.map(::candleJson))
+        val bigBarsJson = JsonArray(input.bigBars.map(::candleJson))
+        val refJson = buildJsonObject {
+            input.reference.forEach { (k, v) ->
+                if (v != null) put(k, JsonPrimitive(v))
+            }
+        }
+        val ha = buildJsonObject {
+            put("entity_id", JsonPrimitive(input.entityId))
+            put("name", JsonPrimitive(input.name))
+            put("unit", JsonPrimitive(input.unit))
+            put("price", JsonPrimitive(input.price))
+            input.prevClose?.let { put("prev_close", JsonPrimitive(it)) }
+            input.changePct?.let { put("change_pct", JsonPrimitive(it)) }
+            input.changeAmount?.let { put("change_amount", JsonPrimitive(it)) }
+            put("updated_at_ms", JsonPrimitive(input.updatedAtMs))
+            put("interval", JsonPrimitive(input.interval))
+            put("bars", barsJson)
+            put("big_interval", JsonPrimitive(input.bigInterval))
+            put("big_bars", bigBarsJson)
+            input.holdingsGrams?.let { put("holdings_grams", JsonPrimitive(it)) }
+            input.costPrice?.let { put("cost_price", JsonPrimitive(it)) }
+            put("reference", refJson)
+        }
+        val body = buildJsonObject {
+            put("symbol", JsonPrimitive("HAJDJCJ"))
+            put("interval", JsonPrimitive(input.interval))
+            put("source", JsonPrimitive("ha"))
+            put("ha", ha)
+        }
+        val root = api.postJson("market/ai/analyze", body) as? JsonObject ?: return MarketAIStateDto()
+        return parseAI(root)
+    }
+
+    private fun candleJson(c: MarketCandleDto): JsonObject = buildJsonObject {
+        put("t", JsonPrimitive(c.t))
+        put("open", JsonPrimitive(c.open))
+        put("high", JsonPrimitive(c.high))
+        put("low", JsonPrimitive(c.low))
+        put("close", JsonPrimitive(c.close))
+        put("volume", JsonPrimitive(c.volume))
     }
 
     private fun parseState(o: JsonObject): MarketStateDto {

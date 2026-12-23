@@ -580,6 +580,56 @@ object DataMiningPrefs {
         prefs(context).edit().putBoolean("mw_heat", on).apply()
     }
 
+    // ---- 实盘看盘：数据来源与 HA 寄存金（持仓仅用于分析提醒，不涉及交易） ----
+    fun marketWatchSource(context: Context): String =
+        prefs(context).getString("mw_source", "binance").orEmpty().ifBlank { "binance" }
+
+    fun setMarketWatchSource(context: Context, source: String) {
+        prefs(context).edit().putString("mw_source", source).apply()
+    }
+
+    fun haGoldHoldingsGrams(context: Context): Double? =
+        prefs(context).getString("mw_ha_grams", "").orEmpty().toDoubleOrNull()?.takeIf { it > 0 }
+
+    fun setHaGoldHoldingsGrams(context: Context, v: Double?) {
+        prefs(context).edit().putString("mw_ha_grams", v?.toString().orEmpty()).apply()
+    }
+
+    fun haGoldCostPrice(context: Context): Double? =
+        prefs(context).getString("mw_ha_cost", "").orEmpty().toDoubleOrNull()?.takeIf { it > 0 }
+
+    fun setHaGoldCostPrice(context: Context, v: Double?) {
+        prefs(context).edit().putString("mw_ha_cost", v?.toString().orEmpty()).apply()
+    }
+
+    fun haGoldAlertUpper(context: Context): Double? =
+        prefs(context).getString("mw_ha_upper", "").orEmpty().toDoubleOrNull()
+
+    fun setHaGoldAlertUpper(context: Context, v: Double?) {
+        prefs(context).edit().putString("mw_ha_upper", v?.toString().orEmpty()).apply()
+    }
+
+    fun haGoldAlertLower(context: Context): Double? =
+        prefs(context).getString("mw_ha_lower", "").orEmpty().toDoubleOrNull()
+
+    fun setHaGoldAlertLower(context: Context, v: Double?) {
+        prefs(context).edit().putString("mw_ha_lower", v?.toString().orEmpty()).apply()
+    }
+
+    fun haGoldAlertLastState(context: Context): String =
+        prefs(context).getString("mw_ha_alert_state", "").orEmpty()
+
+    fun setHaGoldAlertLastState(context: Context, state: String) {
+        prefs(context).edit().putString("mw_ha_alert_state", state).apply()
+    }
+
+    fun haGoldAlertLastSentAt(context: Context): Long =
+        prefs(context).getLong("mw_ha_alert_sent", 0L)
+
+    fun setHaGoldAlertLastSentAt(context: Context, ms: Long) {
+        prefs(context).edit().putLong("mw_ha_alert_sent", ms).apply()
+    }
+
     // ---- 实盘看盘：本地预警通知（阈值到达 / AI 分析完成） ----
     fun marketAlertEnabled(context: Context): Boolean =
         prefs(context).getBoolean("mw_alert_enabled", false)

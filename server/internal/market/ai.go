@@ -331,6 +331,289 @@ func asNumber(v any) *float64 {
 	}
 }
 
+// HAGoldReference 黄金对比参考数据（由客户端从 HA 传感器与币安报价整理）。
+type HAGoldReference struct {
+	XAUUSDTPrice     *float64 `json:"xauusdt_price,omitempty"`
+	XAUUSDTChangePct *float64 `json:"xauusdt_change_pct,omitempty"`
+	ImpliedUSDCNY    *float64 `json:"implied_usd_cny,omitempty"`
+	XAUCnyPerGram    *float64 `json:"xau_cny_per_gram,omitempty"`
+	SpreadVsXauCny   *float64 `json:"spread_vs_xau_cny,omitempty"`
+	SpreadVsXauPct   *float64 `json:"spread_vs_xau_pct,omitempty"`
+	GoldTDPrice      *float64 `json:"gold_td_price,omitempty"`
+	GoldTDChangePct  *float64 `json:"gold_td_change_pct,omitempty"`
+	SpreadVsTd       *float64 `json:"spread_vs_td,omitempty"`
+	SpreadVsTdPct    *float64 `json:"spread_vs_td_pct,omitempty"`
+}
+
+// HAGoldInput 客户端上报的 HA 京东黄金·积存金快照；只用于 AI 分析与提醒，不含任何交易指令。
+type HAGoldInput struct {
+	EntityID      string           `json:"entity_id"`
+	Name          string           `json:"name"`
+	Unit          string           `json:"unit"`
+	Price         float64          `json:"price"`
+	PrevClose     *float64         `json:"prev_close,omitempty"`
+	ChangePct     *float64         `json:"change_pct,omitempty"`
+	ChangeAmount  *float64         `json:"change_amount,omitempty"`
+	UpdatedAtMs   int64            `json:"updated_at_ms,omitempty"`
+	Interval      string           `json:"interval"`
+	Bars          []Candle         `json:"bars,omitempty"`
+	BigInterval   string           `json:"big_interval,omitempty"`
+	BigBars       []Candle         `json:"big_bars,omitempty"`
+	HoldingsGrams *float64         `json:"holdings_grams,omitempty"`
+	CostPrice     *float64         `json:"cost_price,omitempty"`
+	Reference     *HAGoldReference `json:"reference,omitempty"`
+}
+
+const haGoldSymbol = "HAJDJCJ"
+
+// ValidateHAGoldInput 校验并裁剪客户端上报的 HA 数据，避免异常数值或超长内容进入模型上下文。
+func ValidateHAGoldInput(in *HAGoldInput) (*HAGoldInput, error) {
+	if in == nil {
+		return nil, badRequest("缺少寄存金行情数据")
+	}
+	if math.IsNaN(in.Price) || math.IsInf(in.Price, 0) || in.Price <= 0 || in.Price > 1e9 {
+		return nil, badRequest("寄存金价格数据无效")
+	}
+	out := &HAGoldInput{
+		EntityID:    clipRunes(strings.TrimSpace(in.EntityID), 120),
+		Name:        clipRunes(strings.TrimSpace(in.Name), 60),
+		Unit:        clipRunes(strings.TrimSpace(in.Unit), 20),
+		Price:       in.Price,
+		UpdatedAtMs: in.UpdatedAtMs,
+		Interval:    in.Interval,
+		BigInterval: clipRunes(strings.TrimSpace(in.BigInterval), 10),
+	}
+	iv, err := NormalizeInterval(in.Interval)
+	if err != nil {
+		return nil, err
+	}
+	out.Interval = iv
+	if out.Name == "" {
+		out.Name = "京东黄金·积存金"
+	}
+	if out.Unit == "" {
+		out.Unit = "元/克"
+	}
+	out.PrevClose = validPositive(in.PrevClose)
+	out.ChangeAmount = validFinite(in.ChangeAmount)
+	out.ChangePct = validFinite(in.ChangePct)
+	out.HoldingsGrams = validPositive(in.HoldingsGrams)
+	out.CostPrice = validPositive(in.CostPrice)
+	out.Bars = cleanCandles(in.Bars, 120)
+	out.BigBars = cleanCandles(in.BigBars, 80)
+	if in.Reference != nil {
+		r := &HAGoldReference{
+			XAUUSDTPrice:     validPositive(in.Reference.XAUUSDTPrice),
+			XAUUSDTChangePct: validFinite(in.Reference.XAUUSDTChangePct),
+			ImpliedUSDCNY:    validPositive(in.Reference.ImpliedUSDCNY),
+			XAUCnyPerGram:    validPositive(in.Reference.XAUCnyPerGram),
+			SpreadVsXauCny:   validFinite(in.Reference.SpreadVsXauCny),
+			SpreadVsXauPct:   validFinite(in.Reference.SpreadVsXauPct),
+			GoldTDPrice:      validPositive(in.Reference.GoldTDPrice),
+			GoldTDChangePct:  validFinite(in.Reference.GoldTDChangePct),
+			SpreadVsTd:       validFinite(in.Reference.SpreadVsTd),
+			SpreadVsTdPct:    validFinite(in.Reference.SpreadVsTdPct),
+		}
+		out.Reference = r
+	}
+	return out, nil
+}
+
+// HAGoldSymbol 返回 HA 寄存金分析任务使用的内部品种代码。
+func HAGoldSymbol() string { return haGoldSymbol }
+
+func clipRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}
+
+func validFinite(p *float64) *float64 {
+	if p == nil || math.IsNaN(*p) || math.IsInf(*p, 0) {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func validPositive(p *float64) *float64 {
+	if p == nil || math.IsNaN(*p) || math.IsInf(*p, 0) || *p <= 0 {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cleanCandles(in []Candle, limit int) []Candle {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]Candle, 0, len(in))
+	for _, c := range in {
+		if c.T <= 0 || math.IsNaN(c.Close) || c.Close <= 0 || math.IsInf(c.Close, 0) {
+			continue
+		}
+		o, h, l := c.Open, c.High, c.Low
+		if o <= 0 || math.IsNaN(o) || math.IsInf(o, 0) {
+			o = c.Close
+		}
+		if h < math.Max(o, c.Close) || math.IsNaN(h) || math.IsInf(h, 0) {
+			h = math.Max(o, c.Close)
+		}
+		if l <= 0 || l > math.Min(o, c.Close) || math.IsNaN(l) || math.IsInf(l, 0) {
+			l = math.Min(o, c.Close)
+		}
+		vol := c.Volume
+		if vol < 0 || math.IsNaN(vol) || math.IsInf(vol, 0) {
+			vol = 0
+		}
+		out = append(out, Candle{T: c.T, Open: o, High: h, Low: l, Close: c.Close, Volume: vol})
+	}
+	if len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out
+}
+
+// BuildHAGoldContext 构造寄存金分析上下文（价格、聚合走势、持仓参考与黄金对比）。
+func BuildHAGoldContext(in *HAGoldInput) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "数据来源：Home Assistant 传感器（%s / %s），为银行积存金报价与 HA 历史状态聚合，不是交易所逐笔 K 线。\n", in.Name, in.EntityID)
+	fmt.Fprintf(&b, "最新价：%s %s", formatNum(in.Price), in.Unit)
+	if in.PrevClose != nil {
+		fmt.Fprintf(&b, "，昨收/前值：%s", formatNum(*in.PrevClose))
+	}
+	if in.ChangePct != nil {
+		fmt.Fprintf(&b, "，涨跌幅：%+.2f%%", *in.ChangePct)
+	}
+	if in.ChangeAmount != nil {
+		fmt.Fprintf(&b, "，涨跌额：%s", formatNum(*in.ChangeAmount))
+	}
+	b.WriteString("\n")
+	if in.UpdatedAtMs > 0 {
+		fmt.Fprintf(&b, "数据时间：%s（UTC）\n", time.UnixMilli(in.UpdatedAtMs).UTC().Format("2006-01-02 15:04"))
+	}
+
+	if len(in.Bars) >= 2 {
+		ind := ComputeIndicators(in.Bars)
+		fmt.Fprintf(&b, "\n本周期 %s 聚合走势：共 %d 根；EMA20=%s，MA5=%s，MA10=%s，ATR14=%s，市场周期=%s，支撑=%s，阻力=%s，波动率=%s，周期涨跌=%+.2f%%\n",
+			in.Interval, len(in.Bars), formatNum(ind.EMA20), formatNum(ind.MA5), formatNum(ind.MA10), formatNum(ind.ATR),
+			ind.MarketCycle, formatNum(ind.Support), formatNum(ind.Resistance), fmt.Sprintf("%.2f%%", ind.VolatilityPct), ind.ChangePct)
+		recent := in.Bars
+		if len(recent) > 24 {
+			recent = recent[len(recent)-24:]
+		}
+		closes := make([]string, 0, len(recent))
+		for _, c := range recent {
+			closes = append(closes, formatNum(c.Close))
+		}
+		fmt.Fprintf(&b, "最近 %d 根收盘：%s\n", len(recent), strings.Join(closes, ", "))
+	} else if len(in.Bars) == 1 {
+		fmt.Fprintf(&b, "\n本周期 %s 仅有 1 根聚合数据，暂无法计算均线。\n", in.Interval)
+	}
+
+	if len(in.BigBars) >= 2 {
+		bi := ComputeIndicators(in.BigBars)
+		bigIv := in.BigInterval
+		if bigIv == "" {
+			bigIv = BigInterval(in.Interval)
+		}
+		fmt.Fprintf(&b, "\n大周期 %s：EMA20=%s，ATR14=%s，市场周期=%s，支撑=%s，阻力=%s\n",
+			bigIv, formatNum(bi.EMA20), formatNum(bi.ATR), bi.MarketCycle, formatNum(bi.Support), formatNum(bi.Resistance))
+	}
+
+	if in.HoldingsGrams != nil || in.CostPrice != nil {
+		b.WriteString("\n持仓参考（用户手动录入，仅用于风险与盈亏描述，不构成交易指令）：\n")
+		if in.HoldingsGrams != nil {
+			fmt.Fprintf(&b, "持有克重：%s 克，当前市值约 %s %s\n", formatNum(*in.HoldingsGrams), formatNum(*in.HoldingsGrams*in.Price), in.Unit)
+		}
+		if in.CostPrice != nil {
+			fmt.Fprintf(&b, "成本均价：%s %s/克", formatNum(*in.CostPrice), in.Unit)
+			if in.HoldingsGrams != nil {
+				pnl := (in.Price - *in.CostPrice) * *in.HoldingsGrams
+				pnlPct := (in.Price / *in.CostPrice - 1) * 100
+				fmt.Fprintf(&b, "，浮动盈亏：%s %s（%+.2f%%）", formatNum(pnl), in.Unit, pnlPct)
+			} else {
+				pnlPct := (in.Price / *in.CostPrice - 1) * 100
+				fmt.Fprintf(&b, "，相对现价偏离：%+.2f%%", pnlPct)
+			}
+			b.WriteString("\n")
+		}
+	}
+
+	if r := in.Reference; r != nil {
+		var lines []string
+		if r.XAUUSDTPrice != nil {
+			line := fmt.Sprintf("XAUUSDT 最新价：%s 美元/盎司", formatNum(*r.XAUUSDTPrice))
+			if r.XAUUSDTChangePct != nil {
+				line += fmt.Sprintf("，涨跌幅 %+.2f%%", *r.XAUUSDTChangePct)
+			}
+			lines = append(lines, line)
+		}
+		if r.XAUCnyPerGram != nil {
+			line := fmt.Sprintf("XAUUSDT 折算人民币金价：%s 元/克", formatNum(*r.XAUCnyPerGram))
+			if r.ImpliedUSDCNY != nil {
+				line += fmt.Sprintf("（隐含 USD/CNY 汇率 %.4f）", *r.ImpliedUSDCNY)
+			}
+			if r.SpreadVsXauCny != nil {
+				line += fmt.Sprintf("，寄存金相对折算价价差 %s 元/克", formatNum(*r.SpreadVsXauCny))
+				if r.SpreadVsXauPct != nil {
+					line += fmt.Sprintf("（%+.2f%%）", *r.SpreadVsXauPct)
+				}
+			}
+			lines = append(lines, line)
+		}
+		if r.GoldTDPrice != nil {
+			line := fmt.Sprintf("黄金T+D：%s 元/克", formatNum(*r.GoldTDPrice))
+			if r.GoldTDChangePct != nil {
+				line += fmt.Sprintf("（涨跌 %+.2f%%）", *r.GoldTDChangePct)
+			}
+			if r.SpreadVsTd != nil {
+				line += fmt.Sprintf("，寄存金相对价差 %s 元/克", formatNum(*r.SpreadVsTd))
+				if r.SpreadVsTdPct != nil {
+					line += fmt.Sprintf("（%+.2f%%）", *r.SpreadVsTdPct)
+				}
+			}
+			lines = append(lines, line)
+		}
+		if len(lines) > 0 {
+			b.WriteString("\n黄金对比参考：\n")
+			for _, ln := range lines {
+				b.WriteString("- ")
+				b.WriteString(ln)
+				b.WriteString("\n")
+			}
+			if r.XAUCnyPerGram == nil && r.GoldTDPrice == nil {
+				b.WriteString("（未提供相同单位或折算汇率，仅可参考走势强弱，不要自行编造价差。）\n")
+			}
+		}
+	}
+	return b.String()
+}
+
+// BuildHAGoldMessages 构造 HA 寄存金分析的 OpenAI 兼容消息。
+func BuildHAGoldMessages(in *HAGoldInput) []map[string]any {
+	system := "你是一名严谨的黄金积存金行情分析助手。仅依据给定的 HA 传感器报价、历史聚合走势、持仓参考与黄金对比数据分析；" +
+		"不承诺收益、不预测必然涨跌，不输出加减仓数量、仓位比例、杠杆倍数或任何自动下单/交易执行指令，所有价位仅供观察参考，不构成投资建议。\n" +
+		"请只输出一个 JSON 对象（不要 markdown 代码块），字段如下：\n" +
+		"cycle：极速上涨/上涨通道/震荡区间/下跌通道/极速下跌 之一；\n" +
+		"bias：偏多/偏空/震荡 之一；\n" +
+		"action：观望等待/等待回踩/等待突破/区间高抛低吸 之一；\n" +
+		"summary：80-160 字中文盘面总结（结合积存金价格、走势与黄金对比）；\n" +
+		"support、resistance、entry_zone、stop_loss、take_profit_1、take_profit_2、risk_reward：数字或 null（entry_zone 若为区间请输出中值或 [下沿, 上沿]）；\n" +
+		"scenarios：2-3 条中文情景推演字符串数组；\n" +
+		"risks：2-3 条中文风险提示字符串数组（如 HA 历史采样缺失、价差波动、汇率换算误差、突发事件等）。\n" +
+		"持仓信息仅用于风险提示，不要给出具体买卖克数或仓位操作指令。"
+	user := "请分析以下京东黄金·积存金数据：\n\n" + BuildHAGoldContext(in) +
+		"\n要求：只输出上述 JSON 对象；若数据缺失请在 risks 中说明，不要臆造数据，不要输出交易执行指令。"
+	return []map[string]any{
+		{"role": "system", "content": system},
+		{"role": "user", "content": user},
+	}
+}
+
 func normalizeAnalysis(a *AIAnalysis) {
 	a.Summary = strings.TrimSpace(a.Summary)
 	cycles := map[string]bool{"极速上涨": true, "上涨通道": true, "震荡区间": true, "下跌通道": true, "极速下跌": true}

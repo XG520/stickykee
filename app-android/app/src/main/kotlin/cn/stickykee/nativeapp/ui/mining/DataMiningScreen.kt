@@ -182,7 +182,12 @@ fun DataMiningScreen(
                             onSelectAsset = { assetId = it },
                         )
                     }
-                    else -> MarketWatchSection(marketApi, pageScrollState)
+                    else -> MarketWatchSection(
+                        marketApi = marketApi,
+                        entityApi = entityApi,
+                        entities = entities,
+                        scrollState = pageScrollState,
+                    )
                 }
             }
         }

@@ -302,3 +302,72 @@ func TestServiceWithMockBinance(t *testing.T) {
 		t.Fatalf("expected newline scenarios parsed, got %+v", flexible.Scenarios)
 	}
 }
+
+func TestHAGoldValidationAndMessages(t *testing.T) {
+	price := 776.31
+	prev := 778.70
+	chg := -0.31
+	grams := 20.0
+	cost := 760.0
+	xau := 3597.12
+	xauChg := 1.20
+	fx := 6.72
+	xauCny := 777.0
+	spread := -0.69
+	spreadPct := -0.09
+	td := 776.32
+	tdChg := -0.21
+	tdSpread := -0.01
+	tdSpreadPct := 0.0
+	in := &HAGoldInput{
+		EntityID:  "sensor.jing_dong_huang_jin_ji_cun_jin",
+		Name:      "京东黄金·积存金",
+		Unit:      "元/克",
+		Price:     price,
+		PrevClose: &prev, ChangePct: &chg, Interval: "15m",
+		HoldingsGrams: &grams, CostPrice: &cost,
+		Bars: []Candle{
+			{T: 1000, Open: 770, High: 774, Low: 769, Close: 772, Volume: 2},
+			{T: 1900, Open: 772, High: 778, Low: 771, Close: 775, Volume: 3},
+			{T: 2800, Open: 775, High: 779, Low: 774, Close: 776.31, Volume: 4},
+		},
+		Reference: &HAGoldReference{
+			XAUUSDTPrice: &xau, XAUUSDTChangePct: &xauChg, ImpliedUSDCNY: &fx, XAUCnyPerGram: &xauCny,
+			SpreadVsXauCny: &spread, SpreadVsXauPct: &spreadPct,
+			GoldTDPrice: &td, GoldTDChangePct: &tdChg, SpreadVsTd: &tdSpread, SpreadVsTdPct: &tdSpreadPct,
+		},
+	}
+	v, err := ValidateHAGoldInput(in)
+	if err != nil {
+		t.Fatalf("validate failed: %v", err)
+	}
+	if v.Name != "京东黄金·积存金" || v.Interval != "15m" || len(v.Bars) != 3 {
+		t.Fatalf("unexpected validated input: %+v", v)
+	}
+	ctxText := BuildHAGoldContext(v)
+	for _, want := range []string{"京东黄金·积存金", "持有克重", "成本均价", "浮动盈亏", "XAUUSDT", "黄金T+D", "价差"} {
+		if !strings.Contains(ctxText, want) {
+			t.Fatalf("context missing %q:\n%s", want, ctxText)
+		}
+	}
+	msgs := BuildHAGoldMessages(v)
+	if len(msgs) != 2 {
+		t.Fatalf("expected 2 messages, got %d", len(msgs))
+	}
+	sys, _ := msgs[0]["content"].(string)
+	if !strings.Contains(sys, "不要输出交易执行指令") && !strings.Contains(sys, "不要给出具体买卖克数") {
+		t.Fatalf("system prompt should forbid trading instructions: %s", sys)
+	}
+	if _, err := ValidateHAGoldInput(&HAGoldInput{Price: 0}); err == nil {
+		t.Fatal("expected invalid price rejected")
+	}
+	bad := *in
+	bad.Bars = []Candle{{T: 1, Open: 1, High: 0.5, Low: 2, Close: 0.8}}
+	cleaned, err := ValidateHAGoldInput(&bad)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cleaned.Bars[0].High < cleaned.Bars[0].Close || cleaned.Bars[0].Low > cleaned.Bars[0].Close {
+		t.Fatalf("expected OHLC bounds normalized: %+v", cleaned.Bars[0])
+	}
+}

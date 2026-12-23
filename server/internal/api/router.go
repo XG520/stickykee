@@ -224,6 +224,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Get("/symbols", marketHandler.Symbols)
 				r.Get("/bars", marketHandler.Bars)
 				r.Get("/state", marketHandler.State)
+				r.Get("/price", marketHandler.Price)
 				r.Get("/heat", marketHandler.Heat)
 				r.Post("/ai/analyze", marketHandler.AIAnalyze)
 				r.Get("/ai/status", marketHandler.AIStatus)

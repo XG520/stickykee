@@ -97,6 +97,26 @@ func (h *MarketHandler) State(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, res)
 }
 
+// Price GET /market/price?symbol= 轻量最新价与 24h 涨跌（用于黄金对比等场景）。
+func (h *MarketHandler) Price(w http.ResponseWriter, r *http.Request) {
+	sym, err := market.NormalizeSymbol(r.URL.Query().Get("symbol"))
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	price, change, err := h.svc.GetQuote(r.Context(), sym)
+	if err != nil {
+		writeMarketError(w, err)
+		return
+	}
+	WriteJSON(w, 200, map[string]any{
+		"symbol":         sym,
+		"price":          price,
+		"change_24h_pct": change,
+		"as_of_ms":       time.Now().UnixMilli(),
+	})
+}
+
 // Heat GET /market/heat?symbol=&col_sec=60&minutes=120 挂单热力图 + 成交量分布。
 func (h *MarketHandler) Heat(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -110,26 +130,45 @@ func (h *MarketHandler) Heat(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, res)
 }
 
-// AIAnalyze POST /market/ai/analyze {symbol, interval} 启动异步盘面分析任务。
+// AIAnalyze POST /market/ai/analyze {symbol, interval} 或 {source:"ha", interval, ha:{...}} 启动异步盘面分析任务。
 // 模型耗时较长，因此立即返回 running 状态，客户端轮询 /market/ai/status。
 func (h *MarketHandler) AIAnalyze(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Symbol   string `json:"symbol"`
-		Interval string `json:"interval"`
+		Symbol   string              `json:"symbol"`
+		Interval string              `json:"interval"`
+		Source   string              `json:"source"`
+		HA       *market.HAGoldInput `json:"ha"`
 	}
 	if err := DecodeBody(r, &body); err != nil {
 		WriteErr(w, 400, "bad_request", "请求体格式错误")
 		return
 	}
-	sym, err := market.NormalizeSymbol(body.Symbol)
-	if err != nil {
-		writeMarketError(w, err)
-		return
-	}
-	iv, err := market.NormalizeInterval(body.Interval)
-	if err != nil {
-		writeMarketError(w, err)
-		return
+	isHA := strings.EqualFold(strings.TrimSpace(body.Source), "ha")
+	var (
+		sym  string
+		iv   string
+		haIn *market.HAGoldInput
+		err  error
+	)
+	if isHA {
+		haIn, err = market.ValidateHAGoldInput(body.HA)
+		if err != nil {
+			writeMarketError(w, err)
+			return
+		}
+		sym = market.HAGoldSymbol()
+		iv = haIn.Interval
+	} else {
+		sym, err = market.NormalizeSymbol(body.Symbol)
+		if err != nil {
+			writeMarketError(w, err)
+			return
+		}
+		iv, err = market.NormalizeInterval(body.Interval)
+		if err != nil {
+			writeMarketError(w, err)
+			return
+		}
 	}
 	user := rUsername(r)
 	ctx := r.Context()
@@ -168,8 +207,47 @@ func (h *MarketHandler) AIAnalyze(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Unlock()
 
-	go h.runAnalysis(context.Background(), user, key, sym, iv)
+	if isHA {
+		go h.runAnalysisHA(context.Background(), user, key, haIn)
+	} else {
+		go h.runAnalysis(context.Background(), user, key, sym, iv)
+	}
 	WriteJSON(w, 200, cloneAIJob(job))
+}
+
+func (h *MarketHandler) runAnalysisHA(parent context.Context, user, key string, in *market.HAGoldInput) {
+	ctx, cancel := context.WithTimeout(parent, 150*time.Second)
+	defer cancel()
+
+	fail := func(msg string) {
+		h.mu.Lock()
+		if job := h.jobs[key]; job != nil {
+			job.Status = "error"
+			job.Error = msg
+			job.FinishedAtMs = time.Now().UnixMilli()
+			job.Disclaimer = market.AIDisclaimer
+		}
+		h.mu.Unlock()
+	}
+
+	contextText := market.BuildHAGoldContext(in)
+	messages := market.BuildHAGoldMessages(in)
+	raw, err := h.ai.CompleteByUser(ctx, user, messages, 0.25)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	analysis := market.ParseAIResponse(raw)
+
+	h.mu.Lock()
+	if job := h.jobs[key]; job != nil {
+		job.Status = "done"
+		job.Analysis = analysis
+		job.ContextText = contextText
+		job.FinishedAtMs = time.Now().UnixMilli()
+		job.Disclaimer = market.AIDisclaimer
+	}
+	h.mu.Unlock()
 }
 
 func (h *MarketHandler) runAnalysis(parent context.Context, user, key, symbol, interval string) {

@@ -609,15 +609,26 @@ func (s *Service) getTicker(ctx context.Context, symbol string) (tickerSnapshot,
 
 // GetPrice 返回最新价（短缓存）。
 func (s *Service) GetPrice(ctx context.Context, symbol string) (float64, error) {
+	price, _, err := s.GetQuote(ctx, symbol)
+	return price, err
+}
+
+// GetQuote 返回最新价与 24h 涨跌幅（可空），供黄金对比等轻量场景使用。
+func (s *Service) GetQuote(ctx context.Context, symbol string) (float64, *float64, error) {
 	sym, err := NormalizeSymbol(symbol)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	snap, err := s.getTicker(ctx, sym)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return snap.lastPrice, nil
+	var chg *float64
+	if snap.changePct != nil {
+		v := *snap.changePct
+		chg = &v
+	}
+	return snap.lastPrice, chg, nil
 }
 
 // GetState 获取看盘聚合快照：主/大周期 K 线、指标、24h 涨跌与衍生品结构。
