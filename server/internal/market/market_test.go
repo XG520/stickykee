@@ -286,4 +286,19 @@ func TestServiceWithMockBinance(t *testing.T) {
 	if fallback.Parsed || fallback.Summary != "纯文本输出" {
 		t.Fatalf("expected raw fallback, got %+v", fallback)
 	}
+
+	// 模型偶发把 entry_zone 输出为区间数组、把数字输出为字符串时仍应正常解析。
+	flexible := ParseAIResponse("{\"cycle\":\"震荡区间\",\"bias\":\"震荡\",\"action\":\"区间高抛低吸\",\"summary\":\"区间震荡\",\"entry_zone\":[3589.0,3592.0],\"support\":\"3588.84\",\"scenarios\":\"- 上破 3618 转强\\n- 跌破 3576 走弱\"}")
+	if !flexible.Parsed {
+		t.Fatalf("expected flexible JSON to parse, got raw=%q", flexible.Raw)
+	}
+	if flexible.EntryZone == nil || math.Abs(*flexible.EntryZone-3590.5) > 1e-9 {
+		t.Fatalf("expected entry_zone midpoint 3590.5, got %v", flexible.EntryZone)
+	}
+	if flexible.Support == nil || math.Abs(*flexible.Support-3588.84) > 1e-9 {
+		t.Fatalf("expected string support parsed, got %v", flexible.Support)
+	}
+	if len(flexible.Scenarios) != 2 {
+		t.Fatalf("expected newline scenarios parsed, got %+v", flexible.Scenarios)
+	}
 }

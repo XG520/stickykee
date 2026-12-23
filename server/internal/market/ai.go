@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -181,7 +182,7 @@ func BuildAIMessages(state *StateResult) []map[string]any {
 		"bias：偏多/偏空/震荡 之一；\n" +
 		"action：观望等待/等待回踩/等待突破/区间高抛低吸 之一；\n" +
 		"summary：80-160 字中文盘面总结；\n" +
-		"support、resistance、entry_zone、stop_loss、take_profit_1、take_profit_2、risk_reward：数字或 null；\n" +
+		"support、resistance、entry_zone、stop_loss、take_profit_1、take_profit_2、risk_reward：数字或 null（entry_zone 若为区间请输出中值或 [下沿, 上沿]）；\n" +
 		"scenarios：2-3 条中文情景推演字符串数组；\n" +
 		"risks：2-3 条中文风险提示字符串数组（如数据缺失、波动放大、突发消息）。\n" +
 		"不要输出仓位数量、杠杆倍数或任何下单指令。"
@@ -194,20 +195,140 @@ func BuildAIMessages(state *StateResult) []map[string]any {
 }
 
 // ParseAIResponse 从模型输出中提取 JSON；解析失败时保留原文作为 summary，避免整次分析丢失。
+// 模型偶尔会把 entry_zone 输出成区间数组或把数字写成字符串，这里做容错归一，
+// 区间取中值作为单值参考，避免整段 JSON 因类型不匹配而解析失败。
 func ParseAIResponse(raw string) *AIAnalysis {
 	text := strings.TrimSpace(raw)
 	start := strings.Index(text, "{")
 	end := strings.LastIndex(text, "}")
 	if start >= 0 && end > start {
-		var a AIAnalysis
-		if err := json.Unmarshal([]byte(text[start:end+1]), &a); err == nil {
-			a.Parsed = true
-			a.Raw = raw
-			normalizeAnalysis(&a)
-			return &a
+		var m map[string]any
+		if err := json.Unmarshal([]byte(text[start:end+1]), &m); err == nil && m != nil {
+			a := &AIAnalysis{
+				Cycle:       asText(m["cycle"]),
+				Bias:        asText(m["bias"]),
+				Action:      asText(m["action"]),
+				Summary:     asText(m["summary"]),
+				Support:     asNumber(m["support"]),
+				Resistance:  asNumber(m["resistance"]),
+				EntryZone:   asNumber(m["entry_zone"]),
+				StopLoss:    asNumber(m["stop_loss"]),
+				TakeProfit1: asNumber(m["take_profit_1"]),
+				TakeProfit2: asNumber(m["take_profit_2"]),
+				RiskReward:  asNumber(m["risk_reward"]),
+				Scenarios:   asTextList(m["scenarios"]),
+				Risks:       asTextList(m["risks"]),
+				Raw:         raw,
+				Parsed:      true,
+			}
+			if a.Summary == "" && a.Cycle == "" && a.Bias == "" && a.Action == "" {
+				a.Summary = text
+			}
+			normalizeAnalysis(a)
+			return a
 		}
 	}
 	return &AIAnalysis{Summary: text, Raw: raw, Parsed: false}
+}
+
+// asText 把模型字段转为字符串；数组以顿号拼接，数字保留基本文本。
+func asText(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case []any:
+		parts := make([]string, 0, len(x))
+		for _, it := range x {
+			if s := asText(it); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, "、")
+	case float64:
+		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.8f", x), "0"), ".")
+	default:
+		return ""
+	}
+}
+
+// asTextList 兼容字符串数组、单个字符串与换行分隔文本。
+func asTextList(v any) []string {
+	switch x := v.(type) {
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, it := range x {
+			if s := asText(it); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		raw := strings.TrimSpace(x)
+		if raw == "" {
+			return nil
+		}
+		lines := strings.Split(raw, "\n")
+		out := make([]string, 0, len(lines))
+		for _, ln := range lines {
+			s := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(ln), "-•*0123456789.、 "))
+			if s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+// asNumber 兼容数字、数字字符串与区间数组；区间取中值。
+func asNumber(v any) *float64 {
+	switch x := v.(type) {
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return nil
+		}
+		return &x
+	case string:
+		s := strings.TrimSpace(x)
+		s = strings.NewReplacer(",", "", "，", "", "¥", "", "$", "", "%", "").Replace(s)
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil
+		}
+		return &f
+	case []any:
+		vals := make([]float64, 0, len(x))
+		for _, it := range x {
+			if p := asNumber(it); p != nil {
+				vals = append(vals, *p)
+			}
+		}
+		if len(vals) == 0 {
+			return nil
+		}
+		lo, hi := vals[0], vals[0]
+		sum := 0.0
+		for _, n := range vals {
+			if n < lo {
+				lo = n
+			}
+			if n > hi {
+				hi = n
+			}
+			sum += n
+		}
+		// 两元区间取中值；更多元素时同样取中值语义的均值。
+		var mid float64
+		if len(vals) == 2 {
+			mid = (lo + hi) / 2
+		} else {
+			mid = sum / float64(len(vals))
+		}
+		return &mid
+	default:
+		return nil
+	}
 }
 
 func normalizeAnalysis(a *AIAnalysis) {
