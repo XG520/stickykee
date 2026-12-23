@@ -58,6 +58,8 @@ import androidx.compose.ui.window.DialogProperties
 import cn.stickykee.nativeapp.common.api.ApiException
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.GoldQuantDto
+import cn.stickykee.nativeapp.common.api.JdAccountDto
+import cn.stickykee.nativeapp.common.api.JdHoldingDto
 import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
 import cn.stickykee.nativeapp.common.api.MarketAIStateDto
 import cn.stickykee.nativeapp.common.api.MarketHAGoldAiInput
@@ -202,6 +204,12 @@ fun MarketWatchSection(
     var quantLoading by remember { mutableStateOf(false) }
     var quantError by remember { mutableStateOf("") }
     var quantExpanded by remember { mutableStateOf(false) }
+    // 京东金融实盘账户（/jd/account）：与量化链路解耦，量化降级时也能看到持仓与浮盈
+    var jdAcc by remember { mutableStateOf<JdAccountDto?>(null) }
+    var jdAccLoading by remember { mutableStateOf(false) }
+    var jdAccError by remember { mutableStateOf("") }
+    var jdAccShownAt by remember { mutableStateOf(0L) }
+    var jdHoldOpen by remember { mutableStateOf(false) }
     var alertBanner by remember { mutableStateOf("") }
     var lastNotifiedAIKey by remember { mutableStateOf("") }
     var aiSeenDataKey by remember { mutableStateOf("") }
@@ -492,6 +500,31 @@ fun MarketWatchSection(
     val fallbackAnalysis = lastAnalysis.takeIf { lastAnalysisFor == "${state?.symbol}|${state?.interval}" }
     val isHaGold = watchSource == HA_GOLD_SOURCE
 
+    // 京东金融账户：5 分钟内复用上次结果，避免每次重组都打上游（单次拉取约 1~2 秒）。
+    val loadJdAccount: (Boolean) -> Unit = { force ->
+        val stale = jdAcc == null || System.currentTimeMillis() - jdAccShownAt > 5 * 60 * 1000
+        if (!jdAccLoading && (force || stale)) {
+            scope.launch {
+                jdAccLoading = true
+                jdAccError = ""
+                try {
+                    jdAcc = marketApi.jdAccount()
+                    jdAccShownAt = System.currentTimeMillis()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    jdAccError = marketErrorMessage(e)
+                } finally {
+                    jdAccLoading = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isHaGold) {
+        if (isHaGold) loadJdAccount(false)
+    }
+
     // 进入 HA 积存金看盘且快照就绪后自动跑一次量化决策；刷新按钮可强制重算。
     LaunchedEffect(isHaGold, haSnap != null) {
         val snap = haSnap
@@ -775,6 +808,18 @@ fun MarketWatchSection(
                     }
                 }
             }
+        }
+
+        // ---------- 京东金融实盘账户（直接读 /jd/account，不依赖量化链路） ----------
+        if (isHaGold) {
+            JdAccountCard(
+                acc = jdAcc,
+                loading = jdAccLoading,
+                error = jdAccError,
+                holdOpen = jdHoldOpen,
+                onToggleHold = { jdHoldOpen = !jdHoldOpen },
+                onRefresh = { loadJdAccount(true) },
+            )
         }
 
         // ---------- HA 积存金：量化决策（币安×积存金，服务端确定性计算） ----------
@@ -1999,6 +2044,141 @@ private fun haGoldAiInput(snap: HaGoldSnapshot): MarketHAGoldAiInput = MarketHAG
     costPrice = snap.costPrice,
     reference = snap.comparison.toAiReference(),
 )
+
+/** 账户标识脱敏：只留首 2 位与末 4 位，界面上不完整展示账号。 */
+private fun maskAccountId(s: String): String {
+    if (s.isBlank()) return "-"
+    if (s.length <= 6) return s
+    return s.take(2) + "****" + s.takeLast(4)
+}
+
+private fun fmtGram(v: Double): String {
+    val s = String.format(Locale.ROOT, "%.4f", v)
+    return s.trimEnd('0').trimEnd('.')
+}
+
+/**
+ * 京东金融实盘账户卡。
+ *
+ * 直接读 /jd/account，不经过量化链路：量化服务降级、回测失败时，账户持仓与浮盈仍然可见。
+ * 账户标识只显示脱敏后的首尾位，避免在界面上完整暴露账号。
+ */
+@Composable
+private fun JdAccountCard(
+    acc: JdAccountDto?,
+    loading: Boolean,
+    error: String,
+    holdOpen: Boolean,
+    onToggleHold: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("京东金融 · 积存金账户", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
+                SmallAction(if (loading) "读取中…" else "刷新", onRefresh)
+            }
+            if (error.isNotBlank()) {
+                Text("读取账户失败：$error", style = t.sub, color = p.err)
+                Text("可在「设置 → 京东金融」重新填写 Cookie 后点刷新", style = t.sub, color = p.textLow)
+            }
+
+            when {
+                acc == null -> {
+                    if (loading) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), color = p.accent, strokeWidth = 2.dp)
+                            Text("正在读取账户资产与持仓…", style = t.sub, color = p.textMid)
+                        }
+                    } else if (error.isBlank()) {
+                        Text("尚未读取账户数据，点右上角刷新", style = t.sub, color = p.textLow)
+                    }
+                }
+
+                !acc.configured -> {
+                    Text(
+                        "尚未配置京东金融凭证。前往「设置 → 京东金融」填写 Cookie 并保存，这里会显示实盘持仓。",
+                        style = t.sub,
+                        color = p.textMid,
+                    )
+                }
+
+                else -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniKv("持仓（克）", fmtGram(acc.totalGram), Modifier.weight(1f))
+                        MiniKv("可用（克）", fmtGram(acc.availableGram), Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniKv("成本均价", "¥${fmtPrice(acc.avgCostPrice)}", Modifier.weight(1f))
+                        MiniKv("持仓市值", "¥${fmtCompact(acc.marketValue)}", Modifier.weight(1f))
+                    }
+                    val pnlColor = if (acc.floatingPnl >= 0) p.err else p.ok
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniKv("浮动盈亏", "¥${fmtCompact(acc.floatingPnl)}", Modifier.weight(1f), tone = pnlColor)
+                        MiniKv("收益率", fmtPct(acc.floatingPnlRate), Modifier.weight(1f), tone = pnlColor)
+                    }
+                    MiniKv(
+                        "京东实时金价（买 / 卖）",
+                        "${fmtPrice(acc.buyPrice)} / ${fmtPrice(acc.sellPrice)} 元/克",
+                    )
+                    Text(
+                        "账户 ${maskAccountId(acc.jrid)} · 积存金 ${maskAccountId(acc.goldAccount)}" +
+                            if (acc.totalIncome != 0.0) " · 累计收益 ¥${fmtCompact(acc.totalIncome)}" else "",
+                        style = t.sub,
+                        color = p.textLow,
+                    )
+
+                    if (acc.holdings.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "持仓明细 ${acc.holdings.size} 笔",
+                                style = t.label,
+                                color = p.textLow,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SmallAction(if (holdOpen) "收起" else "展开", onToggleHold)
+                        }
+                        if (holdOpen) {
+                            acc.holdings.take(20).forEach { JdHoldingRow(it) }
+                            if (acc.holdings.size > 20) {
+                                Text("共 ${acc.holdings.size} 笔，仅显示最近 20 笔", style = t.sub, color = p.textLow)
+                            }
+                        }
+                    } else if (!loading) {
+                        Text("当前没有持仓", style = t.sub, color = p.textLow)
+                    }
+
+                    acc.warnings.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
+                    if (acc.fetchedAt > 0) {
+                        Text("更新于 ${fmtTime(acc.fetchedAt, "MM-dd HH:mm:ss")}", style = t.sub, color = p.textLow)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JdHoldingRow(h: JdHoldingDto) {
+    val p = LocalPalette.current
+    val t = SkType
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("买入 ¥${fmtPrice(h.buyPrice)}", style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.textHi, modifier = Modifier.weight(1f))
+            Text("${fmtGram(h.gram)} 克", style = t.sub, color = p.textHi)
+        }
+        Text(
+            "可用 ${fmtGram(h.availableGram)} 克 · 持有 ${h.holdDays.ifBlank { "-" }} 天 · ${h.createTime.ifBlank { "-" }}",
+            style = t.sub,
+            color = p.textLow,
+        )
+    }
+}
 
 /** 积存金量化决策卡片：结论/仓位/触发价/止损止盈/统计/回测/假设风险，全部来自服务端确定性计算。 */
 @Composable

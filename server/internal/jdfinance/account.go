@@ -45,9 +45,14 @@ type Price struct {
 
 // Holding 单笔持仓。
 type Holding struct {
-	OrderID       string  `json:"order_id"`
-	BuyPrice      float64 `json:"buy_price"`
-	Gram          float64 `json:"gram"`
+	OrderID string `json:"order_id"`
+	// OrderType 上游订单类型：1=普通买入，3=定期/计划攒金，5=赠送。
+	OrderType string  `json:"order_type,omitempty"`
+	BuyPrice  float64 `json:"buy_price"`
+	// Gram 当前剩余克重（对应上游 totalGram）；部分赎回后小于 OrderGram。
+	Gram float64 `json:"gram"`
+	// OrderGram 该笔原始买入克重（上游 orderGram），仅用于对照，不参与持仓合计。
+	OrderGram     float64 `json:"order_gram,omitempty"`
 	AvailableGram float64 `json:"available_gram"`
 	HoldDays      string  `json:"hold_days"`
 	CreateTime    string  `json:"create_time"`
@@ -260,47 +265,81 @@ func (c *Client) Verify(ctx context.Context, cookie string) (*Snapshot, error) {
 	return c.Fetch(ctx, cookie)
 }
 
-// fetchHoldings 持仓明细。
+// fetchHoldings 持仓明细（自动翻页，直到取满 totalCount）。
+//
+// 字段口径（抓包实证）：
+//   - orderGram  = 该笔原始买入克重
+//   - totalGram  = 当前剩余克重（部分赎回后小于 orderGram，如 orderGram=5、totalGram=2）
+//   - availableGram = 可用克重（冻结时小于 totalGram）
+//
+// 因此持仓克重取 totalGram；orderGram 只作缺失时的回退，否则会把已卖出的部分重复计入。
 func (c *Client) fetchHoldings(ctx context.Context, cookie string) ([]Holding, error) {
-	raw, err := c.call(ctx, cookie, pathAssetList, map[string]any{
-		"sortType":   "0",
-		"sortOrder":  "0",
-		"productSku": c.productSku,
-		"pageIndex":  1,
-		"pageSize":   50,
-		"queryTime":  "",
-	}, "持仓明细")
-	if err != nil {
-		return nil, err
-	}
-	wrapper := decodeObject(raw)
-	if code := str(wrapper, "code"); code != "" && code != "00000000" {
-		msg := str(wrapper, "message")
-		if msg == "" {
-			msg = code
+	const pageSize = 50
+	const maxPages = 10 // 500 笔上限，防御上游 totalCount 异常导致死循环
+
+	out := make([]Holding, 0, pageSize)
+	total := -1
+	for page := 1; page <= maxPages; page++ {
+		raw, err := c.call(ctx, cookie, pathAssetList, map[string]any{
+			"sortType":   "0",
+			"sortOrder":  "0",
+			"productSku": c.productSku,
+			"pageIndex":  page,
+			"pageSize":   pageSize,
+			"queryTime":  "",
+		}, "持仓明细")
+		if err != nil {
+			return nil, err
 		}
-		if looksLikeAuthFailure(msg) {
-			return nil, credentialError("京东金融凭证已失效：" + msg)
+		wrapper := decodeObject(raw)
+		if code := str(wrapper, "code"); code != "" && code != "00000000" {
+			msg := str(wrapper, "message")
+			if msg == "" {
+				msg = code
+			}
+			if looksLikeAuthFailure(msg) {
+				return nil, credentialError("京东金融凭证已失效：" + msg)
+			}
+			return nil, upstreamError("京东金融「持仓明细」返回异常：" + msg)
 		}
-		return nil, upstreamError("京东金融「持仓明细」返回异常：" + msg)
-	}
-	data := obj(wrapper, "data")
-	items := list(data, "holdingList")
-	out := make([]Holding, 0, len(items))
-	for _, it := range items {
-		m, ok := it.(map[string]any)
-		if !ok {
-			continue
+		data := obj(wrapper, "data")
+		if data == nil {
+			break
 		}
-		out = append(out, Holding{
-			OrderID:       str(m, "orderId"),
-			BuyPrice:      num(m, "buyPrice"),
-			Gram:          num(m, "orderGram"),
-			AvailableGram: num(m, "availableGram"),
-			HoldDays:      str(m, "holdDays"),
-			CreateTime:    str(m, "createTime"),
-			CumulativePnL: num(m, "cumulativePAndL"),
-		})
+		if v := intOf(data, "totalCount"); v > 0 {
+			total = v
+		}
+		items := list(data, "holdingList")
+		for _, it := range items {
+			m, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			gram := num(m, "totalGram")
+			if gram <= 0 && m["totalGram"] == nil {
+				gram = num(m, "orderGram")
+			}
+			out = append(out, Holding{
+				OrderID:       str(m, "orderId"),
+				OrderType:     str(m, "orderType"),
+				BuyPrice:      num(m, "buyPrice"),
+				Gram:          gram,
+				OrderGram:     num(m, "orderGram"),
+				AvailableGram: num(m, "availableGram"),
+				HoldDays:      str(m, "holdDays"),
+				CreateTime:    str(m, "createTime"),
+				CumulativePnL: num(m, "cumulativePAndL"),
+			})
+		}
+		if len(items) == 0 {
+			break
+		}
+		if total >= 0 && len(out) >= total {
+			break
+		}
+		if total < 0 && len(items) < pageSize {
+			break
+		}
 	}
 	return out, nil
 }

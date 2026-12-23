@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -201,6 +202,105 @@ func TestFetchStatRequestSuccFalse(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "SYSTEM_BUSY") {
 		t.Errorf("应透出上游 status，实际 %v", err)
+	}
+}
+
+// 持仓克重必须取 totalGram（当前剩余），不是 orderGram（原始买入）：
+// 部分赎回后两者不等，用 orderGram 会把已卖出的克重重复计入。
+func TestFetchHoldingsUsesRemainingGram(t *testing.T) {
+	statBody := `{"success":true,"resultCode":0,"resultMsg":"成功","resultData":{"datas":{"jrid":"jd_h","totalGram":2.0141},"requestSucc":true,"status":"SUCCESS"}}`
+	holdBody := `{"success":true,"resultCode":0,"resultMsg":"成功","resultData":{"code":"00000000","message":"成功","data":{
+	  "totalCount":2,"queryTime":"2026-12-23 23:46:10","holdingList":[
+	    {"orderId":"MOCK-1","orderType":"1","buyPrice":973.79,"orderGram":5.0,"totalGram":2.0,"availableGram":2.0,"holdDays":"211","createTime":"2026-05-27 19:12:11","cumulativePAndL":95.52},
+	    {"orderId":"MOCK-2","orderType":"5","buyPrice":0.0,"orderGram":0.0141,"totalGram":0.0141,"availableGram":0.0141,"holdDays":"279","createTime":"2026-03-20 17:06:56","cumulativePAndL":0.0}]}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+		if strings.Contains(r.URL.Path, "cfQuerySingleAssetList") {
+			_, _ = w.Write([]byte(holdBody))
+			return
+		}
+		if strings.Contains(r.URL.Path, "indexData") {
+			_, _ = w.Write([]byte(`{"resultData":{"datas":{}},"success":true,"resultCode":0}`))
+			return
+		}
+		_, _ = w.Write([]byte(statBody))
+	}))
+	t.Cleanup(srv.Close)
+
+	snap, err := NewClientWithBaseURL(srv.URL).Summary(context.Background(), testCookie)
+	if err != nil {
+		t.Fatalf("账户汇总失败：%v", err)
+	}
+	if snap.Assets.TotalGram != 2.0141 {
+		t.Fatalf("账户总克重 = %v", snap.Assets.TotalGram)
+	}
+
+	holdings, err := NewClientWithBaseURL(srv.URL).fetchHoldings(context.Background(), testCookie)
+	if err != nil {
+		t.Fatalf("持仓明细失败：%v", err)
+	}
+	if len(holdings) != 2 {
+		t.Fatalf("持仓笔数 = %d，期望 2", len(holdings))
+	}
+	if holdings[0].Gram != 2.0 {
+		t.Errorf("第 1 笔剩余克重 = %v，期望 2（totalGram，而非 orderGram=5）", holdings[0].Gram)
+	}
+	if holdings[0].OrderGram != 5.0 {
+		t.Errorf("原始买入克重 = %v，期望 5", holdings[0].OrderGram)
+	}
+	if holdings[0].OrderType != "1" || holdings[1].OrderType != "5" {
+		t.Errorf("订单类型解析错误：%q / %q", holdings[0].OrderType, holdings[1].OrderType)
+	}
+	sum := 0.0
+	for _, h := range holdings {
+		sum += h.Gram
+	}
+	if diff := sum - snap.Assets.TotalGram; diff > 1e-9 || diff < -1e-9 {
+		t.Errorf("明细合计 %v 与账户总克重 %v 不一致", sum, snap.Assets.TotalGram)
+	}
+}
+
+// 持仓超过一页时按 totalCount 自动翻页，不能只取第一页。
+func TestFetchHoldingsPaginates(t *testing.T) {
+	page := func(start, end, total int) string {
+		items := make([]string, 0, end-start)
+		for i := start; i < end; i++ {
+			items = append(items, `{"orderId":"MOCK-`+strconv.Itoa(i)+`","orderGram":1.0,"totalGram":1.0,"availableGram":1.0}`)
+		}
+		return `{"success":true,"resultCode":0,"resultMsg":"成功","resultData":{"code":"00000000","message":"成功","data":{"totalCount":` +
+			strconv.Itoa(total) + `,"holdingList":[` + strings.Join(items, ",") + `]}}}`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		idx := 1
+		if v := r.Form.Get("reqData"); v != "" {
+			if i := strings.Index(v, `"pageIndex":`); i >= 0 {
+				tail := v[i+len(`"pageIndex":`):]
+				if j := strings.IndexAny(tail, ",}"); j > 0 {
+					if n, err := strconv.Atoi(tail[:j]); err == nil {
+						idx = n
+					}
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+		switch idx {
+		case 1:
+			_, _ = w.Write([]byte(page(0, 50, 52)))
+		case 2:
+			_, _ = w.Write([]byte(page(50, 52, 52)))
+		default:
+			_, _ = w.Write([]byte(page(0, 0, 52)))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	holdings, err := NewClientWithBaseURL(srv.URL).fetchHoldings(context.Background(), testCookie)
+	if err != nil {
+		t.Fatalf("分页拉取失败：%v", err)
+	}
+	if len(holdings) != 52 {
+		t.Fatalf("持仓笔数 = %d，期望 52（应翻第 2 页）", len(holdings))
 	}
 }
 

@@ -12,6 +12,38 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
+/** 京东金融积存金单笔持仓。 */
+data class JdHoldingDto(
+    val orderId: String = "",
+    val buyPrice: Double = 0.0,
+    val gram: Double = 0.0,
+    val availableGram: Double = 0.0,
+    val holdDays: String = "",
+    val createTime: String = "",
+    val cumulativePnl: Double = 0.0,
+)
+
+/** 京东金融积存金账户快照（/jd/account）。 */
+data class JdAccountDto(
+    val configured: Boolean = false,
+    val savedAt: Long = 0L,
+    val jrid: String = "",
+    val goldAccount: String = "",
+    val totalGram: Double = 0.0,
+    val availableGram: Double = 0.0,
+    val frozenGram: Double = 0.0,
+    val avgCostPrice: Double = 0.0,
+    val totalIncome: Double = 0.0,
+    val buyPrice: Double = 0.0,
+    val sellPrice: Double = 0.0,
+    val marketValue: Double = 0.0,
+    val floatingPnl: Double = 0.0,
+    val floatingPnlRate: Double = 0.0,
+    val holdings: List<JdHoldingDto> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val fetchedAt: Long = 0L,
+)
+
 /** 实盘看盘预置品种。 */
 data class MarketSymbolDto(val symbol: String, val name: String)
 
@@ -538,6 +570,50 @@ class MarketApi(private val api: ApiClient) {
     }
 
     /** 读取积存金后端监控全局状态（不按账号隔离）。 */
+    /**
+     * 京东金融账户快照（/jd/account）。
+     *
+     * 服务端用用户自填的 Cookie 实时拉取：资产汇总、持仓明细、金价与浮动盈亏。
+     * 未配置凭证时返回 configured=false 的空对象，不抛异常。
+     */
+    suspend fun jdAccount(): JdAccountDto {
+        val root = api.getJson("jd/account") as? JsonObject ?: return JdAccountDto()
+        val snap = root["snapshot"] as? JsonObject ?: JsonObject(emptyMap())
+        val assets = snap["assets"] as? JsonObject ?: JsonObject(emptyMap())
+        val price = snap["price"] as? JsonObject ?: JsonObject(emptyMap())
+        val holdings = (snap["holdings"] as? JsonArray)?.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            JdHoldingDto(
+                orderId = o.str("order_id"),
+                buyPrice = o.dbl("buy_price") ?: 0.0,
+                gram = o.dbl("gram") ?: 0.0,
+                availableGram = o.dbl("available_gram") ?: 0.0,
+                holdDays = o.str("hold_days"),
+                createTime = o.str("create_time"),
+                cumulativePnl = o.dbl("cumulative_pnl") ?: 0.0,
+            )
+        } ?: emptyList()
+        return JdAccountDto(
+            configured = root["configured"]?.jsonPrimitive?.booleanOrNull ?: false,
+            savedAt = root.lng("saved_at") ?: 0L,
+            jrid = snap.str("jrid"),
+            goldAccount = snap.str("gold_account"),
+            totalGram = assets.dbl("total_gram") ?: 0.0,
+            availableGram = assets.dbl("available_gram") ?: 0.0,
+            frozenGram = assets.dbl("frozen_gram") ?: 0.0,
+            avgCostPrice = assets.dbl("avg_cost_price") ?: 0.0,
+            totalIncome = assets.dbl("total_income") ?: 0.0,
+            buyPrice = price.dbl("buy_price") ?: 0.0,
+            sellPrice = price.dbl("sell_price") ?: 0.0,
+            marketValue = snap.dbl("market_value") ?: 0.0,
+            floatingPnl = snap.dbl("floating_pnl") ?: 0.0,
+            floatingPnlRate = snap.dbl("floating_pnl_rate") ?: 0.0,
+            holdings = holdings,
+            warnings = snap.strList("warnings"),
+            fetchedAt = snap.lng("fetched_at") ?: 0L,
+        )
+    }
+
     suspend fun monitorStatus(): MarketMonitorStatusDto {
         val root = api.getJson("market/monitor") as? JsonObject ?: return MarketMonitorStatusDto()
         return parseMonitor(root)

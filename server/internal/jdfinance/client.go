@@ -365,6 +365,27 @@ func uptime(m map[string]any, key string) int64 {
 	return 0
 }
 
+// intOf 取整型字段（兼容数字/字符串），用于 totalCount 这类计数。
+func intOf(m map[string]any, key string) int {
+	if m == nil {
+		return 0
+	}
+	switch v := m[key].(type) {
+	case float64:
+		return int(v)
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return 0
+		}
+		return n
+	}
+	return 0
+}
+
 // firstStr 按候选键顺序取第一个非空字符串，兼容上游字段改名（如 jrid / jrId）。
 func firstStr(m map[string]any, keys ...string) string {
 	for _, k := range keys {
