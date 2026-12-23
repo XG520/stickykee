@@ -406,14 +406,37 @@
         粘贴到下方即可。凭据只保存在本机服务端并绑定当前账号，不会回传浏览器；重新抓包后覆盖保存立即生效。
       </p>
 
-      <textarea v-model="jdCookie" rows="4" spellcheck="false"
-        class="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-mono text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors resize-y"
-        :placeholder="jdConfigured ? '已配置；粘贴新 Cookie 可覆盖更新' : 'pt_key=...; pt_pin=...; 3AB9D23F7A4B3C9B=...'"></textarea>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="min-w-0">
+          <span class="text-muted text-[11px]">pt_key（必填）</span>
+          <input v-model="jdFields.ptKey" spellcheck="false" autocomplete="off"
+            class="mt-1 w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-mono text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="jdConfigured ? '已配置，留空表示不修改' : '抓包 Cookie 里的 pt_key 值'">
+        </label>
+        <label class="min-w-0">
+          <span class="text-muted text-[11px]">pt_pin（必填）</span>
+          <input v-model="jdFields.ptPin" spellcheck="false" autocomplete="off"
+            class="mt-1 w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-mono text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="jdConfigured ? '已配置，留空表示不修改' : '形如 jd_xxxxxx'">
+        </label>
+        <label class="min-w-0">
+          <span class="text-muted text-[11px]">3AB9D23F7A4B3C9B（选填）</span>
+          <input v-model="jdFields.eid" spellcheck="false" autocomplete="off"
+            class="mt-1 w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-mono text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="设备指纹 eid，用于实时金价">
+        </label>
+        <label class="min-w-0">
+          <span class="text-muted text-[11px]">sid（选填）</span>
+          <input v-model="jdFields.sid" spellcheck="false" autocomplete="off"
+            class="mt-1 w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-mono text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="风险校验 sid，多数场景可不填">
+        </label>
+      </div>
 
       <div class="flex flex-wrap items-center gap-2 mt-3">
         <button
           class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium transition-all active:scale-95 disabled:opacity-50"
-          :disabled="jdBusy || !jdCookie.trim()"
+          :disabled="jdBusy || !jdFields.ptKey.trim() || !jdFields.ptPin.trim()"
           @click="saveJd"
         >
           <span class="material-symbols-outlined text-base">{{ jdBusy ? 'progress_activity' : 'save' }}</span>{{ jdBusy ? '校验中…' : '保存并验证' }}
@@ -2005,9 +2028,10 @@ const barcodeCfg = reactive({ taobao_app_key: '', taobao_app_secret: '', apizero
 // 地图 Key 使用策略（普通用户）：use_admin=true 用管理员 Key；false 用本人 Key
 const mapConfig = reactive({ use_admin: false, has_own_key: false })
 
-// ---- 京东金融账户：凭据由用户自填，服务端保存并即时校验，不落本地存储 ----
+// ---- 京东金融账户：凭据由用户自填（逐字段），服务端保存并即时校验，不落本地存储 ----
 const jdConfigured = ref(false)
-const jdCookie = ref('')
+// 逐条字段：pt_key / pt_pin 必填，eid 与 sid 选填；保存时拼成标准 Cookie 串
+const jdFields = reactive({ ptKey: '', ptPin: '', eid: '', sid: '' })
 const jdBusy = ref(false)
 const jdMsg = ref('')
 const jdMsgErr = ref(false)
@@ -2033,17 +2057,25 @@ async function loadJdStatus() {
   } catch { /* 后端离线时静默 */ }
 }
 async function saveJd() {
-  const cookie = jdCookie.value.trim()
-  if (!cookie) {
-    jdFlash('请先粘贴京东金融 Cookie', true)
+  const pk = jdFields.ptKey.trim()
+  const pin = jdFields.ptPin.trim()
+  if (!pk || !pin) {
+    jdFlash('请至少填写 pt_key 与 pt_pin 两项', true)
     return
   }
+  // 只拼接已填写的项，避免出现空的 key=
+  const parts = [`pt_key=${pk}`, `pt_pin=${pin}`]
+  if (jdFields.eid.trim()) parts.push(`3AB9D23F7A4B3C9B=${jdFields.eid.trim()}`)
+  if (jdFields.sid.trim()) parts.push(`sid=${jdFields.sid.trim()}`)
   jdBusy.value = true
   try {
-    const { data } = await api.jdSaveConfig(cookie)
+    const { data } = await api.jdSaveConfig(parts.join('; '))
     jdConfigured.value = true
     jdSnap.value = data?.snapshot || null
-    jdCookie.value = ''
+    jdFields.ptKey = ''
+    jdFields.ptPin = ''
+    jdFields.eid = ''
+    jdFields.sid = ''
     jdFlash('凭证校验通过，已保存并生效')
   } catch (e) {
     // 后端已区分「凭证失效 / 网络异常 / 上游异常」，直接展示其友好提示
@@ -2072,7 +2104,10 @@ async function clearJd() {
     await api.jdClearConfig()
     jdConfigured.value = false
     jdSnap.value = null
-    jdCookie.value = ''
+    jdFields.ptKey = ''
+    jdFields.ptPin = ''
+    jdFields.eid = ''
+    jdFields.sid = ''
     jdFlash('已清除已保存的凭证')
   } catch (e) {
     jdFlash(e?.message || '清除失败', true)
