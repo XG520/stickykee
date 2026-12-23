@@ -69,6 +69,53 @@ type QuantBacktest struct {
 	BuyHoldDDPct  float64 `json:"buyhold_dd_pct"`
 }
 
+// QuantWalkForward 滚动 walk-forward 样本外验证结果（参数先验固定，不滚动寻优）。
+type QuantWalkForward struct {
+	Note             string          `json:"note"`
+	TestBars         int             `json:"test_bars"`
+	WarmupBars       int             `json:"warmup_bars"`
+	FoldCount        int             `json:"fold_count"`
+	PositiveFolds    int             `json:"positive_folds"`
+	BeatBuyHoldFolds int             `json:"beat_buyhold_folds"`
+	Folds            []QuantBacktest `json:"folds"`
+	TotalRetPct      float64         `json:"total_ret_pct"`
+	MaxDDPct         float64         `json:"max_dd_pct"`
+	Sharpe           float64         `json:"sharpe"`
+	Trades           int             `json:"trades"`
+	WinRatePct       float64         `json:"win_rate_pct"`
+	BuyHoldRetPct    float64         `json:"buyhold_ret_pct"`
+	BuyHoldDDPct     float64         `json:"buyhold_dd_pct"`
+	Summary          string          `json:"summary"`
+}
+
+// QuantParamRow 单组参数扰动回测结果。
+type QuantParamRow struct {
+	Group       string  `json:"group"`
+	Value       string  `json:"value"`
+	IsBase      bool    `json:"is_base,omitempty"`
+	TotalRetPct float64 `json:"total_ret_pct"`
+	CAGRPct     float64 `json:"cagr_pct"`
+	MaxDDPct    float64 `json:"max_dd_pct"`
+	Sharpe      float64 `json:"sharpe"`
+	Trades      int     `json:"trades"`
+	WinRatePct  float64 `json:"win_rate_pct"`
+}
+
+// QuantSensitivity 单参数邻域敏感性分析。
+type QuantSensitivity struct {
+	Rows           []QuantParamRow `json:"rows"`
+	TotalCount     int             `json:"total_count"`
+	PositiveCount  int             `json:"positive_count"`
+	TotalRetMinPct float64         `json:"total_ret_min_pct"`
+	TotalRetMaxPct float64         `json:"total_ret_max_pct"`
+	SharpeMin      float64         `json:"sharpe_min"`
+	SharpeMax      float64         `json:"sharpe_max"`
+	BaseRetPct     float64         `json:"base_ret_pct"`
+	BaseSharpe     float64         `json:"base_sharpe"`
+	BuyHoldRetPct  float64         `json:"buyhold_ret_pct"`
+	Summary        string          `json:"summary"`
+}
+
 // QuantCorrWindow 一个窗口的相关性。
 type QuantCorrWindow struct {
 	Window   int     `json:"window"`
@@ -93,40 +140,43 @@ type QuantBTC struct {
 
 // QuantResult 量化决策完整输出。
 type QuantResult struct {
-	AsOfMs         int64             `json:"as_of_ms"`
-	Symbol         string            `json:"symbol"`
-	GoldPrice      float64           `json:"gold_price"`
-	GoldSeriesSrc  string            `json:"gold_series_source"`
-	GoldBars       int               `json:"gold_bars"`
-	PremiumCnyG    float64           `json:"premium_cny_per_g"`
-	USDCNY         float64           `json:"usd_cny"`
-	Indicators     Indicators        `json:"indicators"`
-	EMA50          float64           `json:"ema50"`
-	EMA200         float64           `json:"ema200"`
-	RSI14          float64           `json:"rsi14"`
-	MACDHist       float64           `json:"macd_hist"`
-	BollUpper      float64           `json:"boll_upper"`
-	BollMid        float64           `json:"boll_mid"`
-	BollLower      float64           `json:"boll_lower"`
-	Vol20AnnPct    float64           `json:"vol_20_ann_pct"`
-	Vol60AnnPct    float64           `json:"vol_60_ann_pct"`
-	Vol20Pctile1y  float64           `json:"vol_20_percentile_1y"`
-	BTC            QuantBTC          `json:"btc"`
-	Correlations   []QuantCorrWindow `json:"correlations"`
-	Roll30Last     float64           `json:"roll30_last"`
-	Roll30Min180   float64           `json:"roll30_min_180d"`
-	Roll30Max180   float64           `json:"roll30_max_180d"`
-	Beta90         float64           `json:"beta_gold_on_btc_90d"`
-	Score          []QuantScoreItem  `json:"score_items"`
-	Decision       QuantDecision     `json:"decision"`
-	BacktestFull   QuantBacktest     `json:"backtest_full"`
-	BacktestTrain  QuantBacktest     `json:"backtest_train70"`
-	BacktestTest   QuantBacktest     `json:"backtest_test30"`
-	BacktestParams map[string]string `json:"backtest_params"`
-	Assumptions    []string          `json:"assumptions"`
-	Risks          []string          `json:"risks"`
-	Warnings       []string          `json:"warnings,omitempty"`
-	Disclaimer     string            `json:"disclaimer"`
+	AsOfMs              int64             `json:"as_of_ms"`
+	Symbol              string            `json:"symbol"`
+	GoldPrice           float64           `json:"gold_price"`
+	GoldSeriesSrc       string            `json:"gold_series_source"`
+	GoldBars            int               `json:"gold_bars"`
+	PremiumCnyG         float64           `json:"premium_cny_per_g"`
+	PremiumSource       string            `json:"premium_source,omitempty"`
+	USDCNY              float64           `json:"usd_cny"`
+	Indicators          Indicators        `json:"indicators"`
+	EMA50               float64           `json:"ema50"`
+	EMA200              float64           `json:"ema200"`
+	RSI14               float64           `json:"rsi14"`
+	MACDHist            float64           `json:"macd_hist"`
+	BollUpper           float64           `json:"boll_upper"`
+	BollMid             float64           `json:"boll_mid"`
+	BollLower           float64           `json:"boll_lower"`
+	Vol20AnnPct         float64           `json:"vol_20_ann_pct"`
+	Vol60AnnPct         float64           `json:"vol_60_ann_pct"`
+	Vol20Pctile1y       float64           `json:"vol_20_percentile_1y"`
+	BTC                 QuantBTC          `json:"btc"`
+	Correlations        []QuantCorrWindow `json:"correlations"`
+	Roll30Last          float64           `json:"roll30_last"`
+	Roll30Min180        float64           `json:"roll30_min_180d"`
+	Roll30Max180        float64           `json:"roll30_max_180d"`
+	Beta90              float64           `json:"beta_gold_on_btc_90d"`
+	Score               []QuantScoreItem  `json:"score_items"`
+	Decision            QuantDecision     `json:"decision"`
+	BacktestFull        QuantBacktest     `json:"backtest_full"`
+	BacktestTrain       QuantBacktest     `json:"backtest_train70"`
+	BacktestTest        QuantBacktest     `json:"backtest_test30"`
+	BacktestWalkForward QuantWalkForward  `json:"backtest_walkforward"`
+	ParamSensitivity    QuantSensitivity  `json:"param_sensitivity"`
+	BacktestParams      map[string]string `json:"backtest_params"`
+	Assumptions         []string          `json:"assumptions"`
+	Risks               []string          `json:"risks"`
+	Warnings            []string          `json:"warnings,omitempty"`
+	Disclaimer          string            `json:"disclaimer"`
 }
 
 // ---------------- 黄金/汇率日线（新浪公开接口，6 小时缓存） ----------------
@@ -505,19 +555,66 @@ func atrSeries(bars []Candle, period int) []float64 {
 	return out
 }
 
-// ---------------- 回测（固定参数，T+1 执行，无未来函数） ----------------
+// ---------------- 回测（参数化，T+1 执行，无未来函数） ----------------
 
-func quantRunBacktest(bars []Candle) QuantBacktest {
-	res := QuantBacktest{Bars: len(bars)}
-	if len(bars) < 80 {
-		return res
+// quantParams 策略参数；默认值即页面展示与主决策使用的参数。
+type quantParams struct {
+	emaFast   int
+	emaSlow   int
+	stopATR   float64 // 趋势止损：快线 EMA − stopATR × ATR
+	trailATR  float64 // 移动止损：持仓峰值 − trailATR × ATR
+	volTarget float64
+	costRT    float64
+}
+
+func defaultQuantParams() quantParams {
+	return quantParams{
+		emaFast:   20,
+		emaSlow:   50,
+		stopATR:   0.5,
+		trailATR:  3.0,
+		volTarget: quantVolTarget,
+		costRT:    quantCostRT,
+	}
+}
+
+type quantBacktestRun struct {
+	QuantBacktest
+	equityCurve []float64
+	bhCurve     []float64
+}
+
+// quantRunBacktestWindow 在 bars 上计算指标，从 evalStart 开始独立空仓回测（evalStart 之前仅作指标暖机）。
+// 用于滚动 walk-forward：每个窗口只使用窗口开始前的历史计算指标，交易与净值只统计窗口内。
+func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBacktestRun {
+	if p.emaFast <= 1 {
+		p.emaFast = 20
+	}
+	if p.emaSlow <= p.emaFast {
+		p.emaSlow = 50
+	}
+	if p.stopATR <= 0 {
+		p.stopATR = 0.5
+	}
+	if p.trailATR <= 0 {
+		p.trailATR = 3
+	}
+	if p.volTarget <= 0 {
+		p.volTarget = quantVolTarget
+	}
+	if p.costRT < 0 {
+		p.costRT = quantCostRT
+	}
+	res := QuantBacktest{}
+	if len(bars) < 80 || evalStart < 1 || evalStart >= len(bars) {
+		return quantBacktestRun{QuantBacktest: res}
 	}
 	closes := make([]float64, len(bars))
 	for i, b := range bars {
 		closes[i] = b.Close
 	}
-	e20 := emaSeries(closes, 20)
-	e50 := emaSeries(closes, 50)
+	eFast := emaSeries(closes, p.emaFast)
+	eSlow := emaSeries(closes, p.emaSlow)
 	atr := atrSeries(bars, 14)
 	rets := logReturns(bars)
 	vol20 := make([]float64, len(bars))
@@ -525,27 +622,30 @@ func quantRunBacktest(bars []Candle) QuantBacktest {
 		seg := rets[i-21 : i-1] // 截至前一日收盘的 20 个收益
 		vol20[i] = stdSample(seg) * math.Sqrt(252)
 	}
-	res.Start = time.Unix(bars[0].T, 0).In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
-	res.End = time.Unix(bars[len(bars)-1].T, 0).In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
+	cst := time.FixedZone("CST", 8*3600)
+	baseIdx := evalStart - 1
+	res.Start = time.Unix(bars[baseIdx].T, 0).In(cst).Format("2006-01-02")
+	res.End = time.Unix(bars[len(bars)-1].T, 0).In(cst).Format("2006-01-02")
+	res.Bars = len(bars) - evalStart + 1
 
 	pos := false
 	var entry, peak, weight float64
 	equity := 1.0
-	var eqCurve []float64
+	var eqCurve, bhCurve []float64
 	trades, wins := 0, 0
-	for i := 1; i < len(bars); i++ {
+	for i := evalStart; i < len(bars); i++ {
 		prev := bars[i-1]
 		row := bars[i]
-		sigLong := prev.Close > e20[i-1] && e20[i-1] > e50[i-1]
+		sigLong := prev.Close > eFast[i-1] && eFast[i-1] > eSlow[i-1]
 		ret := row.Close/prev.Close - 1
 		if pos {
 			equity *= 1 + weight*ret
 			if row.Close > peak {
 				peak = row.Close
 			}
-			stop := math.Min(e20[i-1]-0.5*atr[i-1], peak-3*atr[i-1])
+			stop := math.Min(eFast[i-1]-p.stopATR*atr[i-1], peak-p.trailATR*atr[i-1])
 			if row.Close < stop || !sigLong {
-				equity *= 1 - weight*quantCostRT/2
+				equity *= 1 - weight*p.costRT/2
 				trades++
 				if row.Close > entry {
 					wins++
@@ -557,12 +657,13 @@ func quantRunBacktest(bars []Candle) QuantBacktest {
 			pos = true
 			entry = row.Close
 			peak = row.Close
-			weight = math.Min(1.0, quantVolTarget/vol20[i])
-			equity *= 1 - weight*quantCostRT/2
+			weight = math.Min(1.0, p.volTarget/vol20[i])
+			equity *= 1 - weight*p.costRT/2
 		}
 		eqCurve = append(eqCurve, equity)
+		bhCurve = append(bhCurve, row.Close/bars[baseIdx].Close)
 	}
-	years := float64(bars[len(bars)-1].T-bars[0].T) / (365.25 * 86400)
+	years := float64(bars[len(bars)-1].T-bars[baseIdx].T) / (365.25 * 86400)
 	if years <= 0 {
 		years = 1
 	}
@@ -597,24 +698,264 @@ func quantRunBacktest(bars []Candle) QuantBacktest {
 	if trades > 0 {
 		res.WinRatePct = float64(wins) / float64(trades) * 100
 	}
-	res.BuyHoldRetPct = (bars[len(bars)-1].Close/bars[0].Close - 1) * 100
+	res.BuyHoldRetPct = (bars[len(bars)-1].Close/bars[baseIdx].Close - 1) * 100
 	peakBH, ddBH := 0.0, 0.0
-	for _, b := range bars {
-		if b.Close > peakBH {
-			peakBH = b.Close
+	for _, v := range bhCurve {
+		if v > peakBH {
+			peakBH = v
 		}
-		if dd := b.Close/peakBH - 1; dd < ddBH {
+		if dd := v/peakBH - 1; dd < ddBH {
 			ddBH = dd
 		}
 	}
 	res.BuyHoldDDPct = ddBH * 100
-	return res
+	return quantBacktestRun{QuantBacktest: res, equityCurve: eqCurve, bhCurve: bhCurve}
+}
+
+func quantRunBacktestWithParams(bars []Candle, p quantParams) QuantBacktest {
+	return quantRunBacktestWindow(bars, p, 1).QuantBacktest
+}
+
+func quantRunBacktest(bars []Candle) QuantBacktest {
+	return quantRunBacktestWithParams(bars, defaultQuantParams())
+}
+
+func curveMaxDDPct(curve []float64) float64 {
+	peak, maxDD := 0.0, 0.0
+	for _, v := range curve {
+		if v > peak {
+			peak = v
+		}
+		if peak > 0 {
+			if dd := v/peak - 1; dd < maxDD {
+				maxDD = dd
+			}
+		}
+	}
+	return maxDD * 100
+}
+
+func curveSharpe(curve []float64) float64 {
+	var rets []float64
+	for i := 1; i < len(curve); i++ {
+		if curve[i-1] > 0 {
+			rets = append(rets, curve[i]/curve[i-1]-1)
+		}
+	}
+	if len(rets) < 2 {
+		return 0
+	}
+	mean := 0.0
+	for _, r := range rets {
+		mean += r
+	}
+	mean /= float64(len(rets))
+	sd := stdSample(rets) * math.Sqrt(252)
+	if sd <= 0 {
+		return 0
+	}
+	return (mean*252 - quantRF) / sd
+}
+
+func quantWalkForwardFoldStart(bars []Candle) int {
+	// 至少保留约 90 根暖机 + 20 根评估；过短数据时返回 -1（不生成窗口）。
+	if len(bars) < quantWFWarmupBars+20 {
+		return -1
+	}
+	return quantWFWarmupBars
+}
+
+const (
+	quantWFWarmupBars = 90 // 每窗开始前用于计算 EMA/ATR/波动的历史暖机根数
+	quantWFTestBars   = 60 // 每个滚动样本外窗口的目标交易日数
+)
+
+// quantWalkForward 滚动 walk-forward 样本外验证（参数先验固定，不做滚动寻优）：
+// 按时间顺序把样本切成不重叠的窗口，每个窗口只用窗口前历史做指标暖机，窗口内独立空仓起步并统计净值，
+// 最后把各窗口净值首尾相接得到样本外累计曲线。避免单次 70/30 切分对切分点敏感。
+func quantWalkForward(bars []Candle) QuantWalkForward {
+	p := defaultQuantParams()
+	wf := QuantWalkForward{
+		TestBars:   quantWFTestBars,
+		WarmupBars: quantWFWarmupBars,
+		Note:       "参数先验固定，不滚动寻优；按时间顺序切分不重叠样本外窗口；每窗指标仅用窗口前历史暖机，窗口内独立空仓起步，窗口净值首尾相接。",
+	}
+	start := quantWalkForwardFoldStart(bars)
+	if start < 0 {
+		wf.Summary = "历史日线不足，未生成滚动 walk-forward 窗口"
+		return wf
+	}
+	chain := []float64{1}
+	bhChain := []float64{1}
+	wins := 0
+	for start+10 < len(bars) {
+		end := start + quantWFTestBars
+		if end > len(bars) {
+			end = len(bars)
+		}
+		if end-start < 20 && len(wf.Folds) > 0 {
+			break
+		}
+		run := quantRunBacktestWindow(bars[:end], p, start)
+		if run.Bars == 0 || len(run.equityCurve) == 0 {
+			break
+		}
+		wf.Folds = append(wf.Folds, run.QuantBacktest)
+		if run.TotalRetPct > 0 {
+			wf.PositiveFolds++
+		}
+		if run.TotalRetPct > run.BuyHoldRetPct {
+			wf.BeatBuyHoldFolds++
+		}
+		wf.Trades += run.Trades
+		wins += int(math.Round(run.WinRatePct / 100 * float64(run.Trades)))
+		for _, e := range run.equityCurve {
+			chain = append(chain, chain[len(chain)-1]*e)
+		}
+		for _, e := range run.bhCurve {
+			bhChain = append(bhChain, bhChain[len(bhChain)-1]*e)
+		}
+		start = end
+	}
+	wf.FoldCount = len(wf.Folds)
+	if wf.FoldCount == 0 {
+		wf.Summary = "历史日线不足，未生成滚动 walk-forward 窗口"
+		return wf
+	}
+	wf.TotalRetPct = (chain[len(chain)-1] - 1) * 100
+	wf.BuyHoldRetPct = (bhChain[len(bhChain)-1] - 1) * 100
+	wf.MaxDDPct = curveMaxDDPct(chain)
+	wf.BuyHoldDDPct = curveMaxDDPct(bhChain)
+	wf.Sharpe = curveSharpe(chain)
+	if wf.Trades > 0 {
+		wf.WinRatePct = float64(wins) / float64(wf.Trades) * 100
+	}
+	verdict := "样本外结果不稳定，需谨慎参考"
+	if wf.PositiveFolds == wf.FoldCount && wf.TotalRetPct > 0 {
+		verdict = "各滚动窗口均为正收益，样本外表现较稳定"
+	} else if wf.PositiveFolds*2 >= wf.FoldCount && wf.TotalRetPct > 0 {
+		verdict = "多数滚动窗口为正收益，样本外表现中等"
+	}
+	wf.Summary = fmt.Sprintf("共 %d 个滚动样本外窗口（每窗约 %d 个交易日）：%d 个窗口正收益、%d 个窗跑赢买入持有；累计 %+.1f%%（买入持有 %+.1f%%），最大回撤 %.1f%%，Sharpe %.2f。%s",
+		wf.FoldCount, quantWFTestBars, wf.PositiveFolds, wf.BeatBuyHoldFolds, wf.TotalRetPct, wf.BuyHoldRetPct, wf.MaxDDPct, wf.Sharpe, verdict)
+	return wf
+}
+
+// quantParamSensitivity 单参数邻域敏感性分析：围绕默认参数逐项扰动，检查结论是否依赖某个特定取值。
+func quantParamSensitivity(bars []Candle) QuantSensitivity {
+	base := defaultQuantParams()
+	baseRes := quantRunBacktestWithParams(bars, base)
+	sen := QuantSensitivity{
+		BaseRetPct:    baseRes.TotalRetPct,
+		BaseSharpe:    baseRes.Sharpe,
+		BuyHoldRetPct: baseRes.BuyHoldRetPct,
+	}
+	type variant struct {
+		group string
+		value string
+		p     quantParams
+		base  bool
+	}
+	variants := []variant{{"基准", "默认参数", base, true}}
+	add := func(group, value string, mutate func(*quantParams)) {
+		p := base
+		mutate(&p)
+		variants = append(variants, variant{group, value, p, false})
+	}
+	add("快线EMA", "15（基准 20）", func(p *quantParams) { p.emaFast = 15 })
+	add("快线EMA", "25（基准 20）", func(p *quantParams) { p.emaFast = 25 })
+	add("慢线EMA", "40（基准 50）", func(p *quantParams) { p.emaSlow = 40 })
+	add("慢线EMA", "60（基准 50）", func(p *quantParams) { p.emaSlow = 60 })
+	add("止损ATR倍数", "0.25（基准 0.5）", func(p *quantParams) { p.stopATR = 0.25 })
+	add("止损ATR倍数", "0.75（基准 0.5）", func(p *quantParams) { p.stopATR = 0.75 })
+	add("移动止损ATR倍数", "2（基准 3）", func(p *quantParams) { p.trailATR = 2 })
+	add("移动止损ATR倍数", "4（基准 3）", func(p *quantParams) { p.trailATR = 4 })
+	add("波动目标", "8%（基准 10%）", func(p *quantParams) { p.volTarget = 0.08 })
+	add("波动目标", "12%（基准 10%）", func(p *quantParams) { p.volTarget = 0.12 })
+	add("往返成本", "0.10%（基准 0.15%）", func(p *quantParams) { p.costRT = 0.001 })
+	add("往返成本", "0.30%（基准 0.15%）", func(p *quantParams) { p.costRT = 0.003 })
+
+	for i, v := range variants {
+		res := quantRunBacktestWithParams(bars, v.p)
+		row := QuantParamRow{
+			Group:       v.group,
+			Value:       v.value,
+			IsBase:      v.base,
+			TotalRetPct: res.TotalRetPct,
+			CAGRPct:     res.CAGRPct,
+			MaxDDPct:    res.MaxDDPct,
+			Sharpe:      res.Sharpe,
+			Trades:      res.Trades,
+			WinRatePct:  res.WinRatePct,
+		}
+		if i == 0 {
+			sen.TotalRetMinPct, sen.TotalRetMaxPct = row.TotalRetPct, row.TotalRetPct
+			sen.SharpeMin, sen.SharpeMax = row.Sharpe, row.Sharpe
+		} else {
+			if row.TotalRetPct < sen.TotalRetMinPct {
+				sen.TotalRetMinPct = row.TotalRetPct
+			}
+			if row.TotalRetPct > sen.TotalRetMaxPct {
+				sen.TotalRetMaxPct = row.TotalRetPct
+			}
+			if row.Sharpe < sen.SharpeMin {
+				sen.SharpeMin = row.Sharpe
+			}
+			if row.Sharpe > sen.SharpeMax {
+				sen.SharpeMax = row.Sharpe
+			}
+		}
+		if row.TotalRetPct > 0 {
+			sen.PositiveCount++
+		}
+		sen.Rows = append(sen.Rows, row)
+	}
+	sen.TotalCount = len(sen.Rows)
+	verdict := "参数结果对取值较敏感，结论需谨慎参考"
+	if sen.PositiveCount*2 >= sen.TotalCount && sen.SharpeMin > -0.5 {
+		verdict = "多数参数扰动仍为正收益，结论稳健性中等"
+	}
+	if sen.PositiveCount == sen.TotalCount {
+		verdict = "全部参数扰动均为正收益，参数邻域稳健性较好"
+	}
+	sen.Summary = fmt.Sprintf("共 %d 组参数（含基准）：%d 组正收益；全样本收益 %.1f%% ~ %+.1f%%（跨度 %.1f 个百分点），Sharpe %.2f ~ %.2f；基准 %+.1f%% / Sharpe %.2f，买入持有 %+.1f%%。%s",
+		sen.TotalCount, sen.PositiveCount, sen.TotalRetMinPct, sen.TotalRetMaxPct,
+		sen.TotalRetMaxPct-sen.TotalRetMinPct, sen.SharpeMin, sen.SharpeMax,
+		sen.BaseRetPct, sen.BaseSharpe, sen.BuyHoldRetPct, verdict)
+	return sen
 }
 
 // ---------------- 主入口 ----------------
 
+// resolveGoldPremium 用慢变量锚定「合成人民币金」与「银行积存金报价」之间的溢价（元/克）。
+// 关键：不能用实时价直接平移历史序列，否则现价涨跌会被溢价全额吸收，买入区/止损/止盈/均线
+// 会随现价等量平移，价格永远到不了关键价位、评分也不会随盘中价格变化。
+// 优先级：
+//  1. 银行昨收 vs 合成黄金昨收（首选，日内固定）；
+//  2. 积存金现价 vs 实时黄金折算人民币金价（XAUUSDT / 对比折算价，结构性溢价）；
+//  3. 兜底用现价 vs 合成昨收（会随重算时点平移，结果中给出明确告警）。
+func resolveGoldPremium(in *HAGoldInput, synLastClose, fx float64) (premium float64, source string) {
+	if in != nil {
+		if in.PrevClose != nil && *in.PrevClose > 0 && synLastClose > 0 {
+			return *in.PrevClose - synLastClose, "昨收"
+		}
+		if in.Reference != nil {
+			if in.Reference.XAUCnyPerGram != nil && *in.Reference.XAUCnyPerGram > 0 {
+				return in.Price - *in.Reference.XAUCnyPerGram, "实时黄金对比"
+			}
+			if in.Reference.XAUUSDTPrice != nil && *in.Reference.XAUUSDTPrice > 0 && fx > 0 {
+				liveSyn := *in.Reference.XAUUSDTPrice * fx / quantOzToGram
+				if liveSyn > 0 {
+					return in.Price - liveSyn, "实时黄金对比"
+				}
+			}
+		}
+	}
+	return in.Price - synLastClose, "现价兜底"
+}
+
 // QuantGold 计算积存金量化决策。gold 序列优先用新浪伦敦金×USDCNY 合成（长历史），
-// 并以上报的积存金实时价校准溢价；HA 日线充足时作为交叉校验。
+// 并以昨收（缺失时用实时黄金对比）锚定溢价；实时价不参与历史序列平移；HA 日线充足时作为交叉校验。
 func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult, error) {
 	if in == nil || in.Price <= 0 {
 		return nil, badRequest("缺少积存金价格数据")
@@ -632,6 +973,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 	var gold []Candle
 	src := "sina_xau_usdcny_synthetic"
 	var premium, fxLast float64
+	var premiumSource string
 	var xau, fx []Candle
 	var gerr error
 	if envOr("SN_QUANT_GOLD_SOURCE", "") == "paxg" {
@@ -672,7 +1014,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		} else {
 			last := imps[len(imps)-1]
 			fxLast = last.fx
-			premium = in.Price - last.candle.Close*last.fx/quantOzToGram
+			synLast := last.candle.Close * last.fx / quantOzToGram
+			premium, premiumSource = resolveGoldPremium(in, synLast, fxLast)
 			for _, it := range imps {
 				k := it.fx / quantOzToGram
 				gold = append(gold, Candle{
@@ -703,7 +1046,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 			if fxv > 0 {
 				last := paxg[len(paxg)-1]
 				fxLast = fxv
-				premium = in.Price - last.Close*fxv/quantOzToGram
+				synLast := last.Close * fxv / quantOzToGram
+				premium, premiumSource = resolveGoldPremium(in, synLast, fxv)
 				k := fxv / quantOzToGram
 				for _, b := range paxg {
 					gold = append(gold, Candle{
@@ -713,8 +1057,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 				}
 				src = "binance_paxg_fx_synthetic"
 				warnings = append(warnings, fmt.Sprintf(
-					"新浪黄金历史不可用（%v），改用 PAXG×%s（%.4f）合成；PAXG 与伦敦金存在小幅基差，水平差已按实时价校准，回测窗口约 %d 天",
-					gerr, fxSrc, fxv, len(paxg)))
+					"新浪黄金历史不可用（%v），改用 PAXG×%s（%.4f）合成；PAXG 与伦敦金存在小幅基差，水平差按%s锚定，回测窗口约 %d 天",
+					gerr, fxSrc, fxv, premiumSource, len(paxg)))
 				gerr = nil
 			}
 		}
@@ -728,6 +1072,12 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		} else {
 			return nil, fmt.Errorf("黄金历史数据不可用：%w", gerr)
 		}
+	}
+	if premiumSource == "" {
+		premiumSource = "HA 聚合日线"
+	}
+	if premiumSource == "现价兜底" {
+		warnings = append(warnings, "缺少昨收与实时黄金对比参考，溢价暂按现价兜底锚定；关键价位会随重算时点现价平移，建议上报 HA 昨收属性或 XAUUSDT 对比数据")
 	}
 	if len(gold) > 760 {
 		gold = gold[len(gold)-760:]
@@ -915,12 +1265,14 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		}
 	}
 
-	// 透明打分（7 项）
-	last := closes[len(closes)-1]
+	// 透明打分（7 项）：均线/支撑阻力来自已收盘日线，现价只参与「现价 vs 均线」比较，
+	// 不再通过溢价平移历史序列，盘中价格波动才能真实反映到评分与关键价位距离。
+	refClose := closes[len(closes)-1]
+	live := in.Price
 	items := []QuantScoreItem{
-		{"收盘>EMA20", last > ind.EMA20, fmt.Sprintf("%.2f vs %.2f", last, ind.EMA20)},
+		{"现价>EMA20", live > ind.EMA20, fmt.Sprintf("%.2f vs %.2f", live, ind.EMA20)},
 		{"EMA20>EMA50", ind.EMA20 > ema50, fmt.Sprintf("%.2f vs %.2f", ind.EMA20, ema50)},
-		{"收盘>EMA200(长期趋势)", last > ema200, fmt.Sprintf("%.2f vs %.2f", last, ema200)},
+		{"现价>EMA200(长期趋势)", live > ema200, fmt.Sprintf("%.2f vs %.2f", live, ema200)},
 		{"周期为上涨通道/极速上涨", ind.MarketCycle == "上涨通道" || ind.MarketCycle == "极速上涨", ind.MarketCycle},
 		{"RSI14>50", rsi > 50, fmt.Sprintf("%.1f", rsi)},
 		{"MACD柱>0", macdHist > 0, fmt.Sprintf("%+.2f", macdHist)},
@@ -950,9 +1302,10 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		}
 	}
 	tp1 := R
-	if ema50 > last && ema50 < R {
+	if ema50 > refClose && ema50 < R {
 		tp1 = ema50
 	}
+	stop := math.Min(S-atrV, refClose-2.5*atrV)
 	dec := QuantDecision{
 		Action:          action,
 		Score:           score,
@@ -963,13 +1316,13 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		ConfirmRule:     "价格进入买入区且当日收盘高于前一日最高价（企稳确认）后再建仓",
 		AddTrigger:      ind.EMA20,
 		BreakoutTrigger: breakout,
-		StopLoss:        math.Min(S-atrV, in.Price-2.5*atrV),
+		StopLoss:        stop,
 		TakeProfit1:     tp1,
 		TakeProfit2:     R,
 		TakeProfit3:     R + atrV,
-		HolderRule:      fmt.Sprintf("反弹至 %.0f–%.0f 区间把仓位降到上限内；日收盘跌破 %.1f 无条件降仓，跌破 %.1f 清仓", ind.EMA20, tp1, S, math.Min(S-atrV, in.Price-2.5*atrV)),
+		HolderRule:      fmt.Sprintf("反弹至 %.0f–%.0f 区间把仓位降到上限内；日收盘跌破 %.1f 无条件降仓，跌破 %.1f 清仓", ind.EMA20, tp1, S, stop),
 		PositionFormula: fmt.Sprintf("min(1, %.0f%%波动目标 ÷ %.1f%%实际20日年化波动)", quantVolTarget*100, vol20*100),
-		StopFormula:     "min(40日支撑 − 1×ATR14, 现价 − 2.5×ATR14)",
+		StopFormula:     "min(40日支撑 − 1×ATR14, 参考收盘 − 2.5×ATR14)",
 	}
 
 	// 回测：全样本 + 前 70% 训练 / 后 30% 样本外（带 60 根暖机）
@@ -981,40 +1334,45 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		testStart = 0
 	}
 	test := quantRunBacktest(gold[testStart:])
+	wf := quantWalkForward(gold)
+	sensitivity := quantParamSensitivity(gold)
 
 	if src == "sina_xau_usdcny_synthetic" || src == "binance_paxg_fx_synthetic" {
-		warnings = append(warnings, "长历史为合成序列并按积存金实时价校准溢价，与上金所实盘存在收盘时点差；关键价位以实盘口径为准")
+		warnings = append(warnings, "长历史为合成序列且溢价按慢变量锚定（不以实时价平移），与上金所实盘存在收盘时点差；关键价位以实盘口径为准")
 	}
 	return &QuantResult{
-		AsOfMs:        time.Now().UnixMilli(),
-		Symbol:        haGoldSymbol,
-		GoldPrice:     in.Price,
-		GoldSeriesSrc: src,
-		GoldBars:      len(gold),
-		PremiumCnyG:   premium,
-		USDCNY:        fxLast,
-		Indicators:    ind,
-		EMA50:         ema50,
-		EMA200:        ema200,
-		RSI14:         rsi,
-		MACDHist:      macdHist,
-		BollUpper:     bollMid + 2*bollSD,
-		BollMid:       bollMid,
-		BollLower:     bollMid - 2*bollSD,
-		Vol20AnnPct:   vol20 * 100,
-		Vol60AnnPct:   vol60 * 100,
-		Vol20Pctile1y: pctile,
-		BTC:           qbtc,
-		Correlations:  corrs,
-		Roll30Last:    rollLast,
-		Roll30Min180:  rollMin,
-		Roll30Max180:  rollMax,
-		Beta90:        beta,
-		Score:         items,
-		Decision:      dec,
-		BacktestFull:  full,
-		BacktestTrain: train,
-		BacktestTest:  test,
+		AsOfMs:              time.Now().UnixMilli(),
+		Symbol:              haGoldSymbol,
+		GoldPrice:           in.Price,
+		GoldSeriesSrc:       src,
+		GoldBars:            len(gold),
+		PremiumCnyG:         premium,
+		PremiumSource:       premiumSource,
+		USDCNY:              fxLast,
+		Indicators:          ind,
+		EMA50:               ema50,
+		EMA200:              ema200,
+		RSI14:               rsi,
+		MACDHist:            macdHist,
+		BollUpper:           bollMid + 2*bollSD,
+		BollMid:             bollMid,
+		BollLower:           bollMid - 2*bollSD,
+		Vol20AnnPct:         vol20 * 100,
+		Vol60AnnPct:         vol60 * 100,
+		Vol20Pctile1y:       pctile,
+		BTC:                 qbtc,
+		Correlations:        corrs,
+		Roll30Last:          rollLast,
+		Roll30Min180:        rollMin,
+		Roll30Max180:        rollMax,
+		Beta90:              beta,
+		Score:               items,
+		Decision:            dec,
+		BacktestFull:        full,
+		BacktestTrain:       train,
+		BacktestTest:        test,
+		BacktestWalkForward: wf,
+		ParamSensitivity:    sensitivity,
 		BacktestParams: map[string]string{
 			"entry":       "前一日收盘>EMA20 且 EMA20>EMA50，当日收盘执行（T+1，无未来函数）",
 			"exit":        "收盘 < min(EMA20−0.5×ATR14, 持仓峰值−3×ATR14) 或趋势条件失效",
@@ -1022,10 +1380,12 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 			"cost":        fmt.Sprintf("往返 %.2f%%（积存金点差+摩擦假设）", quantCostRT*100),
 			"rf":          fmt.Sprintf("%.1f%%", quantRF*100),
 			"params_note": "参数先验固定，不做寻优；训练/样本外分段仅用于稳健性检验",
+			"walkforward": fmt.Sprintf("滚动样本外窗口：暖机 %d 根、每窗 %d 个交易日、窗口不重叠；参数固定不寻优；窗口独立空仓起步", quantWFWarmupBars, quantWFTestBars),
+			"sensitivity": "单参数邻域扰动（EMA 快慢线、止损/移损 ATR 倍数、波动目标、往返成本），全样本同口径回测",
 		},
 		Assumptions: []string{
 			"积存金报价≈上金所 AU9999 + 银行点差，买卖价位以银行实际报价为准",
-			fmt.Sprintf("合成溢价按实时价校准为 %+.2f 元/克；USDCNY 取 %.4f", premium, fxLast),
+			fmt.Sprintf("合成溢价按%s锚定为 %+.2f 元/克（不以实时价平移历史序列）；USDCNY 取 %.4f", premiumSource, premium, fxLast),
 			"币安维度只作为风险偏好/流动性旁证，不作为金价方向信号",
 			"回测成本 0.15% 往返为假设值，实际以银行公示为准",
 		},

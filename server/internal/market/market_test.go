@@ -303,6 +303,54 @@ func TestServiceWithMockBinance(t *testing.T) {
 	}
 }
 
+func TestBuildHAGoldContextWithQuantLevels(t *testing.T) {
+	in := &HAGoldInput{
+		EntityID: "sensor.jing_dong_huang_jin_ji_cun_jin",
+		Name:     "京东黄金·积存金",
+		Unit:     "元/克",
+		Price:    932,
+		Interval: "1h",
+	}
+	q := &QuantResult{
+		Decision: QuantDecision{
+			Action:          "持有 / 轻仓试探",
+			Score:           4,
+			ScoreMax:        7,
+			BuyZone:         [2]float64{900, 920},
+			ConfirmRule:     "进入买入区且企稳确认",
+			AddTrigger:      915,
+			BreakoutTrigger: 950,
+			StopLoss:        880,
+			TakeProfit1:     940,
+			TakeProfit2:     960,
+			TakeProfit3:     975,
+		},
+		Indicators:    Indicators{Support: 900, Resistance: 960, EMA20: 915},
+		EMA50:         910,
+		EMA200:        880,
+		RSI14:         55,
+		MACDHist:      1.2,
+		Vol20AnnPct:   15,
+		PremiumSource: "昨收",
+		PremiumCnyG:   12.3,
+	}
+	ctxText := BuildHAGoldContext(in, q)
+	for _, want := range []string{"量化决策", "买入区间：900–920", "硬止损：880", "止盈①：940", "溢价按昨收锚定"} {
+		if !strings.Contains(ctxText, want) {
+			t.Fatalf("context missing %q:\n%s", want, ctxText)
+		}
+	}
+	msgs := BuildHAGoldMessages(in, q)
+	sys, _ := msgs[0]["content"].(string)
+	if !strings.Contains(sys, "entry_zone 必须落在量化买入区间内") {
+		t.Fatalf("system prompt should constrain AI levels to quant levels: %s", sys)
+	}
+	user, _ := msgs[1]["content"].(string)
+	if !strings.Contains(user, "买入区间：900–920") {
+		t.Fatalf("user prompt should include quant levels: %s", user)
+	}
+}
+
 func TestHAGoldValidationAndMessages(t *testing.T) {
 	price := 776.31
 	prev := 778.70

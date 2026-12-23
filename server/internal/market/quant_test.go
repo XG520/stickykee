@@ -2,6 +2,7 @@ package market
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -119,6 +120,65 @@ func TestBacktestNoLookahead(t *testing.T) {
 	}
 }
 
+func TestWalkForwardRollingWindows(t *testing.T) {
+	closes := make([]float64, 480)
+	for i := range closes {
+		closes[i] = 500 + float64(i)*0.25 + 30*math.Sin(float64(i)/15)
+	}
+	bars := synthBars(closes)
+	wf := quantWalkForward(bars)
+	if wf.FoldCount < 2 || len(wf.Folds) != wf.FoldCount {
+		t.Fatalf("expected multiple rolling folds, got count=%d len=%d", wf.FoldCount, len(wf.Folds))
+	}
+	for i := 1; i < len(wf.Folds); i++ {
+		if wf.Folds[i].Start <= wf.Folds[i-1].Start {
+			t.Fatalf("folds should roll forward in time: %v then %v", wf.Folds[i-1].Start, wf.Folds[i].Start)
+		}
+	}
+	if wf.Summary == "" || !strings.Contains(wf.Summary, "滚动样本外窗口") {
+		t.Fatalf("unexpected walk-forward summary: %q", wf.Summary)
+	}
+	if math.IsNaN(wf.TotalRetPct) || math.IsNaN(wf.Sharpe) || math.IsNaN(wf.MaxDDPct) {
+		t.Fatalf("walk-forward metrics contain NaN: %+v", wf)
+	}
+	if wf.PositiveFolds < 0 || wf.PositiveFolds > wf.FoldCount || wf.BeatBuyHoldFolds > wf.FoldCount {
+		t.Fatalf("invalid fold counts: %+v", wf)
+	}
+	// 数据过短时不生成窗口。
+	shortWF := quantWalkForward(bars[:100])
+	if shortWF.FoldCount != 0 || shortWF.Summary == "" {
+		t.Fatalf("short history should not produce folds: %+v", shortWF)
+	}
+}
+
+func TestParamSensitivityRows(t *testing.T) {
+	closes := make([]float64, 400)
+	for i := range closes {
+		closes[i] = 500 + float64(i)*0.8
+	}
+	bars := synthBars(closes)
+	sen := quantParamSensitivity(bars)
+	if sen.TotalCount != 13 || len(sen.Rows) != 13 {
+		t.Fatalf("expected 13 parameter rows, got total=%d len=%d", sen.TotalCount, len(sen.Rows))
+	}
+	if !sen.Rows[0].IsBase || sen.Rows[0].Group != "基准" {
+		t.Fatalf("first row should be base: %+v", sen.Rows[0])
+	}
+	base := quantRunBacktest(bars)
+	if math.Abs(sen.BaseRetPct-base.TotalRetPct) > 1e-9 || math.Abs(sen.BaseSharpe-base.Sharpe) > 1e-9 {
+		t.Fatalf("base sensitivity row should match full backtest: sen=%+v bt=%+v", sen, base)
+	}
+	if sen.PositiveCount < 1 || sen.PositiveCount > sen.TotalCount {
+		t.Fatalf("invalid positive count: %d/%d", sen.PositiveCount, sen.TotalCount)
+	}
+	if sen.TotalRetMinPct > sen.TotalRetMaxPct || sen.SharpeMin > sen.SharpeMax {
+		t.Fatalf("invalid min/max: %+v", sen)
+	}
+	if !strings.Contains(sen.Summary, "组参数") {
+		t.Fatalf("unexpected sensitivity summary: %q", sen.Summary)
+	}
+}
+
 func TestRealizedVolZeroOnFlat(t *testing.T) {
 	closes := make([]float64, 80)
 	for i := range closes {
@@ -126,6 +186,48 @@ func TestRealizedVolZeroOnFlat(t *testing.T) {
 	}
 	if v := realizedVolAnn(synthBars(closes), 20, 252); v != 0 {
 		t.Fatalf("价格不变时波动率应为 0，得到 %v", v)
+	}
+}
+
+func TestResolveGoldPremiumAnchors(t *testing.T) {
+	synLast := 800.0
+	fx := 7.0
+	prev := 912.0
+	price := 935.0
+
+	// 优先用昨收锚定：日内现价变化不改变溢价，历史价位不会随现价平移。
+	in := &HAGoldInput{Price: price, PrevClose: &prev}
+	prem, src := resolveGoldPremium(in, synLast, fx)
+	if src != "昨收" || math.Abs(prem-112) > 1e-9 {
+		t.Fatalf("prev close anchor: got premium=%f src=%q", prem, src)
+	}
+	in.Price = 960
+	prem2, _ := resolveGoldPremium(in, synLast, fx)
+	if math.Abs(prem2-prem) > 1e-9 {
+		t.Fatalf("premium should not depend on live price when prev close exists: %f vs %f", prem, prem2)
+	}
+
+	// 无昨收时用实时黄金对比折算价：溢价=积存金现价-实时折算人民币金价。
+	xauCny := 905.0
+	in2 := &HAGoldInput{Price: 930, Reference: &HAGoldReference{XAUCnyPerGram: &xauCny}}
+	prem, src = resolveGoldPremium(in2, synLast, fx)
+	if src != "实时黄金对比" || math.Abs(prem-25) > 1e-9 {
+		t.Fatalf("live reference anchor: got premium=%f src=%q", prem, src)
+	}
+
+	// 仅有 XAUUSDT 与汇率时按 XAU×FX÷盎司 折算。
+	xauUSD := 4000.0
+	in3 := &HAGoldInput{Price: 930, Reference: &HAGoldReference{XAUUSDTPrice: &xauUSD}}
+	prem, src = resolveGoldPremium(in3, synLast, fx)
+	want := 930 - 4000*fx/quantOzToGram
+	if src != "实时黄金对比" || math.Abs(prem-want) > 1e-9 {
+		t.Fatalf("xauusdt anchor: got premium=%f src=%q want=%f", prem, src, want)
+	}
+
+	// 两者都缺失时兜底并标记来源，调用方会附带告警。
+	prem, src = resolveGoldPremium(&HAGoldInput{Price: 930}, synLast, fx)
+	if src != "现价兜底" || math.Abs(prem-130) > 1e-9 {
+		t.Fatalf("fallback anchor: got premium=%f src=%q", prem, src)
 	}
 }
 

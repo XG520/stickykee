@@ -2102,6 +2102,44 @@ private fun GoldQuantCard(
                     String.format(Locale.ROOT, "%+.1f%% / 回撤 %.1f%% / Sharpe %.2f", bf.totalRetPct, bf.maxDDPct, bf.sharpe),
                 )
 
+                val wf = res.backtestWalkForward
+                Text("滚动 Walk-Forward 验证（参数固定·不寻优）", style = t.label, color = p.textLow)
+                if (wf.foldCount == 0) {
+                    Text(wf.summary.ifBlank { "历史日线不足，未生成滚动窗口" }, style = t.sub, color = p.textLow)
+                } else {
+                    MiniKv(
+                        "样本外 ${wf.foldCount} 窗（每窗约 ${wf.testBars} 交易日）",
+                        "${wf.positiveFolds}/${wf.foldCount} 窗正收益 · ${wf.beatBuyHoldFolds}/${wf.foldCount} 窗跑赢买入持有",
+                    )
+                    MiniKv(
+                        "窗净值首尾相接",
+                        String.format(Locale.ROOT, "%+.1f%% / 回撤 %.1f%% / Sharpe %.2f / %d 笔", wf.totalRetPct, wf.maxDDPct, wf.sharpe, wf.trades),
+                    )
+                    MiniKv("样本外同期买入持有", String.format(Locale.ROOT, "%+.1f%% / 回撤 %.1f%%", wf.buyHoldRetPct, wf.buyHoldDDPct))
+                    if (wf.summary.isNotBlank()) Text(wf.summary, style = t.sub, color = p.textMid)
+                    if (wf.note.isNotBlank()) Text(wf.note, style = t.sub, color = p.textLow)
+                }
+
+                val sen = res.paramSensitivity
+                Text("参数敏感性分析（单参数邻域扰动）", style = t.label, color = p.textLow)
+                if (sen.rows.isEmpty()) {
+                    Text("参数敏感性结果暂不可用", style = t.sub, color = p.textLow)
+                } else {
+                    if (sen.summary.isNotBlank()) Text(sen.summary, style = t.sub, color = p.textMid)
+                    if (expanded) {
+                        sen.rows.forEach { row ->
+                            Text(
+                                "· ${row.group} ${row.value}${if (row.isBase) " [基准]" else ""}：" +
+                                    String.format(Locale.ROOT, "%+.1f%% / 回撤 %.1f%% / Sharpe %.2f / %d 笔", row.totalRetPct, row.maxDDPct, row.sharpe, row.trades),
+                                style = t.sub,
+                                color = if (row.isBase) p.textMid else p.textLow,
+                            )
+                        }
+                    } else {
+                        Text("展开「假设与风险」可查看 ${sen.rows.size} 组参数扰动明细", style = t.sub, color = p.textLow)
+                    }
+                }
+
                 Row(
                     Modifier.fillMaxWidth().clickable(onClick = onToggleExpand).padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2114,7 +2152,7 @@ private fun GoldQuantCard(
                     res.warnings.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
                 }
                 Text(
-                    "数据 ${fmtTime(res.asOfMs)} · ${res.goldBars} 根日线 · 溢价校准 ${formatHaSigned(res.premiumCnyG)} 元/克",
+                    "数据 ${fmtTime(res.asOfMs)} · ${res.goldBars} 根日线 · 溢价锚定 ${res.premiumSource.ifBlank { "—" }} ${formatHaSigned(res.premiumCnyG)} 元/克",
                     style = t.sub,
                     color = p.textLow,
                 )

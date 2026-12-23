@@ -478,7 +478,8 @@ func cleanCandles(in []Candle, limit int) []Candle {
 }
 
 // BuildHAGoldContext 构造积存金分析上下文（价格、聚合走势、持仓参考与黄金对比）。
-func BuildHAGoldContext(in *HAGoldInput) string {
+// 可选传入量化决策结果：AI 的入场/止损/止盈参考将与确定性量化价位对齐，避免两套数字互相打架。
+func BuildHAGoldContext(in *HAGoldInput, quant ...*QuantResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "数据来源：Home Assistant 传感器（%s / %s），为银行积存金报价与 HA 历史状态聚合，不是交易所逐笔 K 线。\n", in.Name, in.EntityID)
 	fmt.Fprintf(&b, "最新价：%s %s", formatNum(in.Price), in.Unit)
@@ -590,11 +591,27 @@ func BuildHAGoldContext(in *HAGoldInput) string {
 			}
 		}
 	}
+	if len(quant) > 0 && quant[0] != nil {
+		q := quant[0]
+		d := q.Decision
+		b.WriteString("\n量化决策（服务端确定性计算，与 App 看盘页量化卡片同源；以下关键价位请直接采用，不要另行编造明显冲突的数值）：\n")
+		fmt.Fprintf(&b, "- 评分 %d/%d，操作建议：%s\n", d.Score, d.ScoreMax, d.Action)
+		fmt.Fprintf(&b, "- 40日支撑/阻力：%s / %s %s\n", formatNum(q.Indicators.Support), formatNum(q.Indicators.Resistance), in.Unit)
+		fmt.Fprintf(&b, "- 买入区间：%s–%s %s；确认规则：%s\n", formatNum(d.BuyZone[0]), formatNum(d.BuyZone[1]), in.Unit, d.ConfirmRule)
+		fmt.Fprintf(&b, "- 加仓触发(站上EMA20)：%s；突破触发(近10日高)：%s\n", formatNum(d.AddTrigger), formatNum(d.BreakoutTrigger))
+		fmt.Fprintf(&b, "- 硬止损：%s；止盈①：%s；止盈②：%s；止盈③：%s %s\n",
+			formatNum(d.StopLoss), formatNum(d.TakeProfit1), formatNum(d.TakeProfit2), formatNum(d.TakeProfit3), in.Unit)
+		fmt.Fprintf(&b, "- 量化关键统计：EMA50=%s，EMA200=%s，RSI14=%.1f，MACD柱=%+.2f，20日年化波动=%.2f%%\n",
+			formatNum(q.EMA50), formatNum(q.EMA200), q.RSI14, q.MACDHist, q.Vol20AnnPct)
+		if q.PremiumSource != "" {
+			fmt.Fprintf(&b, "- 合成溢价按%s锚定 %+.2f 元/克\n", q.PremiumSource, q.PremiumCnyG)
+		}
+	}
 	return b.String()
 }
 
 // BuildHAGoldMessages 构造 HA 积存金分析的 OpenAI 兼容消息。
-func BuildHAGoldMessages(in *HAGoldInput) []map[string]any {
+func BuildHAGoldMessages(in *HAGoldInput, quant ...*QuantResult) []map[string]any {
 	system := "你是一名严谨的黄金积存金行情分析助手。仅依据给定的 HA 传感器报价、历史聚合走势、持仓参考与黄金对比数据分析；" +
 		"不承诺收益、不预测必然涨跌，不输出加减仓数量、仓位比例、杠杆倍数或任何自动下单/交易执行指令，所有价位仅供观察参考，不构成投资建议。\n" +
 		"请只输出一个 JSON 对象（不要 markdown 代码块），字段如下：\n" +
@@ -606,8 +623,14 @@ func BuildHAGoldMessages(in *HAGoldInput) []map[string]any {
 		"scenarios：2-3 条中文情景推演字符串数组；\n" +
 		"risks：2-3 条中文风险提示字符串数组（如 HA 历史采样缺失、价差波动、汇率换算误差、突发事件等）。\n" +
 		"持仓信息仅用于风险提示，不要给出具体买卖克数或仓位操作指令。"
-	user := "请分析以下京东黄金·积存金数据：\n\n" + BuildHAGoldContext(in) +
-		"\n要求：只输出上述 JSON 对象；若数据缺失请在 risks 中说明，不要臆造数据，不要输出交易执行指令。"
+	hasQuant := len(quant) > 0 && quant[0] != nil
+	if hasQuant {
+		system += "\n已提供「量化决策」确定性价位：support/resistance 必须采用其中的40日支撑/阻力；" +
+			"entry_zone 必须落在量化买入区间内或引用该区间；stop_loss 必须采用量化硬止损；" +
+			"take_profit_1/take_profit_2 必须采用量化止盈①/止盈②，不得给出明显冲突的数值。"
+	}
+	user := "请分析以下京东黄金·积存金数据：\n\n" + BuildHAGoldContext(in, quant...) +
+		"\n要求：只输出上述 JSON 对象；若提供了量化决策，数值价位必须按约束与之一致；若数据缺失请在 risks 中说明，不要臆造数据，不要输出交易执行指令。"
 	return []map[string]any{
 		{"role": "system", "content": system},
 		{"role": "user", "content": user},

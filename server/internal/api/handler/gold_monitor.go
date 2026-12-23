@@ -506,6 +506,7 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 			in.BigInterval = bigIv
 			in.BigBars = bigBars
 		}
+		m.enrichGoldReference(ctx, in)
 		vin, verr := market.ValidateHAGoldInput(in)
 		if verr != nil {
 			m.mu.Lock()
@@ -706,6 +707,46 @@ func (m *GoldMonitor) sendHANotify(ctx context.Context, rest *client.Rest, insta
 		channels = append(channels, "persistent_notification")
 	}
 	return channels, errs
+}
+
+// enrichGoldReference 补充 XAUUSDT 实时对比参考（与 App 上报的黄金对比口径一致），
+// 供量化引擎在缺少昨收时仍能稳定锚定溢价，避免关键价位随现价漂移。
+func (m *GoldMonitor) enrichGoldReference(ctx context.Context, in *market.HAGoldInput) {
+	if in == nil {
+		return
+	}
+	price, chg, err := m.svc.GetQuote(ctx, "XAUUSDT")
+	if err != nil || price <= 0 {
+		return
+	}
+	if in.Reference == nil {
+		in.Reference = &market.HAGoldReference{}
+	}
+	r := in.Reference
+	r.XAUUSDTPrice = &price
+	if chg != nil {
+		r.XAUUSDTChangePct = chg
+	}
+	fx := 0.0
+	if r.ImpliedUSDCNY != nil && *r.ImpliedUSDCNY > 0 {
+		fx = *r.ImpliedUSDCNY
+	}
+	if fx > 0 {
+		cny := price * fx / 31.1034768
+		if cny > 0 {
+			r.XAUCnyPerGram = &cny
+			spread := in.Price - cny
+			spreadPct := spread / cny * 100
+			r.SpreadVsXauCny = &spread
+			r.SpreadVsXauPct = &spreadPct
+		}
+	}
+	if r.GoldTDPrice != nil && *r.GoldTDPrice > 0 {
+		spread := in.Price - *r.GoldTDPrice
+		spreadPct := spread / (*r.GoldTDPrice) * 100
+		r.SpreadVsTd = &spread
+		r.SpreadVsTdPct = &spreadPct
+	}
 }
 
 // ---------------- HA 实体 → HAGoldInput（与 App 上报字段口径一致） ----------------

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -231,8 +232,17 @@ func (h *MarketHandler) runAnalysisHA(parent context.Context, user, key string, 
 		h.mu.Unlock()
 	}
 
-	contextText := market.BuildHAGoldContext(in)
-	messages := market.BuildHAGoldMessages(in)
+	// 先算确定性量化决策并注入上下文，让 AI 的入场/止损/止盈参考与量化卡片同源。
+	var quant *market.QuantResult
+	qctx, qcancel := context.WithTimeout(ctx, 30*time.Second)
+	if res, qerr := h.svc.QuantGold(qctx, in); qerr == nil {
+		quant = res
+	} else {
+		slog.Warn("market ai: quant decision for HA context unavailable", "err", qerr.Error())
+	}
+	qcancel()
+	contextText := market.BuildHAGoldContext(in, quant)
+	messages := market.BuildHAGoldMessages(in, quant)
 	raw, err := h.ai.CompleteByUser(ctx, user, messages, 0.25)
 	if err != nil {
 		fail(err.Error())

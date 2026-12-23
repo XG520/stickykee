@@ -224,6 +224,51 @@ data class GoldQuantBacktestDto(
     val buyHoldDDPct: Double = 0.0,
 )
 
+/** 积存金量化决策：滚动 walk-forward 样本外验证。 */
+data class GoldQuantWalkForwardDto(
+    val foldCount: Int = 0,
+    val testBars: Int = 0,
+    val warmupBars: Int = 0,
+    val positiveFolds: Int = 0,
+    val beatBuyHoldFolds: Int = 0,
+    val totalRetPct: Double = 0.0,
+    val maxDDPct: Double = 0.0,
+    val sharpe: Double = 0.0,
+    val trades: Int = 0,
+    val winRatePct: Double = 0.0,
+    val buyHoldRetPct: Double = 0.0,
+    val buyHoldDDPct: Double = 0.0,
+    val summary: String = "",
+    val note: String = "",
+)
+
+/** 积存金量化决策：单组参数扰动结果。 */
+data class GoldQuantParamRowDto(
+    val group: String = "",
+    val value: String = "",
+    val isBase: Boolean = false,
+    val totalRetPct: Double = 0.0,
+    val maxDDPct: Double = 0.0,
+    val sharpe: Double = 0.0,
+    val trades: Int = 0,
+    val winRatePct: Double = 0.0,
+)
+
+/** 积存金量化决策：参数敏感性分析。 */
+data class GoldQuantSensitivityDto(
+    val rows: List<GoldQuantParamRowDto> = emptyList(),
+    val totalCount: Int = 0,
+    val positiveCount: Int = 0,
+    val totalRetMinPct: Double = 0.0,
+    val totalRetMaxPct: Double = 0.0,
+    val sharpeMin: Double = 0.0,
+    val sharpeMax: Double = 0.0,
+    val baseRetPct: Double = 0.0,
+    val baseSharpe: Double = 0.0,
+    val buyHoldRetPct: Double = 0.0,
+    val summary: String = "",
+)
+
 /** 积存金量化决策：BTC×人民币金相关性窗口。 */
 data class GoldQuantCorrDto(val window: Int, val pearson: Double, val spearman: Double)
 
@@ -253,6 +298,7 @@ data class GoldQuantDto(
     val goldSeriesSource: String = "",
     val goldBars: Int = 0,
     val premiumCnyG: Double = 0.0,
+    val premiumSource: String = "",
     val usdCny: Double = 0.0,
     val cycle: String = "",
     val support: Double = 0.0,
@@ -280,6 +326,8 @@ data class GoldQuantDto(
     val decision: GoldQuantDecisionDto = GoldQuantDecisionDto(),
     val backtestFull: GoldQuantBacktestDto = GoldQuantBacktestDto(),
     val backtestTest: GoldQuantBacktestDto = GoldQuantBacktestDto(),
+    val backtestWalkForward: GoldQuantWalkForwardDto = GoldQuantWalkForwardDto(),
+    val paramSensitivity: GoldQuantSensitivityDto = GoldQuantSensitivityDto(),
     val assumptions: List<String> = emptyList(),
     val risks: List<String> = emptyList(),
     val warnings: List<String> = emptyList(),
@@ -587,12 +635,56 @@ class MarketApi(private val api: ApiClient) {
                 buyHoldRetPct = b.dbl("buyhold_ret_pct") ?: 0.0, buyHoldDDPct = b.dbl("buyhold_dd_pct") ?: 0.0,
             )
         }
+        val wfObj = o["backtest_walkforward"] as? JsonObject ?: JsonObject(emptyMap())
+        val wf = GoldQuantWalkForwardDto(
+            foldCount = wfObj.intVal("fold_count") ?: 0,
+            testBars = wfObj.intVal("test_bars") ?: 0,
+            warmupBars = wfObj.intVal("warmup_bars") ?: 0,
+            positiveFolds = wfObj.intVal("positive_folds") ?: 0,
+            beatBuyHoldFolds = wfObj.intVal("beat_buyhold_folds") ?: 0,
+            totalRetPct = wfObj.dbl("total_ret_pct") ?: 0.0,
+            maxDDPct = wfObj.dbl("max_dd_pct") ?: 0.0,
+            sharpe = wfObj.dbl("sharpe") ?: 0.0,
+            trades = wfObj.intVal("trades") ?: 0,
+            winRatePct = wfObj.dbl("win_rate_pct") ?: 0.0,
+            buyHoldRetPct = wfObj.dbl("buyhold_ret_pct") ?: 0.0,
+            buyHoldDDPct = wfObj.dbl("buyhold_dd_pct") ?: 0.0,
+            summary = wfObj.str("summary"),
+            note = wfObj.str("note"),
+        )
+        val senObj = o["param_sensitivity"] as? JsonObject ?: JsonObject(emptyMap())
+        val sen = GoldQuantSensitivityDto(
+            rows = senObj.array("rows").mapNotNull { el ->
+                val r = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantParamRowDto(
+                    group = r.str("group"),
+                    value = r.str("value"),
+                    isBase = r["is_base"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    totalRetPct = r.dbl("total_ret_pct") ?: 0.0,
+                    maxDDPct = r.dbl("max_dd_pct") ?: 0.0,
+                    sharpe = r.dbl("sharpe") ?: 0.0,
+                    trades = r.intVal("trades") ?: 0,
+                    winRatePct = r.dbl("win_rate_pct") ?: 0.0,
+                )
+            },
+            totalCount = senObj.intVal("total_count") ?: 0,
+            positiveCount = senObj.intVal("positive_count") ?: 0,
+            totalRetMinPct = senObj.dbl("total_ret_min_pct") ?: 0.0,
+            totalRetMaxPct = senObj.dbl("total_ret_max_pct") ?: 0.0,
+            sharpeMin = senObj.dbl("sharpe_min") ?: 0.0,
+            sharpeMax = senObj.dbl("sharpe_max") ?: 0.0,
+            baseRetPct = senObj.dbl("base_ret_pct") ?: 0.0,
+            baseSharpe = senObj.dbl("base_sharpe") ?: 0.0,
+            buyHoldRetPct = senObj.dbl("buyhold_ret_pct") ?: 0.0,
+            summary = senObj.str("summary"),
+        )
         return GoldQuantDto(
             asOfMs = o.lng("as_of_ms") ?: 0L,
             goldPrice = o.dbl("gold_price") ?: 0.0,
             goldSeriesSource = o.str("gold_series_source"),
             goldBars = o["gold_bars"]?.jsonPrimitive?.intOrNull ?: 0,
             premiumCnyG = o.dbl("premium_cny_per_g") ?: 0.0,
+            premiumSource = o.str("premium_source"),
             usdCny = o.dbl("usd_cny") ?: 0.0,
             cycle = ind.str("market_cycle"),
             support = ind.dbl("support") ?: 0.0,
@@ -646,6 +738,8 @@ class MarketApi(private val api: ApiClient) {
             ),
             backtestFull = bt("backtest_full"),
             backtestTest = bt("backtest_test30"),
+            backtestWalkForward = wf,
+            paramSensitivity = sen,
             assumptions = o.strList("assumptions"),
             risks = o.strList("risks"),
             warnings = o.strList("warnings"),
