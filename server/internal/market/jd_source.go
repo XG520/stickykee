@@ -13,12 +13,12 @@ import (
 // 在溢价水平、点差、报价时段、刷新频率上都存在结构性差异。因此把它作为独立维度接入
 // 全流程分析，而不是简单地拼进历史序列：
 //
-//	1) 清洗：点位 → 去重、剔除脏点、按北京时区聚合成日线 OHLC，输出质量与一致性报告；
-//	2) 趋势拟合：对数线性回归（斜率/年化/R²/残差波动）+ EMA/RSI + 与合成序列方向一致率；
-//	3) 相关性校验：与合成人民币金、与 BTC 的 Pearson/Spearman、Beta、跟踪误差；
-//	4) 风险测算：年化波动、下行波动、最大回撤、1 日 VaR95、溢价 Z 分位、持仓风险；
-//	5) 影响权重：质量 × 样本 × 相关性强度 × 溢价稳定度 → 权重百分比，并给出置信度修正
-//	   与仓位系数，权重不足时自动降级为「仅参考」。
+//  1. 清洗：点位 → 去重、剔除脏点、按北京时区聚合成日线 OHLC，输出质量与一致性报告；
+//  2. 趋势拟合：对数线性回归（斜率/年化/R²/残差波动）+ EMA/RSI + 与合成序列方向一致率；
+//  3. 相关性校验：与合成人民币金、与 BTC 的 Pearson/Spearman、Beta、跟踪误差；
+//  4. 风险测算：年化波动、下行波动、最大回撤、1 日 VaR95、溢价 Z 分位、持仓风险；
+//  5. 影响权重：质量 × 样本 × 相关性强度 × 溢价稳定度 → 权重百分比，并给出置信度修正
+//     与仓位系数，权重不足时自动降级为「仅参考」。
 const (
 	// jdMaxJumpLog 相邻点位对数收益上限：超过视为脏点（积存金日内波动远小于 25%）。
 	jdMaxJumpLog = 0.25
@@ -97,13 +97,13 @@ type QuantJDPremium struct {
 
 // QuantJDRisk 风险因子测算结果。
 type QuantJDRisk struct {
-	Vol20AnnPct      float64 `json:"vol20_ann_pct"`
-	Vol60AnnPct      float64 `json:"vol60_ann_pct"`
+	Vol20AnnPct       float64 `json:"vol20_ann_pct"`
+	Vol60AnnPct       float64 `json:"vol60_ann_pct"`
 	DownsideVolAnnPct float64 `json:"downside_vol_ann_pct"`
-	MaxDDPct         float64 `json:"max_dd_pct"`
-	VaR95Pct         float64 `json:"var95_pct"`
-	VolVsSynthRatio  float64 `json:"vol_vs_synth_ratio"`
-	Elevated         bool    `json:"elevated"`
+	MaxDDPct          float64 `json:"max_dd_pct"`
+	VaR95Pct          float64 `json:"var95_pct"`
+	VolVsSynthRatio   float64 `json:"vol_vs_synth_ratio"`
+	Elevated          bool    `json:"elevated"`
 }
 
 // QuantJDPosition 实盘持仓风险。
@@ -129,28 +129,28 @@ type QuantJDWeightPart struct {
 
 // QuantJDWeight 影响权重与结论修正。
 type QuantJDWeight struct {
-	TotalPct            float64            `json:"total_pct"`
+	TotalPct            float64             `json:"total_pct"`
 	Parts               []QuantJDWeightPart `json:"parts"`
-	ConfidenceAdjustPct float64            `json:"confidence_adjust_pct"`
-	PositionCapFactor   float64            `json:"position_cap_factor"`
-	Applied             bool               `json:"applied"`
-	Gate                string             `json:"gate"`
+	ConfidenceAdjustPct float64             `json:"confidence_adjust_pct"`
+	PositionCapFactor   float64             `json:"position_cap_factor"`
+	Applied             bool                `json:"applied"`
+	Gate                string              `json:"gate"`
 }
 
 // QuantJDDimension 京东金融实盘维度完整输出。
 type QuantJDDimension struct {
-	Available   bool             `json:"available"`
-	Source      string           `json:"source"`
-	Quality     QuantJDQuality   `json:"quality"`
-	Trend       QuantJDTrend     `json:"trend"`
+	Available   bool               `json:"available"`
+	Source      string             `json:"source"`
+	Quality     QuantJDQuality     `json:"quality"`
+	Trend       QuantJDTrend       `json:"trend"`
 	Correlation QuantJDCorrelation `json:"correlation"`
-	Premium     QuantJDPremium   `json:"premium"`
-	Risk        QuantJDRisk      `json:"risk"`
-	Position    *QuantJDPosition `json:"position,omitempty"`
-	Weight      QuantJDWeight    `json:"weight"`
-	KeyFeatures []string         `json:"key_features"`
-	Suggestions []string         `json:"suggestions"`
-	Impact      string           `json:"impact"`
+	Premium     QuantJDPremium     `json:"premium"`
+	Risk        QuantJDRisk        `json:"risk"`
+	Position    *QuantJDPosition   `json:"position,omitempty"`
+	Weight      QuantJDWeight      `json:"weight"`
+	KeyFeatures []string           `json:"key_features"`
+	Suggestions []string           `json:"suggestions"`
+	Impact      string             `json:"impact"`
 }
 
 // computeJDDimension 把京东金融实盘数据接入既有分析链路。
@@ -516,11 +516,11 @@ func buildJDPosition(jd *QuantJDInput, livePrice, lastClose float64) *QuantJDPos
 		return nil
 	}
 	p := &QuantJDPosition{
-		HoldingsGram:  jd.HoldingsGram,
-		AvailableGram: jd.AvailableGram,
-		CostPrice:     jd.CostPrice,
-		MarketPrice:   price,
-		MarketValue:   roundTo(jd.HoldingsGram*price, 2),
+		HoldingsGram:   jd.HoldingsGram,
+		AvailableGram:  jd.AvailableGram,
+		CostPrice:      jd.CostPrice,
+		MarketPrice:    price,
+		MarketValue:    roundTo(jd.HoldingsGram*price, 2),
 		FloatingPnLCny: roundTo((price-jd.CostPrice)*jd.HoldingsGram, 2),
 		FloatingPnLPct: roundTo((price/jd.CostPrice-1)*100, 2),
 	}
