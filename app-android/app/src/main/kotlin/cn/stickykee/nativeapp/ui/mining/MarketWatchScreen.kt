@@ -2173,7 +2173,8 @@ private fun JdHoldingRow(h: JdHoldingDto) {
             Text("${fmtGram(h.gram)} 克", style = t.sub, color = p.textHi)
         }
         Text(
-            "可用 ${fmtGram(h.availableGram)} 克 · 持有 ${h.holdDays.ifBlank { "-" }} 天 · ${h.createTime.ifBlank { "-" }}",
+            "可用 ${fmtGram(h.availableGram)} 克 · 持有 ${h.holdDays.ifBlank { "-" }} 天 · ${h.createTime.ifBlank { "-" }}" +
+                if (h.orderGram > h.gram + 0.0001) " · 原买入 ${fmtGram(h.orderGram)} 克" else "",
             style = t.sub,
             color = p.textLow,
         )

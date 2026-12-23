@@ -12,11 +12,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-/** 京东金融积存金单笔持仓。 */
+/** 京东金融积存金单笔持仓。gram 为当前剩余克重，orderGram 为原始买入克重。 */
 data class JdHoldingDto(
     val orderId: String = "",
     val buyPrice: Double = 0.0,
     val gram: Double = 0.0,
+    val orderGram: Double = 0.0,
     val availableGram: Double = 0.0,
     val holdDays: String = "",
     val createTime: String = "",
@@ -587,6 +588,7 @@ class MarketApi(private val api: ApiClient) {
                 orderId = o.str("order_id"),
                 buyPrice = o.dbl("buy_price") ?: 0.0,
                 gram = o.dbl("gram") ?: 0.0,
+                orderGram = o.dbl("order_gram") ?: 0.0,
                 availableGram = o.dbl("available_gram") ?: 0.0,
                 holdDays = o.str("hold_days"),
                 createTime = o.str("create_time"),
