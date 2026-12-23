@@ -9,7 +9,7 @@ func synthBars(closes []float64) []Candle {
 	out := make([]Candle, len(closes))
 	for i, c := range closes {
 		out[i] = Candle{
-			T:     int64(1700000000000 + i*86400000),
+			T:     int64(1700000000 + i*86400),
 			Open:  c,
 			High:  c * 1.01,
 			Low:   c * 0.99,

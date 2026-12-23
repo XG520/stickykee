@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -167,12 +168,51 @@ func beijingToday() string {
 	return time.Now().In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
 }
 
-func dateMs(date string) int64 {
+func dateSec(date string) int64 {
 	t, err := time.ParseInLocation("2006-01-02", date, time.FixedZone("CST", 8*3600))
 	if err != nil {
 		return 0
 	}
-	return t.UnixMilli()
+	return t.Unix()
+}
+
+// quantBTCDaily 币安现货日线（data-api.binance.vision，含主动买盘额），10 分钟缓存。
+// 不走 fapi：部分网络环境下合约接口不可达，现货公开数据接口更稳。
+func (s *Service) quantBTCDaily(ctx context.Context) ([]Candle, error) {
+	btcDailyCache.mu.Lock()
+	defer btcDailyCache.mu.Unlock()
+	if time.Now().Before(btcDailyCache.expires) && len(btcDailyCache.bars) > 0 {
+		return btcDailyCache.bars, nil
+	}
+	base := envOr("SN_MARKET_SPOT_BASE", "https://data-api.binance.vision")
+	params := url.Values{}
+	params.Set("symbol", "BTCUSDT")
+	params.Set("interval", "1d")
+	params.Set("limit", "400")
+	v, err := s.getJSONAny(ctx, base, "/api/v3/klines", params)
+	if err != nil {
+		return nil, err
+	}
+	arr := arrVal(v)
+	raw := make([][]any, 0, len(arr))
+	for _, row := range arr {
+		if r := arrVal(row); len(r) >= 11 {
+			raw = append(raw, r)
+		}
+	}
+	bars, _ := decodeKlines(raw, 400, time.Now().UnixMilli())
+	if len(bars) < 60 {
+		return nil, fmt.Errorf("币安 BTC 日线不足（%d 根）", len(bars))
+	}
+	btcDailyCache.bars = bars
+	btcDailyCache.expires = time.Now().Add(10 * time.Minute)
+	return bars, nil
+}
+
+var btcDailyCache struct {
+	mu      sync.Mutex
+	expires time.Time
+	bars    []Candle
 }
 
 // fetchSinaDaily 拉取新浪 GlobalFuturesService 日线（伦敦金 XAU）。
@@ -201,7 +241,7 @@ func (s *Service) fetchSinaXAU(ctx context.Context) ([]Candle, error) {
 		if d == "" || c <= 0 {
 			continue
 		}
-		out = append(out, Candle{T: dateMs(d), Open: o, High: h, Low: l, Close: c})
+		out = append(out, Candle{T: dateSec(d), Open: o, High: h, Low: l, Close: c})
 	}
 	if len(out) < 60 {
 		return nil, fmt.Errorf("新浪伦敦金历史不足（%d 根）", len(out))
@@ -232,7 +272,7 @@ func (s *Service) fetchSinaFX(ctx context.Context) ([]Candle, error) {
 		if parts[0] == "" || c <= 0 {
 			continue
 		}
-		out = append(out, Candle{T: dateMs(parts[0]), Close: c})
+		out = append(out, Candle{T: dateSec(parts[0]), Close: c})
 	}
 	if len(out) < 60 {
 		return nil, fmt.Errorf("新浪汇率历史不足（%d 根）", len(out))
@@ -436,8 +476,8 @@ func quantRunBacktest(bars []Candle) QuantBacktest {
 		seg := rets[i-21 : i-1] // 截至前一日收盘的 20 个收益
 		vol20[i] = stdSample(seg) * math.Sqrt(252)
 	}
-	res.Start = time.UnixMilli(bars[0].T).In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
-	res.End = time.UnixMilli(bars[len(bars)-1].T).In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
+	res.Start = time.Unix(bars[0].T, 0).In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
+	res.End = time.Unix(bars[len(bars)-1].T, 0).In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
 
 	pos := false
 	var entry, peak, weight float64
@@ -473,7 +513,7 @@ func quantRunBacktest(bars []Candle) QuantBacktest {
 		}
 		eqCurve = append(eqCurve, equity)
 	}
-	years := float64(bars[len(bars)-1].T-bars[0].T) / (365.25 * 86400 * 1000)
+	years := float64(bars[len(bars)-1].T-bars[0].T) / (365.25 * 86400)
 	if years <= 0 {
 		years = 1
 	}
@@ -532,11 +572,10 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 	}
 	warnings := []string{}
 
-	btcRes, err := s.GetBars(ctx, "BTCUSDT", "1d", 400)
+	btc, err := s.quantBTCDaily(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("获取币安 BTC 日线失败：%w", err)
 	}
-	btc := btcRes.Bars
 	if len(btc) < 60 {
 		return nil, fmt.Errorf("币安 BTC 日线不足（%d 根）", len(btc))
 	}
@@ -563,7 +602,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		}
 		var imps []imp
 		for _, b := range xau {
-			d := time.UnixMilli(b.T).In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
+			d := time.Unix(b.T, 0).In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
 			if d >= today {
 				continue // 去掉当日未收盘柱
 			}
@@ -719,13 +758,13 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 	// 相关性：按共同日期对齐 BTC 与人民币金日对数收益
 	btcRet := map[int64]float64{}
 	for i := 1; i < len(btc); i++ {
-		d := time.UnixMilli(btc[i].T).UTC().Truncate(24 * time.Hour).UnixMilli()
+		d := time.Unix(btc[i].T, 0).UTC().Truncate(24 * time.Hour).Unix()
 		btcRet[d] = math.Log(btc[i].Close / btc[i-1].Close)
 	}
 	var dates []int64
 	goldRet := map[int64]float64{}
 	for i := 1; i < len(gold); i++ {
-		d := time.UnixMilli(gold[i].T).UTC().Truncate(24 * time.Hour).UnixMilli()
+		d := time.Unix(gold[i].T, 0).UTC().Truncate(24 * time.Hour).Unix()
 		goldRet[d] = math.Log(gold[i].Close / gold[i-1].Close)
 		if _, ok := btcRet[d]; ok {
 			dates = append(dates, d)
