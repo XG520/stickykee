@@ -741,9 +741,37 @@ fun MarketWatchSection(
                             aiStarting = true
                             aiError = ""
                             try {
-                                val job = marketApi.analyze(symbol, interval)
+                                val job = if (isHaGold) {
+                                    val snap = haSnap
+                                    if (snap == null) {
+                                        aiError = "寄存金行情尚未加载完成，请稍后再试"
+                                        return@launch
+                                    }
+                                    marketApi.analyzeHAGold(
+                                        MarketHAGoldAiInput(
+                                            entityId = HA_GOLD_ENTITY_ID,
+                                            name = HA_GOLD_NAME,
+                                            unit = HA_GOLD_UNIT,
+                                            price = snap.price,
+                                            prevClose = snap.prevClose,
+                                            changePct = snap.market.changePct,
+                                            changeAmount = snap.changeAmount,
+                                            updatedAtMs = snap.updatedAtMs,
+                                            interval = snap.market.interval,
+                                            bars = snap.market.bars,
+                                            bigInterval = snap.market.bigInterval,
+                                            bigBars = snap.market.bigBars,
+                                            holdingsGrams = snap.holdingsGrams,
+                                            costPrice = snap.costPrice,
+                                            reference = snap.comparison.toAiReference(),
+                                        ),
+                                    )
+                                } else {
+                                    marketApi.analyze(symbol, interval)
+                                }
                                 val cur = state
                                 if (cur != null) state = cur.copy(ai = job)
+                                haSnap?.let { haSnap = it.copy(market = it.market.copy(ai = job)) }
                                 alertBanner = ""
                             } catch (e: CancellationException) {
                                 throw e
@@ -763,23 +791,32 @@ fun MarketWatchSection(
             SkSurface(contentPadding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${state?.interval ?: interval} K 线", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
-                        if (heatOn) {
+                        Text(
+                            if (isHaGold) "${state?.interval ?: interval} 走势（HA 历史聚合）" else "${state?.interval ?: interval} K 线",
+                            style = t.rowTitle,
+                            color = p.textHi,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (heatOn && !isHaGold) {
                             SkChip("热力", showHeat, { showHeat = !showHeat })
                             Spacer(Modifier.width(6.dp))
                             SkChip("量分布", showVP, { showVP = !showVP })
                         }
                     }
                     Text(
-                        "MA5 黄 / MA10 蓝 · 热力：青=买盘 红=卖盘 · 量分布：POC 金线 / 虚线价值区",
+                        if (isHaGold) {
+                            "MA5 黄 / MA10 蓝 · 开高低收由 HA 历史状态按周期聚合；无逐笔成交量，量柱为价格变动强度近似"
+                        } else {
+                            "MA5 黄 / MA10 蓝 · 热力：青=买盘 红=卖盘 · 量分布：POC 金线 / 虚线价值区"
+                        },
                         style = t.sub,
                         color = p.textLow,
                         maxLines = 2,
                     )
                     MarketCandleChart(
                         candles = candles,
-                        heat = if (heatOn && showHeat) activeHeat else null,
-                        profile = if (showHeat && showVP) profile else null,
+                        heat = if (!isHaGold && heatOn && showHeat) activeHeat else null,
+                        profile = if (!isHaGold && showHeat && showVP) profile else null,
                         intervalSec = state?.intervalSec ?: 900L,
                         selectedIndex = selIdx,
                         onSelect = { selectedIndex = it },
@@ -854,17 +891,19 @@ fun MarketWatchSection(
             }
         }
 
-        // ---------- 订单流与期权 ----------
-        if (flowOn && state?.orderflow != null) {
-            OrderflowCard(state!!)
-        } else if (!flowOn) {
-            SkSurface(contentPadding = PaddingValues(14.dp)) {
-                Text("已关闭订单流/期权数据；可在右上角「设置」中开启。", style = t.sub, color = p.textLow)
+        // ---------- 订单流与期权（HA 寄存金无合约/期权数据，不展示） ----------
+        if (!isHaGold) {
+            if (flowOn && state?.orderflow != null) {
+                OrderflowCard(state!!)
+            } else if (!flowOn) {
+                SkSurface(contentPadding = PaddingValues(14.dp)) {
+                    Text("已关闭订单流/期权数据；可在右上角「设置」中开启。", style = t.sub, color = p.textLow)
+                }
             }
         }
 
         // ---------- 热力图与成交量分布说明 ----------
-        if (heatOn) {
+        if (!isHaGold && heatOn) {
             HeatProfileCard(heat = activeHeat, profile = profile)
         }
     }
@@ -884,25 +923,46 @@ fun MarketWatchSection(
                 scrollableContent = true,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SkSectionLabel("交易品种（币安 U 本位永续）")
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        presets.forEach { (sym, name) ->
-                            SkChip("$name $sym", editSymbol == sym, { editSymbol = sym })
-                        }
+                    SkSectionLabel("看盘来源")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SkChip("币安合约", editSource != HA_GOLD_SOURCE, {
+                            editSource = "binance"
+                            sheetError = ""
+                        })
+                        SkChip("HA 寄存金", editSource == HA_GOLD_SOURCE, {
+                            editSource = HA_GOLD_SOURCE
+                            sheetError = ""
+                        })
                     }
-                    MarketInput(
-                        value = editSymbol,
-                        onValueChange = { v ->
-                            editSymbol = v.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(20)
-                            if (sheetError.isNotBlank()) sheetError = ""
-                        },
-                        placeholder = "自定义代码，如 XAUUSDT / BTCUSDT",
-                        keyboardType = KeyboardType.Text,
-                    )
-                    SkSectionLabel("K 线周期")
+                    if (editSource == HA_GOLD_SOURCE) {
+                        Text(
+                            "$HA_GOLD_NAME · $HA_GOLD_ENTITY_ID · $HA_GOLD_UNIT（来自 Home Assistant）",
+                            style = t.sub,
+                            color = p.textMid,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        SkSectionLabel("交易品种（币安 U 本位永续）")
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            presets.forEach { (sym, name) ->
+                                SkChip("$name $sym", editSymbol == sym, { editSymbol = sym })
+                            }
+                        }
+                        MarketInput(
+                            value = editSymbol,
+                            onValueChange = { v ->
+                                editSymbol = v.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(20)
+                                if (sheetError.isNotBlank()) sheetError = ""
+                            },
+                            placeholder = "自定义代码，如 XAUUSDT / BTCUSDT",
+                            keyboardType = KeyboardType.Text,
+                        )
+                    }
+                    SkSectionLabel("K 线 / 走势周期")
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -911,31 +971,79 @@ fun MarketWatchSection(
                             SkChip(iv, editInterval == iv, { editInterval = iv })
                         }
                     }
-                    SettingSwitchRow("订单流 / 期权辅助", "展示持仓量、主动买卖比、资金费率与币安期权结构", editFlow) { editFlow = it }
-                    SettingSwitchRow("挂单热力图 / 成交量分布", "图上叠加订单簿热力与 72h 成交量分布", editHeat) { editHeat = it }
+                    if (editSource == HA_GOLD_SOURCE) {
+                        SkSectionLabel("持仓参考（仅分析，不下单）")
+                        MarketInput(
+                            value = editGrams,
+                            onValueChange = { v ->
+                                editGrams = v.filter { it.isDigit() || it == '.' }.take(16)
+                                if (sheetError.isNotBlank()) sheetError = ""
+                            },
+                            placeholder = "持有克重（克，可留空）",
+                            keyboardType = KeyboardType.Decimal,
+                        )
+                        MarketInput(
+                            value = editCost,
+                            onValueChange = { v ->
+                                editCost = v.filter { it.isDigit() || it == '.' }.take(16)
+                                if (sheetError.isNotBlank()) sheetError = ""
+                            },
+                            placeholder = "成本均价（元/克，可留空）",
+                            keyboardType = KeyboardType.Decimal,
+                        )
+                        Text(
+                            "持仓信息仅保存在本机，用于展示、AI 风险提示与提醒，不会执行任何买卖或自动交易。",
+                            style = t.sub,
+                            color = p.textLow,
+                        )
+                    } else {
+                        SettingSwitchRow("订单流 / 期权辅助", "展示持仓量、主动买卖比、资金费率与币安期权结构", editFlow) { editFlow = it }
+                        SettingSwitchRow("挂单热力图 / 成交量分布", "图上叠加订单簿热力与 72h 成交量分布", editHeat) { editHeat = it }
+                    }
 
                     SkSectionLabel("预警通知")
                     SettingSwitchRow("启用本地预警", "价格到价或 AI 分析完成时发送系统通知", editAlertOn) { editAlertOn = it }
                     if (editAlertOn) {
                         SettingSwitchRow("AI 分析完成时通知", "分析任务完成后弹出一条通知", editAlertAI) { editAlertAI = it }
-                        MarketInput(
-                            value = editUpper,
-                            onValueChange = { v ->
-                                editUpper = v.filter { it.isDigit() || it == '.' }.take(16)
-                                if (sheetError.isNotBlank()) sheetError = ""
-                            },
-                            placeholder = "上方预警价（可留空）",
-                            keyboardType = KeyboardType.Decimal,
-                        )
-                        MarketInput(
-                            value = editLower,
-                            onValueChange = { v ->
-                                editLower = v.filter { it.isDigit() || it == '.' }.take(16)
-                                if (sheetError.isNotBlank()) sheetError = ""
-                            },
-                            placeholder = "下方预警价（可留空）",
-                            keyboardType = KeyboardType.Decimal,
-                        )
+                        if (editSource == HA_GOLD_SOURCE) {
+                            MarketInput(
+                                value = editHaUpper,
+                                onValueChange = { v ->
+                                    editHaUpper = v.filter { it.isDigit() || it == '.' }.take(16)
+                                    if (sheetError.isNotBlank()) sheetError = ""
+                                },
+                                placeholder = "上方预警价（元/克，可留空）",
+                                keyboardType = KeyboardType.Decimal,
+                            )
+                            MarketInput(
+                                value = editHaLower,
+                                onValueChange = { v ->
+                                    editHaLower = v.filter { it.isDigit() || it == '.' }.take(16)
+                                    if (sheetError.isNotBlank()) sheetError = ""
+                                },
+                                placeholder = "下方预警价（元/克，可留空）",
+                                keyboardType = KeyboardType.Decimal,
+                            )
+                        } else {
+                            MarketInput(
+                                value = editUpper,
+                                onValueChange = { v ->
+                                    editUpper = v.filter { it.isDigit() || it == '.' }.take(16)
+                                    if (sheetError.isNotBlank()) sheetError = ""
+                                },
+                                placeholder = "上方预警价（可留空）",
+                                keyboardType = KeyboardType.Decimal,
+                            )
+                            MarketInput(
+                                value = editLower,
+                                onValueChange = { v ->
+                                    editLower = v.filter { it.isDigit() || it == '.' }.take(16)
+                                    if (sheetError.isNotBlank()) sheetError = ""
+                                },
+                                placeholder = "下方预警价（可留空）",
+                                keyboardType = KeyboardType.Decimal,
+                            )
+                        }
                         Text(
                             "仅在打开本应用并停留在看盘页时轮询触发；通知只做提醒，不包含任何下单入口。",
                             style = t.sub,
@@ -947,22 +1055,44 @@ fun MarketWatchSection(
                     }
                     Spacer(Modifier.height(4.dp))
                     SkButton("应用并刷新", onClick = applySettings@{
-                        val sym = editSymbol.trim().uppercase()
-                            .filter { it in 'A'..'Z' || it in '0'..'9' }
-                            .take(20)
-                        if (sym.length < 3 || sym.none { it in 'A'..'Z' }) {
-                            sheetError = "品种代码格式不正确，请输入类似 XAUUSDT 的代码"
-                            return@applySettings
-                        }
+                        val isHaEdit = editSource == HA_GOLD_SOURCE
                         val iv = editInterval.trim().ifBlank { "15m" }
-                        val upper = editUpper.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-                        val lower = editLower.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                        var sym = symbol
+                        if (!isHaEdit) {
+                            sym = editSymbol.trim().uppercase()
+                                .filter { it in 'A'..'Z' || it in '0'..'9' }
+                                .take(20)
+                            if (sym.length < 3 || sym.none { it in 'A'..'Z' }) {
+                                sheetError = "品种代码格式不正确，请输入类似 XAUUSDT 的代码"
+                                return@applySettings
+                            }
+                        }
+                        val grams = editGrams.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                        val cost = editCost.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                        if (isHaEdit) {
+                            if (editGrams.isNotBlank() && (grams == null || grams <= 0.0 || grams.isNaN() || grams.isInfinite())) {
+                                sheetError = "持有克重格式不正确，请输入大于 0 的数字"
+                                return@applySettings
+                            }
+                            if (editCost.isNotBlank() && (cost == null || cost <= 0.0 || cost.isNaN() || cost.isInfinite())) {
+                                sheetError = "成本均价格式不正确，请输入大于 0 的数字"
+                                return@applySettings
+                            }
+                            if (cost != null && grams == null) {
+                                sheetError = "填写成本均价时请同时填写持有克重"
+                                return@applySettings
+                            }
+                        }
+                        val upperText = if (isHaEdit) editHaUpper else editUpper
+                        val lowerText = if (isHaEdit) editHaLower else editLower
+                        val upper = upperText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                        val lower = lowerText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
                         if (editAlertOn) {
-                            if (editUpper.isNotBlank() && (upper == null || upper <= 0.0 || upper.isNaN() || upper.isInfinite())) {
+                            if (upperText.isNotBlank() && (upper == null || upper <= 0.0 || upper.isNaN() || upper.isInfinite())) {
                                 sheetError = "上方预警价格式不正确，请输入大于 0 的数字"
                                 return@applySettings
                             }
-                            if (editLower.isNotBlank() && (lower == null || lower <= 0.0 || lower.isNaN() || lower.isInfinite())) {
+                            if (lowerText.isNotBlank() && (lower == null || lower <= 0.0 || lower.isNaN() || lower.isInfinite())) {
                                 sheetError = "下方预警价格式不正确，请输入大于 0 的数字"
                                 return@applySettings
                             }
@@ -972,31 +1102,49 @@ fun MarketWatchSection(
                             }
                         }
                         val saved = runCatching {
-                            DataMiningPrefs.setMarketWatchSymbol(context, sym)
+                            DataMiningPrefs.setMarketWatchSource(context, editSource)
                             DataMiningPrefs.setMarketWatchInterval(context, iv)
-                            DataMiningPrefs.setMarketWatchFlow(context, editFlow)
-                            DataMiningPrefs.setMarketWatchHeat(context, editHeat)
                             DataMiningPrefs.setMarketAlertEnabled(context, editAlertOn)
                             DataMiningPrefs.setMarketAlertAINotify(context, editAlertAI)
-                            DataMiningPrefs.setMarketAlertUpper(context, upper)
-                            DataMiningPrefs.setMarketAlertLower(context, lower)
-                            DataMiningPrefs.setMarketAlertLastState(context, "")
+                            if (isHaEdit) {
+                                DataMiningPrefs.setHaGoldHoldingsGrams(context, grams)
+                                DataMiningPrefs.setHaGoldCostPrice(context, cost)
+                                DataMiningPrefs.setHaGoldAlertUpper(context, upper)
+                                DataMiningPrefs.setHaGoldAlertLower(context, lower)
+                                DataMiningPrefs.setHaGoldAlertLastState(context, "")
+                            } else {
+                                DataMiningPrefs.setMarketWatchSymbol(context, sym)
+                                DataMiningPrefs.setMarketWatchFlow(context, editFlow)
+                                DataMiningPrefs.setMarketWatchHeat(context, editHeat)
+                                DataMiningPrefs.setMarketAlertUpper(context, upper)
+                                DataMiningPrefs.setMarketAlertLower(context, lower)
+                                DataMiningPrefs.setMarketAlertLastState(context, "")
+                            }
                         }
                         if (saved.isFailure) {
                             sheetError = "保存设置失败：${saved.exceptionOrNull()?.message ?: "未知错误"}"
                             return@applySettings
                         }
-                        val dataChanged = sym != symbol || iv != interval
-                        symbol = sym
+                        val dataChanged = editSource != watchSource || (!isHaEdit && sym != symbol) || iv != interval
+                        watchSource = editSource
+                        if (!isHaEdit) symbol = sym
                         interval = iv
-                        flowOn = editFlow
-                        heatOn = editHeat
+                        if (!isHaEdit) {
+                            flowOn = editFlow
+                            heatOn = editHeat
+                        }
                         sheetError = ""
                         if (dataChanged) {
-                            // 品种/周期切换属于主动导航：回到顶部并重置锚点，避免旧锚点误补偿。
+                            // 来源/品种/周期切换属于主动导航：清空旧快照并回到顶部，重置锚点。
                             anchor.job?.cancel()
                             anchor.pendingDelta = 0f
                             anchor.baselineY = null
+                            state = null
+                            haSnap = null
+                            heat = null
+                            selectedIndex = null
+                            h1Selected = null
+                            alertBanner = ""
                             lastAnalysisFor = ""
                             scope.launch {
                                 runCatching { scrollState.scrollTo(0) }
