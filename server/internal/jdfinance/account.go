@@ -91,13 +91,13 @@ func (c *Client) Fetch(ctx context.Context, cookie string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	stat := decodeObject(raw, "账户资产")
+	stat := decodeObject(raw)
 	if stat == nil {
 		return nil, upstreamError("京东金融「账户资产」响应格式异常")
 	}
 	jrid := str(stat, "jrid")
 	if jrid == "" {
-		return nil, credentialError("京东金融凭证无效：未返回账户标识，请在京东金融 App 重新抓取 Cookie 后更新")
+		return nil, credentialError("京东金融未返回账户标识：Cookie 可能已失效，或该京东账号尚未开通积存金")
 	}
 
 	snap.Profile = Profile{
@@ -171,7 +171,7 @@ func (c *Client) fetchHoldings(ctx context.Context, cookie string) ([]Holding, e
 	if err != nil {
 		return nil, err
 	}
-	wrapper := decodeObject(raw, "持仓明细")
+	wrapper := decodeObject(raw)
 	if code := str(wrapper, "code"); code != "" && code != "00000000" {
 		msg := str(wrapper, "message")
 		if msg == "" {
@@ -214,7 +214,7 @@ func (c *Client) fetchPrice(ctx context.Context, cookie string) (Price, error) {
 	if err != nil {
 		return Price{}, err
 	}
-	wrapper := decodeObject(raw, "实时金价")
+	wrapper := decodeObject(raw)
 	if code := str(wrapper, "code"); code != "" && code != "00000000" {
 		msg := str(wrapper, "message")
 		if msg == "" {
@@ -245,7 +245,7 @@ func (c *Client) fetchProductName(ctx context.Context, cookie string) (string, e
 	if err != nil {
 		return "", err
 	}
-	top := decodeObject(raw, "标的资讯")
+	top := decodeObject(raw)
 	datas := obj(top, "datas")
 	info := obj(datas, "goldProductInfo")
 	name := str(info, "productName")
@@ -284,7 +284,7 @@ func fallbackSku(sku, def string) string {
 }
 
 // decodeObject 把 resultData 解析为对象；格式不符时返回 nil。
-func decodeObject(raw json.RawMessage, what string) map[string]any {
+func decodeObject(raw json.RawMessage) map[string]any {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
 	}
