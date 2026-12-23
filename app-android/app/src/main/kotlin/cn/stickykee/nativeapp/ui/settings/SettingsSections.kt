@@ -1541,14 +1541,14 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
                 "pt_key（必填）",
                 jdPtKey,
                 { jdPtKey = it },
-                if (jdConfigured) "已配置，留空表示不修改" else "抓包 Cookie 里的 pt_key 值",
+                if (jdConfigured) "更新请重新填写本次抓包的值" else "抓包 Cookie 里的 pt_key 值",
                 hint = "登录态主凭据，通常以 AAJ 开头",
             )
             FieldRow(
                 "pt_pin（必填）",
                 jdPtPin,
                 { jdPtPin = it },
-                if (jdConfigured) "已配置，留空表示不修改" else "抓包 Cookie 里的 pt_pin 值",
+                if (jdConfigured) "更新请重新填写本次抓包的值" else "抓包 Cookie 里的 pt_pin 值",
                 hint = "京东账号标识，形如 jd_xxxxxx",
             )
             FieldRow(
@@ -1556,7 +1556,7 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
                 jdEid,
                 { jdEid = it },
                 "设备指纹 eid，用于获取实时金价",
-                hint = "选填；用于实时金价接口，缺失时该接口可能失败",
+                hint = "选填；用于实时金价接口，更新时建议一并填写",
             )
             FieldRow(
                 "sid（选填）",

@@ -411,13 +411,13 @@
           <span class="text-muted text-[11px]">pt_key（必填）</span>
           <input v-model="jdFields.ptKey" spellcheck="false" autocomplete="off"
             class="mt-1 w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-mono text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
-            :placeholder="jdConfigured ? '已配置，留空表示不修改' : '抓包 Cookie 里的 pt_key 值'">
+            :placeholder="jdConfigured ? '更新请重新填写本次抓包的值' : '抓包 Cookie 里的 pt_key 值'">
         </label>
         <label class="min-w-0">
           <span class="text-muted text-[11px]">pt_pin（必填）</span>
           <input v-model="jdFields.ptPin" spellcheck="false" autocomplete="off"
             class="mt-1 w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-mono text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
-            :placeholder="jdConfigured ? '已配置，留空表示不修改' : '形如 jd_xxxxxx'">
+            :placeholder="jdConfigured ? '更新请重新填写本次抓包的值' : '形如 jd_xxxxxx'">
         </label>
         <label class="min-w-0">
           <span class="text-muted text-[11px]">3AB9D23F7A4B3C9B（选填）</span>
