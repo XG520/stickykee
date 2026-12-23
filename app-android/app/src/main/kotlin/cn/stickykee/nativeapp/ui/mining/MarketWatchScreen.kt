@@ -57,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.stickykee.nativeapp.common.api.ApiException
 import cn.stickykee.nativeapp.common.api.EntityApi
+import cn.stickykee.nativeapp.common.api.GoldQuantDto
 import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
 import cn.stickykee.nativeapp.common.api.MarketAIStateDto
 import cn.stickykee.nativeapp.common.api.MarketHAGoldAiInput
@@ -187,6 +188,11 @@ fun MarketWatchSection(
     var settingsOpen by remember { mutableStateOf(false) }
     var aiStarting by remember { mutableStateOf(false) }
     var aiError by remember { mutableStateOf("") }
+    // 积存金量化决策（服务端确定性计算）
+    var quantRes by remember { mutableStateOf<GoldQuantDto?>(null) }
+    var quantLoading by remember { mutableStateOf(false) }
+    var quantError by remember { mutableStateOf("") }
+    var quantExpanded by remember { mutableStateOf(false) }
     var alertBanner by remember { mutableStateOf("") }
     var lastNotifiedAIKey by remember { mutableStateOf("") }
     var aiSeenDataKey by remember { mutableStateOf("") }
@@ -457,6 +463,24 @@ fun MarketWatchSection(
     val fallbackAnalysis = lastAnalysis.takeIf { lastAnalysisFor == "${state?.symbol}|${state?.interval}" }
     val isHaGold = watchSource == HA_GOLD_SOURCE
 
+    // 进入 HA 寄存金看盘且快照就绪后自动跑一次量化决策；刷新按钮可强制重算。
+    LaunchedEffect(isHaGold, haSnap != null) {
+        val snap = haSnap
+        if (isHaGold && snap != null && quantRes == null && !quantLoading) {
+            quantLoading = true
+            quantError = ""
+            try {
+                quantRes = marketApi.quantGold(haGoldAiInput(snap))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                quantError = marketErrorMessage(e)
+            } finally {
+                quantLoading = false
+            }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // ---------- 顶部行情头 ----------
         SkSurface(contentPadding = PaddingValues(16.dp)) {
@@ -724,6 +748,37 @@ fun MarketWatchSection(
             }
         }
 
+        // ---------- HA 寄存金：量化决策（币安×积存金，服务端确定性计算） ----------
+        if (isHaGold && haSnap != null) {
+            GoldQuantCard(
+                res = quantRes,
+                loading = quantLoading,
+                error = quantError,
+                expanded = quantExpanded,
+                onToggleExpand = { quantExpanded = !quantExpanded },
+                onRefresh = {
+                    if (!quantLoading) {
+                        val snap = haSnap
+                        if (snap != null) {
+                            scope.launch {
+                                quantLoading = true
+                                quantError = ""
+                                try {
+                                    quantRes = marketApi.quantGold(haGoldAiInput(snap), refresh = true)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    quantError = marketErrorMessage(e)
+                                } finally {
+                                    quantLoading = false
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
         // ---------- AI 盘面分析 ----------
         Box(
             Modifier.onGloballyPositioned { coords ->
@@ -747,25 +802,7 @@ fun MarketWatchSection(
                                         aiError = "寄存金行情尚未加载完成，请稍后再试"
                                         return@launch
                                     }
-                                    marketApi.analyzeHAGold(
-                                        MarketHAGoldAiInput(
-                                            entityId = HA_GOLD_ENTITY_ID,
-                                            name = HA_GOLD_NAME,
-                                            unit = HA_GOLD_UNIT,
-                                            price = snap.price,
-                                            prevClose = snap.prevClose,
-                                            changePct = snap.market.changePct,
-                                            changeAmount = snap.changeAmount,
-                                            updatedAtMs = snap.updatedAtMs,
-                                            interval = snap.market.interval,
-                                            bars = snap.market.bars,
-                                            bigInterval = snap.market.bigInterval,
-                                            bigBars = snap.market.bigBars,
-                                            holdingsGrams = snap.holdingsGrams,
-                                            costPrice = snap.costPrice,
-                                            reference = snap.comparison.toAiReference(),
-                                        ),
-                                    )
+                                    marketApi.analyzeHAGold(haGoldAiInput(snap))
                                 } else {
                                     marketApi.analyze(symbol, interval)
                                 }
@@ -1802,6 +1839,149 @@ private fun MarketCandleChart(
         if (selectedIndex != null && selectedIndex in candles.indices) {
             val sx = xOf(candles[selectedIndex].t + intervalSec / 2.0)
             drawLine(gridColor.copy(alpha = 0.35f), Offset(sx, 0f), Offset(sx, size.height), strokeWidth = 1f)
+        }
+    }
+}
+
+/** 由 HA 寄存金快照构造上报后端的行情输入（AI 分析与量化决策共用）。 */
+private fun haGoldAiInput(snap: HaGoldSnapshot): MarketHAGoldAiInput = MarketHAGoldAiInput(
+    entityId = HA_GOLD_ENTITY_ID,
+    name = HA_GOLD_NAME,
+    unit = HA_GOLD_UNIT,
+    price = snap.price,
+    prevClose = snap.prevClose,
+    changePct = snap.market.changePct,
+    changeAmount = snap.changeAmount,
+    updatedAtMs = snap.updatedAtMs,
+    interval = snap.market.interval,
+    bars = snap.market.bars,
+    bigInterval = snap.market.bigInterval,
+    bigBars = snap.market.bigBars,
+    holdingsGrams = snap.holdingsGrams,
+    costPrice = snap.costPrice,
+    reference = snap.comparison.toAiReference(),
+)
+
+/** 积存金量化决策卡片：结论/仓位/触发价/止损止盈/统计/回测/假设风险，全部来自服务端确定性计算。 */
+@Composable
+private fun GoldQuantCard(
+    res: GoldQuantDto?,
+    loading: Boolean,
+    error: String,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("量化决策（币安×积存金）", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
+                SmallAction(if (loading) "计算中…" else "刷新", onRefresh)
+            }
+            if (res == null && loading) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = p.accent, strokeWidth = 2.dp)
+                    Text("正在计算趋势、波动率、相关性与回测…", style = t.sub, color = p.textMid)
+                }
+            }
+            if (error.isNotEmpty()) {
+                Text("量化分析失败：$error", style = t.sub, color = p.err)
+            }
+            if (res != null) {
+                val dec = res.decision
+                val actionColor = when {
+                    dec.action.startsWith("买入") -> p.err
+                    dec.action.startsWith("持有") -> p.warn
+                    else -> p.textMid
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(actionColor.copy(alpha = 0.14f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(dec.action, style = t.body.copy(fontWeight = FontWeight.Bold), color = actionColor)
+                    }
+                    Text("评分 ${dec.score}/${dec.scoreMax}", style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.textMid)
+                    if (loading) {
+                        CircularProgressIndicator(Modifier.size(14.dp), color = p.accent, strokeWidth = 2.dp)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MiniKv("建议新仓位", String.format(Locale.ROOT, "%.0f%%", dec.newPositionPct), Modifier.weight(1f))
+                    MiniKv("仓位上限（波动目标）", String.format(Locale.ROOT, "%.0f%%", dec.positionCapPct), Modifier.weight(1f))
+                }
+                MiniKv("买入区（元/克）", "${fmtPrice(dec.buyZoneLow)} – ${fmtPrice(dec.buyZoneHigh)}", tone = p.accent)
+                Text(dec.confirmRule, style = t.sub, color = p.textLow)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MiniKv("加仓触发·站上EMA20", fmtPrice(dec.addTrigger), Modifier.weight(1f))
+                    MiniKv("突破触发·近10日高", fmtPrice(dec.breakoutTrigger), Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MiniKv("硬止损", fmtPrice(dec.stopLoss), Modifier.weight(1f), tone = p.ok)
+                    MiniKv("止盈①", fmtPrice(dec.takeProfit1), Modifier.weight(1f), tone = p.err)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MiniKv("止盈②·40日阻力", fmtPrice(dec.takeProfit2), Modifier.weight(1f), tone = p.err)
+                    MiniKv("止盈③·阻力+ATR", fmtPrice(dec.takeProfit3), Modifier.weight(1f), tone = p.err)
+                }
+                Text("持仓者：${dec.holderRule}", style = t.sub, color = p.textLow)
+
+                Text("关键统计", style = t.label, color = p.textLow)
+                MiniKv("趋势 / 动量", "${res.cycle} · RSI ${String.format(Locale.ROOT, "%.1f", res.rsi14)} · MACD柱 ${formatHaSigned(res.macdHist)}")
+                MiniKv("均线（元/克）", "EMA20 ${fmtPrice(res.ema20)} / EMA50 ${fmtPrice(res.ema50)} / EMA200 ${fmtPrice(res.ema200)}")
+                MiniKv("20日年化波动", String.format(Locale.ROOT, "%.1f%%（一年分位 %.0f%%）", res.vol20AnnPct, res.vol20Percentile1y))
+                MiniKv(
+                    "BTC×人民币金 30日相关",
+                    String.format(Locale.ROOT, "%.2f（180日区间 %.2f ~ %.2f）", res.roll30Last, res.roll30Min180, res.roll30Max180),
+                )
+                MiniKv(
+                    "币安风险偏好",
+                    "BTC 7日 ${fmtPct(res.btcRet7dPct)} · 主动买盘 ${String.format(Locale.ROOT, "%.1f%%/%.1f%%", res.btcTaker7d * 100, res.btcTaker30d * 100)}",
+                )
+
+                Text("透明打分", style = t.label, color = p.textLow)
+                res.scoreItems.forEach { item ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (item.pass) "✓" else "✗", style = t.sub.copy(fontWeight = FontWeight.Bold), color = if (item.pass) p.err else p.ok)
+                        Text("${item.name}（${item.detail}）", style = t.sub, color = p.textMid)
+                    }
+                }
+
+                Text("策略回测（固定参数·T+1·无未来函数）", style = t.label, color = p.textLow)
+                val bt = res.backtestTest
+                val bf = res.backtestFull
+                MiniKv(
+                    "样本外 ${bt.start} ~ ${bt.end}",
+                    String.format(Locale.ROOT, "%+.1f%% / 回撤 %.1f%% / %d 笔", bt.totalRetPct, bt.maxDDPct, bt.trades),
+                )
+                MiniKv("同期买入持有", String.format(Locale.ROOT, "%+.1f%% / 回撤 %.1f%%", bt.buyHoldRetPct, bt.buyHoldDDPct))
+                MiniKv(
+                    "全样本 ${bf.start} ~ ${bf.end}",
+                    String.format(Locale.ROOT, "%+.1f%% / 回撤 %.1f%% / Sharpe %.2f", bf.totalRetPct, bf.maxDDPct, bf.sharpe),
+                )
+
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClick = onToggleExpand).padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (expanded) "收起假设与风险 ▲" else "假设与风险 ▼", style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.accent)
+                }
+                if (expanded) {
+                    res.assumptions.forEach { Text("· $it", style = t.sub, color = p.textLow) }
+                    res.risks.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
+                    res.warnings.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
+                }
+                Text(
+                    "数据 ${fmtTime(res.asOfMs)} · ${res.goldBars} 根日线 · 溢价校准 ${formatHaSigned(res.premiumCnyG)} 元/克",
+                    style = t.sub,
+                    color = p.textLow,
+                )
+                Text(res.disclaimer.ifEmpty { AI_DISCLAIMER }, style = t.sub, color = p.textLow)
+            }
         }
     }
 }
