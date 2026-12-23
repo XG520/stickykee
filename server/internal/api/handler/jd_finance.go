@@ -52,6 +52,7 @@ type JDFinance struct {
 	userPrefs *store.UserPrefs
 	client    *jdfinance.Client
 	vault     *secure.Keyring
+	vaultErr  error
 
 	mu         sync.Mutex
 	quantCache map[string]jdQuantCacheEntry
@@ -76,6 +77,9 @@ func NewJDFinance(userPrefs *store.UserPrefs, vault *secure.Keyring) *JDFinance 
 		writeLog:   make(map[string][]time.Time),
 	}
 }
+
+// SetVaultError 记录密钥环装载失败原因，便于在接口错误里给出可定位的提示（不含密钥内容）。
+func (h *JDFinance) SetVaultError(err error) { h.vaultErr = err }
 
 // auditJD 审计日志：只记录账号、动作、结果与凭据指纹，绝不记录凭据原文。
 func auditJD(action, username, outcome string, extra ...any) {
@@ -208,8 +212,12 @@ func (h *JDFinance) Save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.vault.Ready() {
+		reason := "密钥未初始化"
+		if h.vaultErr != nil {
+			reason = h.vaultErr.Error()
+		}
 		auditJD("save", ident.Username, "fail", "reason", "keyring_unavailable")
-		WriteErr(w, 503, "secure_unavailable", "服务端加密密钥未就绪，已拒绝保存凭据（不允许明文存储）")
+		WriteErr(w, 503, "secure_unavailable", "服务端加密密钥未就绪，已拒绝保存凭据（不允许明文存储）："+reason)
 		return
 	}
 

@@ -140,6 +140,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 		log.Printf("[secure] 静态数据加密已启用（密钥来源: %s）", jdVault.Source())
 	}
 	jdFinance := handler.NewJDFinance(userPrefs, jdVault)
+	jdFinance.SetVaultError(vaultErr)
 	// 把京东金融实盘数据接入量化分析链路（看盘量化决策 + 后端积存金监控）：
 	// 未配置凭证时该维度自动缺席，原有分析链路不受影响。
 	marketHandler.SetJDSource(jdFinance)

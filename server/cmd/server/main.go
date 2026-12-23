@@ -21,6 +21,7 @@ import (
 	"stickykee/server/internal/ha"
 	"stickykee/server/internal/hub"
 	"stickykee/server/internal/icons"
+	"stickykee/server/internal/secure"
 	"stickykee/server/internal/store"
 )
 
@@ -28,6 +29,11 @@ func main() {
 	cfg := config.Load()
 	setupLogger(cfg.LogLevel)
 	icons.Init(cfg.IconCache)
+	// 静态数据加密密钥默认与 SQLite 库同目录（容器内即可写的 /data 卷）。
+	// 不能用相对工作目录的 data/：运行镜像里 /app 对非 root 用户只读，会导致密钥生成失败。
+	if os.Getenv(secure.DataKeyEnv) == "" && os.Getenv(secure.DataKeyFileEnv) == "" {
+		_ = os.Setenv(secure.DataKeyFileEnv, filepath.Join(filepath.Dir(cfg.DBPath), ".data_key"))
+	}
 
 	db, err := store.Open(cfg.DBPath)
 	if err != nil {

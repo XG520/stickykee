@@ -81,6 +81,16 @@ func LoadOrCreateKeyring() (*Keyring, error) {
 		return nil, fmt.Errorf("secure: 读取密钥文件 %s 失败: %w", path, err)
 	}
 
+	// 兼容旧版本默认路径（工作目录下的 data/.data_key）：存在则直接沿用，
+	// 避免升级后换目录导致已加密的历史数据无法解密。
+	if path != DefaultDataKeyFile {
+		if raw, err := os.ReadFile(DefaultDataKeyFile); err == nil {
+			if key, derr := decodeKeyFile(string(raw)); derr == nil {
+				return &Keyring{key: key, source: "file:" + DefaultDataKeyFile}, nil
+			}
+		}
+	}
+
 	// 首次启动：生成并落盘
 	key := make([]byte, keySize)
 	if _, err := rand.Read(key); err != nil {
