@@ -161,6 +161,48 @@ func TestWalkForwardRollingWindows(t *testing.T) {
 	}
 }
 
+// TestWalkForwardChainMatchesFoldReturns 防回归：拼接后的累计收益必须严格等于各窗口收益的几何连乘。
+// 历史缺陷是把窗口内累计净值当作日收益率重复连乘，导致累计收益与买入持有数值数量级爆炸
+//（真机曾出现「累计 +1599.1%、买入持有 +4925119.7%」，同时窗口收益均值仅 1.88%，自相矛盾）。
+func TestWalkForwardChainMatchesFoldReturns(t *testing.T) {
+	closes := make([]float64, 480)
+	for i := range closes {
+		closes[i] = 500 + float64(i)*0.25 + 30*math.Sin(float64(i)/15)
+	}
+	wf := quantWalkForward(synthBars(closes))
+	if wf.FoldCount < 2 {
+		t.Fatalf("need multiple folds, got %d", wf.FoldCount)
+	}
+	geo, geoBH := 1.0, 1.0
+	for _, f := range wf.Folds {
+		geo *= 1 + f.TotalRetPct/100
+		geoBH *= 1 + f.BuyHoldRetPct/100
+	}
+	wantRet := (geo - 1) * 100
+	if math.Abs(wf.TotalRetPct-wantRet) > 1e-6*math.Max(1, math.Abs(wantRet)) {
+		t.Fatalf("chained strategy return %.6f%% must equal product of fold returns %.6f%%", wf.TotalRetPct, wantRet)
+	}
+	wantBH := (geoBH - 1) * 100
+	if math.Abs(wf.BuyHoldRetPct-wantBH) > 1e-6*math.Max(1, math.Abs(wantBH)) {
+		t.Fatalf("chained buy&hold return %.6f%% must equal product of fold returns %.6f%%", wf.BuyHoldRetPct, wantBH)
+	}
+	// 几何累计的上界：每窗收益有界时，累计不得超过 (1+max|r|)^n。
+	maxAbs := 0.0
+	for _, f := range wf.Folds {
+		if a := math.Abs(f.TotalRetPct); a > maxAbs {
+			maxAbs = a
+		}
+	}
+	bound := (math.Pow(1+maxAbs/100, float64(wf.FoldCount)) - 1) * 100
+	if math.Abs(wf.TotalRetPct) > bound+1e-6 {
+		t.Fatalf("chained return %.2f%% exceeds bound %.2f%% implied by fold returns", wf.TotalRetPct, bound)
+	}
+	// 净值曲线最大回撤必须落在 [-100%, 0]；越界说明曲线不是净值序列。
+	if wf.MaxDDPct > 0 || wf.MaxDDPct < -100 {
+		t.Fatalf("chained max drawdown must be within [-100,0], got %.2f", wf.MaxDDPct)
+	}
+}
+
 func TestParamSensitivityRows(t *testing.T) {
 	closes := make([]float64, 400)
 	for i := range closes {

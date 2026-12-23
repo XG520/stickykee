@@ -922,11 +922,22 @@ func quantWalkForward(bars []Candle) QuantWalkForward {
 		}
 		wf.Trades += run.Trades
 		wins += int(math.Round(run.WinRatePct / 100 * float64(run.Trades)))
+		// equityCurve/bhCurve 是窗口内累计净值，拼接时必须用逐日变化率（e/prevE），
+		// 直接把累计值当收益率连乘会把窗口内既有涨幅重复放大（曾致累计收益与买入持有数值爆炸）。
+		prevEq, prevBH := 1.0, 1.0
 		for _, e := range run.equityCurve {
-			chain = append(chain, chain[len(chain)-1]*e)
+			if prevEq == 0 {
+				prevEq = 1
+			}
+			chain = append(chain, chain[len(chain)-1]*(e/prevEq))
+			prevEq = e
 		}
 		for _, e := range run.bhCurve {
-			bhChain = append(bhChain, bhChain[len(bhChain)-1]*e)
+			if prevBH == 0 {
+				prevBH = 1
+			}
+			bhChain = append(bhChain, bhChain[len(bhChain)-1]*(e/prevBH))
+			prevBH = e
 		}
 	}
 	wf.FoldCount = len(wf.Folds)
