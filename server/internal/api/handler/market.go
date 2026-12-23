@@ -18,6 +18,7 @@ import (
 type MarketHandler struct {
 	svc        *market.Service
 	ai         *AI
+	jd         *JDFinance // 京东金融实盘数据源（可为 nil：不接入该维度）
 	mu         sync.Mutex
 	jobs       map[string]*market.AIJobState
 	quantCache map[string]quantCacheEntry
@@ -25,6 +26,24 @@ type MarketHandler struct {
 
 func NewMarketHandler(svc *market.Service, ai *AI) *MarketHandler {
 	return &MarketHandler{svc: svc, ai: ai, jobs: make(map[string]*market.AIJobState)}
+}
+
+// SetJDSource 注入京东金融数据源（路由组装阶段调用一次；nil 表示不接入）。
+func (h *MarketHandler) SetJDSource(jd *JDFinance) { h.jd = jd }
+
+// jdQuantSource 取当前账号的京东金融实盘数据；未配置/失败时返回 nil 并记录日志，
+// 量化分析按「无该维度」继续，不影响原有结论。
+func (h *MarketHandler) jdQuantSource(ctx context.Context, username string) *market.QuantJDInput {
+	if h.jd == nil || strings.TrimSpace(username) == "" {
+		return nil
+	}
+	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	src, warn := h.jd.QuantSource(sctx, username)
+	if warn != "" {
+		slog.Warn("market quant: jd source unavailable", "user", username, "reason", warn)
+	}
+	return src
 }
 
 func marketJobKey(user, symbol, interval string) string {
@@ -235,7 +254,7 @@ func (h *MarketHandler) runAnalysisHA(parent context.Context, user, key string, 
 	// 先算确定性量化决策并注入上下文，让 AI 的入场/止损/止盈参考与量化卡片同源。
 	var quant *market.QuantResult
 	qctx, qcancel := context.WithTimeout(ctx, 30*time.Second)
-	if res, qerr := h.svc.QuantGold(qctx, in); qerr == nil {
+	if res, qerr := h.svc.QuantGold(qctx, in, h.jdQuantSource(qctx, user)); qerr == nil {
 		quant = res
 	} else {
 		slog.Warn("market ai: quant decision for HA context unavailable", "err", qerr.Error())
@@ -370,7 +389,7 @@ func (h *MarketHandler) QuantGold(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
-	res, err := h.svc.QuantGold(ctx, in)
+	res, err := h.svc.QuantGold(ctx, in, h.jdQuantSource(ctx, rUsername(r)))
 	if err != nil {
 		writeMarketError(w, err)
 		return

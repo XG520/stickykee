@@ -146,6 +146,7 @@ type GoldMonitor struct {
 	users     *store.UserRepo
 	userPrefs *store.UserPrefs
 	log       *slog.Logger
+	jd        *JDFinance // 京东金融实盘数据源（可为 nil：不接入该维度）
 
 	wake chan struct{}
 	mu   sync.Mutex
@@ -572,7 +573,7 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 			m.forceRefresh = false
 			m.mu.Unlock()
 		} else {
-			res, qerr := m.svc.QuantGold(ctx, vin)
+			res, qerr := m.svc.QuantGold(ctx, vin, m.jdQuantSource(ctx))
 			m.mu.Lock()
 			m.forceRefresh = false
 			if qerr != nil {
@@ -648,6 +649,37 @@ func (m *GoldMonitor) recordAlert(rec GoldMonitorAlert) {
 	}
 	m.mu.Unlock()
 	m.log.Info("gold monitor: alert", "kind", rec.Kind, "title", rec.Title, "channels", rec.Channels, "error", rec.NotifyError)
+}
+
+// SetJDSource 注入京东金融数据源（路由组装阶段调用一次；nil 表示不接入）。
+func (m *GoldMonitor) SetJDSource(jd *JDFinance) { m.jd = jd }
+
+// jdQuantSource 解析全局京东金融实盘数据源：取首个已配置凭证的管理员账号。
+// 全局监控不区分账号，与 resolveRest 取管理员 HA Token 的口径一致。
+// 未配置 / 拉取失败时返回 nil，量化分析按「无该维度」继续。
+func (m *GoldMonitor) jdQuantSource(ctx context.Context) *market.QuantJDInput {
+	if m.jd == nil {
+		return nil
+	}
+	users, err := m.users.List(ctx)
+	if err != nil {
+		return nil
+	}
+	for _, u := range users {
+		if !u.IsAdmin || m.userPrefs.Get(ctx, u.Username, jdPrefKey) == "" {
+			continue
+		}
+		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		src, warn := m.jd.QuantSource(sctx, u.Username)
+		cancel()
+		if warn != "" {
+			m.log.Warn("gold monitor: jd source unavailable", "user", u.Username, "reason", warn)
+		}
+		if src != nil {
+			return src
+		}
+	}
+	return nil
 }
 
 // resolveRest 解析全局 HA REST 连接：实例取配置值或当前 active 实例，Token 取首个配置了 ha_token 的管理员。

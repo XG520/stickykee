@@ -331,7 +331,52 @@ data class GoldQuantDto(
     val assumptions: List<String> = emptyList(),
     val risks: List<String> = emptyList(),
     val warnings: List<String> = emptyList(),
+    /** 京东金融实盘维度（服务端已清洗/对齐后参与趋势、相关性与风险测算）；未接入时为 null。 */
+    val jd: GoldQuantJdDto? = null,
     val disclaimer: String = "",
+)
+
+/** 京东金融实盘维度：数据质量、趋势拟合、相关性、溢价、风险与影响权重。 */
+data class GoldQuantJdDto(
+    val available: Boolean = false,
+    val source: String = "",
+    val dailyBars: Int = 0,
+    val coveragePct: Double = 0.0,
+    val qualityScore: Double = 0.0,
+    val checks: List<GoldQuantScoreItemDto> = emptyList(),
+    val trendDirection: String = "",
+    val trendSlopeAnnPct: Double = 0.0,
+    val trendR2: Double = 0.0,
+    val agreementWithSynthPct: Double = 0.0,
+    val divergent: Boolean = false,
+    val corrWindow: Int = 0,
+    val corrPearson: Double = 0.0,
+    val corrSpearman: Double = 0.0,
+    val beta90: Double = 0.0,
+    val trackingErrorAnnPct: Double = 0.0,
+    val premiumLast: Double = 0.0,
+    val premiumMean: Double = 0.0,
+    val premiumZ: Double = 0.0,
+    val premiumPctile: Double = 0.0,
+    val premiumExtreme: Boolean = false,
+    val vol20AnnPct: Double = 0.0,
+    val volVsSynthRatio: Double = 0.0,
+    val maxDDPct: Double = 0.0,
+    val var95Pct: Double = 0.0,
+    val riskElevated: Boolean = false,
+    val holdingsGram: Double = 0.0,
+    val availableGram: Double = 0.0,
+    val costPrice: Double = 0.0,
+    val floatingPnlPct: Double = 0.0,
+    val floatingPnlCny: Double = 0.0,
+    val weightPct: Double = 0.0,
+    val confidenceAdjustPct: Double = 0.0,
+    val positionCapFactor: Double = 1.0,
+    val applied: Boolean = false,
+    val gate: String = "",
+    val keyFeatures: List<String> = emptyList(),
+    val suggestions: List<String> = emptyList(),
+    val impact: String = "",
 )
 
 /** 积存金后端监控配置（全局，不按账号隔离）。 */
@@ -743,7 +788,65 @@ class MarketApi(private val api: ApiClient) {
             assumptions = o.strList("assumptions"),
             risks = o.strList("risks"),
             warnings = o.strList("warnings"),
+            jd = parseJd(o["jd_dimension"] as? JsonObject),
             disclaimer = o.str("disclaimer"),
+        )
+    }
+
+    /** 解析京东金融实盘维度（服务端未接入时缺省为 null）。 */
+    private fun parseJd(j: JsonObject?): GoldQuantJdDto? {
+        if (j == null) return null
+        val q = j["quality"] as? JsonObject ?: JsonObject(emptyMap())
+        val tr = j["trend"] as? JsonObject ?: JsonObject(emptyMap())
+        val co = j["correlation"] as? JsonObject ?: JsonObject(emptyMap())
+        val pr = j["premium"] as? JsonObject ?: JsonObject(emptyMap())
+        val rk = j["risk"] as? JsonObject ?: JsonObject(emptyMap())
+        val wt = j["weight"] as? JsonObject ?: JsonObject(emptyMap())
+        val pos = j["position"] as? JsonObject
+        val lastCorr = co.array("windows").lastOrNull() as? JsonObject
+        return GoldQuantJdDto(
+            available = j["available"]?.jsonPrimitive?.booleanOrNull ?: false,
+            source = j.str("source"),
+            dailyBars = q.intVal("daily_bars") ?: 0,
+            coveragePct = q.dbl("coverage_pct") ?: 0.0,
+            qualityScore = q.dbl("score") ?: 0.0,
+            checks = q.array("checks").mapNotNull { el ->
+                val c = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantScoreItemDto(c.str("name"), c["pass"]?.jsonPrimitive?.booleanOrNull ?: false, c.str("detail"))
+            },
+            trendDirection = tr.str("direction"),
+            trendSlopeAnnPct = tr.dbl("slope_ann_pct") ?: 0.0,
+            trendR2 = tr.dbl("r2") ?: 0.0,
+            agreementWithSynthPct = tr.dbl("agreement_with_synth_pct") ?: 0.0,
+            divergent = tr["divergent"]?.jsonPrimitive?.booleanOrNull ?: false,
+            corrWindow = lastCorr?.let { it.intVal("window") ?: 0 } ?: 0,
+            corrPearson = lastCorr?.let { it.dbl("pearson") ?: 0.0 } ?: 0.0,
+            corrSpearman = lastCorr?.let { it.dbl("spearman") ?: 0.0 } ?: 0.0,
+            beta90 = co.dbl("beta_gold_90d") ?: 0.0,
+            trackingErrorAnnPct = co.dbl("tracking_error_ann_pct") ?: 0.0,
+            premiumLast = pr.dbl("last_cny_per_g") ?: 0.0,
+            premiumMean = pr.dbl("mean_cny_per_g") ?: 0.0,
+            premiumZ = pr.dbl("zscore") ?: 0.0,
+            premiumPctile = pr.dbl("percentile") ?: 0.0,
+            premiumExtreme = pr["extreme"]?.jsonPrimitive?.booleanOrNull ?: false,
+            vol20AnnPct = rk.dbl("vol20_ann_pct") ?: 0.0,
+            volVsSynthRatio = rk.dbl("vol_vs_synth_ratio") ?: 0.0,
+            maxDDPct = rk.dbl("max_dd_pct") ?: 0.0,
+            var95Pct = rk.dbl("var95_pct") ?: 0.0,
+            riskElevated = rk["elevated"]?.jsonPrimitive?.booleanOrNull ?: false,
+            holdingsGram = pos?.let { it.dbl("holdings_grams") ?: 0.0 } ?: 0.0,
+            availableGram = pos?.let { it.dbl("available_grams") ?: 0.0 } ?: 0.0,
+            costPrice = pos?.let { it.dbl("cost_price") ?: 0.0 } ?: 0.0,
+            floatingPnlPct = pos?.let { it.dbl("floating_pnl_pct") ?: 0.0 } ?: 0.0,
+            floatingPnlCny = pos?.let { it.dbl("floating_pnl_cny") ?: 0.0 } ?: 0.0,
+            weightPct = wt.dbl("total_pct") ?: 0.0,
+            confidenceAdjustPct = wt.dbl("confidence_adjust_pct") ?: 0.0,
+            positionCapFactor = wt.dbl("position_cap_factor") ?: 1.0,
+            applied = wt["applied"]?.jsonPrimitive?.booleanOrNull ?: false,
+            gate = wt.str("gate"),
+            keyFeatures = j.strList("key_features"),
+            suggestions = j.strList("suggestions"),
+            impact = j.str("impact"),
         )
     }
 

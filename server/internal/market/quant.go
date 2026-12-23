@@ -185,7 +185,10 @@ type QuantResult struct {
 	BacktestTest        QuantBacktest     `json:"backtest_test30"`
 	BacktestWalkForward QuantWalkForward  `json:"backtest_walkforward"`
 	ParamSensitivity    QuantSensitivity  `json:"param_sensitivity"`
-	BacktestParams      map[string]string `json:"backtest_params"`
+	// JD 京东金融实盘维度（趋势拟合 / 相关性校验 / 风险因子 / 影响权重）；
+	// 未接入该数据源时为 nil，其余字段与原有输出完全一致。
+	JD             *QuantJDDimension `json:"jd_dimension,omitempty"`
+	BacktestParams map[string]string `json:"backtest_params"`
 	Assumptions         []string          `json:"assumptions"`
 	Risks               []string          `json:"risks"`
 	Warnings            []string          `json:"warnings,omitempty"`
@@ -1130,7 +1133,9 @@ func resolveGoldPremium(in *HAGoldInput, synLastClose, fx float64) (premium floa
 
 // QuantGold 计算积存金量化决策。gold 序列优先用新浪伦敦金×USDCNY 合成（长历史），
 // 并以昨收（缺失时用实时黄金对比）锚定溢价；实时价不参与历史序列平移；HA 日线充足时作为交叉校验。
-func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult, error) {
+// jd 为京东金融实盘数据源（可为 nil）：接入后作为核心维度参与趋势拟合、相关性校验与风险测算，
+// 并按影响权重与质量门槛对置信度/仓位上限做有界修正。
+func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInput) (*QuantResult, error) {
 	if in == nil || in.Price <= 0 {
 		return nil, badRequest("缺少积存金价格数据")
 	}
@@ -1439,6 +1444,19 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 		}
 	}
 
+	// 京东金融实盘维度：与合成序列同一套日线口径，参与趋势拟合/相关性校验/风险测算，
+	// 输出影响权重与结论修正；数据源缺失或质量不足时自动降级，不影响原有结论。
+	jdDim := computeJDDimension(gold, btc, jd, in.Price)
+	jdCapFactor := 1.0
+	if jdDim != nil {
+		if jdDim.Weight.Applied && jdDim.Weight.PositionCapFactor > 0 {
+			jdCapFactor = jdDim.Weight.PositionCapFactor
+		}
+		if !jdDim.Weight.Applied {
+			warnings = append(warnings, "京东金融实盘维度已接入但未达结论修正门槛："+jdDim.Weight.Gate)
+		}
+	}
+
 	// 透明打分（7 项）：均线/支撑阻力来自已收盘日线，现价只参与「现价 vs 均线」比较，
 	// 不再通过溢价平移历史序列，盘中价格波动才能真实反映到评分与关键价位距离。
 	refClose := closes[len(closes)-1]
@@ -1461,6 +1479,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 	action := "观望 / 减仓（等待企稳信号）"
 	newPos := 0.0
 	cap := math.Min(1.0, quantVolTarget/math.Max(vol20, 1e-6))
+	// 实盘维度修正：仅在通过质量门槛时生效，且只做有界收缩/轻微放宽
+	cap = math.Min(1.0, cap*jdCapFactor)
 	if score >= 5 {
 		action = "买入（分批建仓）"
 		newPos = cap
@@ -1514,6 +1534,18 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 	if src == "sina_xau_usdcny_synthetic" || src == "binance_paxg_fx_synthetic" {
 		warnings = append(warnings, "长历史为合成序列且溢价按慢变量锚定（不以实时价平移），与上金所实盘存在收盘时点差；关键价位以实盘口径为准")
 	}
+	assumptions := []string{
+		"积存金报价≈上金所 AU9999 + 银行点差，买卖价位以银行实际报价为准",
+		fmt.Sprintf("合成溢价按%s锚定为 %+.2f 元/克（不以实时价平移历史序列）；USDCNY 取 %.4f", premiumSource, premium, fxLast),
+		"币安维度只作为风险偏好/流动性旁证，不作为金价方向信号",
+		"回测成本 0.15% 往返为假设值，实际以银行公示为准",
+	}
+	if jdDim != nil {
+		assumptions = append(assumptions, fmt.Sprintf(
+			"京东金融实盘维度：%d 根日线（质量分 %.0f%%、覆盖率 %.0f%%）影响权重 %.0f%%，参与趋势拟合/相关性校验/风险测算；置信度修正 %+.1f 个百分点，仓位系数 %.2f",
+			jdDim.Quality.DailyBars, jdDim.Quality.Score*100, jdDim.Quality.CoveragePct,
+			jdDim.Weight.TotalPct, jdDim.Weight.ConfidenceAdjustPct, jdDim.Weight.PositionCapFactor))
+	}
 	return &QuantResult{
 		AsOfMs:              time.Now().UnixMilli(),
 		Symbol:              haGoldSymbol,
@@ -1558,12 +1590,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput) (*QuantResult,
 			"walkforward": fmt.Sprintf("滚动样本外窗口：暖机 %d 根、每窗 %d 个交易日、窗口不重叠；参数固定不寻优；窗口独立空仓起步，策略与买入持有同点起算，窗口末强制平仓并计入统计", quantWFWarmupBars, quantWFTestBars),
 			"sensitivity": "单参数邻域扰动（EMA 快慢线、止损/移损 ATR 倍数、波动目标、往返成本），全样本同口径回测 + 逐窗正收益数 + 盈亏平衡成本",
 		},
-		Assumptions: []string{
-			"积存金报价≈上金所 AU9999 + 银行点差，买卖价位以银行实际报价为准",
-			fmt.Sprintf("合成溢价按%s锚定为 %+.2f 元/克（不以实时价平移历史序列）；USDCNY 取 %.4f", premiumSource, premium, fxLast),
-			"币安维度只作为风险偏好/流动性旁证，不作为金价方向信号",
-			"回测成本 0.15% 往返为假设值，实际以银行公示为准",
-		},
+		JD: jdDim,
+		Assumptions: assumptions,
 		Risks: []string{
 			"合成序列与实盘存在收盘时点差，精确挂单以实盘口径为准",
 			"回测按收盘价成交且未计滑点：跳空（隔夜/周末重开价）只能按重开价处理，日内 ATR 止损无法覆盖缺口，实际成交价通常劣于模型",

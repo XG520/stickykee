@@ -132,6 +132,10 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	finance := handler.NewFinance(finRepo, repo, financeSync, ai)
 	// 京东金融账户：凭证由用户在设置页自行填写（按账号隔离），保存即校验、即生效
 	jdFinance := handler.NewJDFinance(userPrefs)
+	// 把京东金融实盘数据接入量化分析链路（看盘量化决策 + 后端积存金监控）：
+	// 未配置凭证时该维度自动缺席，原有分析链路不受影响。
+	marketHandler.SetJDSource(jdFinance)
+	goldMonitor.SetJDSource(jdFinance)
 
 	// 语音通话：内存房间 + 信令事件推送（媒体经 /ws 二进制中继，不经 P2P）。
 	callHandler := handler.NewCall(callManager, hb, userRepo)

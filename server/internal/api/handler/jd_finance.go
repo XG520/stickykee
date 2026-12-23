@@ -6,10 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"stickykee/server/internal/auth"
 	"stickykee/server/internal/jdfinance"
+	"stickykee/server/internal/market"
 	"stickykee/server/internal/store"
 )
 
@@ -34,11 +36,26 @@ type jdCredential struct {
 type JDFinance struct {
 	userPrefs *store.UserPrefs
 	client    *jdfinance.Client
+
+	mu         sync.Mutex
+	quantCache map[string]jdQuantCacheEntry
+}
+
+// jdQuantCacheTTL 量化数据源缓存时长：与量化结果缓存（5 分钟）同量级，避免重复打上游。
+const jdQuantCacheTTL = 5 * time.Minute
+
+type jdQuantCacheEntry struct {
+	at  time.Time
+	src *market.QuantJDInput
 }
 
 // NewJDFinance 构造 handler。
 func NewJDFinance(userPrefs *store.UserPrefs) *JDFinance {
-	return &JDFinance{userPrefs: userPrefs, client: jdfinance.NewClient()}
+	return &JDFinance{
+		userPrefs:  userPrefs,
+		client:     jdfinance.NewClient(),
+		quantCache: make(map[string]jdQuantCacheEntry),
+	}
 }
 
 // loadCredential 读取当前账号保存的凭证。
@@ -174,6 +191,63 @@ func (h *JDFinance) Clear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, map[string]any{"configured": false})
+}
+
+// QuantSource 用指定账号的凭证拉取京东金融实盘数据，转换为量化分析输入。
+//
+// 返回的 warn 仅在「已配置但拉取失败」时非空；未配置凭证时返回 (nil, "")，
+// 表示该维度不参与分析但不算异常。调用方按降级处理，不得因此阻塞原有分析链路。
+func (h *JDFinance) QuantSource(ctx context.Context, username string) (*market.QuantJDInput, string) {
+	if h == nil || strings.TrimSpace(username) == "" {
+		return nil, ""
+	}
+	cred, ok := h.loadCredential(ctx, username)
+	if !ok {
+		return nil, ""
+	}
+	if src := h.cachedQuant(username); src != nil {
+		return src, ""
+	}
+	points, err := h.client.PriceHistory(ctx, cred.Cookie, 180, "buy")
+	if err != nil {
+		return nil, "价格历史拉取失败：" + err.Error()
+	}
+	snap, err := h.client.Summary(ctx, cred.Cookie)
+	if err != nil {
+		return nil, "账户汇总拉取失败：" + err.Error()
+	}
+	src := &market.QuantJDInput{
+		Source:        "京东金融积存金实盘",
+		Points:        make([]market.JDPricePoint, 0, len(points)),
+		HoldingsGram:  snap.Assets.TotalGram,
+		AvailableGram: snap.Assets.AvailableGram,
+		CostPrice:     snap.Assets.AvgCostPrice,
+		TotalIncome:   snap.Assets.TotalIncome,
+	}
+	for _, p := range points {
+		src.Points = append(src.Points, market.JDPricePoint{T: p.T, Price: p.Price})
+	}
+	h.storeQuant(username, src)
+	return src, ""
+}
+
+func (h *JDFinance) cachedQuant(username string) *market.QuantJDInput {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ent, ok := h.quantCache[username]
+	if !ok || time.Since(ent.at) > jdQuantCacheTTL {
+		return nil
+	}
+	return ent.src
+}
+
+func (h *JDFinance) storeQuant(username string, src *market.QuantJDInput) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.quantCache == nil {
+		h.quantCache = make(map[string]jdQuantCacheEntry)
+	}
+	h.quantCache[username] = jdQuantCacheEntry{at: time.Now(), src: src}
 }
 
 // writeJdError 把 jdfinance 错误映射为统一的 HTTP 错误响应。

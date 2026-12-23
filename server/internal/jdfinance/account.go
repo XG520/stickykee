@@ -82,6 +82,50 @@ const (
 // 持仓明细 / 金价 / 标的信息属于增强数据，失败时降级为 warning，
 // 保证「凭证可用即能读到账户」这一主路径不被次要接口抖动打断。
 func (c *Client) Fetch(ctx context.Context, cookie string) (*Snapshot, error) {
+	snap, err := c.fetchStat(ctx, cookie)
+	if err != nil {
+		return nil, err
+	}
+
+	// 持仓明细
+	if holdings, err := c.fetchHoldings(ctx, cookie); err != nil {
+		if IsCredentialError(err) {
+			return nil, err
+		}
+		snap.Warnings = append(snap.Warnings, "持仓明细获取失败："+err.Error())
+	} else {
+		snap.Holdings = holdings
+	}
+
+	// 实时金价
+	if price, err := c.fetchPrice(ctx, cookie); err != nil {
+		if IsCredentialError(err) {
+			return nil, err
+		}
+		snap.Warnings = append(snap.Warnings, "实时金价获取失败："+err.Error())
+	} else {
+		snap.Price = price
+	}
+
+	// 标的名（商品信息）
+	if name, err := c.fetchProductName(ctx, cookie); err == nil {
+		snap.ProductName = name
+	} else if !IsCredentialError(err) {
+		snap.Warnings = append(snap.Warnings, "标的信息获取失败："+err.Error())
+	}
+
+	snap.computeValuation()
+	return snap, nil
+}
+
+// Summary 只拉资产汇总与基础信息（1 次请求），供量化分析等轻量场景复用。
+// 不含持仓明细与实时金价，调用方自行决定是否需要补充。
+func (c *Client) Summary(ctx context.Context, cookie string) (*Snapshot, error) {
+	return c.fetchStat(ctx, cookie)
+}
+
+// fetchStat 拉资产汇总，同时充当凭证有效性探针。
+func (c *Client) fetchStat(ctx context.Context, cookie string) (*Snapshot, error) {
 	if err := ValidateCookie(cookie); err != nil {
 		return nil, err
 	}
@@ -121,35 +165,6 @@ func (c *Client) Fetch(ctx context.Context, cookie string) (*Snapshot, error) {
 		CreateTime:         uptime(stat, "createTime"),
 		LastUpdate:         uptime(stat, "lastUpdate"),
 	}
-
-	// 持仓明细
-	if holdings, err := c.fetchHoldings(ctx, cookie); err != nil {
-		if IsCredentialError(err) {
-			return nil, err
-		}
-		snap.Warnings = append(snap.Warnings, "持仓明细获取失败："+err.Error())
-	} else {
-		snap.Holdings = holdings
-	}
-
-	// 实时金价
-	if price, err := c.fetchPrice(ctx, cookie); err != nil {
-		if IsCredentialError(err) {
-			return nil, err
-		}
-		snap.Warnings = append(snap.Warnings, "实时金价获取失败："+err.Error())
-	} else {
-		snap.Price = price
-	}
-
-	// 标的名（商品信息）
-	if name, err := c.fetchProductName(ctx, cookie); err == nil {
-		snap.ProductName = name
-	} else if !IsCredentialError(err) {
-		snap.Warnings = append(snap.Warnings, "标的信息获取失败："+err.Error())
-	}
-
-	snap.computeValuation()
 	return snap, nil
 }
 

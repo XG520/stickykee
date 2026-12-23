@@ -2089,6 +2089,70 @@ private fun GoldQuantCard(
                     }
                 }
 
+                // 京东金融实盘维度：与上面同一套分析链路，单独展示清洗质量、趋势/相关性/风险与影响权重。
+                val jd = res.jd
+                if (jd != null && jd.available) {
+                    Text("京东金融实盘维度（核心分析数据源）", style = t.label, color = p.textLow)
+                    if (jd.impact.isNotBlank()) Text(jd.impact, style = t.sub, color = p.textMid)
+                    Text(
+                        String.format(
+                            Locale.ROOT,
+                            "数据质量：%d 根日线 · 覆盖率 %.0f%% · 质量分 %.0f%% · 影响权重 %.0f%%",
+                            jd.dailyBars, jd.coveragePct, jd.qualityScore * 100, jd.weightPct,
+                        ),
+                        style = t.sub, color = p.textLow,
+                    )
+                    Text(
+                        String.format(
+                            Locale.ROOT,
+                            "趋势拟合：%s · 年化 %+.1f%% · R² %.2f · 与合成序列方向一致 %.0f%%",
+                            jd.trendDirection.ifBlank { "—" }, jd.trendSlopeAnnPct, jd.trendR2, jd.agreementWithSynthPct,
+                        ),
+                        style = t.sub, color = if (jd.divergent) p.warn else p.textMid,
+                    )
+                    Text(
+                        String.format(
+                            Locale.ROOT,
+                            "相关性校验：%d 日相关 %.2f（Spearman %.2f）· Beta %.2f · 跟踪误差 %.1f%%/年",
+                            jd.corrWindow, jd.corrPearson, jd.corrSpearman, jd.beta90, jd.trackingErrorAnnPct,
+                        ),
+                        style = t.sub, color = p.textMid,
+                    )
+                    Text(
+                        String.format(
+                            Locale.ROOT,
+                            "溢价结构：%+.2f 元/克（均值 %+.2f · Z %.2f · 历史 %.0f 分位）",
+                            jd.premiumLast, jd.premiumMean, jd.premiumZ, jd.premiumPctile,
+                        ),
+                        style = t.sub, color = if (jd.premiumExtreme) p.warn else p.textMid,
+                    )
+                    Text(
+                        String.format(
+                            Locale.ROOT,
+                            "风险因子：20 日年化波动 %.1f%%（合成序列 %.2f 倍）· 最大回撤 %.1f%% · 1 日 VaR95 %.2f%%",
+                            jd.vol20AnnPct, jd.volVsSynthRatio, jd.maxDDPct, jd.var95Pct,
+                        ),
+                        style = t.sub, color = if (jd.riskElevated) p.warn else p.textMid,
+                    )
+                    if (jd.holdingsGram > 0) {
+                        Text(
+                            String.format(
+                                Locale.ROOT,
+                                "实盘持仓：%.2f 克（可用 %.2f）· 成本 %.2f · 浮盈 %+.1f%%（%+.2f 元）",
+                                jd.holdingsGram, jd.availableGram, jd.costPrice, jd.floatingPnlPct, jd.floatingPnlCny,
+                            ),
+                            style = t.sub,
+                            color = if (jd.floatingPnlPct >= 0) p.err else p.ok,
+                        )
+                    }
+                    if (!jd.applied && jd.gate.isNotBlank()) Text("⚠ ${jd.gate}", style = t.sub, color = p.warn)
+                    jd.keyFeatures.forEach { Text("· $it", style = t.sub, color = p.textLow) }
+                    jd.suggestions.forEach { Text("→ $it", style = t.sub, color = p.accent) }
+                    jd.checks.filter { !it.pass }.forEach {
+                        Text("✗ ${it.name}（${it.detail}）", style = t.sub, color = p.warn)
+                    }
+                }
+
                 Text("策略回测（固定参数·T+1·无未来函数）", style = t.label, color = p.textLow)
                 val bt = res.backtestTest
                 val bf = res.backtestFull
