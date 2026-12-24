@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,7 +74,9 @@ private val JD_COOKIE_URLS = listOf(
  * 汇总 WebView 里的京东登录态。
  * 没有 pt_key / pt_pin 视为未登录，返回 null（调用方据此提示先完成登录）。
  */
-private fun collectJdCookie(): String? {
+private class JdLogin(val cookie: String, val pin: String)
+
+private fun collectJdLogin(): JdLogin? {
     val cm = CookieManager.getInstance()
     val merged = LinkedHashMap<String, String>()
     JD_COOKIE_URLS.forEach { url ->
@@ -91,7 +94,39 @@ private fun collectJdCookie(): String? {
     val ptKey = merged["pt_key"].orEmpty()
     val ptPin = merged["pt_pin"].orEmpty()
     if (ptKey.isBlank() || ptPin.isBlank()) return null
-    return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    return JdLogin(
+        cookie = merged.entries.joinToString("; ") { "${it.key}=${it.value}" },
+        pin = ptPin,
+    )
+}
+
+private fun collectJdCookie(): String? = collectJdLogin()?.cookie
+
+/**
+ * 退出 WebView 里的京东登录态，用于「换号登录」。
+ *
+ * 只清京东域下的 cookie（按当前实际存在的键名逐个置过期），不清整库，
+ * 避免影响应用内其他 WebView（户型图等）的会话；万一域写法没生效，
+ * 再退回整库清理兜底，保证一定能回到未登录状态。
+ */
+private fun clearJdLogin() {
+    val cm = CookieManager.getInstance()
+    JD_COOKIE_URLS.forEach { url ->
+        val names = runCatching { cm.getCookie(url) }.getOrNull().orEmpty()
+            .split(';')
+            .map { it.trim().substringBefore('=') }
+            .filter { it.isNotBlank() }
+        names.forEach { name ->
+            runCatching { cm.setCookie(url, "$name=; Max-Age=0; path=/") }
+            runCatching { cm.setCookie(url, "$name=; Max-Age=0; path=/; domain=.jd.com") }
+        }
+    }
+    cm.flush()
+    // 兜底：上面没清干净就整库清（仅当仍能读到 pt_key 时）
+    if (collectJdCookie() != null) {
+        cm.removeAllCookies(null)
+        cm.flush()
+    }
 }
 
 /**
@@ -116,12 +151,15 @@ fun JdLoginDialog(
     var saved by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("请在下方用京东账号登录，支持手机号 + 短信验证码") }
-    // WebView 回调里只置标记，真正提交交给 LaunchedEffect，避免每完成一个页面就重复提交
-    val loginDetected = remember { mutableStateOf(false) }
+    // 上一次提交失败的账号：同一个账号不再自动重提，避免「未开户」时反复弹同一个错
+    var failedPin by remember { mutableStateOf("") }
+    // WebView 回调只递增计数，真正提交交给 LaunchedEffect：每完成一个页面都能重新判定，
+    // 又不会在页面内反复触发
+    val loginTick = remember { mutableIntStateOf(0) }
 
     suspend fun submit() {
-        val cookie = collectJdCookie()
-        if (cookie == null) {
+        val login = collectJdLogin()
+        if (login == null) {
             msg = "还没读到登录态：请先在该页面完成登录（回到积存金首页后再点保存）"
             failed = true
             return
@@ -129,22 +167,45 @@ fun JdLoginDialog(
         busy = true
         failed = false
         msg = "已读到登录态，正在提交服务端校验…"
-        runCatching { saveCookie(cookie) }
+        runCatching { saveCookie(login.cookie) }
             .onSuccess { info ->
                 saved = true
+                failedPin = ""
                 msg = info.ifBlank { "登录态已保存" }
                 onSaved(msg)
             }
             .onFailure {
-                msg = it.message ?: "登录态保存失败"
+                var text = it.message ?: "登录态保存失败"
+                failedPin = login.pin
+                // 账号没开通积存金时，唯一出路是换账号：直接把入口写进提示里
+                if (text.contains("未开通积存金") || text.contains("未开户")) {
+                    text += "。点右上角「换号登录」换个账号即可"
+                }
+                msg = text
                 failed = true
             }
         busy = false
     }
 
-    // 京东写入 pt_key 后自动提交一次；失败则等用户手动重试
-    LaunchedEffect(loginDetected.value) {
-        if (!loginDetected.value || saved || busy) return@LaunchedEffect
+    suspend fun switchAccount() {
+        if (busy) return
+        busy = true
+        failed = false
+        msg = "正在退出当前京东账号…"
+        clearJdLogin()
+        failedPin = ""
+        saved = false
+        runCatching { webView?.clearCache(false) }
+        webView?.loadUrl(JD_LOGIN_URL)
+        msg = "已退出上一个账号，请用另一个京东账号登录"
+        busy = false
+    }
+
+    // 京东写入 pt_key 后自动提交一次；同一个账号失败过就不再自动重提
+    LaunchedEffect(loginTick.value) {
+        if (loginTick.value == 0 || saved || busy) return@LaunchedEffect
+        val login = collectJdLogin() ?: return@LaunchedEffect
+        if (login.pin == failedPin) return@LaunchedEffect
         submit()
     }
 
@@ -190,6 +251,12 @@ fun JdLoginDialog(
                 }
                 SkButton(
                     style = SkButtonStyle.Secondary,
+                    text = "换号登录",
+                    fillWidth = false,
+                    onClick = { scope.launch { switchAccount() } },
+                )
+                SkButton(
+                    style = SkButtonStyle.Secondary,
                     text = "关闭",
                     fillWidth = false,
                     onClick = { if (!busy) onDismiss() },
@@ -221,7 +288,7 @@ fun JdLoginDialog(
                                     super.onPageFinished(view, url)
                                     // 京东登录成功后把 pt_key / pt_pin 写进 .jd.com 域
                                     if (!saved && collectJdCookie() != null) {
-                                        loginDetected.value = true
+                                        loginTick.value += 1
                                     }
                                 }
                             }
@@ -276,7 +343,6 @@ fun JdLoginDialog(
                     onClick = {
                         if (busy) return@SkButton
                         failed = false
-                        loginDetected.value = false
                         msg = "备用入口：在积存金首页点「登录」，登录完再点左边按钮保存"
                         webView?.loadUrl(JD_GOLD_URL)
                     },
