@@ -36,7 +36,8 @@ const (
 	// quantCtxCacheTTL 原始数据缓存：挂单报告 20 分钟一档、ETF 报价 15 秒级，45 秒足够挡住重复拉取。
 	quantCtxCacheTTL = 45 * time.Second
 	// quantCtxFetchTO 单次拉取的整体上限（各源并行，回调最慢的那个决定耗时）。
-	quantCtxFetchTO = 8 * time.Second
+	// 京东金融域名在服务器上 DNS 解析偶发 2~3 秒，8s 会把 ETF 等已就绪的源一起拖到超时。
+	quantCtxFetchTO = 10 * time.Second
 	// quantCtxOBFetchTO 挂单报告单源上限：比整体上限短，上游挂起时尽快回退后端缓存，
 	// 不拖慢整轮量化（实测上游抖动时会挂到 9s+，正常 1~1.5s）。
 	quantCtxOBFetchTO = 4 * time.Second
@@ -210,7 +211,10 @@ func fetchQuantMarketRaw(ctx context.Context) quantMarketRaw {
 	}
 	quantRawCache.mu.Unlock()
 
-	fctx, cancel := context.WithTimeout(ctx, quantCtxFetchTO)
+	// 共享抓取不继承调用方取消：结果会写入全局 45s 缓存并被后续请求/后台分析复用。
+	// 若调用方（App 退页/重试/客户端超时）cancel 了请求 ctx，不能把这次抓取记成一堆
+	// "context canceled" 伪故障、再让 45s 内所有请求都显示这些假告警。
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), quantCtxFetchTO)
 	defer cancel()
 
 	var mu sync.Mutex
@@ -261,6 +265,15 @@ func fetchQuantMarketRaw(ctx context.Context) quantMarketRaw {
 	go func() {
 		defer wg.Done()
 		sp, err := quantJDClient.GoldSpreadSeries(fctx)
+		// 京东金融域名在服务器上偶发 DNS/连接抖动，同一批的期市/时段往往正常；
+		// 失败后短等重试一次，避免单独这个源把「内外盘价差」整块维度判成缺失。
+		if err != nil && fctx.Err() == nil {
+			select {
+			case <-fctx.Done():
+			case <-time.After(400 * time.Millisecond):
+				sp, err = quantJDClient.GoldSpreadSeries(fctx)
+			}
+		}
 		if err != nil {
 			fail("内外盘价差", err)
 			return
