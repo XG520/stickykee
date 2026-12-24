@@ -34,6 +34,19 @@ const (
 	goldMonitorDefaultDecisionRefresh  = 15 // 分钟
 	goldMonitorNotifyCacheTTL          = time.Hour
 	goldMonitorMaxAlerts               = 30
+
+	// goldMonitorPriceMoveTrigger 价格异动触发的重算阈值：涨跌超过 0.25% 不等周期到点就重算，
+	// 避免急拉急跌时 App 拿到的是 15 分钟前的老结论。
+	goldMonitorPriceMoveTrigger = 0.0025
+	// goldMonitorDecisionMinGap 两次定时重算的最短间隔，防止价格在阈值附近抖动把上游打爆。
+	goldMonitorDecisionMinGap = 60 * time.Second
+	// goldMonitorInputTTL App 上报的量化输入（含持仓/成本/参考价）可用多久：
+	// 超过就退回「只用 HA 实体价」的口径，不拿半天前的持仓算仓位建议。
+	goldMonitorInputTTL = 30 * time.Minute
+	// goldMonitorInputBarsTTL 上报输入里的 K 线多久后重新从 HA 拉一次。
+	goldMonitorInputBarsTTL = 10 * time.Minute
+	// goldMonitorSnapshotStaleMs 快照超过这个年龄就标记 stale，App 据此提示「后台未更新」。
+	goldMonitorSnapshotStaleMs = 15 * 60 * 1000
 )
 
 // GoldMonitorConfig 监控配置（全局持久化到 prefs 表）。
@@ -154,12 +167,18 @@ type GoldMonitor struct {
 	started bool
 	running bool
 
-	cfg          GoldMonitorConfig
-	decision     *market.QuantResult
-	decisionAt   time.Time
-	forceRefresh bool
-	signals      market.GoldSignalState
-	signalsSaved int64 // 状态最后一次写入 prefs 的时间（毫秒）
+	cfg           GoldMonitorConfig
+	decision      *market.QuantResult
+	decisionAt    time.Time
+	decisionPrice float64 // 上次算决策时的价格，用于价格异动触发
+	forceRefresh  bool
+	signals       market.GoldSignalState
+	signalsSaved  int64 // 状态最后一次写入 prefs 的时间（毫秒）
+
+	// lastInput 最近一次 App 上报的量化输入（含持仓克重/成本/参考价）。
+	// 定时分析优先复用它，这样后台算出来的结论与用户在 App 里点「刷新」的口径一致。
+	lastInput   *market.HAGoldInput
+	lastInputAt time.Time
 
 	price          float64
 	priceAtMs      int64
@@ -267,15 +286,17 @@ func (m *GoldMonitor) Start(ctx context.Context) {
 
 	for {
 		cfg := m.currentConfig()
-		if cfg.Enabled {
-			m.runOnce(ctx)
-		}
+		// 定时分析常开：即使关掉提醒也要按周期产出量化快照，App 才能秒开。
+		m.runOnce(ctx)
 		wait := 30 * time.Second
 		if cfg.Enabled {
 			wait = time.Duration(cfg.PriceIntervalSec) * time.Second
 			if wait < 5*time.Second {
 				wait = 5 * time.Second
 			}
+		} else {
+			// 未开提醒时降频，只维持快照新鲜度。
+			wait = 60 * time.Second
 		}
 		timer := time.NewTimer(wait)
 		select {
@@ -522,24 +543,34 @@ func toGoldMonitorDecision(res *market.QuantResult) GoldMonitorDecision {
 	}
 }
 
-// runOnce 执行一轮：读取 HA 实体 → 必要时重算量化决策 → 评估关键节点 → 发送 HA 通知。
+// runOnce 执行一轮：读取 HA 实体 → 必要时重算量化决策 →（监控开启时）评估关键节点并发送 HA 通知。
+// 注意：分析本身不受 cfg.Enabled 限制——关掉提醒也要保留定时分析快照，
+// 否则 App 进看盘页只能现算一遍（这正是要避免的等待）。通知/告警只在 Enabled 时发。
 func (m *GoldMonitor) runOnce(parent context.Context) {
 	cfg := m.currentConfig()
-	if !cfg.Enabled {
-		return
-	}
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
 
 	now := time.Now()
+	// 未开提醒时只维护快照，失败不刷警告日志（否则每分钟一条噪声）。
+	noteErr := func(msg string) {
+		if cfg.Enabled {
+			m.setCheckError(now, msg)
+			return
+		}
+		m.mu.Lock()
+		m.lastCheckAtMs = now.UnixMilli()
+		m.lastCheckError = msg
+		m.mu.Unlock()
+	}
 	rest, instanceID, err := m.resolveRest(ctx, cfg)
 	if err != nil {
-		m.setCheckError(now, "HA 连接不可用："+err.Error())
+		noteErr("HA 连接不可用：" + err.Error())
 		return
 	}
 	entity, err := rest.GetState(ctx, cfg.EntityID)
 	if err != nil {
-		m.setCheckError(now, "读取 HA 积存金实体失败："+err.Error())
+		noteErr("读取 HA 积存金实体失败：" + err.Error())
 		return
 	}
 	refs := map[string]model.EntityState{}
@@ -550,23 +581,56 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 	}
 	in, err := buildHAGoldInput(entity, refs, cfg.Interval)
 	if err != nil {
-		m.setCheckError(now, err.Error())
+		noteErr(err.Error())
 		return
 	}
 
 	m.mu.Lock()
-	needDecision := m.decision == nil || m.forceRefresh ||
-		m.decisionAt.IsZero() || now.Sub(m.decisionAt) >= time.Duration(cfg.DecisionRefreshMin)*time.Minute
+	lastDecisionAt := m.decisionAt
+	lastDecisionPrice := m.decisionPrice
+	lastInput := m.lastInput
+	lastInputAt := m.lastInputAt
+	needDecision := m.decision == nil || m.forceRefresh
 	m.mu.Unlock()
 
-	if needDecision {
-		if bars, bigIv, bigBars := m.fetchHAGoldBars(ctx, rest, cfg.EntityID, cfg.Interval, in.Price, now); len(bars) > 0 {
-			in.Bars = bars
-			in.BigInterval = bigIv
-			in.BigBars = bigBars
+	// 周期到点 + 价格异动两条触发条件统一在纯函数里判断（可单测）。
+	if !needDecision {
+		needDecision = shouldRecomputeDecision(now, lastDecisionAt, lastDecisionPrice, in.Price,
+			time.Duration(cfg.DecisionRefreshMin)*time.Minute)
+		if needDecision && !lastDecisionAt.IsZero() && now.Sub(lastDecisionAt) < goldMonitorDecisionMinGap {
+			needDecision = false
+		} else if needDecision && lastDecisionPrice > 0 && in.Price > 0 &&
+			math.Abs(in.Price/lastDecisionPrice-1) >= goldMonitorPriceMoveTrigger {
+			m.log.Info("gold monitor: price move triggers decision", "last", lastDecisionPrice, "now", in.Price)
 		}
-		m.enrichGoldReference(ctx, in)
-		vin, verr := market.ValidateHAGoldInput(in)
+	}
+
+	if needDecision {
+		// 优先复用 App 上报的输入（含持仓/成本/参考价），只把行情字段换成 HA 当前值，
+		// 这样后台定时算出来的结论与用户在 App 点「刷新」看到的完全同源。
+		qin := in
+		reuseInput := lastInput != nil && now.Sub(lastInputAt) <= goldMonitorInputTTL
+		if reuseInput {
+			qin = cloneHAGoldInput(lastInput)
+			qin.EntityID = in.EntityID
+			qin.Name = in.Name
+			qin.Unit = in.Unit
+			qin.Interval = in.Interval
+			qin.Price = in.Price
+			qin.PrevClose = in.PrevClose
+			qin.ChangePct = in.ChangePct
+			qin.ChangeAmount = in.ChangeAmount
+			qin.UpdatedAtMs = in.UpdatedAtMs
+		}
+		if !reuseInput || len(qin.Bars) == 0 || now.Sub(lastInputAt) > goldMonitorInputBarsTTL {
+			if bars, bigIv, bigBars := m.fetchHAGoldBars(ctx, rest, cfg.EntityID, cfg.Interval, in.Price, now); len(bars) > 0 {
+				qin.Bars = bars
+				qin.BigInterval = bigIv
+				qin.BigBars = bigBars
+			}
+		}
+		m.enrichGoldReference(ctx, qin)
+		vin, verr := market.ValidateHAGoldInput(qin)
 		if verr != nil {
 			m.mu.Lock()
 			m.decisionError = verr.Error()
@@ -582,6 +646,7 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 			} else {
 				m.decision = res
 				m.decisionAt = time.Now()
+				m.decisionPrice = in.Price
 				m.decisionError = ""
 			}
 			m.mu.Unlock()
@@ -601,7 +666,7 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 	m.lastCheckAtMs = nowMs
 	m.lastCheckError = ""
 	decRes := m.decision
-	if decRes == nil {
+	if decRes == nil || !cfg.Enabled {
 		m.mu.Unlock()
 		return
 	}
@@ -631,6 +696,22 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 	}
 }
 
+// shouldRecomputeDecision 判断是否需要重算量化决策。
+// 两条触发：①距上次超过周期；②价格相对上次决策价异动超过阈值（急拉急跌不能等周期）。
+// 最短间隔由调用方另做保护（goldMonitorDecisionMinGap）。
+func shouldRecomputeDecision(now time.Time, lastAt time.Time, lastPrice, price float64, every time.Duration) bool {
+	if lastAt.IsZero() {
+		return true
+	}
+	if every > 0 && now.Sub(lastAt) >= every {
+		return true
+	}
+	if lastPrice > 0 && price > 0 && math.Abs(price/lastPrice-1) >= goldMonitorPriceMoveTrigger {
+		return true
+	}
+	return false
+}
+
 func (m *GoldMonitor) setCheckError(now time.Time, msg string) {
 	m.mu.Lock()
 	m.lastCheckAtMs = now.UnixMilli()
@@ -653,6 +734,109 @@ func (m *GoldMonitor) recordAlert(rec GoldMonitorAlert) {
 
 // SetJDSource 注入京东金融数据源（路由组装阶段调用一次；nil 表示不接入）。
 func (m *GoldMonitor) SetJDSource(jd *JDFinance) { m.jd = jd }
+
+// SetLastInput 记录 App 最近一次上报的量化输入。
+// 定时分析复用它，才能在后台也用「用户真实持仓/成本」算仓位建议；
+// 只保留当前监控实体对应、且未过期的输入，避免换实体后拿旧数据算。
+func (m *GoldMonitor) SetLastInput(in *market.HAGoldInput) {
+	if in == nil || in.Price <= 0 {
+		return
+	}
+	cfg := m.currentConfig()
+	if strings.TrimSpace(in.EntityID) != "" && in.EntityID != cfg.EntityID {
+		return
+	}
+	cp := cloneHAGoldInput(in)
+	m.mu.Lock()
+	m.lastInput = cp
+	m.lastInputAt = time.Now()
+	m.mu.Unlock()
+}
+
+// cloneHAGoldInput 深拷贝量化输入（切片必须复制，否则后台改价会污染 App 上报的原对象）。
+func cloneHAGoldInput(in *market.HAGoldInput) *market.HAGoldInput {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	out.Bars = append([]market.Candle(nil), in.Bars...)
+	out.BigBars = append([]market.Candle(nil), in.BigBars...)
+	if in.PrevClose != nil {
+		v := *in.PrevClose
+		out.PrevClose = &v
+	}
+	if in.ChangePct != nil {
+		v := *in.ChangePct
+		out.ChangePct = &v
+	}
+	if in.ChangeAmount != nil {
+		v := *in.ChangeAmount
+		out.ChangeAmount = &v
+	}
+	if in.HoldingsGrams != nil {
+		v := *in.HoldingsGrams
+		out.HoldingsGrams = &v
+	}
+	if in.CostPrice != nil {
+		v := *in.CostPrice
+		out.CostPrice = &v
+	}
+	if in.Reference != nil {
+		ref := *in.Reference
+		out.Reference = &ref
+	}
+	return &out
+}
+
+// GoldQuantSnapshot 定时分析的快照（GET /market/quant/gold/snapshot）。
+// App 进入看盘页先拿它秒开，再按需触发实时重算。
+type GoldQuantSnapshot struct {
+	Available     bool                `json:"available"`
+	AsOfMs        int64               `json:"as_of_ms"`
+	AgeMs         int64               `json:"age_ms"`
+	Stale         bool                `json:"stale"`
+	StaleAfterMs  int64               `json:"stale_after_ms"`
+	Price         float64             `json:"price,omitempty"`
+	PriceAtMs     int64               `json:"price_at_ms,omitempty"`
+	WithHoldings  bool                `json:"with_holdings"`
+	Refreshing    bool                `json:"refreshing"`
+	DecisionError string              `json:"decision_error,omitempty"`
+	Result        *market.QuantResult `json:"result,omitempty"`
+}
+
+// QuantSnapshot GET /api/v1/market/quant/gold/snapshot
+// 返回后台定时分析的最新结论；不触发任何上游请求，所以 App 可以放心轮询。
+func (m *GoldMonitor) QuantSnapshot(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	m.mu.Lock()
+	res := m.decision
+	at := m.decisionAt
+	price := m.price
+	priceAt := m.priceAtMs
+	decErr := m.decisionError
+	withHoldings := m.lastInput != nil && m.lastInput.HoldingsGrams != nil
+	running := m.running
+	m.mu.Unlock()
+
+	out := GoldQuantSnapshot{
+		StaleAfterMs:  goldMonitorSnapshotStaleMs,
+		Price:         price,
+		PriceAtMs:     priceAt,
+		WithHoldings:  withHoldings,
+		Refreshing:    running,
+		DecisionError: decErr,
+	}
+	if res != nil {
+		asOf := at.UnixMilli()
+		age := now.Sub(at).Milliseconds()
+		out.Available = true
+		out.AsOfMs = asOf
+		out.AgeMs = age
+		out.Stale = age > goldMonitorSnapshotStaleMs
+		out.Result = res
+	}
+	WriteJSON(w, 200, out)
+}
 
 // jdQuantSource 解析全局京东金融实盘数据源：取首个已配置凭证的管理员账号。
 // 全局监控不区分账号，与 resolveRest 取管理员 HA Token 的口径一致。

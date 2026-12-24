@@ -103,6 +103,21 @@ private suspend fun warmHaGoldWatch(
     MiningSession.marketState.value = snap.market
     MiningSession.marketUpdatedAt.value = now
     MiningSession.loading.value = false
+    warmQuantSnapshot(marketApi)
+}
+
+/**
+ * 预热量化结论：直接取服务端定时分析快照（不触发上游抓取），
+ * 让看盘页的分析/概览一挂载就有结论，而不是先转圈再算。
+ */
+private suspend fun warmQuantSnapshot(marketApi: MarketApi) {
+    if (MiningSession.quantRes.value != null) return
+    val got = runCatching { marketApi.quantSnapshot() }.getOrNull() ?: return
+    val res = got.result ?: return
+    if (res.decision.action.isBlank()) return
+    if (MiningSession.quantRes.value != null) return
+    MiningSession.quantRes.value = res
+    MiningSession.quantAsOfMs.value = got.asOfMs
 }
 
 /** 预热京东金融账户与首页交易流水，让入口卡的持仓/交易摘要也直接有数（幂等写入）。 */

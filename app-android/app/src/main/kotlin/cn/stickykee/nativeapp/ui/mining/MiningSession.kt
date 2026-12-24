@@ -51,6 +51,8 @@ object MiningSession {
 
     // ---------- 量化决策 ----------
     val quantRes = mutableStateOf<GoldQuantDto?>(null)
+    /** quantRes 的产出时刻（服务端 as_of_ms）；后台快照比它新才覆盖。 */
+    val quantAsOfMs = mutableStateOf(0L)
     val quantLoading = mutableStateOf(false)
     val quantError = mutableStateOf("")
     val quantExpanded = mutableStateOf(false)

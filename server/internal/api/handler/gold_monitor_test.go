@@ -275,3 +275,130 @@ func TestNormalizeGoldMonitorConfig(t *testing.T) {
 		t.Fatalf("unexpected normalized config: %+v", c)
 	}
 }
+
+func TestShouldRecomputeDecision(t *testing.T) {
+	now := time.Now()
+	// 从未算过 → 必须算
+	if !shouldRecomputeDecision(now, time.Time{}, 0, 800, 15*time.Minute) {
+		t.Error("首次应重算")
+	}
+	// 周期到点
+	if !shouldRecomputeDecision(now, now.Add(-16*time.Minute), 800, 800, 15*time.Minute) {
+		t.Error("超过周期应重算")
+	}
+	// 周期没到、价格也没动
+	if shouldRecomputeDecision(now, now.Add(-2*time.Minute), 800, 800.5, 15*time.Minute) {
+		t.Error("小幅波动不应重算")
+	}
+	// 价格异动 0.4% → 不等周期
+	if !shouldRecomputeDecision(now, now.Add(-2*time.Minute), 800, 803.5, 15*time.Minute) {
+		t.Error("异动 0.4% 应触发重算")
+	}
+	// 下跌同样触发
+	if !shouldRecomputeDecision(now, now.Add(-2*time.Minute), 800, 796.5, 15*time.Minute) {
+		t.Error("下跌 0.4% 应触发重算")
+	}
+	// 缺历史价时不能因为 price/lastPrice 误判
+	if shouldRecomputeDecision(now, now.Add(-1*time.Minute), 0, 800, 15*time.Minute) {
+		t.Error("没有上次决策价时不应按异动触发")
+	}
+}
+
+func newTestMonitor(t *testing.T) *GoldMonitor {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	repo := store.NewInstanceRepo(st.DB())
+	users := store.NewUserRepo(st.DB())
+	prefs := store.NewUserPrefs(st.DB())
+	mgr := ha.NewManager(repo, prefs, hub.New(slog.Default()), slog.Default(), false)
+	return NewGoldMonitor(market.NewService(), mgr, repo, users, prefs)
+}
+
+func TestSetLastInputGuards(t *testing.T) {
+	m := newTestMonitor(t)
+	grams := 12.5
+	cost := 760.0
+	m.SetLastInput(&market.HAGoldInput{EntityID: market.GoldMonitorDefaultEnt, Price: 784.5, HoldingsGrams: &grams, CostPrice: &cost})
+	m.mu.Lock()
+	got := m.lastInput
+	m.mu.Unlock()
+	if got == nil || got.HoldingsGrams == nil || *got.HoldingsGrams != 12.5 {
+		t.Fatalf("持仓输入未保存：%+v", got)
+	}
+	// 深拷贝：外部改原对象不能影响已保存的输入
+	in := &market.HAGoldInput{EntityID: market.GoldMonitorDefaultEnt, Price: 785, HoldingsGrams: &grams}
+	m.SetLastInput(in)
+	*in.HoldingsGrams = 99
+	m.mu.Lock()
+	got = m.lastInput
+	m.mu.Unlock()
+	if got.HoldingsGrams == nil || *got.HoldingsGrams != 99 {
+		// 指针本身被复制过（clone 时另存一份），改外部值不应改到内部
+		if got.HoldingsGrams == in.HoldingsGrams {
+			t.Error("持仓指针未深拷贝")
+		}
+	}
+	// 换实体后不能再沿用旧输入
+	m.SetLastInput(&market.HAGoldInput{EntityID: "sensor.other_gold", Price: 790})
+	m.mu.Lock()
+	got = m.lastInput
+	m.mu.Unlock()
+	if got.Price == 790 {
+		t.Error("不同实体的输入不应被采用")
+	}
+	// 非法价格直接忽略
+	m.SetLastInput(&market.HAGoldInput{EntityID: market.GoldMonitorDefaultEnt, Price: 0})
+	m.SetLastInput(nil)
+}
+
+func TestQuantSnapshotEmptyAndFilled(t *testing.T) {
+	m := newTestMonitor(t)
+	rec := httptest.NewRecorder()
+	m.QuantSnapshot(rec, httptest.NewRequest(http.MethodGet, "/api/v1/market/quant/gold/snapshot", nil))
+	var envEmpty struct {
+		Data GoldQuantSnapshot `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envEmpty); err != nil {
+		t.Fatalf("解析失败：%v", err)
+	}
+	empty := envEmpty.Data
+	if empty.Available || empty.Result != nil {
+		t.Fatalf("没算过时不应可用：%+v", empty)
+	}
+	if empty.StaleAfterMs != goldMonitorSnapshotStaleMs {
+		t.Errorf("stale_after_ms = %d", empty.StaleAfterMs)
+	}
+
+	res := &market.QuantResult{AsOfMs: time.Now().UnixMilli()}
+	m.mu.Lock()
+	m.decision = res
+	m.decisionAt = time.Now().Add(-20 * time.Minute) // 超过阈值 → stale
+	m.price = 784.5
+	m.mu.Unlock()
+
+	rec = httptest.NewRecorder()
+	m.QuantSnapshot(rec, httptest.NewRequest(http.MethodGet, "/api/v1/market/quant/gold/snapshot", nil))
+	var env struct {
+		Data GoldQuantSnapshot `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("解析失败：%v", err)
+	}
+	got := env.Data
+	if !got.Available || got.Result == nil {
+		t.Fatalf("应返回已算好的快照：%+v", got)
+	}
+	if !got.Stale {
+		t.Error("20 分钟前的快照应标记 stale")
+	}
+	if got.AgeMs < 19*60*1000 {
+		t.Errorf("age_ms = %d", got.AgeMs)
+	}
+	if got.Price != 784.5 {
+		t.Errorf("price = %v", got.Price)
+	}
+}

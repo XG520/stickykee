@@ -1,6 +1,7 @@
 package cn.stickykee.nativeapp.common.api
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -389,6 +390,157 @@ data class GoldQuantSensitivityDto(
 /** 积存金量化决策：BTC×人民币金相关性窗口。 */
 data class GoldQuantCorrDto(val window: Int, val pearson: Double, val spearman: Double)
 
+/**
+ * 后台定时分析的量化快照（GET market/quant/gold/snapshot）。
+ * 只读服务端已算好的结论，不触发上游拉取，所以可以放心轮询/秒开。
+ */
+data class GoldQuantSnapshotDto(
+    val available: Boolean = false,
+    val asOfMs: Long = 0L,
+    val ageMs: Long = 0L,
+    val stale: Boolean = false,
+    val staleAfterMs: Long = 0L,
+    val price: Double = 0.0,
+    val priceAtMs: Long = 0L,
+    val withHoldings: Boolean = false,
+    val refreshing: Boolean = false,
+    val decisionError: String = "",
+    val result: GoldQuantDto? = null,
+)
+
+/** 完整量化分析报告（服务端 QuantReport）：数据覆盖、完整性校验、因子检验、风险画像、预期收益。 */
+data class GoldQuantCoverageDto(
+    val key: String = "",
+    val name: String = "",
+    val category: String = "",
+    val source: String = "",
+    val status: String = "",
+    val bars: Int = 0,
+    val from: String = "",
+    val to: String = "",
+    val used: Boolean = false,
+    val inScore: Boolean = false,
+    val required: Boolean = false,
+    val note: String = "",
+)
+
+data class GoldQuantIntegrityCheckDto(
+    val id: String = "",
+    val name: String = "",
+    val passed: Boolean = false,
+    val detail: String = "",
+)
+
+data class GoldQuantFactorTestDto(
+    val key: String = "",
+    val name: String = "",
+    val category: String = "",
+    val hypothesis: String = "",
+    val n: Int = 0,
+    val ic: Double = 0.0,
+    val ic1d: Double = 0.0,
+    val ic5d: Double = 0.0,
+    val ic20d: Double = 0.0,
+    val icirAnn: Double = 0.0,
+    val tStat: Double = 0.0,
+    val pValue: Double = 0.0,
+    val longShortPct: Double = 0.0,
+    val effectSize: String = "",
+    val fdrPassed: Boolean = false,
+    val verdict: String = "",
+    val note: String = "",
+)
+
+data class GoldQuantStressDto(
+    val peakDate: String = "",
+    val troughDate: String = "",
+    val recoveryDate: String = "",
+    val depthPct: Double = 0.0,
+    val declineBars: Int = 0,
+    val recovered: Boolean = false,
+)
+
+data class GoldQuantExpectedDto(
+    val horizonDays: Int = 0,
+    val label: String = "",
+    val meanPct: Double = 0.0,
+    val p05Pct: Double = 0.0,
+    val p25Pct: Double = 0.0,
+    val p50Pct: Double = 0.0,
+    val p75Pct: Double = 0.0,
+    val p95Pct: Double = 0.0,
+    val probLossPct: Double = 0.0,
+    val probGain5Pct: Double = 0.0,
+)
+
+data class GoldQuantRiskDto(
+    val sampleBars: Int = 0,
+    val annRetPct: Double = 0.0,
+    val annVolPct: Double = 0.0,
+    val downsideVolPct: Double = 0.0,
+    val sharpe: Double = 0.0,
+    val sortino: Double = 0.0,
+    val calmar: Double = 0.0,
+    val var95Pct: Double = 0.0,
+    val var99Pct: Double = 0.0,
+    val cvar95Pct: Double = 0.0,
+    val cvar99Pct: Double = 0.0,
+    val maxDDPct: Double = 0.0,
+    val maxDDUpdate: String = "",
+    val currentDDPct: Double = 0.0,
+    val skew: Double = 0.0,
+    val excessKurt: Double = 0.0,
+    val worstDayPct: Double = 0.0,
+    val bestDayPct: Double = 0.0,
+    val downDayPct: Double = 0.0,
+    val roll60VolPct: Double = 0.0,
+    val volRegime: String = "",
+    val betaBtc60: Double = 0.0,
+    val betaCrude60: Double = 0.0,
+    val betaSilver60: Double = 0.0,
+    val betaUsdcny60: Double = 0.0,
+    val stress: List<GoldQuantStressDto> = emptyList(),
+    val expected: List<GoldQuantExpectedDto> = emptyList(),
+    val riskLevel: String = "",
+    val notes: List<String> = emptyList(),
+)
+
+data class GoldQuantCorrPairDto(
+    val key: String = "",
+    val label: String = "",
+    val pearson: Double = 0.0,
+    val spearman: Double = 0.0,
+    val roll60Pearson: Double = 0.0,
+    val n: Int = 0,
+    val interpretation: String = "",
+)
+
+data class GoldQuantReportDto(
+    val generatedAtMs: Long = 0L,
+    val sampleFrom: String = "",
+    val sampleTo: String = "",
+    val sampleBars: Int = 0,
+    val coverage: List<GoldQuantCoverageDto> = emptyList(),
+    val coveragePct: Double = 0.0,
+    val integrityPassed: Boolean = false,
+    val integrityChecks: List<GoldQuantIntegrityCheckDto> = emptyList(),
+    val availableCount: Int = 0,
+    val usedCount: Int = 0,
+    val unavailableCount: Int = 0,
+    val fullSample: Boolean = false,
+    val factorCount: Int = 0,
+    val factorSummary: String = "",
+    val factorTests: List<GoldQuantFactorTestDto> = emptyList(),
+    val corrWithGold: List<GoldQuantCorrPairDto> = emptyList(),
+    val risk: GoldQuantRiskDto = GoldQuantRiskDto(),
+    val expected: List<GoldQuantExpectedDto> = emptyList(),
+    val logic: List<String> = emptyList(),
+    val decisionBasis: List<String> = emptyList(),
+    val dataGaps: List<String> = emptyList(),
+    val summary: String = "",
+    val markdown: String = "",
+)
+
 /** 积存金量化决策：操作建议（价位单位元/克，仅分析不执行交易）。 */
 data class GoldQuantDecisionDto(
     val action: String = "",
@@ -458,6 +610,8 @@ data class GoldQuantDto(
     val jd: GoldQuantJdDto? = null,
     /** 跨市场与盘口维度（挂单报告 / 期货基差 / 场内 ETF / 交易窗口）；全部源失败时为 null。 */
     val marketContext: GoldQuantContextDto? = null,
+    /** 完整量化决策分析报告（全量样本覆盖、完整性校验、因子检验、风险画像、预期收益）。 */
+    val report: GoldQuantReportDto? = null,
     val disclaimer: String = "",
 )
 
@@ -786,6 +940,26 @@ class MarketApi(private val api: ApiClient) {
         val root = api.postJson("market/quant/gold", body) as? JsonObject
             ?: throw ApiException.Data("量化分析响应为空")
         return parseQuant(root)
+    }
+
+    /** 读取后台定时分析的最新快照（不触发上游，可轮询；进页面秒开用）。 */
+    suspend fun quantSnapshot(): GoldQuantSnapshotDto {
+        val root = api.getJson("market/quant/gold/snapshot") as? JsonObject
+            ?: return GoldQuantSnapshotDto()
+        val res = root["result"] as? JsonObject
+        return GoldQuantSnapshotDto(
+            available = root.str("available") == "true",
+            asOfMs = root.lng("as_of_ms") ?: 0L,
+            ageMs = root.lng("age_ms") ?: 0L,
+            stale = root.str("stale") == "true",
+            staleAfterMs = root.lng("stale_after_ms") ?: 0L,
+            price = root.dbl("price") ?: 0.0,
+            priceAtMs = root.lng("price_at_ms") ?: 0L,
+            withHoldings = root.str("with_holdings") == "true",
+            refreshing = root.str("refreshing") == "true",
+            decisionError = root.str("decision_error"),
+            result = res?.let { parseQuant(it) },
+        )
     }
 
     /** 读取积存金后端监控全局状态（不按账号隔离）。 */
@@ -1231,7 +1405,134 @@ class MarketApi(private val api: ApiClient) {
             warnings = o.strList("warnings"),
             jd = parseJd(o["jd_dimension"] as? JsonObject),
             marketContext = parseContext(o["market_context"] as? JsonObject),
+            report = parseQuantReport(o["report"] as? JsonObject),
             disclaimer = o.str("disclaimer"),
+        )
+    }
+
+    /** 解析完整量化分析报告；服务端旧版本无 report 字段时返回 null。 */
+    private fun parseQuantReport(ro: JsonObject?): GoldQuantReportDto? {
+        if (ro == null) return null
+        fun horizon(el: JsonElement?): GoldQuantExpectedDto? {
+            val h = el as? JsonObject ?: return null
+            return GoldQuantExpectedDto(
+                horizonDays = h.intVal("horizon_days") ?: 0,
+                label = h.str("label"),
+                meanPct = h.dbl("mean_pct") ?: 0.0,
+                p05Pct = h.dbl("p05_pct") ?: 0.0,
+                p25Pct = h.dbl("p25_pct") ?: 0.0,
+                p50Pct = h.dbl("p50_pct") ?: 0.0,
+                p75Pct = h.dbl("p75_pct") ?: 0.0,
+                p95Pct = h.dbl("p95_pct") ?: 0.0,
+                probLossPct = h.dbl("prob_loss_pct") ?: 0.0,
+                probGain5Pct = h.dbl("prob_gain_5pct") ?: 0.0,
+            )
+        }
+        fun risk(r: JsonObject?): GoldQuantRiskDto {
+            val q = r ?: return GoldQuantRiskDto()
+            return GoldQuantRiskDto(
+                sampleBars = q.intVal("sample_bars") ?: 0,
+                annRetPct = q.dbl("ann_ret_pct") ?: 0.0,
+                annVolPct = q.dbl("ann_vol_pct") ?: 0.0,
+                downsideVolPct = q.dbl("downside_vol_pct") ?: 0.0,
+                sharpe = q.dbl("sharpe") ?: 0.0,
+                sortino = q.dbl("sortino") ?: 0.0,
+                calmar = q.dbl("calmar") ?: 0.0,
+                var95Pct = q.dbl("var_95_pct") ?: 0.0,
+                var99Pct = q.dbl("var_99_pct") ?: 0.0,
+                cvar95Pct = q.dbl("cvar_95_pct") ?: 0.0,
+                cvar99Pct = q.dbl("cvar_99_pct") ?: 0.0,
+                maxDDPct = q.dbl("max_dd_pct") ?: 0.0,
+                maxDDUpdate = q.str("max_dd_update"),
+                currentDDPct = q.dbl("current_dd_pct") ?: 0.0,
+                skew = q.dbl("skew") ?: 0.0,
+                excessKurt = q.dbl("excess_kurt") ?: 0.0,
+                worstDayPct = q.dbl("worst_day_pct") ?: 0.0,
+                bestDayPct = q.dbl("best_day_pct") ?: 0.0,
+                downDayPct = q.dbl("down_day_pct") ?: 0.0,
+                roll60VolPct = q.dbl("roll60_vol_pct") ?: 0.0,
+                volRegime = q.str("vol_regime"),
+                betaBtc60 = q.dbl("beta_btc_60d") ?: 0.0,
+                betaCrude60 = q.dbl("beta_crude_60d") ?: 0.0,
+                betaSilver60 = q.dbl("beta_silver_60d") ?: 0.0,
+                betaUsdcny60 = q.dbl("beta_usdcny_60d") ?: 0.0,
+                stress = q.array("stress_episodes").mapNotNull { el ->
+                    val s = el as? JsonObject ?: return@mapNotNull null
+                    GoldQuantStressDto(
+                        peakDate = s.str("peak_date"),
+                        troughDate = s.str("trough_date"),
+                        recoveryDate = s.str("recovery_date"),
+                        depthPct = s.dbl("depth_pct") ?: 0.0,
+                        declineBars = s.intVal("decline_bars") ?: 0,
+                        recovered = s["recovered"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    )
+                },
+                expected = q.array("expected_returns").mapNotNull { horizon(it) },
+                riskLevel = q.str("risk_level"),
+                notes = q.strList("notes"),
+            )
+        }
+        val integ = ro["integrity"] as? JsonObject ?: JsonObject(emptyMap())
+        val corr = ro["correlations"] as? JsonObject ?: JsonObject(emptyMap())
+        return GoldQuantReportDto(
+            generatedAtMs = ro.lng("generated_at_ms") ?: 0L,
+            sampleFrom = ro.str("sample_from"),
+            sampleTo = ro.str("sample_to"),
+            sampleBars = ro.intVal("sample_bars") ?: 0,
+            coverage = ro.array("coverage").mapNotNull { el ->
+                val c = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantCoverageDto(
+                    key = c.str("key"), name = c.str("name"), category = c.str("category"), source = c.str("source"),
+                    status = c.str("status"), bars = c.intVal("bars") ?: 0, from = c.str("from"), to = c.str("to"),
+                    used = c["used_in_analysis"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    inScore = c["in_score"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    required = c["required"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    note = c.str("note"),
+                )
+            },
+            coveragePct = ro.dbl("coverage_pct") ?: 0.0,
+            integrityPassed = integ["passed"]?.jsonPrimitive?.booleanOrNull ?: false,
+            integrityChecks = integ.array("checks").mapNotNull { el ->
+                val c = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantIntegrityCheckDto(
+                    id = c.str("id"), name = c.str("name"),
+                    passed = c["passed"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    detail = c.str("detail"),
+                )
+            },
+            availableCount = integ.intVal("available_count") ?: 0,
+            usedCount = integ.intVal("used_count") ?: 0,
+            unavailableCount = integ.intVal("unavailable_count") ?: 0,
+            fullSample = integ["full_sample"]?.jsonPrimitive?.booleanOrNull ?: false,
+            factorCount = ro.intVal("factor_count") ?: 0,
+            factorSummary = ro.str("factor_summary"),
+            factorTests = ro.array("factor_tests").mapNotNull { el ->
+                val f = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantFactorTestDto(
+                    key = f.str("key"), name = f.str("name"), category = f.str("category"), hypothesis = f.str("hypothesis"),
+                    n = f.intVal("n") ?: 0, ic = f.dbl("ic") ?: 0.0, ic1d = f.dbl("ic_1d") ?: 0.0,
+                    ic5d = f.dbl("ic_5d") ?: 0.0, ic20d = f.dbl("ic_20d") ?: 0.0,
+                    icirAnn = f.dbl("ic_ir_ann") ?: 0.0, tStat = f.dbl("t_stat") ?: 0.0, pValue = f.dbl("p_value") ?: 0.0,
+                    longShortPct = f.dbl("long_short_pct") ?: 0.0, effectSize = f.str("effect_size"),
+                    fdrPassed = f["fdr_passed"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    verdict = f.str("verdict"), note = f.str("note"),
+                )
+            },
+            corrWithGold = corr.array("with_gold").mapNotNull { el ->
+                val c = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantCorrPairDto(
+                    key = c.str("key"), label = c.str("label"), pearson = c.dbl("pearson") ?: 0.0,
+                    spearman = c.dbl("spearman") ?: 0.0, roll60Pearson = c.dbl("roll60_pearson") ?: 0.0,
+                    n = c.intVal("n") ?: 0, interpretation = c.str("interpretation"),
+                )
+            },
+            risk = risk(ro["risk"] as? JsonObject),
+            expected = ro.array("expected_returns").mapNotNull { horizon(it) },
+            logic = ro.strList("logic"),
+            decisionBasis = ro.strList("decision_basis"),
+            dataGaps = ro.strList("data_gaps"),
+            summary = ro.str("summary"),
+            markdown = ro.str("markdown"),
         )
     }
 

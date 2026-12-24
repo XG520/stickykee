@@ -18,7 +18,8 @@ import (
 type MarketHandler struct {
 	svc        *market.Service
 	ai         *AI
-	jd         *JDFinance // 京东金融实盘数据源（可为 nil：不接入该维度）
+	jd         *JDFinance  // 京东金融实盘数据源（可为 nil：不接入该维度）
+	monitor    *GoldMonitor // 全局积存金监控（可为 nil）：量化请求会把输入回灌给它做定时分析
 	mu         sync.Mutex
 	jobs       map[string]*market.AIJobState
 	quantCache map[string]quantCacheEntry
@@ -27,6 +28,10 @@ type MarketHandler struct {
 func NewMarketHandler(svc *market.Service, ai *AI) *MarketHandler {
 	return &MarketHandler{svc: svc, ai: ai, jobs: make(map[string]*market.AIJobState)}
 }
+
+// SetMonitor 注入全局积存金监控器（路由组装阶段调用一次）。
+// 作用是让「App 上报的量化输入（含持仓/成本）」也能被后台定时分析复用。
+func (h *MarketHandler) SetMonitor(m *GoldMonitor) { h.monitor = m }
 
 // SetJDSource 注入京东金融数据源（路由组装阶段调用一次；nil 表示不接入）。
 func (h *MarketHandler) SetJDSource(jd *JDFinance) { h.jd = jd }
@@ -389,6 +394,10 @@ func (h *MarketHandler) QuantGold(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
+	if h.monitor != nil {
+		// 回灌输入：后台定时分析会复用它（含持仓/成本），保证与这次请求同源。
+		h.monitor.SetLastInput(in)
+	}
 	res, err := h.svc.QuantGold(ctx, in, h.jdQuantSource(ctx, rUsername(r)))
 	if err != nil {
 		writeMarketError(w, err)

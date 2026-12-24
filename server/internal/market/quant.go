@@ -197,12 +197,14 @@ type QuantResult struct {
 	JD *QuantJDDimension `json:"jd_dimension,omitempty"`
 	// Context 跨市场与盘口结构维度（挂单报告 / 期货基差 / 场内 ETF / 交易窗口）；
 	// 四个源全部失败时为 nil（或 available=false），不影响技术面结论。
-	Context        *QuantMarketContext `json:"market_context,omitempty"`
-	BacktestParams map[string]string   `json:"backtest_params"`
-	Assumptions    []string            `json:"assumptions"`
-	Risks          []string            `json:"risks"`
-	Warnings       []string            `json:"warnings,omitempty"`
-	Disclaimer     string              `json:"disclaimer"`
+	Context *QuantMarketContext `json:"market_context,omitempty"`
+	// Report 全量数据分析报告：覆盖清单、清洗、因子有效性检验、相关性、风险、预期收益与完整性校验。
+	Report         *QuantReport      `json:"report,omitempty"`
+	BacktestParams map[string]string `json:"backtest_params"`
+	Assumptions    []string          `json:"assumptions"`
+	Risks          []string          `json:"risks"`
+	Warnings       []string          `json:"warnings,omitempty"`
+	Disclaimer     string            `json:"disclaimer"`
 }
 
 // ---------------- 黄金/汇率日线（新浪公开接口，6 小时缓存） ----------------
@@ -1212,7 +1214,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	src := "sina_xau_usdcny_synthetic"
 	var premium, fxLast float64
 	var premiumSource string
-	var xau, fx []Candle
+	var xau, fx, fxForAlign []Candle
 	var gerr error
 	if envOr("SN_QUANT_GOLD_SOURCE", "") == "paxg" {
 		gerr = fmt.Errorf("已配置强制使用 PAXG 回退源")
@@ -1224,6 +1226,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		fxSorted := make([]Candle, len(fx))
 		copy(fxSorted, fx)
 		sort.Slice(fxSorted, func(a, b int) bool { return fxSorted[a].T < fxSorted[b].T })
+		fxForAlign = fxSorted
 		fxAt := func(ms int64) float64 {
 			i := sort.Search(len(fxSorted), func(i int) bool { return fxSorted[i].T > ms }) - 1
 			if i >= 0 {
@@ -1275,6 +1278,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			fxSrc := ""
 			if fxs, ferr := s.fetchSinaFX(ctx); ferr == nil && len(fxs) > 0 {
 				fxv = fxs[len(fxs)-1].Close
+				fxForAlign = fxs
 				fxSrc = "新浪外汇"
 			} else if in.Reference != nil && in.Reference.ImpliedUSDCNY != nil &&
 				*in.Reference.ImpliedUSDCNY > 4 && *in.Reference.ImpliedUSDCNY < 10 {
@@ -1317,9 +1321,59 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	if premiumSource == "现价兜底" {
 		warnings = append(warnings, "缺少昨收与实时黄金对比参考，溢价暂按现价兜底锚定；关键价位会随重算时点现价平移，建议上报 HA 昨收属性或 XAUUSDT 对比数据")
 	}
-	if len(gold) > 760 {
-		gold = gold[len(gold)-760:]
+	// 全量历史：取消原来的 760 根截断（那会让长周期指标/回测/因子检验只看到最近 3 年）。
+	// 仅当上游异常返回超过 quantFullHistoryMax 根时才截断，并在报告里如实披露。
+	rawGoldBars := len(gold)
+	if len(gold) > quantFullHistoryMax {
+		gold = gold[len(gold)-quantFullHistoryMax:]
 	}
+	gold, goldClean := cleanCandleSeries(gold, cstDay)
+	if len(gold) < 60 {
+		return nil, fmt.Errorf("黄金历史清洗后样本不足（%d 根）", len(gold))
+	}
+
+	// 宏观/商品（外盘期货日线 + 实时快照）与舆情（财经标题词典情绪）并行拉取，单源失败不影响主流程。
+	var macroData *QuantMacroData
+	var newsData QuantNewsSentiment
+	{
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); macroData = s.quantMacro(ctx) }()
+		go func() { defer wg.Done(); newsData = s.quantNewsSentiment(ctx) }()
+		wg.Wait()
+	}
+	if macroData != nil {
+		for _, sym := range []string{"GC", "CL", "SI", "HG"} {
+			if st := macroData.Status[sym]; strings.HasPrefix(st, "unavailable") {
+				warnings = append(warnings, fmt.Sprintf("外盘%s日线不可用（%s），对应宏观因子未参与检验", quantMacroNames[sym], st))
+			}
+		}
+	}
+
+	// 全量数据管线：跨资产日线按黄金交易日对齐 → 特征工程（因子库）→ 因子有效性检验 → 相关性 → 风险画像。
+	others := map[string][]Candle{}
+	dayFns := map[string]func(int64) string{}
+	if len(btc) > 0 {
+		others["btc"] = btc
+		dayFns["btc"] = utcDay // 币安 K 线按 UTC 日，与既有相关性口径一致
+	}
+	if len(fxForAlign) > 0 {
+		others["usdcny"] = fxForAlign
+		dayFns["usdcny"] = cstDay
+	}
+	if macroData != nil {
+		for key, sym := range map[string]string{"comex": "GC", "crude": "CL", "silver": "SI", "copper": "HG"} {
+			if v := macroData.Series[sym]; len(v) > 0 {
+				others[key] = v
+				dayFns[key] = cstDay
+			}
+		}
+	}
+	aligned := alignDailySeries(gold, others, dayFns, quantMaxFillBars)
+	addGoldSilverRatio(&aligned, gold)
+	factorSet := buildQuantFactors(gold, aligned)
+	factorTests, corrMatrix := analyzeQuantFactors(gold, factorSet, aligned)
+	riskProfile := computeQuantRisk(gold, aligned)
 
 	ind := ComputeIndicators(gold)
 	closes := make([]float64, len(gold))
@@ -1650,6 +1704,39 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			"仓位系数：盘口卖压 OBI≤−0.20 或渠道价差≥3 元时各乘 0.90，非交易时段乘 0.85，下限 0.70；与实盘维度系数连乘后仍封顶 100%",
 			fmt.Sprintf("本次融合：技术面 %d/%d + 跨市场 %+d = %d 分（仓位系数 %.2f）", score, len(items), ctxBias, fusedScore, ctxCap))
 	}
+	// 报告：覆盖清单 / 完整性校验 / 因子检验 / 相关性 / 风险 / 预期收益 / 决策依据。
+	// 始终基于本轮全量样本生成，不随账户是否绑定京东而变化。
+	report := buildQuantReport(quantReportInputs{
+		now: time.Now(), gold: gold, goldClean: goldClean, goldSrc: src, goldRawBars: rawGoldBars,
+		aligned: aligned, alignedOrder: []string{"usdcny", "btc", "comex", "crude", "silver", "copper"},
+		tests: factorTests, corr: corrMatrix, risk: riskProfile,
+		macro: macroData, news: newsData, in: in, jd: jd, jdDim: jdDim, ctx: mctx,
+		livePrice: in.Price, premium: premium, premiumSrc: premiumSource, usdCny: fxLast,
+		btcOK: btcOK, btcBars: len(btc),
+		decision: dec, scoreItems: items, btFull: full, btTest: test, wf: wf, sensitivity: sensitivity,
+		warnings: warnings, fxBars: len(fxForAlign),
+	})
+	if len(report.DataGaps) > 0 {
+		assumptions = append(assumptions, fmt.Sprintf("数据覆盖：可用源 %d/%d 已全部使用；未接入/缺失 %d 项已在报告「数据缺口」中披露", report.Integrity.UsedCount, report.Integrity.AvailableCount, report.Integrity.Unavailable))
+	}
+	assumptions = append(assumptions,
+		"全量样本：取消 760 根截断，黄金日线清洗后全部进入指标/回测/因子检验/风险计算；因子检验使用全样本 Spearman IC + 20 日分块 ICIR + BH-FDR 校正",
+		"因子标签为 t+1..t+5 收益（t 日收盘取因子值），分组多空为最高/最低 30% 组合的未来 5 日平均收益差",
+		"预期收益为移动块自助法（块长 20 日、2000 次、固定种子）的经验分布，不是收益预测",
+	)
+	risks := []string{
+		"合成序列与实盘存在收盘时点差，精确挂单以实盘口径为准",
+		"挂单报告是整点/半点的全市场挂单快照（20 分钟一档），只代表当时供需意向，不是成交也不含你的账户挂单；盘口变化快，不可当趋势信号用",
+		"回测按收盘价成交且未计滑点：跳空（隔夜/周末重开价）只能按重开价处理，日内 ATR 止损无法覆盖缺口，实际成交价通常劣于模型",
+		"成本用固定往返值近似点差，实际点差逐笔差异与买卖两侧不对称；参数敏感性给出的盈亏平衡成本是结论对成本假设的敏感度上限",
+		"趋势策略在震荡市会反复小亏，靠盈亏比与回撤控制取胜；历史表现不代表未来",
+		"相关性状态会切换（滚动相关每日重算），不假设当前联动/脱钩永久成立",
+		"宏观事件（议息、地缘、汇率波动）可能使技术位失效；USDCNY 每波动 1% 人民币金价约同向波动 1%",
+		"跌破 40 日支撑后下方支撑参考更早历史平台，止损纪律优先",
+		"样本量小：walk-forward 窗口数有限，符号检验 p 值与自助法置信区间只说明样本内一致性，不能证明策略显著；参数扰动基于同一样本且未做多重检验校正",
+		"因子检验基于单资产时间序列且存在多重检验问题，已做 BH-FDR 校正，但历史显著不等于未来有效；舆情为标题词典情绪，不理解语义，仅作旁证不进入打分",
+		"基本面维度（美债实际利率、央行购金流量）暂无稳定免登录公开接口，本轮未接入，已在数据覆盖清单如实披露",
+	}
 	return &QuantResult{
 		AsOfMs:              time.Now().UnixMilli(),
 		Symbol:              haGoldSymbol,
@@ -1697,19 +1784,10 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		},
 		JD:          jdDim,
 		Context:     mctx,
+		Report:      report,
 		Assumptions: assumptions,
-		Risks: []string{
-			"合成序列与实盘存在收盘时点差，精确挂单以实盘口径为准",
-			"挂单报告是整点/半点的全市场挂单快照（20 分钟一档），只代表当时供需意向，不是成交也不含你的账户挂单；盘口变化快，不可当趋势信号用",
-			"回测按收盘价成交且未计滑点：跳空（隔夜/周末重开价）只能按重开价处理，日内 ATR 止损无法覆盖缺口，实际成交价通常劣于模型",
-			"成本用固定往返值近似点差，实际点差逐笔差异与买卖两侧不对称；参数敏感性给出的盈亏平衡成本是结论对成本假设的敏感度上限",
-			"趋势策略在震荡市会反复小亏，靠盈亏比与回撤控制取胜；历史表现不代表未来",
-			"相关性状态会切换（滚动相关每日重算），不假设当前联动/脱钩永久成立",
-			"宏观事件（议息、地缘、汇率波动）可能使技术位失效；USDCNY 每波动 1% 人民币金价约同向波动 1%",
-			"跌破 40 日支撑后下方支撑参考更早历史平台，止损纪律优先",
-			"样本量小：walk-forward 窗口数有限，符号检验 p 值与自助法置信区间只说明样本内一致性，不能证明策略显著；参数扰动基于同一样本且未做多重检验校正",
-		},
-		Warnings:   warnings,
-		Disclaimer: AIDisclaimer,
+		Risks:       risks,
+		Warnings:    warnings,
+		Disclaimer:  AIDisclaimer,
 	}, nil
 }

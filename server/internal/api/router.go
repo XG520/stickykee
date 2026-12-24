@@ -150,6 +150,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 未配置凭证时该维度自动缺席，原有分析链路不受影响。
 	marketHandler.SetJDSource(jdFinance)
 	goldMonitor.SetJDSource(jdFinance)
+	// 量化请求会把「含持仓/成本的输入」回灌给监控器，让后台定时分析与 App 同源。
+	marketHandler.SetMonitor(goldMonitor)
 
 	// 语音通话：内存房间 + 信令事件推送（媒体经 /ws 二进制中继，不经 P2P）。
 	callHandler := handler.NewCall(callManager, hb, userRepo)
@@ -251,6 +253,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Post("/ai/analyze", marketHandler.AIAnalyze)
 				r.Get("/ai/status", marketHandler.AIStatus)
 				r.Post("/quant/gold", marketHandler.QuantGold)
+				// 定时分析快照：后台已算好的最新结论，App 拿它秒开、并按秒级轮询刷新
+				r.Get("/quant/gold/snapshot", goldMonitor.QuantSnapshot)
 				// 积存金后端监控（全局，不按账号隔离；仅分析提醒，不自动下单）
 				r.Get("/monitor", goldMonitor.Status)
 				r.Put("/monitor", goldMonitor.Update)

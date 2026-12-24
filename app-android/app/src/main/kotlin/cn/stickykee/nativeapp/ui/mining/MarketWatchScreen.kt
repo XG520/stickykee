@@ -109,6 +109,10 @@ private val DEFAULT_SYMBOLS = listOf(
 )
 private val DEFAULT_INTERVALS = listOf("5m", "15m", "30m", "1h", "4h")
 private const val AI_DISCLAIMER = "分析仅基于公开行情数据自动生成，仅供研究参考，不构成投资建议；系统不会自动下单或执行交易。"
+// 量化快照轮询：后端默认 15 分钟重算一次、价格异动 0.25% 即刻重算，前端 45 秒取一次足够新。
+private const val QUANT_SNAPSHOT_POLL_MS = 45_000L
+// 进页面先给后台快照 2.5 秒的机会，拿不到才现场重算（避免首屏堆两个请求）。
+private const val QUANT_SNAPSHOT_WAIT_MS = 2_500L
 private const val ALERT_COOLDOWN_MS = 10 * 60 * 1000L
 private const val ANCHOR_DEBOUNCE_MS = 160L
 private const val ANCHOR_SETTLE_MS = 420L
@@ -209,6 +213,8 @@ fun MarketWatchSection(
     var aiError by remember { mutableStateOf("") }
     // 积存金量化决策（服务端确定性计算）
     var quantRes by MiningSession.quantRes
+    // 当前展示结论的产出时刻（服务端 as_of_ms）：用于判断后台快照是否更新，避免旧结果覆盖新结果。
+    var quantAsOfMs by MiningSession.quantAsOfMs
     var quantLoading by MiningSession.quantLoading
     var quantError by MiningSession.quantError
     var quantExpanded by MiningSession.quantExpanded
@@ -645,21 +651,51 @@ fun MarketWatchSection(
         }
     }
 
-    // 进入 HA 积存金看盘且快照就绪后自动跑一次量化决策；刷新按钮可强制重算。
+    // 量化决策：进页面先秒开（读后台定时分析的快照），之后再按周期刷新，不阻塞首屏。
+    // 快照接口不触发上游抓取，代价极低；真正重算仍走 quantGold（服务端有 5 分钟缓存）。
+    LaunchedEffect(isHaGold, haSnap != null) {
+        if (!isHaGold) return@LaunchedEffect
+        // ① 秒开：先展示后台算好的结论。
+        if (quantRes == null) {
+            runCatching { marketApi.quantSnapshot() }
+                .onSuccess { s ->
+                    val cached = s.result
+                    if (cached != null && cached.decision.action.isNotBlank()) {
+                        quantRes = cached
+                        quantAsOfMs = s.asOfMs
+                    }
+                }
+        }
+        // ② 之后每 45 秒拉一次快照；比本地更旧就不覆盖。
+        while (true) {
+            delay(QUANT_SNAPSHOT_POLL_MS)
+            val got = runCatching { marketApi.quantSnapshot() }.getOrNull() ?: continue
+            val fresh = got.result ?: continue
+            if (got.asOfMs <= quantAsOfMs) continue
+            if (fresh.decision.action.isBlank()) continue
+            quantRes = fresh
+            quantAsOfMs = got.asOfMs
+        }
+    }
+
+    // 后台一直没算过（比如服务刚重启/未开提醒）时的兜底：按需现场算一次。
     LaunchedEffect(isHaGold, haSnap != null) {
         val snap = haSnap
-        if (isHaGold && snap != null && quantRes == null && !quantLoading) {
-            quantLoading = true
-            quantError = ""
-            try {
-                quantRes = marketApi.quantGold(haGoldAiInput(snap))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                quantError = quantErrorMessage(e)
-            } finally {
-                quantLoading = false
-            }
+        if (!(isHaGold && snap != null && quantRes == null && !quantLoading)) return@LaunchedEffect
+        delay(QUANT_SNAPSHOT_WAIT_MS)
+        if (quantRes != null) return@LaunchedEffect
+        quantLoading = true
+        quantError = ""
+        try {
+            quantRes = marketApi.quantGold(haGoldAiInput(snap))
+            quantAsOfMs = System.currentTimeMillis()
+            quantAsOfMs = System.currentTimeMillis()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            quantError = quantErrorMessage(e)
+        } finally {
+            quantLoading = false
         }
     }
 
@@ -1050,6 +1086,7 @@ fun MarketWatchSection(
                                 quantError = ""
                                 try {
                                     quantRes = marketApi.quantGold(haGoldAiInput(snap), refresh = true)
+                                    quantAsOfMs = System.currentTimeMillis()
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -3391,6 +3428,8 @@ private fun GoldQuantCard(
                         Text("✗ ${it.name}（${it.detail}）", style = t.sub, color = p.warn)
                     }
                 }
+
+                GoldQuantReportSection(report = res.report)
 
                 Text("策略回测（固定参数·T+1·无未来函数）", style = t.label, color = p.textLow)
                 val bt = res.backtestTest
