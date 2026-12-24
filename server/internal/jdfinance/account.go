@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -82,7 +83,41 @@ const (
 	pathAssetList   = "/gw2/generic/CfGoldWeb/h5/m/cfQuerySingleAssetList"
 	pathLatestPrice = "/gw2/generic/hj/h5/m/cfGetLatestPriceInfo"
 	pathIndexData   = "/gw2/generic/jrm/newh5/m/indexData"
+	// pathUserMobile 登录态对应的京东账号手机号（脱敏返回，如 132****7758）。
+	pathUserMobile = "/gw2/generic/hj/h5/m/getUserMobile"
 )
+
+// Mobile 读取当前登录态对应的京东账号手机号（上游已脱敏）。
+//
+// 用途：登录态有效但账号没开通积存金时，用它告诉用户「现在是哪个账号」，
+// 避免把「登录错账号」误判成「登录失败」。取不到就返回空串，不影响主流程。
+func (c *Client) Mobile(ctx context.Context, cookie string) string {
+	raw, err := c.call(ctx, cookie, pathUserMobile, map[string]any{"productSku": c.productSku}, "账号手机号")
+	if err != nil {
+		return ""
+	}
+	wrapper := decodeObject(raw)
+	if v := str(wrapper, "datas"); v != "" {
+		return v
+	}
+	return str(obj(wrapper, "data"), "datas")
+}
+
+// accountNotOpened 判断上游失败是否为「该京东账号没有积存金账户」。
+//
+// 上游实证：errorCode=100000 + errorMessage=账户信息不存在或未开户找不到记录；
+// isOpenAcc 则直接返回 datas=0。这类失败与凭证本身无关，不能当成 "凭证失效"。
+func accountNotOpened(code, msg string) bool {
+	if code == "100000" {
+		return true
+	}
+	for _, kw := range []string{"未开户", "账户信息不存在", "开户", "找不到记录"} {
+		if strings.Contains(msg, kw) {
+			return true
+		}
+	}
+	return false
+}
 
 // Fetch 拉取账户全量数据。
 //
@@ -168,14 +203,35 @@ func (c *Client) fetchStat(ctx context.Context, cookie string) (*Snapshot, error
 		return nil, upstreamError("京东金融「账户资产」响应格式异常")
 	}
 	if v, ok := wrapper["requestSucc"].(bool); ok && !v {
-		status := firstStr(wrapper, "status", "resultMsg", "message")
-		if status == "" {
-			status = "上游未给出原因"
+		// 上游把原因放在 errorMessage / errorCode（实证：{"errorCode":"100000",
+		// "errorMessage":"账户信息不存在或未开户找不到记录","status":"FAIL"}），
+		// 只读 status 会退化成「FAIL」这种无法排查的文案。
+		errMsg := firstStr(wrapper, "errorMessage", "statusText", "status", "resultMsg", "message")
+		errCode := firstStr(wrapper, "errorCode")
+		if errMsg == "" {
+			errMsg = "上游未给出原因"
 		}
-		if looksLikeAuthFailure(status) {
-			return nil, credentialError("京东金融凭证已失效：" + status)
+		// 登录态有效但该账号没开积存金：单独归类，并回填当前登录的手机号，
+		// 让用户能一眼看出「登错账号」而不是「登录失败」。
+		if accountNotOpened(errCode, errMsg) {
+			hint := "当前登录的京东账号尚未开通积存金"
+			if mobile := c.Mobile(ctx, cookie); mobile != "" {
+				hint = "当前登录的京东账号（" + mobile + "）尚未开通积存金"
+			}
+			return nil, &Error{
+				Status:  400,
+				Code:    CodeAccountNotOpened,
+				Message: hint + "，请换用已开通积存金的账号登录（上游：" + errMsg + "）",
+			}
 		}
-		return nil, upstreamError("京东金融「账户资产」未成功（requestSucc=false）：" + status)
+		if looksLikeAuthFailure(errMsg) {
+			return nil, credentialError("京东金融凭证已失效：" + errMsg)
+		}
+		detail := errMsg
+		if errCode != "" {
+			detail += "（code=" + errCode + "）"
+		}
+		return nil, upstreamError("京东金融「账户资产」未成功（requestSucc=false）：" + detail)
 	}
 	if code := str(wrapper, "code"); code != "" && code != "00000000" {
 		msg := str(wrapper, "message")

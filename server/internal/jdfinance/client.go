@@ -43,9 +43,11 @@ const (
 	CodeNotConfigured     = "jd_not_configured"
 	CodeBadCookie         = "jd_bad_cookie"
 	CodeCredentialInvalid = "jd_credential_invalid"
-	CodeUpstream          = "jd_upstream"
-	CodeNetwork           = "jd_network"
-	CodeTimeout           = "jd_timeout"
+	// CodeAccountNotOpened 登录态有效，但该京东账号没有开通积存金（上游 errorCode=100000）。
+	CodeAccountNotOpened = "jd_account_not_opened"
+	CodeUpstream         = "jd_upstream"
+	CodeNetwork          = "jd_network"
+	CodeTimeout          = "jd_timeout"
 )
 
 // Error 统一业务错误，供上层映射为 HTTP 响应。

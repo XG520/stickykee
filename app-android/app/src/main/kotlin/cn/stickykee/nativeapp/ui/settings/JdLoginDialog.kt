@@ -148,6 +148,13 @@ fun JdLoginDialog(
         submit()
     }
 
+    // 保存成功后停一下让用户看清「已保存」，再自动收起面板
+    LaunchedEffect(saved) {
+        if (!saved) return@LaunchedEffect
+        kotlinx.coroutines.delay(900)
+        onDismiss()
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             // 退出时清掉登录页的会话，避免下次打开仍是上一个账号的登录态
@@ -245,7 +252,9 @@ fun JdLoginDialog(
                         saved -> p.ok
                         else -> p.textMid
                     },
-                    maxLines = 3,
+                    // 服务端把原因写全（例如「当前登录的京东账号（132****7758）尚未开通积存金…」），
+                    // 这里不要截成一行，否则用户只看到 502/FAIL 之类的结论
+                    maxLines = 5,
                     modifier = Modifier.weight(1f),
                 )
             }
