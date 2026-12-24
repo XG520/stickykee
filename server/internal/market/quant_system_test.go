@@ -197,7 +197,8 @@ var hq_str_hf_DX="";`
 	}
 }
 
-func TestBuildQuantReportIntegrityPass(t *testing.T) {
+func fullQuantReportInputs(t *testing.T) quantReportInputs {
+	t.Helper()
 	gold := synthGoldBars(500, 300)
 	goldCleanRep := QuantCleanReport{Raw: len(gold), Kept: len(gold), From: cstDay(gold[0].T), To: cstDay(gold[len(gold)-1].T), SpanBars: len(gold)}
 	// 构造对齐序列：usdcny / btc / comex 均有值
@@ -230,7 +231,7 @@ func TestBuildQuantReportIntegrityPass(t *testing.T) {
 	if len(tests) < 8 {
 		t.Fatalf("因子数量过少：%d", len(tests))
 	}
-	rep := buildQuantReport(quantReportInputs{
+	return quantReportInputs{
 		now: time.Now(), gold: gold, goldClean: goldCleanRep, goldSrc: "sina_xau_usdcny_synthetic", goldRawBars: len(gold),
 		aligned: al, alignedOrder: []string{"usdcny", "btc", "comex"},
 		tests: tests, corr: corr, risk: risk,
@@ -242,7 +243,11 @@ func TestBuildQuantReportIntegrityPass(t *testing.T) {
 		btTest:      QuantBacktest{Bars: 150},
 		wf:          QuantWalkForward{FoldCount: 3},
 		sensitivity: QuantSensitivity{TotalCount: 13, PositiveCount: 5},
-	})
+	}
+}
+
+func TestBuildQuantReportIntegrityPass(t *testing.T) {
+	rep := buildQuantReport(fullQuantReportInputs(t))
 	if !rep.Integrity.Passed {
 		for _, c := range rep.Integrity.Checks {
 			if !c.Passed {
@@ -263,6 +268,75 @@ func TestBuildQuantReportIntegrityPass(t *testing.T) {
 	for _, want := range []string{"数据覆盖范围", "因子有效性检验", "风险评估", "预期收益", "数据完整性校验", "决策依据"} {
 		if !contains(rep.Markdown, want) {
 			t.Errorf("报告缺少章节：%s", want)
+		}
+	}
+}
+
+func TestBuildQuantReportCachedOrderBookDegraded(t *testing.T) {
+	in := fullQuantReportInputs(t)
+	cachedAt := time.Now().Add(-25 * time.Minute)
+	book := &QuantBookFlow{
+		SnapAtMs:    cachedAt.UnixMilli(),
+		Mid:         800,
+		Levels:      41,
+		BuyNear:     12,
+		SellNear:    8,
+		OBI2:        0.2,
+		BiasText:    "买盘略厚",
+		Cached:      true,
+		CachedAtMs:  cachedAt.UnixMilli(),
+		CacheAgeMin: 25,
+	}
+	in.ctx = &QuantMarketContext{
+		Available: true,
+		Sources:   []string{"挂单报告"},
+		Book:      book,
+		Bias:      1,
+	}
+	rep := buildQuantReport(in)
+
+	var ob *QuantCoverageItem
+	for i := range rep.Coverage {
+		if rep.Coverage[i].Key == "orderbook" {
+			ob = &rep.Coverage[i]
+			break
+		}
+	}
+	if ob == nil {
+		t.Fatalf("报告缺少挂单报告覆盖项")
+	}
+	if ob.Status != "degraded" || !ob.Used || !ob.InScore {
+		t.Fatalf("后端缓存挂单报告状态应为 degraded 且参与分析: %+v", ob)
+	}
+	if !contains(ob.Note, "后端缓存") || !contains(ob.Note, "分钟前") {
+		t.Fatalf("覆盖说明未标注后端缓存: %s", ob.Note)
+	}
+	if ob.At == "" {
+		t.Fatalf("覆盖项应记录快照时间 At")
+	}
+	if !rep.Integrity.Passed {
+		for _, c := range rep.Integrity.Checks {
+			if !c.Passed {
+				t.Errorf("完整性校验未通过：%s → %s", c.Name, c.Detail)
+			}
+		}
+	}
+
+	// 超过时效上限：只展示不计分。
+	in2 := fullQuantReportInputs(t)
+	stale := *book
+	stale.Stale = true
+	stale.CacheAgeMin = 5000
+	in2.ctx = &QuantMarketContext{Available: true, Sources: []string{"挂单报告"}, Book: &stale}
+	rep2 := buildQuantReport(in2)
+	for _, it := range rep2.Coverage {
+		if it.Key == "orderbook" {
+			if it.InScore {
+				t.Fatalf("过期缓存不应进入打分: %+v", it)
+			}
+			if !contains(it.Note, "仅展示不参与打分") {
+				t.Fatalf("过期缓存说明缺失: %s", it.Note)
+			}
 		}
 	}
 }

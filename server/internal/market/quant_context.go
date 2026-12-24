@@ -37,6 +37,9 @@ const (
 	quantCtxCacheTTL = 45 * time.Second
 	// quantCtxFetchTO 单次拉取的整体上限（各源并行，回调最慢的那个决定耗时）。
 	quantCtxFetchTO = 8 * time.Second
+	// quantCtxOBFetchTO 挂单报告单源上限：比整体上限短，上游挂起时尽快回退后端缓存，
+	// 不拖慢整轮量化（实测上游抖动时会挂到 9s+，正常 1~1.5s）。
+	quantCtxOBFetchTO = 4 * time.Second
 	// quantCtxNearBand 近档带宽（元/克）：决定「眼前供需」看多远。
 	quantCtxNearBand = 2.0
 	// quantCtxFarBand 远档带宽（元/克）：衡量整段挂单厚度。
@@ -234,7 +237,9 @@ func fetchQuantMarketRaw(ctx context.Context) quantMarketRaw {
 		defer wg.Done()
 		// 实时优先；拉失败回退后端最近保存的快照（后台每 2 分钟刷新并覆盖），
 		// 不再因为单次上游抖动把盘口维度判成「未接入」。
-		ob, cached, savedAt, err := OrderBookWithFallback(fctx)
+		obCtx, obCancel := context.WithTimeout(fctx, quantCtxOBFetchTO)
+		ob, cached, savedAt, err := OrderBookWithFallback(obCtx)
+		obCancel()
 		if err != nil {
 			fail("挂单报告", err)
 			return

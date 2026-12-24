@@ -123,6 +123,10 @@ data class JdOrderBookDto(
     val buyTotal: Double = 0.0,
     val sellTotal: Double = 0.0,
     val generatedAt: Long = 0L,
+    /** true 表示实时接口本次未取到，数据来自后端最近保存的挂单快照。 */
+    val cached: Boolean = false,
+    /** 后端最近一次成功拉到该快照的时间（毫秒，仅 cached 时有值）。 */
+    val savedAtMs: Long = 0L,
 )
 
 /** 实盘看盘预置品种。 */
@@ -716,6 +720,14 @@ data class GoldQuantBookDto(
     val askWall: Double = 0.0,
     val askWallVol: Double = 0.0,
     val biasText: String = "",
+    /** true 表示本轮实时拉取失败，数据来自后端持久化的最近一次快照。 */
+    val cached: Boolean = false,
+    /** 后端最近一次成功拉到该快照的时间（毫秒）。 */
+    val cachedAtMs: Long = 0L,
+    /** 自后端最近一次成功拉取到现在的分钟数。 */
+    val cacheAgeMin: Double = 0.0,
+    /** true 表示后端缓存已超过打分时效上限，只展示不计分。 */
+    val stale: Boolean = false,
 )
 
 /** 期货/现货与外盘比价：期货升贴水、AU9999 与积存金的差。 */
@@ -1061,6 +1073,8 @@ class MarketApi(private val api: ApiClient) {
             buyTotal = book.dbl("buyTotal") ?: 0.0,
             sellTotal = book.dbl("sellTotal") ?: 0.0,
             generatedAt = root.lng("generatedAt") ?: 0L,
+            cached = root["cached"]?.jsonPrimitive?.booleanOrNull ?: false,
+            savedAtMs = root.lng("savedAt") ?: 0L,
         )
     }
 
@@ -1560,6 +1574,10 @@ class MarketApi(private val api: ApiClient) {
                 askWall = b.dbl("ask_wall_price") ?: 0.0,
                 askWallVol = b.dbl("ask_wall_vol") ?: 0.0,
                 biasText = b.str("bias_text"),
+                cached = b["cached"]?.jsonPrimitive?.booleanOrNull ?: false,
+                cachedAtMs = b.lng("cached_at_ms") ?: 0L,
+                cacheAgeMin = b.dbl("cache_age_min") ?: 0.0,
+                stale = b["stale"]?.jsonPrimitive?.booleanOrNull ?: false,
             )
         }
         val basis = (c["basis"] as? JsonObject)?.let { b ->

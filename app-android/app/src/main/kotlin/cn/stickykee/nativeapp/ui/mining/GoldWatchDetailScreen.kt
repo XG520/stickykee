@@ -376,8 +376,9 @@ internal fun plainTalkLines(
             val parts = mutableListOf<String>()
             ctx.book?.let { b ->
                 parts += String.format(
-                    Locale.ROOT, "盘口%s（近档买 %.2f 克 / 卖 %.2f 克）",
+                    Locale.ROOT, "盘口%s（近档买 %.2f 克 / 卖 %.2f 克%s）",
                     b.biasText.ifBlank { "—" }, b.buyNear, b.sellNear,
+                    if (b.cached) "，后端缓存" else "",
                 )
             }
             ctx.basis?.takeIf { it.available && it.futuresPrice > 0 }?.let { bs ->

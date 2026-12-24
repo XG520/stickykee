@@ -276,7 +276,11 @@ func refreshOrderBookOnce(ctx context.Context) {
 		s.mu.Unlock()
 		if prevErr == "" {
 			_, _, has := CachedOrderBook()
-			slog.Warn("orderbook keeper: 实时拉取失败，继续使用后端缓存", "err", err.Error(), "has_cache", has)
+			if has {
+				slog.Warn("orderbook keeper: 实时拉取失败，回退后端缓存", "err", err.Error(), "has_cache", true)
+			} else {
+				slog.Warn("orderbook keeper: 实时拉取失败，且暂无后端缓存", "err", err.Error(), "has_cache", false)
+			}
 		}
 		return
 	}

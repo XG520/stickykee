@@ -156,13 +156,14 @@ func (h *MarketData) Spread(w http.ResponseWriter, r *http.Request) {
 // OrderBook GET /jd/orderbook
 //
 // 京东金融「挂单报告」：全市场按价格档的买卖挂单分布（免登录）。
-// 上游一张快照最多每小时更新一次，缓存 60s 只为挡住并发重复拉取。
+// 上游一张快照约 20 分钟一档，缓存 60s 只为挡住并发重复拉取；
+// 实时拉取失败时回退到后端持久化缓存（market 包每 2 分钟定时刷新并覆盖）。
 func (h *MarketData) OrderBook(w http.ResponseWriter, r *http.Request) {
 	if body := h.take("orderbook", jdOrderBookTTL); body != nil {
 		WriteJSON(w, 200, body)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
 
 	// 实时优先；失败时回退后端最近保存的快照（后台定时刷新并覆盖），

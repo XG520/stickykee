@@ -68,9 +68,13 @@ internal fun GoldQuantReportSection(report: GoldQuantReportDto?) {
         Text("✗ ${it.name}：${it.detail}", style = t.sub, color = p.warn)
     }
     val okSources = report.coverage.filter { it.status == "ok" && it.used }
-    val missingSources = report.coverage.filter { it.status != "ok" }
+    val degradedSources = report.coverage.filter { it.status == "degraded" }
+    val missingSources = report.coverage.filter { it.status != "ok" && it.status != "degraded" }
     if (okSources.isNotEmpty()) {
         Text("已纳入：" + okSources.joinToString("、") { it.name.removeSuffix("（盘口）") }, style = t.sub, color = p.textLow)
+    }
+    degradedSources.forEach { item: GoldQuantCoverageDto ->
+        Text("降级使用（后端缓存）：${item.name} · ${item.note}", style = t.sub, color = p.warn)
     }
     missingSources.forEach { item: GoldQuantCoverageDto ->
         Text("未接入/缺失：${item.name} · ${item.note}", style = t.sub, color = p.textLow)

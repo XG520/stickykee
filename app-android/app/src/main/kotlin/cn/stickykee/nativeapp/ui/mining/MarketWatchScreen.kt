@@ -2256,7 +2256,7 @@ private fun JdOrderBookCard(
                     Text("挂单报告", style = t.rowTitle, color = p.textHi)
                     Text(
                         if (book != null && book.at > 0) {
-                            "更新 ${fmt.format(Date(book.at))}"
+                            "更新 ${fmt.format(Date(book.at))}" + if (book.cached) " · 后端缓存快照" else ""
                         } else {
                             "全市场按价格档的挂单分布"
                         },
@@ -2310,6 +2310,15 @@ private fun JdOrderBookCard(
             }
 
             if (book != null && windowed.size >= 2) {
+                if (book.cached) {
+                    val savedAt = if (book.savedAtMs > 0) book.savedAtMs else book.at
+                    Text(
+                        "实时接口本次未取到，显示后端保存的最近一次快照（${fmt.format(Date(savedAt))} 拉取）。",
+                        style = t.sub,
+                        color = p.warn,
+                        maxLines = 2,
+                    )
+                }
                 val nearBuy = windowed.sumOf { it.buy }
                 val nearSell = windowed.sumOf { it.sell }
                 Text(
@@ -3116,7 +3125,21 @@ private fun GoldMarketContextCard(res: GoldQuantDto?, loading: Boolean, error: S
                     }
 
                     ctx.book?.let { b ->
-                        Text("盘口挂单（京东挂单报告）", style = t.label, color = p.textLow)
+                        Text(
+                            "盘口挂单（京东挂单报告）" + if (b.cached) " · 后端缓存" else "",
+                            style = t.label, color = p.textLow,
+                        )
+                        if (b.cached) {
+                            Text(
+                                String.format(
+                                    Locale.ROOT,
+                                    "实时接口本次未取到，使用后端缓存快照（快照 %s，缓存 %.0f 分钟前%s）",
+                                    fmtTime(b.snapAtMs), b.cacheAgeMin,
+                                    if (b.stale) "；已超时效，仅展示不计分" else "",
+                                ),
+                                style = t.sub, color = p.warn,
+                            )
+                        }
                         MiniKv(
                             "近档失衡 OBI（±2 元）",
                             String.format(Locale.ROOT, "%+.2f · %s", b.obiNear, b.biasText.ifBlank { "—" }),
