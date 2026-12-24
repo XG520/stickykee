@@ -267,6 +267,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				// 公开行情：期市速览 + 交易/挂单时段 + 内外盘价差（免登录，不读凭据）
 				r.Get("/market", marketData.Overview)
 				r.Get("/spread", marketData.Spread)
+				// 挂单报告：全市场按价格档的买卖挂单分布（免登录）
+				r.Get("/orderbook", marketData.OrderBook)
 				r.Put("/config", jdFinance.Save)
 				r.Post("/verify", jdFinance.Verify)
 				r.Delete("/config", jdFinance.Clear)

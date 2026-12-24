@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.mining
 import androidx.compose.runtime.mutableStateOf
 import cn.stickykee.nativeapp.common.api.GoldQuantDto
 import cn.stickykee.nativeapp.common.api.JdAccountDto
+import cn.stickykee.nativeapp.common.api.JdOrderBookDto
 import cn.stickykee.nativeapp.common.api.JdTradeDto
 import cn.stickykee.nativeapp.common.api.JdTrendDto
 import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
@@ -100,6 +101,14 @@ object MiningSession {
     val jdTrendError = mutableStateOf("")
     /** 走势图选中的点位下标。 */
     val jdSelIdx = mutableStateOf<Int?>(null)
+
+    // ---------- 积存金：挂单报告（/jd/orderbook，免登录） ----------
+    /** 最近一张挂单报告快照：常驻会话，返回/重进直接出图。 */
+    val jdOrderBook = mutableStateOf<JdOrderBookDto?>(null)
+    val jdOrderBookLoading = mutableStateOf(false)
+    val jdOrderBookError = mutableStateOf("")
+    /** 挂单图上选中的价格档下标。 */
+    val jdOrderBookSel = mutableStateOf<Int?>(null)
 
     // ---------- 趋势分析 / 行情K线 的图表数据 ----------
     // 图表数据以「数据源 + 区间」为键常驻内存：进入页面即预热，切分区 / 返回 / 重进都不再转圈，

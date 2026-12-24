@@ -81,7 +81,9 @@ func IsCredentialError(err error) bool {
 type Client struct {
 	baseURL    string
 	productSku string
-	http       *http.Client
+	// jrBaseURL 京东金融财富网关（挂单报告等 opdataapi 接口），与积存金 H5 网关分开。
+	jrBaseURL string
+	http      *http.Client
 }
 
 // NewClient 构造默认客户端。
@@ -89,6 +91,7 @@ func NewClient() *Client {
 	return &Client{
 		baseURL:    defaultBaseURL,
 		productSku: DefaultProductSku,
+		jrBaseURL:  jrGateway,
 		http: &http.Client{
 			Timeout: requestTimeout,
 			Transport: &http.Transport{

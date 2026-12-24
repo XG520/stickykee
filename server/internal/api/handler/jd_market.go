@@ -22,8 +22,9 @@ import (
 )
 
 const (
-	jdMarketTTL = 30 * time.Second
-	jdSpreadTTL = 60 * time.Second
+	jdMarketTTL    = 30 * time.Second
+	jdSpreadTTL    = 60 * time.Second
+	jdOrderBookTTL = 60 * time.Second
 	// jdSpreadMaxPoints 序列降采样上限：665 个分钟点在手机上画满无意义，压到 320。
 	jdSpreadMaxPoints = 320
 )
@@ -148,6 +149,32 @@ func (h *MarketData) Spread(w http.ResponseWriter, r *http.Request) {
 		body["avg"] = avgGold(spreads)
 	}
 	h.put("spread", body)
+	WriteJSON(w, 200, body)
+}
+
+// OrderBook GET /jd/orderbook
+//
+// 京东金融「挂单报告」：全市场按价格档的买卖挂单分布（免登录）。
+// 上游一张快照最多每小时更新一次，缓存 60s 只为挡住并发重复拉取。
+func (h *MarketData) OrderBook(w http.ResponseWriter, r *http.Request) {
+	if body := h.take("orderbook", jdOrderBookTTL); body != nil {
+		WriteJSON(w, 200, body)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	book, err := h.jd.OrderBook(ctx)
+	if err != nil {
+		writeJdError(w, err)
+		return
+	}
+	body := map[string]any{
+		"book":        book,
+		"generatedAt": time.Now().UnixMilli(),
+		"source":      "jd-opdataapi",
+	}
+	h.put("orderbook", body)
 	WriteJSON(w, 200, body)
 }
 

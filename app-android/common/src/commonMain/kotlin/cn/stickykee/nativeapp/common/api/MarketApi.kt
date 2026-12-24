@@ -96,6 +96,34 @@ data class JdTrendDto(
     val basis: String = "",
 )
 
+/** 挂单报告里的一个价格档：buy/sell 为该价位的买、卖挂单量（克）。 */
+data class JdOrderLevelDto(
+    val price: Double = 0.0,
+    val buy: Double = 0.0,
+    val sell: Double = 0.0,
+)
+
+/**
+ * 京东金融「挂单报告」快照（/jd/orderbook）。
+ *
+ * levels 按价格从高到低；at 是上游快照时间（毫秒），即京东图右上角的「更新 MM-dd HH:mm」。
+ * 上游一张快照按整点/半小时更新一次，不是逐笔撮合，因此图上是「挂单分布」而不是成交流。
+ */
+data class JdOrderBookDto(
+    val pair: String = "",
+    val price: Double = 0.0,
+    val floor: Double = 0.0,
+    val ceil: Double = 0.0,
+    val step: Double = 0.0,
+    val period: Int = 0,
+    val at: Long = 0L,
+    val view: String = "",
+    val levels: List<JdOrderLevelDto> = emptyList(),
+    val buyTotal: Double = 0.0,
+    val sellTotal: Double = 0.0,
+    val generatedAt: Long = 0L,
+)
+
 /** 实盘看盘预置品种。 */
 data class MarketSymbolDto(val symbol: String, val name: String)
 data class MarketSymbolsDto(
@@ -719,6 +747,40 @@ class MarketApi(private val api: ApiClient) {
             trades = trades,
             warnings = snap.strList("warnings"),
             fetchedAt = snap.lng("fetched_at") ?: 0L,
+        )
+    }
+
+    /**
+     * 挂单报告（/jd/orderbook）：全市场按价格档的买卖挂单分布，免登录。
+     *
+     * 与 /jd/history 不同，这个接口不需要京东凭证；未配置凭证也能看。
+     */
+    suspend fun jdOrderBook(): JdOrderBookDto {
+        val root = api.getJson("jd/orderbook") as? JsonObject ?: return JdOrderBookDto()
+        val book = root["book"] as? JsonObject ?: return JdOrderBookDto()
+        val levels = (book["levels"] as? JsonArray)?.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val price = o.dbl("price") ?: return@mapNotNull null
+            if (price <= 0) return@mapNotNull null
+            JdOrderLevelDto(
+                price = price,
+                buy = o.dbl("buy") ?: 0.0,
+                sell = o.dbl("sell") ?: 0.0,
+            )
+        } ?: emptyList()
+        return JdOrderBookDto(
+            pair = book.str("pair"),
+            price = book.dbl("price") ?: 0.0,
+            floor = book.dbl("floor") ?: 0.0,
+            ceil = book.dbl("ceil") ?: 0.0,
+            step = book.dbl("step") ?: 0.0,
+            period = book.intVal("period") ?: 0,
+            at = book.lng("at") ?: 0L,
+            view = book.str("view"),
+            levels = levels,
+            buyTotal = book.dbl("buyTotal") ?: 0.0,
+            sellTotal = book.dbl("sellTotal") ?: 0.0,
+            generatedAt = root.lng("generatedAt") ?: 0L,
         )
     }
 

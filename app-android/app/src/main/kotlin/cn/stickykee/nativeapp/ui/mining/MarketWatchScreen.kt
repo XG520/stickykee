@@ -60,6 +60,7 @@ import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.GoldQuantDto
 import cn.stickykee.nativeapp.common.api.JdAccountDto
 import cn.stickykee.nativeapp.common.api.JdHoldingDto
+import cn.stickykee.nativeapp.common.api.JdOrderBookDto
 import cn.stickykee.nativeapp.common.api.JdTradeDto
 import cn.stickykee.nativeapp.common.api.JdTrendDto
 import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
@@ -231,6 +232,12 @@ fun MarketWatchSection(
     var jdTrendError by MiningSession.jdTrendError
     var jdSelIdx by MiningSession.jdSelIdx
     var jdTrendReload by remember { mutableStateOf(0) }
+    // 挂单报告（/jd/orderbook）：全市场按价格档的买卖挂单分布，免登录
+    var jdBook by MiningSession.jdOrderBook
+    var jdBookLoading by MiningSession.jdOrderBookLoading
+    var jdBookError by MiningSession.jdOrderBookError
+    var jdBookSel by MiningSession.jdOrderBookSel
+    var jdBookReload by remember { mutableStateOf(0) }
     var alertBanner by remember { mutableStateOf("") }
     var lastNotifiedAIKey by remember { mutableStateOf("") }
     var aiSeenDataKey by remember { mutableStateOf("") }
@@ -592,6 +599,28 @@ fun MarketWatchSection(
         }
     }
 
+    // 挂单报告（/jd/orderbook）：上游一小时左右才出一张快照，
+    // 有 5 分钟内的结果就直接用，避免每次进页面都空一下再重画。
+    LaunchedEffect(isHaGold, jdBookReload) {
+        if (!isHaGold) return@LaunchedEffect
+        val cached = jdBook
+        if (jdBookReload == 0 && cached != null &&
+            System.currentTimeMillis() - cached.generatedAt < 300_000L
+        ) return@LaunchedEffect
+        if (cached == null) jdBookLoading = true
+        jdBookError = ""
+        try {
+            jdBook = marketApi.jdOrderBook()
+            jdBookSel = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (jdBook == null) jdBookError = marketErrorMessage(e)
+        } finally {
+            jdBookLoading = false
+        }
+    }
+
     // 交易流水分页：reset=true 从第 1 页重新取（首次展开 / 切换方向），否则追加下一页。
     val loadJdTrades: (String, Boolean) -> Unit = { side, reset ->
         if (!jdTradeLoading) {
@@ -833,6 +862,14 @@ fun MarketWatchSection(
                     jdTrendReload++
                 },
                 onOpenSettings = { settingsOpen = true },
+            )
+            JdOrderBookCard(
+                book = jdBook,
+                loading = jdBookLoading,
+                error = jdBookError,
+                selectedIndex = jdBookSel,
+                onSelect = { jdBookSel = it },
+                onRetry = { jdBookReload++ },
             )
             JdHoldingOverviewCard(
                 acc = jdAcc,
@@ -2143,6 +2180,119 @@ private fun JdRangeTab(label: String, selected: Boolean, modifier: Modifier = Mo
                 .clip(CircleShape)
                 .background(if (selected) Color(0xFFE39B3C) else Color.Transparent),
         )
+    }
+}
+
+/**
+ * 京东金融「挂单报告」卡：复刻京东 App 那张按价格档的挂单分布柱状图。
+ *
+ * 口径说明（写进卡里，别只放在代码注释里）：
+ *  - 每根柱是一个价格档，红柱向上=该价位的买单挂单量，绿柱向下=卖单挂单量，单位克；
+ *  - 数据是整点/半小时的快照（右上「更新」），不是逐笔成交，也不代表一定成交；
+ *  - 卡里给的是「全市场挂单」分布，不是自己账户的挂单。
+ */
+@Composable
+private fun JdOrderBookCard(
+    book: JdOrderBookDto?,
+    loading: Boolean,
+    error: String,
+    selectedIndex: Int?,
+    onSelect: (Int?) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    val levels = book?.levels.orEmpty()
+    // 选中档按「裁剪后的顺序」对齐，裁剪逻辑与图内保持一致
+    val windowed = remember(levels, book?.price) {
+        val base = book?.price ?: 0.0
+        val near = levels.filter { abs(it.price - base) <= 20.0 }
+        (if (near.size >= 10) near else levels).sortedByDescending { it.price }
+    }
+    val sel = selectedIndex?.let { windowed.getOrNull(it) }
+
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("挂单报告", style = t.rowTitle, color = p.textHi)
+                    Text(
+                        if (book != null && book.at > 0) {
+                            "更新 ${fmt.format(Date(book.at))}"
+                        } else {
+                            "全市场按价格档的挂单分布"
+                        },
+                        style = t.sub,
+                        color = p.textLow,
+                        maxLines = 1,
+                    )
+                }
+                SmallAction(if (loading) "刷新中…" else "刷新", onRetry)
+            }
+
+            when {
+                windowed.size >= 2 -> JdOrderBookChart(
+                    levels = levels,
+                    basePrice = book?.price ?: 0.0,
+                    selectedIndex = selectedIndex,
+                    onSelect = { onSelect(it) },
+                    gridColor = p.textMid,
+                    tickColor = p.textLow,
+                    buyColor = Color(0xFFE8534E),
+                    sellColor = Color(0xFF17A673),
+                    modifier = Modifier.height(210.dp),
+                )
+
+                loading -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    Text("正在读取京东挂单报告…", style = t.sub, color = p.textMid)
+                }
+
+                error.isNotBlank() -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("挂单报告加载失败：$error", style = t.sub, color = p.err, maxLines = 3)
+                    SmallAction("重试", onRetry)
+                }
+
+                else -> Text("京东当前没有返回挂单分布数据", style = t.sub, color = p.textLow)
+            }
+
+            if (sel != null) {
+                Text(
+                    "${formatJdPrice(sel.price)} 元/克 · 买 " +
+                        "${String.format(Locale.ROOT, "%.3f", sel.buy)} 克 · 卖 " +
+                        "${String.format(Locale.ROOT, "%.3f", sel.sell)} 克",
+                    style = t.sub.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.textHi,
+                )
+            } else if (windowed.size >= 2) {
+                Text("点任意一根柱子可看该价位的挂单量", style = t.sub, color = p.textLow)
+            }
+
+            if (book != null && windowed.size >= 2) {
+                val nearBuy = windowed.sumOf { it.buy }
+                val nearSell = windowed.sumOf { it.sell }
+                Text(
+                    "红柱向上＝该价位买单挂单量，绿柱向下＝卖单挂单量（单位：克）。" +
+                        "只画现价 ${formatJdPrice(book.price)} 上下 20 元内的档位：" +
+                        "窗口内挂买合计 ${String.format(Locale.ROOT, "%.2f", nearBuy)} 克、" +
+                        "挂卖合计 ${String.format(Locale.ROOT, "%.2f", nearSell)} 克。",
+                    style = t.sub,
+                    color = p.textLow,
+                    maxLines = 4,
+                )
+                Text(
+                    "这是全市场挂单快照（整点/半小时更新一次），不是逐笔成交，也不是你自己账户的挂单；" +
+                        "挂单随时可撤，柱子只反映「有人把单子挂在哪个价位」。",
+                    style = t.sub,
+                    color = p.textLow,
+                    maxLines = 3,
+                )
+            }
+        }
     }
 }
 
