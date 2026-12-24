@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.ui.mining
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +41,15 @@ import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skGlow
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -174,6 +185,9 @@ fun GoldWatchDetailScreen(
     val p = LocalPalette.current
     val t = SkType
     val scroll = rememberScrollState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -196,6 +210,49 @@ fun GoldWatchDetailScreen(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
             Text(pane.title, style = t.rowTitle, color = p.textHi, modifier = Modifier.align(Alignment.Center))
+            if (pane == WatchPane.Analysis) {
+                Text(
+                    if (exporting) "导出中…" else "导出文档",
+                    style = t.sub.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (exporting) p.textLow else p.accentInk,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(enabled = !exporting) {
+                            if (exporting) return@clickable
+                            val snap = MiningSession.haSnap.value
+                            val quant = MiningSession.quantRes.value
+                            if (snap == null && quant == null) {
+                                Toast.makeText(context, "暂无可导出的分析内容，请稍候重试", Toast.LENGTH_SHORT).show()
+                                return@clickable
+                            }
+                            val acc = MiningSession.jdAcc.value
+                            val ai = snap?.market?.ai?.takeIf { it.status == "done" }?.analysis
+                                ?: MiningSession.lastAnalysis.value.takeIf {
+                                    MiningSession.lastAnalysisFor.value == "${HA_GOLD_SYMBOL}|${snap?.market?.interval}"
+                                }
+                            exporting = true
+                            scope.launch {
+                                val saved = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val now = System.currentTimeMillis()
+                                        val blocks = buildGoldAnalysisDoc(now, snap, quant, acc, ai)
+                                        val bytes = buildDocx(blocks)
+                                        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(now))
+                                        saveDocxToDownloads(context, analysisDocFileName(stamp), bytes)
+                                    }.getOrDefault("")
+                                }
+                                exporting = false
+                                if (saved.isBlank()) {
+                                    Toast.makeText(context, "导出失败：无法写入文档", Toast.LENGTH_LONG).show()
+                                } else {
+                                    Toast.makeText(context, "已导出文档：$saved", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
         }
         Column(
             modifier = Modifier
