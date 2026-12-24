@@ -158,6 +158,7 @@ type QuantResult struct {
 	GoldPrice           float64           `json:"gold_price"`
 	GoldSeriesSrc       string            `json:"gold_series_source"`
 	GoldBars            int               `json:"gold_bars"`
+	SeriesDegraded      bool              `json:"series_degraded,omitempty"`
 	PremiumCnyG         float64           `json:"premium_cny_per_g"`
 	PremiumSource       string            `json:"premium_source,omitempty"`
 	USDCNY              float64           `json:"usd_cny"`
@@ -189,10 +190,10 @@ type QuantResult struct {
 	// 未接入该数据源时为 nil，其余字段与原有输出完全一致。
 	JD             *QuantJDDimension `json:"jd_dimension,omitempty"`
 	BacktestParams map[string]string `json:"backtest_params"`
-	Assumptions         []string          `json:"assumptions"`
-	Risks               []string          `json:"risks"`
-	Warnings            []string          `json:"warnings,omitempty"`
-	Disclaimer          string            `json:"disclaimer"`
+	Assumptions    []string          `json:"assumptions"`
+	Risks          []string          `json:"risks"`
+	Warnings       []string          `json:"warnings,omitempty"`
+	Disclaimer     string            `json:"disclaimer"`
 }
 
 // ---------------- 黄金/汇率日线（新浪公开接口，6 小时缓存） ----------------
@@ -314,6 +315,7 @@ func (s *Service) quantBTCDaily(ctx context.Context) ([]Candle, error) {
 		}
 	}
 	bars, _ := decodeKlines(raw, 400, time.Now().UnixMilli())
+	bars = normalizeCandlesAsc(bars)
 	if len(bars) < 60 {
 		return nil, fmt.Errorf("币安 BTC 日线不足（%d 根）", len(bars))
 	}
@@ -326,10 +328,8 @@ var btcDailyCache candleCache
 // quantPAXGDaily 币安 PAXGUSDT（1:1 实物黄金背书代币）日线，作为伦敦金代理序列。
 // 新浪黄金接口不可达时的回退源；与 XAU 存在 <1% 基差，水平差由实时溢价校准吸收。
 func (s *Service) quantPAXGDaily(ctx context.Context) ([]Candle, error) {
-	paxgDailyCache.mu.Lock()
-	defer paxgDailyCache.mu.Unlock()
-	if time.Now().Before(paxgDailyCache.expires) && len(paxgDailyCache.bars) > 0 {
-		return paxgDailyCache.bars, nil
+	if bars, ok := paxgDailyCache.get(time.Now()); ok {
+		return bars, nil
 	}
 	base := envOr("SN_MARKET_SPOT_BASE", "https://data-api.binance.vision")
 	params := url.Values{}
@@ -348,19 +348,15 @@ func (s *Service) quantPAXGDaily(ctx context.Context) ([]Candle, error) {
 		}
 	}
 	bars, _ := decodeKlines(raw, 400, time.Now().UnixMilli())
+	bars = normalizeCandlesAsc(bars)
 	if len(bars) < 120 {
 		return nil, fmt.Errorf("PAXG 日线不足（%d 根）", len(bars))
 	}
-	paxgDailyCache.bars = bars
-	paxgDailyCache.expires = time.Now().Add(10 * time.Minute)
+	paxgDailyCache.store(bars, time.Now().Add(10*time.Minute))
 	return bars, nil
 }
 
-var paxgDailyCache struct {
-	mu      sync.Mutex
-	expires time.Time
-	bars    []Candle
-}
+var paxgDailyCache candleCache
 
 // fetchSinaDaily 拉取新浪 GlobalFuturesService 日线（伦敦金 XAU）。
 func (s *Service) fetchSinaXAU(ctx context.Context) ([]Candle, error) {
@@ -390,10 +386,29 @@ func (s *Service) fetchSinaXAU(ctx context.Context) ([]Candle, error) {
 		}
 		out = append(out, Candle{T: dateSec(d), Open: o, High: h, Low: l, Close: c})
 	}
+	// 新浪 JSONP 可能降序返回：升序归一化 + 去非法/重复时间戳，
+	// 否则指标与回测在倒序数据上计算会系统性出错（且无任何报错）。
+	out = normalizeCandlesAsc(out)
 	if len(out) < 60 {
 		return nil, fmt.Errorf("新浪伦敦金历史不足（%d 根）", len(out))
 	}
 	return out, nil
+}
+
+// normalizeCandlesAsc 按时间升序归一化 K 线并去掉非法（T<=0）/重复时间戳。
+func normalizeCandlesAsc(bars []Candle) []Candle {
+	sort.SliceStable(bars, func(i, j int) bool { return bars[i].T < bars[j].T })
+	out := bars[:0]
+	for _, c := range bars {
+		if c.T <= 0 {
+			continue
+		}
+		if len(out) > 0 && out[len(out)-1].T == c.T {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // fetchSinaFX 拉取新浪外汇 USDCNY 日线（JSONP 内为竖线分隔文本）。
@@ -428,10 +443,8 @@ func (s *Service) fetchSinaFX(ctx context.Context) ([]Candle, error) {
 }
 
 func (s *Service) goldDaily(ctx context.Context) (xau, fx []Candle, err error) {
-	goldCache.mu.Lock()
-	defer goldCache.mu.Unlock()
-	if time.Now().Before(goldCache.expires) && len(goldCache.xau) > 0 {
-		return goldCache.xau, goldCache.fx, nil
+	if cachedXau, cachedFx, ok := goldCache.get(time.Now()); ok {
+		return cachedXau, cachedFx, nil
 	}
 	xau, err = s.fetchSinaXAU(ctx)
 	if err != nil {
@@ -441,8 +454,7 @@ func (s *Service) goldDaily(ctx context.Context) (xau, fx []Candle, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	goldCache.xau, goldCache.fx = xau, fx
-	goldCache.expires = time.Now().Add(quantGoldCacheT)
+	goldCache.store(xau, fx, time.Now().Add(quantGoldCacheT))
 	return xau, fx, nil
 }
 
@@ -630,6 +642,7 @@ type quantBacktestRun struct {
 	QuantBacktest
 	equityCurve []float64
 	bhCurve     []float64
+	wins        int // 胜场整数计数（供 walk-forward 直接累加，避免从百分比反算取整的误差）
 }
 
 // quantRunBacktestWindow 在 bars 上计算指标，从 evalStart 开始独立空仓回测（evalStart 之前仅作指标暖机）。
@@ -761,7 +774,7 @@ func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBa
 		}
 	}
 	res.BuyHoldDDPct = ddBH * 100
-	return quantBacktestRun{QuantBacktest: res, equityCurve: eqCurve, bhCurve: bhCurve}
+	return quantBacktestRun{QuantBacktest: res, equityCurve: eqCurve, bhCurve: bhCurve, wins: wins}
 }
 
 func quantRunBacktestWithParams(bars []Candle, p quantParams) QuantBacktest {
@@ -956,7 +969,7 @@ func quantWalkForward(bars []Candle) QuantWalkForward {
 			wf.BeatBuyHoldFolds++
 		}
 		wf.Trades += run.Trades
-		wins += int(math.Round(run.WinRatePct / 100 * float64(run.Trades)))
+		wins += run.wins
 		// equityCurve/bhCurve 是窗口内累计净值，拼接时必须用逐日变化率（e/prevE），
 		// 直接把累计值当收益率连乘会把窗口内既有涨幅重复放大（曾致累计收益与买入持有数值爆炸）。
 		prevEq, prevBH := 1.0, 1.0
@@ -1174,11 +1187,16 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	warnings := []string{}
 
 	btc, err := s.quantBTCDaily(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("获取币安 BTC 日线失败：%w", err)
-	}
-	if len(btc) < 60 {
-		return nil, fmt.Errorf("币安 BTC 日线不足（%d 根）", len(btc))
+	btcOK := err == nil && len(btc) >= 60
+	if !btcOK {
+		reason := "币安 BTC 日线不足"
+		if err != nil {
+			reason = err.Error()
+		} else {
+			reason = fmt.Sprintf("币安 BTC 日线不足（%d 根）", len(btc))
+		}
+		warnings = append(warnings, "币安风险偏好维度降级为无（"+reason+"），不影响黄金方向结论")
+		btc = nil
 	}
 
 	var gold []Candle
@@ -1349,130 +1367,135 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		pctile = float64(cnt) / float64(len(seg)) * 100
 	}
 
-	// BTC 快照与资金流
-	btcInd := ComputeIndicators(btc)
-	btcCloses := make([]float64, len(btc))
-	for i, b := range btc {
-		btcCloses[i] = b.Close
-	}
-	taker7, taker30, vol7, vol30 := 0.0, 0.0, 0.0, 0.0
-	{
-		n7, n30 := 0, 0
-		for i := len(btc) - 1; i >= 0 && i >= len(btc)-30; i-- {
-			b := btc[i]
-			if b.QuoteVolume > 0 {
-				r := b.TakerBuyQuoteVolume / b.QuoteVolume
-				taker30 += r
-				n30++
+	// BTC 快照、资金流与相关性：币安不可用时整块降级为空值，不影响黄金方向结论。
+	var qbtc QuantBTC
+	var corrs []QuantCorrWindow
+	var rollLast, rollMin, rollMax, beta float64
+	var ret7, taker7, taker30 float64
+	if btcOK {
+		btcInd := ComputeIndicators(btc)
+		btcCloses := make([]float64, len(btc))
+		for i, b := range btc {
+			btcCloses[i] = b.Close
+		}
+		vol7, vol30 := 0.0, 0.0
+		{
+			n7, n30 := 0, 0
+			for i := len(btc) - 1; i >= 0 && i >= len(btc)-30; i-- {
+				b := btc[i]
+				if b.QuoteVolume > 0 {
+					r := b.TakerBuyQuoteVolume / b.QuoteVolume
+					taker30 += r
+					n30++
+					if i >= len(btc)-7 {
+						taker7 += r
+						n7++
+					}
+				}
+				vol30 += b.QuoteVolume
 				if i >= len(btc)-7 {
-					taker7 += r
-					n7++
+					vol7 += b.QuoteVolume
 				}
 			}
-			vol30 += b.QuoteVolume
-			if i >= len(btc)-7 {
-				vol7 += b.QuoteVolume
+			if n7 > 0 {
+				taker7 /= float64(n7)
+			}
+			if n30 > 0 {
+				taker30 /= float64(n30)
+			}
+			if vol30 > 0 {
+				vol7 = vol7 / 7 / (vol30 / 30)
 			}
 		}
-		if n7 > 0 {
-			taker7 /= float64(n7)
+		ret7 = (btcCloses[len(btcCloses)-1]/btcCloses[len(btcCloses)-8] - 1) * 100
+		ret30 := (btcCloses[len(btcCloses)-1]/btcCloses[len(btcCloses)-31] - 1) * 100
+		hi := 0.0
+		for _, c := range btcCloses {
+			if c > hi {
+				hi = c
+			}
 		}
-		if n30 > 0 {
-			taker30 /= float64(n30)
+		qbtc = QuantBTC{
+			LastClose:     btcCloses[len(btcCloses)-1],
+			Cycle:         btcInd.MarketCycle,
+			RSI14:         rsi14(btcCloses),
+			Ret7dPct:      ret7,
+			Ret30dPct:     ret30,
+			DDFromHighPct: (btcCloses[len(btcCloses)-1]/hi - 1) * 100,
+			TakerBuy7d:    taker7,
+			TakerBuy30d:   taker30,
+			Vol7dVs30d:    vol7,
+			Vol20AnnPct:   realizedVolAnn(btc, 20, 365) * 100,
 		}
-		if vol30 > 0 {
-			vol7 = vol7 / 7 / (vol30 / 30)
-		}
-	}
-	ret7 := (btcCloses[len(btcCloses)-1]/btcCloses[len(btcCloses)-8] - 1) * 100
-	ret30 := (btcCloses[len(btcCloses)-1]/btcCloses[len(btcCloses)-31] - 1) * 100
-	hi := 0.0
-	for _, c := range btcCloses {
-		if c > hi {
-			hi = c
-		}
-	}
-	qbtc := QuantBTC{
-		LastClose:     btcCloses[len(btcCloses)-1],
-		Cycle:         btcInd.MarketCycle,
-		RSI14:         rsi14(btcCloses),
-		Ret7dPct:      ret7,
-		Ret30dPct:     ret30,
-		DDFromHighPct: (btcCloses[len(btcCloses)-1]/hi - 1) * 100,
-		TakerBuy7d:    taker7,
-		TakerBuy30d:   taker30,
-		Vol7dVs30d:    vol7,
-		Vol20AnnPct:   realizedVolAnn(btc, 20, 365) * 100,
-	}
 
-	// 相关性：按共同日历日期对齐 BTC（UTC 日）与人民币金（北京时间日）日对数收益
-	cst := time.FixedZone("CST", 8*3600)
-	btcRet := map[string]float64{}
-	for i := 1; i < len(btc); i++ {
-		d := time.Unix(btc[i].T, 0).UTC().Format("2006-01-02")
-		btcRet[d] = math.Log(btc[i].Close / btc[i-1].Close)
-	}
-	var dates []string
-	goldRet := map[string]float64{}
-	for i := 1; i < len(gold); i++ {
-		d := time.Unix(gold[i].T, 0).In(cst).Format("2006-01-02")
-		goldRet[d] = math.Log(gold[i].Close / gold[i-1].Close)
-		if _, ok := btcRet[d]; ok {
-			dates = append(dates, d)
+		// 相关性：按共同日历日期对齐 BTC（UTC 日）与人民币金（北京时间日）日对数收益。
+		// 依赖「币安 K 线 T 为 UTC 0 点、新浪/合成 T 为北京 0 点」的时间戳语义契约；
+		// 若任一源语义变化，按日对齐会整体错位一天，需同步调整。
+		cst := time.FixedZone("CST", 8*3600)
+		btcRet := map[string]float64{}
+		for i := 1; i < len(btc); i++ {
+			d := time.Unix(btc[i].T, 0).UTC().Format("2006-01-02")
+			btcRet[d] = math.Log(btc[i].Close / btc[i-1].Close)
 		}
-	}
-	sort.Strings(dates)
-	var bx, gy []float64
-	for _, d := range dates {
-		bx = append(bx, btcRet[d])
-		gy = append(gy, goldRet[d])
-	}
-	var corrs []QuantCorrWindow
-	for _, w := range []int{30, 60, 90, 180} {
-		if len(bx) < w {
-			continue
-		}
-		xs, ys := bx[len(bx)-w:], gy[len(gy)-w:]
-		corrs = append(corrs, QuantCorrWindow{Window: w, N: w, Pearson: pearson(xs, ys), Spearman: spearman(xs, ys)})
-	}
-	rollLast, rollMin, rollMax := 0.0, 0.0, 0.0
-	if len(bx) >= 30 {
-		var rolls []float64
-		for i := 30; i <= len(bx); i++ {
-			rolls = append(rolls, pearson(bx[i-30:i], gy[i-30:i]))
-		}
-		rollLast = rolls[len(rolls)-1]
-		seg := rolls
-		if len(seg) > 180 {
-			seg = seg[len(seg)-180:]
-		}
-		rollMin, rollMax = seg[0], seg[0]
-		for _, v := range seg {
-			if v < rollMin {
-				rollMin = v
-			}
-			if v > rollMax {
-				rollMax = v
+		var dates []string
+		goldRet := map[string]float64{}
+		for i := 1; i < len(gold); i++ {
+			d := time.Unix(gold[i].T, 0).In(cst).Format("2006-01-02")
+			goldRet[d] = math.Log(gold[i].Close / gold[i-1].Close)
+			if _, ok := btcRet[d]; ok {
+				dates = append(dates, d)
 			}
 		}
-	}
-	beta := 0.0
-	if len(bx) >= 90 {
-		xs, ys := bx[len(bx)-90:], gy[len(gy)-90:]
-		mx, my := 0.0, 0.0
-		for i := range xs {
-			mx += xs[i]
-			my += ys[i]
+		sort.Strings(dates)
+		var bx, gy []float64
+		for _, d := range dates {
+			bx = append(bx, btcRet[d])
+			gy = append(gy, goldRet[d])
 		}
-		mx /= float64(len(xs))
-		my /= float64(len(ys))
-		var cov, varx float64
-		for i := range xs {
-			cov += (xs[i] - mx) * (ys[i] - my)
-			varx += (xs[i] - mx) * (xs[i] - mx)
+		for _, w := range []int{30, 60, 90, 180} {
+			if len(bx) < w {
+				continue
+			}
+			xs, ys := bx[len(bx)-w:], gy[len(gy)-w:]
+			corrs = append(corrs, QuantCorrWindow{Window: w, N: w, Pearson: pearson(xs, ys), Spearman: spearman(xs, ys)})
 		}
-		if varx > 0 {
-			beta = cov / varx
+		if len(bx) >= 30 {
+			var rolls []float64
+			for i := 30; i <= len(bx); i++ {
+				rolls = append(rolls, pearson(bx[i-30:i], gy[i-30:i]))
+			}
+			rollLast = rolls[len(rolls)-1]
+			seg := rolls
+			if len(seg) > 180 {
+				seg = seg[len(seg)-180:]
+			}
+			rollMin, rollMax = seg[0], seg[0]
+			for _, v := range seg {
+				if v < rollMin {
+					rollMin = v
+				}
+				if v > rollMax {
+					rollMax = v
+				}
+			}
+		}
+		if len(bx) >= 90 {
+			xs, ys := bx[len(bx)-90:], gy[len(gy)-90:]
+			mx, my := 0.0, 0.0
+			for i := range xs {
+				mx += xs[i]
+				my += ys[i]
+			}
+			mx /= float64(len(xs))
+			my /= float64(len(ys))
+			var cov, varx float64
+			for i := range xs {
+				cov += (xs[i] - mx) * (ys[i] - my)
+				varx += (xs[i] - mx) * (xs[i] - mx)
+			}
+			if varx > 0 {
+				beta = cov / varx
+			}
 		}
 	}
 
@@ -1500,7 +1523,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		{"周期为上涨通道/极速上涨", ind.MarketCycle == "上涨通道" || ind.MarketCycle == "极速上涨", ind.MarketCycle},
 		{"RSI14>50", rsi > 50, fmt.Sprintf("%.1f", rsi)},
 		{"MACD柱>0", macdHist > 0, fmt.Sprintf("%+.2f", macdHist)},
-		{"币安风险偏好回暖(BTC 7日>0 且 7日主动买盘>30日)", ret7 > 0 && taker7 > taker30, fmt.Sprintf("7日%+.1f%%，买盘%.1f%% vs %.1f%%", ret7, taker7*100, taker30*100)},
+		{"币安风险偏好回暖(BTC 7日>0 且 7日主动买盘>30日)", btcOK && ret7 > 0 && taker7 > taker30, fmt.Sprintf("7日%+.1f%%，买盘%.1f%% vs %.1f%%", ret7, taker7*100, taker30*100)},
 	}
 	score := 0
 	for _, it := range items {
@@ -1584,6 +1607,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		GoldPrice:           in.Price,
 		GoldSeriesSrc:       src,
 		GoldBars:            len(gold),
+		SeriesDegraded:      src == "ha_daily_aggregated",
 		PremiumCnyG:         premium,
 		PremiumSource:       premiumSource,
 		USDCNY:              fxLast,
@@ -1612,7 +1636,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		BacktestWalkForward: wf,
 		ParamSensitivity:    sensitivity,
 		BacktestParams: map[string]string{
-			"entry":       "前一日收盘>EMA20 且 EMA20>EMA50，当日收盘执行（T+1，无未来函数）",
+			"entry":       "前一日收盘>EMA20 且 EMA20>EMA50，当日收盘执行（T+1，无未来函数）；页面展示的 EMA20 为含最新收盘的值，回测入场用的均线为前一日值（差一天，属 T+1 口径）",
 			"exit":        "收盘 < min(EMA20−0.5×ATR14, 持仓峰值−3×ATR14) 或趋势条件失效",
 			"sizing":      fmt.Sprintf("min(1, %.2f/20日已实现波动)，入场时锁定", quantVolTarget),
 			"cost":        fmt.Sprintf("往返 %.2f%%（积存金点差+摩擦假设）", quantCostRT*100),
@@ -1622,7 +1646,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			"walkforward": fmt.Sprintf("滚动样本外窗口：暖机 %d 根、每窗 %d 个交易日、窗口不重叠；参数固定不寻优；窗口独立空仓起步，策略与买入持有同点起算，窗口末强制平仓并计入统计", quantWFWarmupBars, quantWFTestBars),
 			"sensitivity": "单参数邻域扰动（EMA 快慢线、止损/移损 ATR 倍数、波动目标、往返成本），全样本同口径回测 + 逐窗正收益数 + 盈亏平衡成本",
 		},
-		JD: jdDim,
+		JD:          jdDim,
 		Assumptions: assumptions,
 		Risks: []string{
 			"合成序列与实盘存在收盘时点差，精确挂单以实盘口径为准",

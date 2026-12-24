@@ -476,3 +476,29 @@ func TestSensitivityReportsFoldCountsAndBreakEven(t *testing.T) {
 		t.Fatalf("invalid break-even report: %+v", sen)
 	}
 }
+
+// 序列顺序归一化：乱序/重复/非法时间戳输入必须被升序去重，否则指标与回测在倒序数据上系统性出错。
+func TestNormalizeCandlesAsc(t *testing.T) {
+	in := []Candle{
+		{T: 300, Close: 3},
+		{T: 100, Close: 1},
+		{T: 200, Close: 2},
+		{T: 0, Close: 0},    // 非法时间戳应被丢弃
+		{T: 200, Close: 2.5}, // 重复时间戳应被去重（保留先到者）
+		{T: 400, Close: 4},
+	}
+	got := normalizeCandlesAsc(in)
+	if len(got) != 4 {
+		t.Fatalf("expected 4 bars after dropping invalid/dup, got %d: %+v", len(got), got)
+	}
+	want := []int64{100, 200, 300, 400}
+	for i, c := range got {
+		if c.T != want[i] {
+			t.Fatalf("bars not sorted ascending at %d: %+v", i, got)
+		}
+	}
+	if got[1].Close != 2 {
+		t.Fatalf("duplicate at same T must keep first occurrence, got %+v", got[1])
+	}
+}
+
