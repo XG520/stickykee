@@ -105,27 +105,22 @@ private fun collectJdCookie(): String? = collectJdLogin()?.cookie
 /**
  * 退出 WebView 里的京东登录态，用于「换号登录」。
  *
- * 只清京东域下的 cookie（按当前实际存在的键名逐个置过期），不清整库，
- * 避免影响应用内其他 WebView（户型图等）的会话；万一域写法没生效，
- * 再退回整库清理兜底，保证一定能回到未登录状态。
+ * 直接整库清理：本应用只有这一个 WebView 用 cookie（已核对全仓 CookieManager 调用），
+ * 按域名逐条置过期的写法清不掉 `.jd.com` 下客户端种的部分键，实测会残留旧账号的
+ * pt_key，导致「换号」后又自动登回原账号 —— 所以这里一把清干净，并等到真的读不到
+ * 登录态才返回，避免清了一半就重载页面。
  */
-private fun clearJdLogin() {
+private suspend fun clearJdLogin() {
     val cm = CookieManager.getInstance()
-    JD_COOKIE_URLS.forEach { url ->
-        val names = runCatching { cm.getCookie(url) }.getOrNull().orEmpty()
-            .split(';')
-            .map { it.trim().substringBefore('=') }
-            .filter { it.isNotBlank() }
-        names.forEach { name ->
-            runCatching { cm.setCookie(url, "$name=; Max-Age=0; path=/") }
-            runCatching { cm.setCookie(url, "$name=; Max-Age=0; path=/; domain=.jd.com") }
+    kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        cm.removeAllCookies {
+            cm.flush()
+            if (cont.isActive) cont.resumeWith(Result.success(Unit))
         }
     }
-    cm.flush()
-    // 兜底：上面没清干净就整库清（仅当仍能读到 pt_key 时）
-    if (collectJdCookie() != null) {
-        cm.removeAllCookies(null)
-        cm.flush()
+    repeat(12) {
+        if (collectJdCookie() == null) return
+        kotlinx.coroutines.delay(100)
     }
 }
 
@@ -191,13 +186,18 @@ fun JdLoginDialog(
         if (busy) return
         busy = true
         failed = false
+        saved = false
+        failedPin = ""
         msg = "正在退出当前京东账号…"
         clearJdLogin()
-        failedPin = ""
-        saved = false
-        runCatching { webView?.clearCache(false) }
+        val left = collectJdCookie() != null
+        runCatching { webView?.clearCache(true) }
         webView?.loadUrl(JD_LOGIN_URL)
-        msg = "已退出上一个账号，请用另一个京东账号登录"
+        msg = if (left) {
+            "旧账号登录态没清干净，请再点一次「换号登录」"
+        } else {
+            "已退出上一个账号，请用另一个京东账号登录"
+        }
         busy = false
     }
 
