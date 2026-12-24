@@ -37,22 +37,28 @@ type QuantScoreItem struct {
 
 // QuantDecision 可执行决策（价位单位：元/克）。
 type QuantDecision struct {
-	Action          string     `json:"action"`
-	Score           int        `json:"score"`
-	ScoreMax        int        `json:"score_max"`
-	PositionCapPct  float64    `json:"position_cap_pct"`
-	NewPositionPct  float64    `json:"new_position_pct"`
-	BuyZone         [2]float64 `json:"buy_zone"`
-	ConfirmRule     string     `json:"confirm_rule"`
-	AddTrigger      float64    `json:"add_trigger"`
-	BreakoutTrigger float64    `json:"breakout_trigger"`
-	StopLoss        float64    `json:"stop_loss"`
-	TakeProfit1     float64    `json:"take_profit_1"`
-	TakeProfit2     float64    `json:"take_profit_2"`
-	TakeProfit3     float64    `json:"take_profit_3"`
-	HolderRule      string     `json:"holder_rule"`
-	PositionFormula string     `json:"position_formula"`
-	StopFormula     string     `json:"stop_formula"`
+	// Action 是融合「技术面评分 + 跨市场/盘口修正」后的最终结论；
+	// BaseAction 保留纯技术面（7 项打分）的原始结论，便于核对加分是否改变了方向。
+	Action           string     `json:"action"`
+	BaseAction       string     `json:"base_action,omitempty"`
+	Score            int        `json:"score"`
+	ScoreMax         int        `json:"score_max"`
+	ContextBias      int        `json:"context_bias,omitempty"`
+	ContextCapFactor float64    `json:"context_cap_factor,omitempty"`
+	FuseNote         string     `json:"fuse_note,omitempty"`
+	PositionCapPct   float64    `json:"position_cap_pct"`
+	NewPositionPct   float64    `json:"new_position_pct"`
+	BuyZone          [2]float64 `json:"buy_zone"`
+	ConfirmRule      string     `json:"confirm_rule"`
+	AddTrigger       float64    `json:"add_trigger"`
+	BreakoutTrigger  float64    `json:"breakout_trigger"`
+	StopLoss         float64    `json:"stop_loss"`
+	TakeProfit1      float64    `json:"take_profit_1"`
+	TakeProfit2      float64    `json:"take_profit_2"`
+	TakeProfit3      float64    `json:"take_profit_3"`
+	HolderRule       string     `json:"holder_rule"`
+	PositionFormula  string     `json:"position_formula"`
+	StopFormula      string     `json:"stop_formula"`
 }
 
 // QuantBacktest 单段回测结果。
@@ -188,12 +194,15 @@ type QuantResult struct {
 	ParamSensitivity    QuantSensitivity  `json:"param_sensitivity"`
 	// JD 京东金融实盘维度（趋势拟合 / 相关性校验 / 风险因子 / 影响权重）；
 	// 未接入该数据源时为 nil，其余字段与原有输出完全一致。
-	JD             *QuantJDDimension `json:"jd_dimension,omitempty"`
-	BacktestParams map[string]string `json:"backtest_params"`
-	Assumptions    []string          `json:"assumptions"`
-	Risks          []string          `json:"risks"`
-	Warnings       []string          `json:"warnings,omitempty"`
-	Disclaimer     string            `json:"disclaimer"`
+	JD *QuantJDDimension `json:"jd_dimension,omitempty"`
+	// Context 跨市场与盘口结构维度（挂单报告 / 期货基差 / 场内 ETF / 交易窗口）；
+	// 四个源全部失败时为 nil（或 available=false），不影响技术面结论。
+	Context        *QuantMarketContext `json:"market_context,omitempty"`
+	BacktestParams map[string]string   `json:"backtest_params"`
+	Assumptions    []string            `json:"assumptions"`
+	Risks          []string            `json:"risks"`
+	Warnings       []string            `json:"warnings,omitempty"`
+	Disclaimer     string              `json:"disclaimer"`
 }
 
 // ---------------- 黄金/汇率日线（新浪公开接口，6 小时缓存） ----------------
@@ -1512,6 +1521,22 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		}
 	}
 
+	// 跨市场与盘口结构维度：挂单报告 / 期货基差 / 场内 ETF / 交易窗口。
+	// 四个源全部失败时返回 nil 或 available=false，只降级本维度，不影响技术面与 JD 维度。
+	mctx := computeQuantMarketContext(ctx, in.Price, gold)
+	ctxBias, ctxCap := 0, 1.0
+	if mctx != nil {
+		ctxBias = mctx.Bias
+		if mctx.Available {
+			ctxCap = mctx.CapFactor
+		} else {
+			ctxBias = 0
+			if len(mctx.Warnings) > 0 {
+				warnings = append(warnings, "跨市场与盘口维度不可用（"+strings.Join(mctx.Warnings, "；")+"），仅按技术面与实盘维度出结论")
+			}
+		}
+	}
+
 	// 透明打分（7 项）：均线/支撑阻力来自已收盘日线，现价只参与「现价 vs 均线」比较，
 	// 不再通过溢价平移历史序列，盘中价格波动才能真实反映到评分与关键价位距离。
 	refClose := closes[len(closes)-1]
@@ -1531,16 +1556,29 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			score++
 		}
 	}
-	action := "观望 / 减仓（等待企稳信号）"
+	// 技术面结论按 7 项打分给基线，再用跨市场修正（±1 分/条，见 quant_context.go）得到最终结论。
+	actionFor := func(s int) string {
+		switch {
+		case s >= 5:
+			return "买入（分批建仓）"
+		case s >= 3:
+			return "持有 / 轻仓试探"
+		default:
+			return "观望 / 减仓（等待企稳信号）"
+		}
+	}
+	action := actionFor(score)
+	fusedScore := score + ctxBias
+	fusedAction := actionFor(fusedScore)
 	newPos := 0.0
 	cap := math.Min(1.0, quantVolTarget/math.Max(vol20, 1e-6))
 	// 实盘维度修正：仅在通过质量门槛时生效，且只做有界收缩/轻微放宽
 	cap = math.Min(1.0, cap*jdCapFactor)
-	if score >= 5 {
-		action = "买入（分批建仓）"
+	// 跨市场修正：盘口卖压、渠道偏贵、非交易时段都会收缩仓位，下限 0.70
+	cap = math.Min(1.0, cap*ctxCap)
+	if fusedScore >= 5 {
 		newPos = cap
-	} else if score >= 3 {
-		action = "持有 / 轻仓试探"
+	} else if fusedScore >= 3 {
 		newPos = cap * 0.5
 	}
 	S, R, atrV := ind.Support, ind.Resistance, ind.ATR
@@ -1556,22 +1594,26 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	}
 	stop := math.Min(S-atrV, refClose-2.5*atrV)
 	dec := QuantDecision{
-		Action:          action,
-		Score:           score,
-		ScoreMax:        len(items),
-		PositionCapPct:  cap * 100,
-		NewPositionPct:  newPos * 100,
-		BuyZone:         [2]float64{S, S + 0.25*(R-S)},
-		ConfirmRule:     "价格进入买入区且当日收盘高于前一日最高价（企稳确认）后再建仓",
-		AddTrigger:      ind.EMA20,
-		BreakoutTrigger: breakout,
-		StopLoss:        stop,
-		TakeProfit1:     tp1,
-		TakeProfit2:     R,
-		TakeProfit3:     R + atrV,
-		HolderRule:      fmt.Sprintf("反弹至 %.0f–%.0f 区间把仓位降到上限内；日收盘跌破 %.1f 无条件降仓，跌破 %.1f 清仓", ind.EMA20, tp1, S, stop),
-		PositionFormula: fmt.Sprintf("min(1, %.0f%%波动目标 ÷ %.1f%%实际20日年化波动)", quantVolTarget*100, vol20*100),
-		StopFormula:     "min(40日支撑 − 1×ATR14, 参考收盘 − 2.5×ATR14)",
+		Action:           fusedAction,
+		BaseAction:       action,
+		Score:            score,
+		ScoreMax:         len(items),
+		ContextBias:      ctxBias,
+		ContextCapFactor: ctxCap,
+		FuseNote:         fuseNoteText(score, len(items), ctxBias, fusedAction),
+		PositionCapPct:   cap * 100,
+		NewPositionPct:   newPos * 100,
+		BuyZone:          [2]float64{S, S + 0.25*(R-S)},
+		ConfirmRule:      "价格进入买入区且当日收盘高于前一日最高价（企稳确认）后再建仓",
+		AddTrigger:       ind.EMA20,
+		BreakoutTrigger:  breakout,
+		StopLoss:         stop,
+		TakeProfit1:      tp1,
+		TakeProfit2:      R,
+		TakeProfit3:      R + atrV,
+		HolderRule:       fmt.Sprintf("反弹至 %.0f–%.0f 区间把仓位降到上限内；日收盘跌破 %.1f 无条件降仓，跌破 %.1f 清仓", ind.EMA20, tp1, S, stop),
+		PositionFormula:  fmt.Sprintf("min(1, %.0f%%波动目标 ÷ %.1f%%实际20日年化波动)", quantVolTarget*100, vol20*100),
+		StopFormula:      "min(40日支撑 − 1×ATR14, 参考收盘 − 2.5×ATR14)",
 	}
 
 	// 回测：全样本 + 前 70% 训练 / 后 30% 样本外（带 60 根暖机）
@@ -1600,6 +1642,13 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			"京东金融实盘维度：%d 根日线（质量分 %.0f%%、覆盖率 %.0f%%）影响权重 %.0f%%，参与趋势拟合/相关性校验/风险测算；置信度修正 %+.1f 个百分点，仓位系数 %.2f",
 			jdDim.Quality.DailyBars, jdDim.Quality.Score*100, jdDim.Quality.CoveragePct,
 			jdDim.Weight.TotalPct, jdDim.Weight.ConfidenceAdjustPct, jdDim.Weight.PositionCapFactor))
+	}
+	if mctx != nil && mctx.Available {
+		assumptions = append(assumptions,
+			"跨市场与盘口维度：挂单报告取现价 ±2 元近档做订单簿失衡 OBI=(买−卖)/(买+卖)（Cont-Kukanov-Stoikov 2014），|OBI|≥0.20 各修正 ±1 分；微价格=(买价×卖量+卖价×买量)/(买量+卖量)（Stoikov 2018）",
+			"渠道成本：用近 20 个共同交易日「积存金收盘 ÷ ETF 收盘」中位数把 ETF 份额换算成克，避免写死 100；渠道价差 ≤−1.5 元/克 加 1 分（积存金更便宜）、≥+1.5 元/克 减 1 分（积存金更贵）",
+			"仓位系数：盘口卖压 OBI≤−0.20 或渠道价差≥3 元时各乘 0.90，非交易时段乘 0.85，下限 0.70；与实盘维度系数连乘后仍封顶 100%",
+			fmt.Sprintf("本次融合：技术面 %d/%d + 跨市场 %+d = %d 分（仓位系数 %.2f）", score, len(items), ctxBias, fusedScore, ctxCap))
 	}
 	return &QuantResult{
 		AsOfMs:              time.Now().UnixMilli(),
@@ -1647,9 +1696,11 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			"sensitivity": "单参数邻域扰动（EMA 快慢线、止损/移损 ATR 倍数、波动目标、往返成本），全样本同口径回测 + 逐窗正收益数 + 盈亏平衡成本",
 		},
 		JD:          jdDim,
+		Context:     mctx,
 		Assumptions: assumptions,
 		Risks: []string{
 			"合成序列与实盘存在收盘时点差，精确挂单以实盘口径为准",
+			"挂单报告是整点/半点的全市场挂单快照（20 分钟一档），只代表当时供需意向，不是成交也不含你的账户挂单；盘口变化快，不可当趋势信号用",
 			"回测按收盘价成交且未计滑点：跳空（隔夜/周末重开价）只能按重开价处理，日内 ATR 止损无法覆盖缺口，实际成交价通常劣于模型",
 			"成本用固定往返值近似点差，实际点差逐笔差异与买卖两侧不对称；参数敏感性给出的盈亏平衡成本是结论对成本假设的敏感度上限",
 			"趋势策略在震荡市会反复小亏，靠盈亏比与回撤控制取胜；历史表现不代表未来",

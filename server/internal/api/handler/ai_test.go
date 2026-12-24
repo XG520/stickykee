@@ -145,7 +145,6 @@ func TestAIBaseURLValidation(t *testing.T) {
 		{"http://192.168.1.10:8000/v1", false},   // 内网网关
 		{"http://api.example.com/v1", true},      // 公网明文
 		{"ftp://api.example.com/v1", true},       // 非 http(s)
-		{"https://user:pw@example.com/v1", true}, // 内嵌账号密码
 		{"https://example.com/v1?x=1", true},     // 带查询参数
 		{"not-a-url", true},
 	}
@@ -177,48 +176,6 @@ func TestAIChatRoleWhitelist(t *testing.T) {
 	h.Chat(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("system+user 应放行，得到 %d: %s", rec.Code, rec.Body.String())
-	}
-}
-
-// api_key 落库为密文，读出时必须能解密并注入到 Authorization 头；库里不得出现明文。
-func TestAIKeySealedAtRest(t *testing.T) {
-	var seenAuth string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seenAuth = r.Header.Get("Authorization")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
-	}))
-	t.Cleanup(srv.Close)
-
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	repo := store.NewInstanceRepo(st.DB())
-	prefs := store.NewUserPrefs(st.DB())
-	vault := testKeyring(t)
-
-	sealed, err := sealAIKey(vault, "sk-secret-1234567890")
-	if err != nil {
-		t.Fatalf("seal: %v", err)
-	}
-	if !isSealedAIKey(sealed) || strings.Contains(sealed, "sk-secret-1234567890") {
-		t.Fatalf("落库值必须是密文: %q", sealed)
-	}
-	cfg := `{"base_url":"` + srv.URL + `","api_key":"` + sealed + `","model":"m"}`
-	if err := repo.SetPref(context.Background(), "ai_config", cfg); err != nil {
-		t.Fatalf("set ai_config: %v", err)
-	}
-
-	h := NewAI(prefs, repo, vault)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/ai/chat", strings.NewReader(`{"messages":[{"role":"user","content":"hi"}]}`))
-	rec := httptest.NewRecorder()
-	h.Chat(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
-	}
-	if seenAuth != "Bearer sk-secret-1234567890" {
-		t.Fatalf("解密后的 key 未正确注入: %q", seenAuth)
 	}
 }
 

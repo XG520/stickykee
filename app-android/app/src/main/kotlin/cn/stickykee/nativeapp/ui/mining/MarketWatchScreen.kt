@@ -1062,9 +1062,9 @@ fun MarketWatchSection(
                     }
                 },
             )
+            // 跨市场与盘口：把挂单/期货/ETF/交易时段的融合依据摊开，紧跟在结论卡之后。
+            GoldMarketContextCard(res = quantRes, loading = quantLoading, error = quantError)
         }
-
-        // ---------- AI 盘面分析 ----------
         if (showAnalysis) Box(
             Modifier.onGloballyPositioned { coords ->
                 onAnchorPositioned(coords.positionInRoot().y + coords.size.height)
@@ -3030,6 +3030,171 @@ private fun JdTradeRow(tr: JdTradeDto) {
         Text(detail, style = t.sub, color = p.textLow)
     }
 }
+/**
+ * 跨市场与盘口卡：把挂单报告、沪金期货、场内黄金 ETF、交易时段四路公开数据
+ * 与量化结论的加减分摆在一起，让「为什么是这个结论」看得见。
+ * 四路都拿不到时只提示降级原因，不显示任何编造数值。
+ */
+@Composable
+private fun GoldMarketContextCard(res: GoldQuantDto?, loading: Boolean, error: String) {
+    val p = LocalPalette.current
+    val t = SkType
+    val ctx = res?.marketContext
+    if (res == null && !loading && error.isBlank()) return
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("跨市场与盘口", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
+                if (ctx != null && ctx.generatedAt > 0) {
+                    Text("更新 ${fmtTime(ctx.generatedAt)}", style = t.sub, color = p.textLow)
+                }
+            }
+            when {
+                ctx == null && loading -> Text("正在读取挂单、期市、ETF 与交易时段…", style = t.sub, color = p.textMid)
+                ctx == null || !ctx.available -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "挂单报告、期市、场内 ETF、交易时段这次都没取到，结论只用技术面与实盘账户。",
+                        style = t.sub, color = p.textMid,
+                    )
+                    ctx?.warnings?.take(3)?.forEach { Text("· $it", style = t.sub, color = p.warn) }
+                }
+
+                else -> {
+                    val bias = ctx.bias
+                    val biasTone = when {
+                        bias > 0 -> p.err
+                        bias < 0 -> p.ok
+                        else -> p.textMid
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InfoPill(if (bias == 0) "修正 0 分" else "修正 ${if (bias > 0) "+" else ""}$bias 分", biasTone)
+                        Text(
+                            res?.decision?.fuseNote?.ifBlank { ctx.fuseNote }.orEmpty()
+                                .ifBlank { "技术面结论已按盘口与渠道成本做有界修正" },
+                            style = t.sub, color = p.textMid, modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ctx.sources.forEach { InfoPill(it, p.accentInk) }
+                    }
+
+                    ctx.book?.let { b ->
+                        Text("盘口挂单（京东挂单报告）", style = t.label, color = p.textLow)
+                        MiniKv(
+                            "近档失衡 OBI（±2 元）",
+                            String.format(Locale.ROOT, "%+.2f · %s", b.obiNear, b.biasText.ifBlank { "—" }),
+                            tone = when {
+                                b.obiNear >= 0.2 -> p.err
+                                b.obiNear <= -0.2 -> p.ok
+                                else -> p.textMid
+                            },
+                        )
+                        MiniKv(
+                            "近档买 / 卖挂单",
+                            String.format(Locale.ROOT, "%.2f 克 / %.2f 克（全盘 %.2f / %.2f）", b.buyNear, b.sellNear, b.buyTotal, b.sellTotal),
+                        )
+                        MiniKv(
+                            "微价格（成交意愿）",
+                            String.format(Locale.ROOT, "%.2f 元（偏离现价 %+.2f）", b.microPrice, b.microEdge),
+                        )
+                        if (b.bidWall > 0 || b.askWall > 0) {
+                            MiniKv(
+                                "最厚挂单墙",
+                                String.format(Locale.ROOT, "买 %.2f（%.2f 克）· 卖 %.2f（%.2f 克）", b.bidWall, b.bidWallVol, b.askWall, b.askWallVol),
+                            )
+                        }
+                    }
+
+                    ctx.basis?.takeIf { it.available }?.let { bs ->
+                        Text("期现与外盘", style = t.label, color = p.textLow)
+                        if (bs.futuresPrice > 0) {
+                            MiniKv(
+                                bs.futuresName.ifBlank { bs.futuresCode } + " 期货",
+                                String.format(Locale.ROOT, "%.2f 元/克（%+.2f%%）", bs.futuresPrice, bs.futuresChangePct),
+                            )
+                            MiniKv(
+                                "期现基差（期货 − 积存金）",
+                                String.format(Locale.ROOT, "%+.2f 元/克（%.0f bp）· %s", bs.basisCny, bs.basisBps, bs.state),
+                                tone = if (abs(bs.basisCny) > 3) p.warn else p.textMid,
+                            )
+                        }
+                        if (bs.au9999Valid) {
+                            MiniKv(
+                                "上金所 AU9999" + if (bs.au9999Source.isNotBlank()) "（${bs.au9999Source}）" else "",
+                                String.format(
+                                    Locale.ROOT,
+                                    "%.2f 元/克（积存金 %+.2f）%s",
+                                    bs.au9999,
+                                    bs.au9999VsJd,
+                                    if (bs.au9999Fresh) "" else "· 定格价，仅展示",
+                                ),
+                                tone = if (bs.au9999Fresh) p.textMid else p.textLow,
+                            )
+                        }
+                    }
+
+                    ctx.etf?.takeIf { it.available }?.let { e ->
+                        Text("场内黄金 ETF 参照", style = t.label, color = p.textLow)
+                        MiniKv(
+                            "${e.name.ifBlank { "ETF" }} ${e.code}",
+                            String.format(Locale.ROOT, "%.3f 元（%+.2f%%）", e.price, e.changePct),
+                        )
+                        if (e.channelValid) {
+                            MiniKv(
+                                "渠道偏离（近 ${e.calibSamples} 日关系）",
+                                String.format(Locale.ROOT, "%+.2f 元/克", e.channelSpreadCny),
+                                tone = when {
+                                    e.channelSpreadCny <= -1.5 -> p.err
+                                    e.channelSpreadCny >= 1.5 -> p.ok
+                                    else -> p.textMid
+                                },
+                            )
+                        }
+                        if (e.ret20Pct != 0.0 || e.goldRet20Pct != 0.0) {
+                            MiniKv(
+                                "20 日动量对比",
+                                String.format(Locale.ROOT, "ETF %+.2f%% · 积存金 %+.2f%%（差 %.2f 个百分点）", e.ret20Pct, e.goldRet20Pct, e.momentumGapPct),
+                            )
+                        }
+                    }
+
+                    ctx.gate?.let { g ->
+                        Text(g.note, style = t.sub, color = if (g.trading) p.textMid else p.warn)
+                    }
+
+                    if (ctx.biasItems.isNotEmpty()) {
+                        Text("修正明细", style = t.label, color = p.textLow)
+                        ctx.biasItems.forEach { item ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    when {
+                                        item.delta > 0 -> "＋1"
+                                        item.delta < 0 -> "－1"
+                                        else -> "·"
+                                    },
+                                    style = t.sub.copy(fontWeight = FontWeight.Bold),
+                                    color = when {
+                                        item.delta > 0 -> p.err
+                                        item.delta < 0 -> p.ok
+                                        else -> p.textLow
+                                    },
+                                )
+                                Text("${item.name}：${item.detail}", style = t.sub, color = p.textMid, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    ctx.notes.forEach { Text("· $it", style = t.sub, color = p.textLow) }
+                    ctx.warnings.take(3).forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
+                    Text(
+                        "加减分上限 ±2，仓位系数最低 0.70；挂单是意向不是成交，渠道偏离是相对近期关系的偏离、不是手续费。",
+                        style = t.sub, color = p.textLow,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun GoldQuantCard(
     res: GoldQuantDto?,

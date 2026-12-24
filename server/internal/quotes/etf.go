@@ -27,7 +27,20 @@ import (
 const (
 	defaultQuoteBase = "https://push2.eastmoney.com"
 	defaultKlineBase = "https://push2his.eastmoney.com"
+	// 备用源：新浪财经。东财 push2 在国内部分线路/机房会被整段掐断（connect/recv EOF，
+	// 连 curl 都不通），此时必须能换源，否则 ETF 维度会 100% 降级。
+	// 新浪快照是 GBK 文本，但字段都是数字，跳着取即可；日 K 是 UTF-8 JSON。
+	defaultSinaQuoteBase = "https://hq.sinajs.cn/list="
+	defaultSinaKlineBase = "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
 )
+
+// sinaETFNames 新浪源拿不到可读中文名（GBK），常用黄金 ETF 直接映射。
+var sinaETFNames = map[string]string{
+	"518880": "黄金ETF华安",
+	"518800": "黄金ETF国泰",
+	"159934": "黄金ETF易方达",
+	"159937": "黄金ETF博时",
+}
 
 // ETFQuote 场内黄金 ETF 的实时快照。
 type ETFQuote struct {
@@ -64,6 +77,9 @@ type Client struct {
 	http  *http.Client
 	qBase string
 	kBase string
+	// 备用源基址，与东财分开存，便于测试把两边都指向假上游。
+	sinaQBase string
+	sinaKBase string
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
@@ -71,10 +87,12 @@ type Client struct {
 
 func NewClient() *Client {
 	return &Client{
-		http:  &http.Client{Timeout: 8 * time.Second},
-		qBase: defaultQuoteBase,
-		kBase: defaultKlineBase,
-		cache: make(map[string]cacheEntry),
+		http:      &http.Client{Timeout: 8 * time.Second},
+		qBase:     defaultQuoteBase,
+		kBase:     defaultKlineBase,
+		sinaQBase: defaultSinaQuoteBase,
+		sinaKBase: defaultSinaKlineBase,
+		cache:     make(map[string]cacheEntry),
 	}
 }
 
@@ -86,8 +104,33 @@ func NewClientWithBaseURL(base string) *Client {
 	return c
 }
 
-// Quote 取实时报价（缓存 15 秒）。
+// Quote 取实时报价（缓存 15 秒）；东财不可用时自动切新浪。
 func (c *Client) Quote(ctx context.Context, code string) (ETFQuote, error) {
+	q, emErr := c.quoteEastmoney(ctx, code)
+	if emErr == nil {
+		return q, nil
+	}
+	q2, sinaErr := c.quoteSina(ctx, code)
+	if sinaErr == nil {
+		return q2, nil
+	}
+	return ETFQuote{}, fmt.Errorf("东财：%v；新浪：%v", emErr, sinaErr)
+}
+
+// DailyBars 取最近 days 根日 K（前复权，缓存 5 分钟）；东财不可用时自动切新浪。
+func (c *Client) DailyBars(ctx context.Context, code string, days int) ([]ETFCandle, error) {
+	bars, emErr := c.dailyBarsEastmoney(ctx, code, days)
+	if emErr == nil {
+		return bars, nil
+	}
+	bars2, sinaErr := c.dailyBarsSina(ctx, code, days)
+	if sinaErr == nil {
+		return bars2, nil
+	}
+	return nil, fmt.Errorf("东财：%v；新浪：%v", emErr, sinaErr)
+}
+
+func (c *Client) quoteEastmoney(ctx context.Context, code string) (ETFQuote, error) {
 	secid, err := SecID(code)
 	if err != nil {
 		return ETFQuote{}, err
@@ -104,8 +147,7 @@ func (c *Client) Quote(ctx context.Context, code string) (ETFQuote, error) {
 	return ParseQuote(body)
 }
 
-// DailyBars 取最近 days 根日 K（前复权，缓存 5 分钟）。
-func (c *Client) DailyBars(ctx context.Context, code string, days int) ([]ETFCandle, error) {
+func (c *Client) dailyBarsEastmoney(ctx context.Context, code string, days int) ([]ETFCandle, error) {
 	secid, err := SecID(code)
 	if err != nil {
 		return nil, err
@@ -131,6 +173,41 @@ func (c *Client) DailyBars(ctx context.Context, code string, days int) ([]ETFCan
 	return ParseBars(body)
 }
 
+func (c *Client) quoteSina(ctx context.Context, code string) (ETFQuote, error) {
+	sym, err := SinaSymbol(code)
+	if err != nil {
+		return ETFQuote{}, err
+	}
+	body, err := c.get(ctx, c.sinaQBase+sym, 15*time.Second)
+	if err != nil {
+		return ETFQuote{}, err
+	}
+	return ParseSinaQuote(code, body)
+}
+
+func (c *Client) dailyBarsSina(ctx context.Context, code string, days int) ([]ETFCandle, error) {
+	sym, err := SinaSymbol(code)
+	if err != nil {
+		return nil, err
+	}
+	if days <= 0 {
+		days = 120
+	}
+	if days > 1000 {
+		days = 1000
+	}
+	q := url.Values{}
+	q.Set("symbol", sym)
+	q.Set("scale", "240") // 240 分钟 = 日线
+	q.Set("ma", "no")
+	q.Set("datalen", strconv.Itoa(days))
+	body, err := c.get(ctx, c.sinaKBase+"?"+q.Encode(), 5*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSinaBars(body)
+}
+
 func (c *Client) get(ctx context.Context, fullURL string, ttl time.Duration) ([]byte, error) {
 	c.mu.Lock()
 	if e, ok := c.cache[fullURL]; ok && time.Now().Before(e.expires) {
@@ -144,7 +221,12 @@ func (c *Client) get(ctx context.Context, fullURL string, ttl time.Duration) ([]
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36")
-	req.Header.Set("Referer", "https://quote.eastmoney.com/")
+	// 新浪 hq.sinajs.cn 必须带新浪自家 Referer，否则 403；东财用自家 Referer。
+	if strings.Contains(fullURL, "sina") {
+		req.Header.Set("Referer", "https://finance.sina.com.cn/")
+	} else {
+		req.Header.Set("Referer", "https://quote.eastmoney.com/")
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("ETF 行情请求失败：%w", err)
@@ -284,6 +366,165 @@ func ParseBars(body []byte) ([]ETFCandle, error) {
 	}
 	if len(out) == 0 {
 		return nil, errors.New("ETF 日K无有效数据")
+	}
+	return out, nil
+}
+
+// SpotQuote 贵金属现货快照（新浪 gds_ 系，如上金所 AU9999）。
+type SpotQuote struct {
+	Symbol    string  `json:"symbol"`
+	Name      string  `json:"name"`
+	Price     float64 `json:"price"`
+	PrevClose float64 `json:"prevClose"`
+	ChangePct float64 `json:"changePct"`
+	Time      string  `json:"time"`
+	Date      string  `json:"date"`
+}
+
+// 新浪贵金属现货字段顺序（实测 gds_AU9999）：
+// 现价, 0, 现价, 最高, 最高2, 最低, 时间, 昨收, 开盘, 买量, 卖量, 持仓, 日期, 名称。
+// 名称是 GBK，不解析；只用价格相关的数字位。
+const (
+	sinaAU9999Symbol = "gds_AU9999"
+	sinaAU9999Name   = "上金所 AU9999"
+)
+
+// SpotAU9999 取上金所 AU9999 现货（缓存 15 秒）。
+func (c *Client) SpotAU9999(ctx context.Context) (SpotQuote, error) {
+	body, err := c.get(ctx, c.sinaQBase+sinaAU9999Symbol, 15*time.Second)
+	if err != nil {
+		return SpotQuote{}, err
+	}
+	return ParseSinaSpot(sinaAU9999Symbol, sinaAU9999Name, body)
+}
+
+// ParseSinaSpot 解析新浪 gds_ 现货快照。
+func ParseSinaSpot(symbol, name string, body []byte) (SpotQuote, error) {
+	s := string(body)
+	i := strings.Index(s, `"`)
+	j := strings.LastIndex(s, `"`)
+	if i < 0 || j <= i {
+		return SpotQuote{}, errors.New("新浪现货格式异常")
+	}
+	parts := strings.Split(s[i+1:j], ",")
+	if len(parts) < 9 {
+		return SpotQuote{}, errors.New("新浪现货字段不足")
+	}
+	num := func(idx int) float64 {
+		if idx >= len(parts) {
+			return 0
+		}
+		v, _ := strconv.ParseFloat(strings.TrimSpace(parts[idx]), 64)
+		return v
+	}
+	out := SpotQuote{
+		Symbol:    symbol,
+		Name:      name,
+		Price:     num(0),
+		Time:      strings.TrimSpace(parts[6]),
+		PrevClose: num(7),
+	}
+	if len(parts) > 12 {
+		out.Date = strings.TrimSpace(parts[12])
+	}
+	if out.Price <= 0 {
+		return SpotQuote{}, errors.New("新浪现货当前无有效价格")
+	}
+	if out.PrevClose > 0 {
+		out.ChangePct = (out.Price - out.PrevClose) / out.PrevClose
+	}
+	return out, nil
+}
+
+// SinaSymbol 把 6 位代码映射成新浪 symbol（沪市 sh，深市 sz）。
+func SinaSymbol(code string) (string, error) {
+	secid, err := SecID(code)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(secid, "1.") {
+		return "sh" + strings.TrimPrefix(secid, "1."), nil
+	}
+	return "sz" + strings.TrimPrefix(secid, "0."), nil
+}
+
+// ParseSinaQuote 解析新浪快照：
+// var hq_str_sh518880="名称,今开,昨收,现价,最高,最低,买一,卖一,成交量(股),成交额(元),...,日期,时间,...";
+// 名称是 GBK，这里只取数字字段，中文名用 sinaETFNames 映射。
+func ParseSinaQuote(code string, body []byte) (ETFQuote, error) {
+	s := string(body)
+	i := strings.Index(s, `"`)
+	j := strings.LastIndex(s, `"`)
+	if i < 0 || j <= i {
+		return ETFQuote{}, errors.New("新浪行情格式异常")
+	}
+	parts := strings.Split(s[i+1:j], ",")
+	if len(parts) < 10 {
+		return ETFQuote{}, errors.New("新浪行情字段不足")
+	}
+	num := func(idx int) float64 {
+		if idx >= len(parts) {
+			return 0
+		}
+		v, _ := strconv.ParseFloat(strings.TrimSpace(parts[idx]), 64)
+		return v
+	}
+	q := ETFQuote{
+		Code:      code,
+		Name:      sinaName(code),
+		Open:      num(1),
+		PrevClose: num(2),
+		Price:     num(3),
+		High:      num(4),
+		Low:       num(5),
+		Volume:    num(8),
+		Amount:    num(9),
+	}
+	if q.Price <= 0 {
+		return ETFQuote{}, errors.New("新浪行情当前无有效价格")
+	}
+	if q.PrevClose > 0 {
+		q.Change = q.Price - q.PrevClose
+		q.ChangePct = q.Change / q.PrevClose
+	}
+	return q, nil
+}
+
+func sinaName(code string) string {
+	if n, ok := sinaETFNames[code]; ok {
+		return n
+	}
+	return "黄金ETF" + code
+}
+
+// ParseSinaBars 解析新浪日 K：[{"day":"2026-12-24","open":"7.402","close":"7.471",...}]
+func ParseSinaBars(body []byte) ([]ETFCandle, error) {
+	var rows []struct {
+		Day    string `json:"day"`
+		Open   string `json:"open"`
+		High   string `json:"high"`
+		Low    string `json:"low"`
+		Close  string `json:"close"`
+		Volume string `json:"volume"`
+	}
+	if err := json.Unmarshal(body, &rows); err != nil {
+		return nil, fmt.Errorf("新浪日K解析失败：%w", err)
+	}
+	out := make([]ETFCandle, 0, len(rows))
+	for _, r := range rows {
+		bar := ETFCandle{Date: strings.TrimSpace(r.Day)}
+		bar.Open, _ = strconv.ParseFloat(r.Open, 64)
+		bar.Close, _ = strconv.ParseFloat(r.Close, 64)
+		bar.High, _ = strconv.ParseFloat(r.High, 64)
+		bar.Low, _ = strconv.ParseFloat(r.Low, 64)
+		bar.Volume, _ = strconv.ParseFloat(r.Volume, 64)
+		if bar.Close <= 0 || bar.Date == "" {
+			continue
+		}
+		out = append(out, bar)
+	}
+	if len(out) == 0 {
+		return nil, errors.New("新浪日K无有效数据")
 	}
 	return out, nil
 }

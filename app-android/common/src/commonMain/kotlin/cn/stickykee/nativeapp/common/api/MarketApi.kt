@@ -319,7 +319,13 @@ data class MarketHAGoldAiInput(
 )
 
 /** 积存金量化决策：打分项。 */
-data class GoldQuantScoreItemDto(val name: String, val pass: Boolean, val detail: String)
+data class GoldQuantScoreItemDto(
+    val name: String,
+    val pass: Boolean,
+    val detail: String,
+    /** 跨市场/盘口修正项的真实加减分：+1 加分、-1 扣分、0 只展示不计分。 */
+    val delta: Int = 0,
+)
 
 /** 积存金量化决策：单段回测。 */
 data class GoldQuantBacktestDto(
@@ -386,8 +392,14 @@ data class GoldQuantCorrDto(val window: Int, val pearson: Double, val spearman: 
 /** 积存金量化决策：操作建议（价位单位元/克，仅分析不执行交易）。 */
 data class GoldQuantDecisionDto(
     val action: String = "",
+    /** 纯技术面（7 项打分）的原始结论；与 action 不同说明跨市场修正改变了方向。 */
+    val baseAction: String = "",
     val score: Int = 0,
     val scoreMax: Int = 7,
+    /** 跨市场与盘口的加减分（−2..+2），以及它带来的仓位系数。 */
+    val contextBias: Int = 0,
+    val contextCapFactor: Double = 1.0,
+    val fuseNote: String = "",
     val positionCapPct: Double = 0.0,
     val newPositionPct: Double = 0.0,
     val buyZoneLow: Double = 0.0,
@@ -444,6 +456,8 @@ data class GoldQuantDto(
     val warnings: List<String> = emptyList(),
     /** 京东金融实盘维度（服务端已清洗/对齐后参与趋势、相关性与风险测算）；未接入时为 null。 */
     val jd: GoldQuantJdDto? = null,
+    /** 跨市场与盘口维度（挂单报告 / 期货基差 / 场内 ETF / 交易窗口）；全部源失败时为 null。 */
+    val marketContext: GoldQuantContextDto? = null,
     val disclaimer: String = "",
 )
 
@@ -522,6 +536,98 @@ data class GoldQuantTradeFlowDto(
     val recent30dTrades: Int = 0,
     val recent90dTrades: Int = 0,
     val notes: List<String> = emptyList(),
+)
+
+/**
+ * 盘口结构（京东「挂单报告」快照）。
+ * OBI=(买−卖)/(买+卖)：正值买盘更厚，负值卖压更重；微价格用买卖量加权，比中间价更贴近成交意愿。
+ */
+data class GoldQuantBookDto(
+    val snapAtMs: Long = 0L,
+    val mid: Double = 0.0,
+    val levels: Int = 0,
+    val buyTotal: Double = 0.0,
+    val sellTotal: Double = 0.0,
+    val buyNear: Double = 0.0,
+    val sellNear: Double = 0.0,
+    val obiNear: Double = 0.0,
+    val obiFar: Double = 0.0,
+    val obiDepth: Double = 0.0,
+    val bestBid: Double = 0.0,
+    val bestAsk: Double = 0.0,
+    val microPrice: Double = 0.0,
+    val microEdge: Double = 0.0,
+    val bidWall: Double = 0.0,
+    val bidWallVol: Double = 0.0,
+    val askWall: Double = 0.0,
+    val askWallVol: Double = 0.0,
+    val biasText: String = "",
+)
+
+/** 期货/现货与外盘比价：期货升贴水、AU9999 与积存金的差。 */
+data class GoldQuantBasisDto(
+    val available: Boolean = false,
+    val futuresCode: String = "",
+    val futuresName: String = "",
+    val futuresPrice: Double = 0.0,
+    val futuresChangePct: Double = 0.0,
+    val basisCny: Double = 0.0,
+    val basisBps: Double = 0.0,
+    val state: String = "",
+    val au9999: Double = 0.0,
+    val london: Double = 0.0,
+    val innerOuterSpread: Double = 0.0,
+    val au9999VsJd: Double = 0.0,
+    val au9999Valid: Boolean = false,
+    val au9999Source: String = "",
+    val au9999Fresh: Boolean = false,
+    val au9999At: String = "",
+    val note: String = "",
+)
+
+/** 场内黄金 ETF 参照：渠道价差按近 20 个共同交易日收盘比校准后的相对偏离。 */
+data class GoldQuantEtfDto(
+    val available: Boolean = false,
+    val code: String = "",
+    val name: String = "",
+    val price: Double = 0.0,
+    val changePct: Double = 0.0,
+    val calibSamples: Int = 0,
+    val calibFactor: Double = 0.0,
+    val impliedGoldPrice: Double = 0.0,
+    val channelSpreadCny: Double = 0.0,
+    val channelValid: Boolean = false,
+    val ret5Pct: Double = 0.0,
+    val ret20Pct: Double = 0.0,
+    val goldRet20Pct: Double = 0.0,
+    val momentumGapPct: Double = 0.0,
+    val volumeRatio20d: Double = 0.0,
+    val note: String = "",
+)
+
+/** 交易窗口：不在交易时段时结论只能当参考。 */
+data class GoldQuantGateDto(
+    val trading: Boolean = false,
+    val orderPlacement: Boolean = false,
+    val closeInSeconds: Int = 0,
+    val note: String = "",
+)
+
+/** 跨市场与盘口维度：挂单报告 / 期货基差 / 场内 ETF / 交易窗口的融合结果。 */
+data class GoldQuantContextDto(
+    val available: Boolean = false,
+    val generatedAt: Long = 0L,
+    val sources: List<String> = emptyList(),
+    val book: GoldQuantBookDto? = null,
+    val basis: GoldQuantBasisDto? = null,
+    val etf: GoldQuantEtfDto? = null,
+    val gate: GoldQuantGateDto? = null,
+    val bias: Int = 0,
+    val biasItems: List<GoldQuantScoreItemDto> = emptyList(),
+    val capFactor: Double = 1.0,
+    val fuseNote: String = "",
+    val notes: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
 )
 
 /** 积存金后端监控配置（全局，不按账号隔离）。 */
@@ -1097,8 +1203,12 @@ class MarketApi(private val api: ApiClient) {
             },
             decision = GoldQuantDecisionDto(
                 action = dec.str("action"),
+                baseAction = dec.str("base_action"),
                 score = dec["score"]?.jsonPrimitive?.intOrNull ?: 0,
                 scoreMax = dec["score_max"]?.jsonPrimitive?.intOrNull ?: 7,
+                contextBias = dec["context_bias"]?.jsonPrimitive?.intOrNull ?: 0,
+                contextCapFactor = dec.dbl("context_cap_factor") ?: 1.0,
+                fuseNote = dec.str("fuse_note"),
                 positionCapPct = dec.dbl("position_cap_pct") ?: 0.0,
                 newPositionPct = dec.dbl("new_position_pct") ?: 0.0,
                 buyZoneLow = zone.getOrElse(0) { 0.0 },
@@ -1120,7 +1230,108 @@ class MarketApi(private val api: ApiClient) {
             risks = o.strList("risks"),
             warnings = o.strList("warnings"),
             jd = parseJd(o["jd_dimension"] as? JsonObject),
+            marketContext = parseContext(o["market_context"] as? JsonObject),
             disclaimer = o.str("disclaimer"),
+        )
+    }
+
+    /** 解析跨市场与盘口维度（服务端未接入或全部源失败时缺省为 null）。 */
+    private fun parseContext(c: JsonObject?): GoldQuantContextDto? {
+        if (c == null) return null
+        val book = (c["book"] as? JsonObject)?.let { b ->
+            GoldQuantBookDto(
+                snapAtMs = b.lng("snap_at_ms") ?: 0L,
+                mid = b.dbl("mid") ?: 0.0,
+                levels = b.intVal("levels") ?: 0,
+                buyTotal = b.dbl("buy_total") ?: 0.0,
+                sellTotal = b.dbl("sell_total") ?: 0.0,
+                buyNear = b.dbl("buy_near") ?: 0.0,
+                sellNear = b.dbl("sell_near") ?: 0.0,
+                obiNear = b.dbl("obi_near") ?: 0.0,
+                obiFar = b.dbl("obi_far") ?: 0.0,
+                obiDepth = b.dbl("obi_depth_weighted") ?: 0.0,
+                bestBid = b.dbl("best_bid") ?: 0.0,
+                bestAsk = b.dbl("best_ask") ?: 0.0,
+                microPrice = b.dbl("micro_price") ?: 0.0,
+                microEdge = b.dbl("micro_edge_cny") ?: 0.0,
+                bidWall = b.dbl("bid_wall_price") ?: 0.0,
+                bidWallVol = b.dbl("bid_wall_vol") ?: 0.0,
+                askWall = b.dbl("ask_wall_price") ?: 0.0,
+                askWallVol = b.dbl("ask_wall_vol") ?: 0.0,
+                biasText = b.str("bias_text"),
+            )
+        }
+        val basis = (c["basis"] as? JsonObject)?.let { b ->
+            GoldQuantBasisDto(
+                available = b["available"]?.jsonPrimitive?.booleanOrNull ?: false,
+                futuresCode = b.str("futures_code"),
+                futuresName = b.str("futures_name"),
+                futuresPrice = b.dbl("futures_price") ?: 0.0,
+                futuresChangePct = b.dbl("futures_change_pct") ?: 0.0,
+                basisCny = b.dbl("basis_cny") ?: 0.0,
+                basisBps = b.dbl("basis_bps") ?: 0.0,
+                state = b.str("state"),
+                au9999 = b.dbl("au9999") ?: 0.0,
+                london = b.dbl("london") ?: 0.0,
+                innerOuterSpread = b.dbl("inner_outer_spread") ?: 0.0,
+                au9999VsJd = b.dbl("au9999_vs_jd") ?: 0.0,
+                au9999Valid = b["au9999_valid"]?.jsonPrimitive?.booleanOrNull ?: false,
+                au9999Source = b.str("au9999_source"),
+                au9999Fresh = b["au9999_fresh"]?.jsonPrimitive?.booleanOrNull ?: false,
+                au9999At = b.str("au9999_at"),
+                note = b.str("note"),
+            )
+        }
+        val etf = (c["etf"] as? JsonObject)?.let { e ->
+            GoldQuantEtfDto(
+                available = e["available"]?.jsonPrimitive?.booleanOrNull ?: false,
+                code = e.str("code"),
+                name = e.str("name"),
+                price = e.dbl("price") ?: 0.0,
+                changePct = e.dbl("change_pct") ?: 0.0,
+                calibSamples = e.intVal("calib_samples") ?: 0,
+                calibFactor = e.dbl("calib_factor") ?: 0.0,
+                impliedGoldPrice = e.dbl("implied_gold_price") ?: 0.0,
+                channelSpreadCny = e.dbl("channel_spread_cny") ?: 0.0,
+                channelValid = e["channel_valid"]?.jsonPrimitive?.booleanOrNull ?: false,
+                ret5Pct = e.dbl("ret5_pct") ?: 0.0,
+                ret20Pct = e.dbl("ret20_pct") ?: 0.0,
+                goldRet20Pct = e.dbl("gold_ret20_pct") ?: 0.0,
+                momentumGapPct = e.dbl("momentum_gap_pct") ?: 0.0,
+                volumeRatio20d = e.dbl("volume_ratio_20d") ?: 0.0,
+                note = e.str("note"),
+            )
+        }
+        val gate = (c["gate"] as? JsonObject)?.let { g ->
+            GoldQuantGateDto(
+                trading = g["trading"]?.jsonPrimitive?.booleanOrNull ?: false,
+                orderPlacement = g["order_placement"]?.jsonPrimitive?.booleanOrNull ?: false,
+                closeInSeconds = g.intVal("close_in_seconds") ?: 0,
+                note = g.str("note"),
+            )
+        }
+        return GoldQuantContextDto(
+            available = c["available"]?.jsonPrimitive?.booleanOrNull ?: false,
+            generatedAt = c.lng("generated_at") ?: 0L,
+            sources = c.strList("sources"),
+            book = book,
+            basis = basis,
+            etf = etf,
+            gate = gate,
+            bias = c["bias"]?.jsonPrimitive?.intOrNull ?: 0,
+            biasItems = c.array("bias_items").mapNotNull { el ->
+                val s = el as? JsonObject ?: return@mapNotNull null
+                GoldQuantScoreItemDto(
+                    s.str("name"),
+                    s["pass"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    s.str("detail"),
+                    s["delta"]?.jsonPrimitive?.intOrNull ?: 0,
+                )
+            },
+            capFactor = c.dbl("cap_factor") ?: 1.0,
+            fuseNote = c.str("fuse_note"),
+            notes = c.strList("notes"),
+            warnings = c.strList("warnings"),
         )
     }
 

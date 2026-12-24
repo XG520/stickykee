@@ -369,6 +369,58 @@ internal fun plainTalkLines(
                 )
             }
         }
+        // 跨市场与盘口：把「盘口供需 / 期货基差 / ETF 渠道关系」翻成一句话，
+        // 修正改变结论时明确说明技术面原本是什么、为什么变了。
+        val ctx = q.marketContext
+        if (ctx != null && ctx.available) {
+            val parts = mutableListOf<String>()
+            ctx.book?.let { b ->
+                parts += String.format(
+                    Locale.ROOT, "盘口%s（近档买 %.2f 克 / 卖 %.2f 克）",
+                    b.biasText.ifBlank { "—" }, b.buyNear, b.sellNear,
+                )
+            }
+            ctx.basis?.takeIf { it.available && it.futuresPrice > 0 }?.let { bs ->
+                parts += String.format(
+                    Locale.ROOT, "%s %s积存金 %.2f 元/克（%s）",
+                    bs.futuresName.ifBlank { bs.futuresCode },
+                    if (bs.basisCny >= 0) "高于" else "低于",
+                    abs(bs.basisCny), bs.state,
+                )
+            }
+            ctx.basis?.takeIf { it.au9999Valid && it.au9999 > 0 }?.let { bs ->
+                parts += String.format(
+                    Locale.ROOT,
+                    "上金所现货 %.2f（积存金%s %.2f%s）",
+                    bs.au9999,
+                    if (bs.au9999VsJd >= 0) "低于" else "高于",
+                    abs(bs.au9999VsJd),
+                    if (bs.au9999Fresh) "" else "，现货已收盘只作参照",
+                )
+            }
+            ctx.etf?.takeIf { it.channelValid }?.let { e ->
+                parts += String.format(
+                    Locale.ROOT, "积存金比近 %d 日 ETF 换算关系%s %.2f 元/克",
+                    e.calibSamples,
+                    if (e.channelSpreadCny >= 0) "高" else "低",
+                    abs(e.channelSpreadCny),
+                )
+            }
+            if (parts.isNotEmpty()) out += "结构" to parts.joinToString("；", postfix = "。")
+            val dec0 = q.decision
+            if (dec0.contextBias != 0 && dec0.baseAction.isNotBlank() && dec0.baseAction != dec0.action) {
+                out += "修正" to buildString {
+                    append("技术面原本是「")
+                    append(dec0.baseAction)
+                    append("」，")
+                    append(if (dec0.contextBias > 0) "加上 " else "扣掉 ")
+                    append(abs(dec0.contextBias))
+                    append(" 分盘口/渠道修正后变成「")
+                    append(dec0.action)
+                    append("」。")
+                }
+            }
+        }
         val flow = q.jd?.tradeFlow
         if (flow != null && flow.available && flow.closedLots > 0) {
             out += "复盘" to buildString {
@@ -392,7 +444,7 @@ internal fun plainTalkLines(
             }
         }
     }
-    return out.take(5)
+    return out.take(6)
 }
 
 @Composable

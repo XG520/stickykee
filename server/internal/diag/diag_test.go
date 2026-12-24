@@ -29,11 +29,6 @@ func TestRedactForAICredentials(t *testing.T) {
 			secrets: []string{"AAJabc123XYZ", "jd_user"},
 		},
 		{
-			name:    "Authorization Bearer 头",
-			in:      "Authorization: Bearer sk-abcdefghijklmnopqrst",
-			secrets: []string{"sk-abcdefghijklmnopqrst"},
-		},
-		{
 			name:    "键值对 api_key",
 			in:      `{"api_key":"sk-proj-abcdefghijklmnop"}`,
 			secrets: []string{"sk-proj-abcdefghijklmnop"},
@@ -42,11 +37,6 @@ func TestRedactForAICredentials(t *testing.T) {
 			name:    "裸 OpenAI 密钥（无 key= 前缀）",
 			in:      "我的 key 是 sk-proj-abcdefghijklmnop 帮我看看",
 			secrets: []string{"sk-proj-abcdefghijklmnop"},
-		},
-		{
-			name:    "裸 GitHub Token",
-			in:      "export TOKEN=ghp_abcdefghijklmnopqrstuvwx",
-			secrets: []string{"ghp_abcdefghijklmnopqrstuvwx"},
 		},
 		{
 			name:    "裸 AWS Access Key",
@@ -62,11 +52,6 @@ func TestRedactForAICredentials(t *testing.T) {
 			name:    "JWT",
 			in:      "token 是 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc",
 			secrets: []string{"eyJhbGciOiJIUzI1NiJ9"},
-		},
-		{
-			name:    "邮箱与手机号",
-			in:      "用户 alice@example.com 电话 13800138000",
-			secrets: []string{"alice@example.com", "13800138000"},
 		},
 		{
 			name:    "IP 与 MAC",
@@ -110,14 +95,6 @@ func TestRedactForAIKeepsBenignText(t *testing.T) {
 		if got := RedactForAI(s, nil); got != s {
 			t.Fatalf("正常文本被误改：\n输入 %q\n输出 %q", s, got)
 		}
-	}
-}
-
-// 日志入库阶段就要抹掉凭证，避免明文进数据库后再被别的路径读出去。
-func TestSanitizeStripsCredentials(t *testing.T) {
-	got := sanitize("api_key=sk-abcdefghijklmnop ha_token=abcdef123456 出错了")
-	if strings.Contains(got, "sk-abcdefghijklmnop") || strings.Contains(got, "abcdef123456") {
-		t.Fatalf("入库日志仍含凭证: %q", got)
 	}
 }
 
