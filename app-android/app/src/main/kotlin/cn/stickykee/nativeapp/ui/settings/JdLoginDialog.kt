@@ -170,14 +170,21 @@ fun JdLoginDialog(
                 onSaved(msg)
             }
             .onFailure {
-                var text = it.message ?: "登录态保存失败"
-                failedPin = login.pin
-                // 账号没开通积存金时，唯一出路是换账号：直接把入口写进提示里
-                if (text.contains("未开通积存金") || text.contains("未开户")) {
-                    text += "。点右上角「换号登录」换个账号即可"
+                val cause = it.message ?: "登录态保存失败"
+                // 账号没开通积存金：这个账号留着也没用，直接退出它并回到登录页，
+                // 省得用户被卡在错误账号上（京东页面在已登录态下不会再给手机号输入框）
+                val notOpened = cause.contains("未开通积存金") || cause.contains("未开户")
+                if (notOpened) {
+                    failedPin = ""
+                    msg = "$cause。已自动退出该账号，请换一个已开通积存金的京东账号登录"
+                    failed = true
+                    clearJdLogin()
+                    webView?.loadUrl(JD_LOGIN_URL)
+                } else {
+                    failedPin = login.pin
+                    msg = cause
+                    failed = true
                 }
-                msg = text
-                failed = true
             }
         busy = false
     }

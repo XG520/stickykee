@@ -194,6 +194,18 @@ func (c *Client) call(ctx context.Context, cookie string, path string, reqData a
 	return unwrap(raw, what)
 }
 
+// callPublic 调免登录接口：不校验凭证、请求不带 Cookie 头。
+//
+// 行情类接口（期市速览、交易时段、内外盘价差）本来就无需登录，
+// 走 call() 会被「尚未配置凭证」直接拦下，所以单独开一条。
+func (c *Client) callPublic(ctx context.Context, path string, reqData any, what string) (json.RawMessage, error) {
+	raw, err := c.do(ctx, "", path, reqData, what)
+	if err != nil {
+		return nil, err
+	}
+	return unwrap(raw, what)
+}
+
 func (c *Client) do(ctx context.Context, cookie, path string, reqData any, what string) ([]byte, error) {
 	form := url.Values{}
 	if reqData != nil {
@@ -217,7 +229,10 @@ func (c *Client) do(ctx context.Context, cookie, path string, reqData any, what 
 	req.Header.Set("Referer", "https://m.jdjygold.com/")
 	req.Header.Set("X-Requested-With", "com.jd.jrapp")
 	req.Header.Set("User-Agent", mobileUA)
-	req.Header.Set("Cookie", cookie)
+	// 免登录接口不带 Cookie 头：空值写进去会被上游当成「空凭证」
+	if strings.TrimSpace(cookie) != "" {
+		req.Header.Set("Cookie", cookie)
+	}
 	// 不要手动设置 Accept-Encoding，交给 Transport 自动协商并解压
 
 	resp, err := c.http.Do(req)

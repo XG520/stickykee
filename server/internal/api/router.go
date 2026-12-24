@@ -144,6 +144,8 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 密钥不可用时 handler 会拒绝保存，绝不退化为明文存储。
 	jdFinance := handler.NewJDFinance(userPrefs, vault)
 	jdFinance.SetVaultError(vaultErr)
+	// 公开行情（期市速览 / 内外盘价差 / 黄金 ETF）：只用免登录公开数据源，不读用户凭据
+	marketData := handler.NewMarketData()
 	// 把京东金融实盘数据接入量化分析链路（看盘量化决策 + 后端积存金监控）：
 	// 未配置凭证时该维度自动缺席，原有分析链路不受影响。
 	marketHandler.SetJDSource(jdFinance)
@@ -262,10 +264,15 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Get("/account", jdFinance.Account)
 				r.Get("/trades", jdFinance.Trades)
 				r.Get("/history", jdFinance.History)
+				// 公开行情：期市速览 + 交易/挂单时段 + 内外盘价差（免登录，不读凭据）
+				r.Get("/market", marketData.Overview)
+				r.Get("/spread", marketData.Spread)
 				r.Put("/config", jdFinance.Save)
 				r.Post("/verify", jdFinance.Verify)
 				r.Delete("/config", jdFinance.Clear)
 			})
+			// 场内黄金 ETF 行情（公开数据源，供量化做积存金 vs ETF 对比）
+			r.Get("/market/etf", marketData.ETF)
 			// AI 诊断（handler 内部校验管理员）
 			r.Post("/diagnostics/start", diagnostics.Start)
 			r.Post("/diagnostics/stop", diagnostics.Stop)
