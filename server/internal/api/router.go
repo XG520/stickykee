@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -96,6 +97,13 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	}
 	prefs.SetVault(vault)
 	ai := handler.NewAI(userPrefs, repo, vault)
+	// 挂单报告后端持久化目录：优先 SN_CACHE_DIR，否则跟随数据目录（uploadDir 的上一级/cache）。
+	// 上传目录通常就是 <dataDir>/uploads；为空（未配置数据目录）时退回内存缓存不落盘。
+	obCacheDir := strings.TrimSpace(os.Getenv("SN_CACHE_DIR"))
+	if obCacheDir == "" && uploadDir != "" {
+		obCacheDir = filepath.Join(filepath.Dir(uploadDir), "cache")
+	}
+	market.ConfigureOrderBookCacheDir(obCacheDir)
 	// 实盘看盘：币安公开行情代理 + 现有 AI 配置做盘面分析（不涉及下单/仓位）。
 	marketSvc := market.NewService()
 	marketHandler := handler.NewMarketHandler(marketSvc, ai)
@@ -468,6 +476,9 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	go financeSync.StartTicker(context.Background())
 	// 积存金后端监控轮询（配置启用后才访问 HA，不按账号隔离）。
 	go goldMonitor.Start(context.Background())
+	// 挂单报告后台保活：启动即拉 + 每 2 分钟刷新，拉到新快照就覆盖后端持久化缓存，
+	// 实时接口偶发失败时量化分析与 App 挂单页都能回退到后端保存的最近快照。
+	market.StartOrderBookKeeper(context.Background())
 
 	return r
 }

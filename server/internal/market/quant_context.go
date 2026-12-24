@@ -87,6 +87,14 @@ type QuantBookFlow struct {
 	AskWallVol  float64 `json:"ask_wall_vol"`
 	BiasText    string  `json:"bias_text"`
 	SamplePrice float64 `json:"sample_price"`
+	// Cached 为 true 表示本轮实时拉取失败，数据来自后端持久化的最近一次快照。
+	Cached bool `json:"cached"`
+	// CachedAtMs 后端最近一次成功拉到该快照的时间（毫秒）。
+	CachedAtMs int64 `json:"cached_at_ms,omitempty"`
+	// CacheAgeMin 自后端最近一次成功拉取到现在的分钟数（仅 Cached 时有意义）。
+	CacheAgeMin float64 `json:"cache_age_min,omitempty"`
+	// Stale 表示后端缓存已超过打分时效上限，只展示不计分。
+	Stale bool `json:"stale,omitempty"`
 }
 
 // QuantContextItem 跨市场/盘口的一条修正明细。
@@ -170,15 +178,17 @@ type QuantMarketContext struct {
 
 // quantMarketRaw 一次拉取的原始上游响应（缓存单位，不含任何计算）。
 type quantMarketRaw struct {
-	ob      *jdfinance.OrderBook
-	spread  *jdfinance.GoldSpread
-	quotes  []jdfinance.MarketQuote
-	window  *jdfinance.TradeWindow
-	etf     *quotes.ETFQuote
-	bars    []quotes.ETFCandle
-	spot    *quotes.SpotQuote
-	errs    []string
-	fetched time.Time
+	ob        *jdfinance.OrderBook
+	obCached  bool // 挂单报告来自后端缓存（实时拉取失败）
+	obSavedAt time.Time
+	spread    *jdfinance.GoldSpread
+	quotes    []jdfinance.MarketQuote
+	window    *jdfinance.TradeWindow
+	etf       *quotes.ETFQuote
+	bars      []quotes.ETFCandle
+	spot      *quotes.SpotQuote
+	errs      []string
+	fetched   time.Time
 }
 
 var quantRawCache struct {
@@ -222,11 +232,26 @@ func fetchQuantMarketRaw(ctx context.Context) quantMarketRaw {
 	}()
 	go func() {
 		defer wg.Done()
-		if ob, err := quantJDClient.OrderBook(fctx); err != nil {
+		// 实时优先；拉失败回退后端最近保存的快照（后台每 2 分钟刷新并覆盖），
+		// 不再因为单次上游抖动把盘口维度判成「未接入」。
+		ob, cached, savedAt, err := OrderBookWithFallback(fctx)
+		if err != nil {
 			fail("挂单报告", err)
-		} else {
-			raw.ob = ob
+			return
 		}
+		mu.Lock()
+		raw.ob = ob
+		raw.obCached = cached
+		raw.obSavedAt = savedAt
+		if cached {
+			ageMin := 0.0
+			if !savedAt.IsZero() {
+				ageMin = time.Since(savedAt).Minutes()
+			}
+			raw.errs = append(raw.errs, fmt.Sprintf("挂单报告：实时接口本次未取到，已使用后端缓存快照（%s，%.0f 分钟前）",
+				formatOrderBookTime(ob.At), ageMin))
+		}
+		mu.Unlock()
 	}()
 	go func() {
 		defer wg.Done()
@@ -306,6 +331,16 @@ func computeQuantMarketContext(ctx context.Context, live float64, gold []Candle)
 		CapFactor:   1.0,
 	}
 	out.Book = analyzeOrderBook(raw.ob, live)
+	if out.Book != nil && raw.obCached {
+		out.Book.Cached = true
+		if !raw.obSavedAt.IsZero() {
+			out.Book.CachedAtMs = raw.obSavedAt.UnixMilli()
+			out.Book.CacheAgeMin = time.Since(raw.obSavedAt).Minutes()
+			out.Book.Stale = time.Since(raw.obSavedAt) > quantOrderBookScoreMaxAge
+		} else {
+			out.Book.Stale = true
+		}
+	}
 	out.Basis = analyzeBasis(raw.quotes, raw.spread, live)
 	spotFilled := fillSpotBasis(out.Basis, raw.spot, live)
 	out.ETF = analyzeETF(raw.etf, raw.bars, gold, live)
@@ -677,24 +712,39 @@ func fuseQuantContext(c *QuantMarketContext) {
 	items := make([]QuantContextItem, 0, 3)
 
 	if b := c.Book; b != nil {
-		support := b.OBI2 >= quantCtxOBIBuy
-		drag := b.OBI2 <= -quantCtxOBIBuy
-		delta := 0
-		switch {
-		case support:
-			delta = 1
-		case drag:
-			delta = -1
-			capFactor *= 0.90
+		base := ""
+		if b.Cached {
+			base = fmt.Sprintf("【后端缓存快照 %s】", formatOrderBookTime(b.SnapAtMs))
 		}
-		bias += delta
-		items = append(items, QuantContextItem{
-			Name:  "盘口挂单失衡（±2 元）",
-			Pass:  support,
-			Delta: delta,
-			Detail: fmt.Sprintf("%s：OBI %+.2f（买 %.2f 克 / 卖 %.2f 克，微价格 %+.2f 元）",
-				b.BiasText, b.OBI2, b.BuyNear, b.SellNear, b.MicroEdge),
-		})
+		if b.Stale {
+			// 后端缓存超过时效上限：只展示结构，不参与加减分，避免拿过期盘口影响结论。
+			items = append(items, QuantContextItem{
+				Name:  "盘口挂单失衡（±2 元）",
+				Pass:  false,
+				Delta: 0,
+				Detail: fmt.Sprintf("%s%s：OBI %+.2f（买 %.2f 克 / 卖 %.2f 克）；缓存已超过 %.0f 小时，本次只展示不计分",
+					base, b.BiasText, b.OBI2, b.BuyNear, b.SellNear, quantOrderBookScoreMaxAge.Hours()),
+			})
+		} else {
+			support := b.OBI2 >= quantCtxOBIBuy
+			drag := b.OBI2 <= -quantCtxOBIBuy
+			delta := 0
+			switch {
+			case support:
+				delta = 1
+			case drag:
+				delta = -1
+				capFactor *= 0.90
+			}
+			bias += delta
+			items = append(items, QuantContextItem{
+				Name:  "盘口挂单失衡（±2 元）",
+				Pass:  support,
+				Delta: delta,
+				Detail: fmt.Sprintf("%s%s：OBI %+.2f（买 %.2f 克 / 卖 %.2f 克，微价格 %+.2f 元）",
+					base, b.BiasText, b.OBI2, b.BuyNear, b.SellNear, b.MicroEdge),
+			})
+		}
 	}
 	if e := c.ETF; e != nil && e.ChannelValid {
 		cheap := e.ChannelSpread <= -quantCtxChannelBuy
@@ -783,6 +833,14 @@ func quantContextNotes(c *QuantMarketContext) []string {
 			line += fmt.Sprintf("，最厚卖墙 %.2f（%.2f 克）", b.AskWall, b.AskWallVol)
 		}
 		out = append(out, line+"。挂单是意向不是成交，只代表短期供需。")
+		if b.Cached {
+			note := fmt.Sprintf("挂单报告本次实时接口未取到，使用后端缓存的最近一次快照（快照 %s，缓存 %.0f 分钟前）",
+				formatOrderBookTime(b.SnapAtMs), b.CacheAgeMin)
+			if b.Stale {
+				note += "；缓存已超过打分时效上限，只展示不计分"
+			}
+			out = append(out, note)
+		}
 	}
 	if bs := c.Basis; bs != nil && bs.Available && bs.FuturesPx > 0 {
 		dir := "高于"

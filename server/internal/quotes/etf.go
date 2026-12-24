@@ -32,6 +32,17 @@ const (
 	// 新浪快照是 GBK 文本，但字段都是数字，跳着取即可；日 K 是 UTF-8 JSON。
 	defaultSinaQuoteBase = "https://hq.sinajs.cn/list="
 	defaultSinaKlineBase = "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
+	// 主源：腾讯行情。实测（2026-12 线上服务器与本地宽带）东财 push2 整段被掐（连接超时/EOF），
+	// 新浪日 K（quotes.sina.cn）在服务器上稳定超时，只有腾讯 qt.gtimg.cn 报价与 web.ifzq.gtimg.cn 日 K 稳定（30~350ms）。
+	defaultTencentQuoteBase = "https://qt.gtimg.cn/q="
+	defaultTencentKlineBase = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+
+	// sourceAttemptTimeout 单源单次尝试的时间上限。实测部分机房/宽带出口到东财会「连上但不回」，
+	// 若沿用整体 8 秒超时，东财耗尽预算后备用源会直接 context deadline exceeded，
+	// 表现为「东财失败 + 新浪也失败」的双重报错；单源限时 2.5 秒，给后面的源留足时间。
+	sourceAttemptTimeout = 2500 * time.Millisecond
+	// emBreakerCooldown 东财失败后的熔断冷却时间：期内跳过东财，不再每次白等 2.5 秒。
+	emBreakerCooldown = 15 * time.Minute
 )
 
 // sinaETFNames 新浪源拿不到可读中文名（GBK），常用黄金 ETF 直接映射。
@@ -72,7 +83,7 @@ type cacheEntry struct {
 	expires time.Time
 }
 
-// Client 东方财富行情客户端（进程内缓存，避免每次进页面都打上游）。
+// Client 场内 ETF 行情客户端（腾讯为主源，东财/新浪为备用；进程内缓存，避免每次进页面都打上游）。
 type Client struct {
 	http  *http.Client
 	qBase string
@@ -80,9 +91,34 @@ type Client struct {
 	// 备用源基址，与东财分开存，便于测试把两边都指向假上游。
 	sinaQBase string
 	sinaKBase string
+	txQBase   string
+	txKBase   string
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
+
+	// 东财熔断：实测东财 push2 在部分出口整段黑洞（连接超时），失败后冷却期内直接切新浪。
+	emMu        sync.Mutex
+	emDownUntil time.Time
+}
+
+// emHealthy 东财当前是否值得尝试（熔断冷却期外为 true）。
+func (c *Client) emHealthy() bool {
+	c.emMu.Lock()
+	defer c.emMu.Unlock()
+	return time.Now().After(c.emDownUntil)
+}
+
+func (c *Client) markEmDown() {
+	c.emMu.Lock()
+	c.emDownUntil = time.Now().Add(emBreakerCooldown)
+	c.emMu.Unlock()
+}
+
+func (c *Client) markEmOK() {
+	c.emMu.Lock()
+	c.emDownUntil = time.Time{}
+	c.emMu.Unlock()
 }
 
 func NewClient() *Client {
@@ -92,42 +128,126 @@ func NewClient() *Client {
 		kBase:     defaultKlineBase,
 		sinaQBase: defaultSinaQuoteBase,
 		sinaKBase: defaultSinaKlineBase,
+		txQBase:   defaultTencentQuoteBase,
+		txKBase:   defaultTencentKlineBase,
 		cache:     make(map[string]cacheEntry),
 	}
 }
 
-// NewClientWithBaseURL 测试用：把两个基址都指向同一个假上游。
+// NewClientWithBaseURL 测试用：把所有源基址都指向同一个假上游。
 func NewClientWithBaseURL(base string) *Client {
 	c := NewClient()
 	c.qBase = base
 	c.kBase = base
+	c.txQBase = base + "/q="
+	c.txKBase = base + "/appstock/app/fqkline/get"
+	c.sinaQBase = base + "/list/"
+	c.sinaKBase = base + "/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
 	return c
 }
 
-// Quote 取实时报价（缓存 15 秒）；东财不可用时自动切新浪。
+// Quote 取实时报价（缓存 15 秒）。
+// 源顺序：腾讯（主源，实测最稳）→ 东方财富（单次限时 2.5 秒，失败熔断 15 分钟）→ 新浪。
+// 每个源独立限时，前一个源超时不会把整体 8 秒预算耗光导致后面的源也失败。
 func (c *Client) Quote(ctx context.Context, code string) (ETFQuote, error) {
-	q, emErr := c.quoteEastmoney(ctx, code)
-	if emErr == nil {
+	var errs []string
+
+	tctx, cancel := context.WithTimeout(ctx, sourceAttemptTimeout)
+	q, txErr := c.quoteTencent(tctx, code)
+	cancel()
+	if txErr == nil {
 		return q, nil
 	}
-	q2, sinaErr := c.quoteSina(ctx, code)
-	if sinaErr == nil {
-		return q2, nil
+	errs = append(errs, fmt.Sprintf("腾讯：%v", txErr))
+
+	if c.emHealthy() {
+		ectx, cancel := context.WithTimeout(ctx, sourceAttemptTimeout)
+		q2, err := c.quoteEastmoney(ectx, code)
+		cancel()
+		if err == nil {
+			c.markEmOK()
+			return q2, nil
+		}
+		c.markEmDown()
+		errs = append(errs, fmt.Sprintf("东财：%v", err))
+	} else {
+		errs = append(errs, "东财：近期请求失败已熔断，跳过")
 	}
-	return ETFQuote{}, fmt.Errorf("东财：%v；新浪：%v", emErr, sinaErr)
+
+	q3, sinaErr := c.quoteSina(ctx, code)
+	if sinaErr == nil {
+		return q3, nil
+	}
+	errs = append(errs, fmt.Sprintf("新浪：%v", sinaErr))
+	return ETFQuote{}, errors.New(strings.Join(errs, "；"))
 }
 
-// DailyBars 取最近 days 根日 K（前复权，缓存 5 分钟）；东财不可用时自动切新浪。
+// DailyBars 取最近 days 根日 K（腾讯前复权日 K；腾讯不可用时依次切东财、新浪）。
 func (c *Client) DailyBars(ctx context.Context, code string, days int) ([]ETFCandle, error) {
-	bars, emErr := c.dailyBarsEastmoney(ctx, code, days)
-	if emErr == nil {
+	var errs []string
+
+	tctx, cancel := context.WithTimeout(ctx, sourceAttemptTimeout)
+	bars, txErr := c.dailyBarsTencent(tctx, code, days)
+	cancel()
+	if txErr == nil {
 		return bars, nil
 	}
-	bars2, sinaErr := c.dailyBarsSina(ctx, code, days)
-	if sinaErr == nil {
-		return bars2, nil
+	errs = append(errs, fmt.Sprintf("腾讯：%v", txErr))
+
+	if c.emHealthy() {
+		ectx, cancel := context.WithTimeout(ctx, sourceAttemptTimeout)
+		bars2, err := c.dailyBarsEastmoney(ectx, code, days)
+		cancel()
+		if err == nil {
+			c.markEmOK()
+			return bars2, nil
+		}
+		c.markEmDown()
+		errs = append(errs, fmt.Sprintf("东财：%v", err))
+	} else {
+		errs = append(errs, "东财：近期请求失败已熔断，跳过")
 	}
-	return nil, fmt.Errorf("东财：%v；新浪：%v", emErr, sinaErr)
+
+	bars3, sinaErr := c.dailyBarsSina(ctx, code, days)
+	if sinaErr == nil {
+		return bars3, nil
+	}
+	errs = append(errs, fmt.Sprintf("新浪：%v", sinaErr))
+	return nil, errors.New(strings.Join(errs, "；"))
+}
+
+// quoteTencent 腾讯实时快照（qt.gtimg.cn，GBK 文本，数字字段为 ASCII）。
+func (c *Client) quoteTencent(ctx context.Context, code string) (ETFQuote, error) {
+	sym, err := SinaSymbol(code)
+	if err != nil {
+		return ETFQuote{}, err
+	}
+	body, err := c.get(ctx, c.txQBase+sym, 15*time.Second)
+	if err != nil {
+		return ETFQuote{}, err
+	}
+	return ParseTencentQuote(code, body)
+}
+
+// dailyBarsTencent 腾讯前复权日 K（web.ifzq.gtimg.cn，UTF-8 JSON）。
+func (c *Client) dailyBarsTencent(ctx context.Context, code string, days int) ([]ETFCandle, error) {
+	sym, err := SinaSymbol(code)
+	if err != nil {
+		return nil, err
+	}
+	if days <= 0 {
+		days = 120
+	}
+	if days > 1000 {
+		days = 1000
+	}
+	// param 用逗号分段（sh518880,day,,,40,qfq），不能整体 URL 编码，否则腾讯不认。
+	fullURL := c.txKBase + "?param=" + sym + ",day,,," + strconv.Itoa(days) + ",qfq"
+	body, err := c.get(ctx, fullURL, 5*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTencentBars(body)
 }
 
 func (c *Client) quoteEastmoney(ctx context.Context, code string) (ETFQuote, error) {
@@ -221,10 +341,13 @@ func (c *Client) get(ctx context.Context, fullURL string, ttl time.Duration) ([]
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36")
-	// 新浪 hq.sinajs.cn 必须带新浪自家 Referer，否则 403；东财用自家 Referer。
-	if strings.Contains(fullURL, "sina") {
+	// 新浪 hq.sinajs.cn 必须带新浪自家 Referer，否则 403；东财用自家 Referer；腾讯用 gu.qq.com。
+	switch {
+	case strings.Contains(fullURL, "sina"):
 		req.Header.Set("Referer", "https://finance.sina.com.cn/")
-	} else {
+	case strings.Contains(fullURL, "qq.com"), strings.Contains(fullURL, "gtimg"):
+		req.Header.Set("Referer", "https://gu.qq.com/")
+	default:
 		req.Header.Set("Referer", "https://quote.eastmoney.com/")
 	}
 	resp, err := c.http.Do(req)
@@ -330,6 +453,117 @@ func ParseQuote(body []byte) (ETFQuote, error) {
 		q.ChangePct = pct / 100
 	}
 	return q, nil
+}
+
+// ParseTencentQuote 解析腾讯快照：
+//
+//	v_sh518880="1~名称~518880~现价~昨收~今开~成交量(手)~外盘~内盘~买一价~买一量...~时间~涨跌额~涨跌幅%~最高~最低~...~成交量/额~...~成交额(万)~...";
+//
+// 字段下标（2026-12 实测）：1 名称(GBK，不解析，用映射名) 2 代码 3 现价 4 昨收 5 今开 6 成交量(手)
+// 30 时间 31 涨跌额 32 涨跌幅(%) 33 最高 34 最低 37 成交额(万元)。
+func ParseTencentQuote(code string, body []byte) (ETFQuote, error) {
+	s := string(body)
+	i := strings.Index(s, `"`)
+	j := strings.LastIndex(s, `"`)
+	if i < 0 || j <= i {
+		return ETFQuote{}, errors.New("腾讯行情格式异常")
+	}
+	parts := strings.Split(s[i+1:j], "~")
+	if len(parts) < 38 {
+		return ETFQuote{}, errors.New("腾讯行情字段不足")
+	}
+	num := func(idx int) float64 {
+		if idx < 0 || idx >= len(parts) {
+			return 0
+		}
+		v, _ := strconv.ParseFloat(strings.TrimSpace(parts[idx]), 64)
+		return v
+	}
+	if strings.TrimSpace(parts[2]) != "" && strings.TrimSpace(parts[2]) != code {
+		return ETFQuote{}, fmt.Errorf("腾讯行情代码不匹配：期望 %s，收到 %s", code, parts[2])
+	}
+	q := ETFQuote{
+		Code:      code,
+		Name:      sinaName(code),
+		Price:     num(3),
+		PrevClose: num(4),
+		Open:      num(5),
+		Volume:    num(6) * 100, // 腾讯成交量单位为「手」，统一成股（与新浪口径一致）
+		High:      num(33),
+		Low:       num(34),
+		Amount:    num(37) * 10000, // 成交额单位为「万元」，统一成元
+	}
+	if q.Price <= 0 {
+		return ETFQuote{}, errors.New("腾讯行情当前无有效价格")
+	}
+	if chg := num(31); chg != 0 {
+		q.Change = chg
+	} else if q.PrevClose > 0 {
+		q.Change = q.Price - q.PrevClose
+	}
+	if pct := num(32); pct != 0 {
+		q.ChangePct = pct / 100 // 腾讯给的是百分数（1.30 表示 +1.30%），内部统一用小数
+	} else if q.PrevClose > 0 {
+		q.ChangePct = q.Change / q.PrevClose
+	}
+	return q, nil
+}
+
+// ParseTencentBars 解析腾讯前复权日 K：
+//
+//	{"code":0,"data":{"sh518880":{"qfqday":[["日期","开","收","高","低","成交量(手)"],...]}}}
+//
+// 没有复权数据时腾讯会返回 "day" 键，二者都兼容；成交量单位「手」→ 股（×100）。
+func ParseTencentBars(body []byte) ([]ETFCandle, error) {
+	var env struct {
+		Code int                        `json:"code"`
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return nil, fmt.Errorf("腾讯日K解析失败：%w", err)
+	}
+	var out []ETFCandle
+	for _, raw := range env.Data {
+		var node struct {
+			QfqDay [][]json.RawMessage `json:"qfqday"`
+			Day    [][]json.RawMessage `json:"day"`
+		}
+		if err := json.Unmarshal(raw, &node); err != nil {
+			continue
+		}
+		rows := node.QfqDay
+		if len(rows) == 0 {
+			rows = node.Day
+		}
+		for _, row := range rows {
+			if len(row) < 6 {
+				continue
+			}
+			str := func(i int) string {
+				var sv string
+				if err := json.Unmarshal(row[i], &sv); err == nil {
+					return strings.TrimSpace(sv)
+				}
+				return strings.Trim(string(row[i]), `"`)
+			}
+			bar := ETFCandle{Date: str(0)}
+			bar.Open, _ = strconv.ParseFloat(str(1), 64)
+			bar.Close, _ = strconv.ParseFloat(str(2), 64)
+			bar.High, _ = strconv.ParseFloat(str(3), 64)
+			bar.Low, _ = strconv.ParseFloat(str(4), 64)
+			vol, _ := strconv.ParseFloat(str(5), 64)
+			bar.Volume = vol * 100
+			if bar.Close <= 0 || bar.Date == "" {
+				continue
+			}
+			out = append(out, bar)
+		}
+		break
+	}
+	if len(out) == 0 {
+		return nil, errors.New("腾讯日K无有效数据")
+	}
+	return out, nil
 }
 
 // ParseBars 解析日 K：klines 每行 "日期,开,收,高,低,量,额"。

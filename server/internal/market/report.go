@@ -216,11 +216,24 @@ func buildQuantReport(p quantReportInputs) *QuantReport {
 
 	// 实时/盘口结构（mctx）
 	bookUsed, basisUsed, etfUsed, gateUsed := false, false, false, false
+	bookStatus, bookInScore, bookAt := "unavailable", false, ""
 	bookNote, basisNote, etfNote, gateNote := "本轮未获取到挂单报告", "本轮未获取到期市/现货比价", "本轮未获取到 ETF 行情", "本轮未获取到交易时段状态"
 	if p.ctx != nil {
 		if p.ctx.Book != nil {
 			bookUsed = true
-			bookNote = fmt.Sprintf("中价 %.2f，%d 档；近档买 %.2f / 卖 %.2f 克；OBI(±2元) %+.3f", p.ctx.Book.Mid, p.ctx.Book.Levels, p.ctx.Book.BuyNear, p.ctx.Book.SellNear, p.ctx.Book.OBI2)
+			bookStatus = "ok"
+			bookInScore = true
+			bookAt = formatOrderBookTime(p.ctx.Book.SnapAtMs)
+			bookNote = fmt.Sprintf("中价 %.2f，%d 档；近档买 %.2f / 卖 %.2f 克；OBI(±2元) %+.3f",
+				p.ctx.Book.Mid, p.ctx.Book.Levels, p.ctx.Book.BuyNear, p.ctx.Book.SellNear, p.ctx.Book.OBI2)
+			if p.ctx.Book.Cached {
+				bookStatus = "degraded"
+				bookNote += fmt.Sprintf("；实时接口本次未取到，使用后端缓存快照（快照时间 %s，缓存 %.0f 分钟前）", bookAt, p.ctx.Book.CacheAgeMin)
+				if p.ctx.Book.Stale {
+					bookInScore = false
+					bookNote += fmt.Sprintf("；缓存已超过 %.0f 小时，仅展示不参与打分", quantOrderBookScoreMaxAge.Hours())
+				}
+			}
 		}
 		if p.ctx.Basis != nil && p.ctx.Basis.Available {
 			basisUsed = true
@@ -239,7 +252,7 @@ func buildQuantReport(p quantReportInputs) *QuantReport {
 			gateNote = p.ctx.Gate.Note
 		}
 	}
-	add(QuantCoverageItem{Key: "orderbook", Name: "京东挂单报告（盘口）", Category: "盘口", Source: "ms.jr.jd.com gold_order_book_new", Status: statusOf(bookUsed), Bars: 1, Used: bookUsed, InScore: bookUsed, Note: bookNote})
+	add(QuantCoverageItem{Key: "orderbook", Name: "京东挂单报告（盘口）", Category: "盘口", Source: "ms.jr.jd.com gold_order_book_new", Status: bookStatus, Bars: 1, At: bookAt, Used: bookUsed, InScore: bookInScore, Note: bookNote})
 	add(QuantCoverageItem{Key: "au9999_spot", Name: "上金所 AU9999 现货", Category: "行情-现货", Source: "新浪 gds_AU9999 / 京东内外盘序列", Status: statusOf(basisUsed), Bars: 1, Used: basisUsed, InScore: basisUsed, Note: basisNote})
 	add(QuantCoverageItem{Key: "etf_518880", Name: "黄金 ETF 518880", Category: "行情-场内", Source: "新浪/东财", Status: statusOf(etfUsed), Bars: 1, Used: etfUsed, InScore: etfUsed, Note: etfNote})
 	if p.ctx != nil && p.ctx.Basis != nil && p.ctx.Basis.FuturesPx > 0 {

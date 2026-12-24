@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestParseQuoteUsesDigitScale(t *testing.T) {
@@ -92,6 +94,11 @@ func TestSecID(t *testing.T) {
 func TestClientQuoteCachesAndDecodes(t *testing.T) {
 	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/q=") {
+			// 腾讯主源不可用，走东财备用源
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		hits++
 		if r.URL.Path != "/api/qt/stock/get" {
 			t.Errorf("路径不对：%s", r.URL.Path)
@@ -221,5 +228,144 @@ func TestQuoteFallsBackToSina(t *testing.T) {
 	}
 	if len(bars) != 1 || bars[0].Close != 7.471 {
 		t.Errorf("日K 结果不对：%+v", bars)
+	}
+}
+
+// 腾讯快照：1 名称 2 代码 3 现价 4 昨收 5 今开 6 成交量(手) ... 31 涨跌额 32 涨跌幅% 33 最高 34 最低 37 成交额(万)
+func TestParseTencentQuote(t *testing.T) {
+	body := []byte("v_sh518880=\"1~\xbb\xc6\xbd\xf0ETF\xbb\xaa\xb0\xb2~518880~7.471~7.375~7.402~4613441~2402963~2210478~7.470~4757~7.469~939~7.468~3591~7.467~1261~7.466~657~7.471~727~7.472~6599~7.473~1937~7.474~1918~7.475~1218~~20261224161443~0.096~1.30~7.488~7.391~7.471/4613441/3433084915~4613441~343308~4.11~\"")
+	q, err := ParseTencentQuote("518880", body)
+	if err != nil {
+		t.Fatalf("解析失败：%v", err)
+	}
+	if q.Price != 7.471 || q.PrevClose != 7.375 || q.Open != 7.402 || q.High != 7.488 || q.Low != 7.391 {
+		t.Errorf("价格字段不对：%+v", q)
+	}
+	if q.ChangePct < 0.0129 || q.ChangePct > 0.0131 {
+		t.Errorf("涨跌幅应换算为小数 0.013，实际 %v", q.ChangePct)
+	}
+	if q.Volume != 461344100 || q.Amount != 3433080000 {
+		t.Errorf("量额单位换算不对：vol=%v amt=%v", q.Volume, q.Amount)
+	}
+	if q.Name != "黄金ETF华安" {
+		t.Errorf("名称映射不对：%q", q.Name)
+	}
+	if _, err := ParseTencentQuote("518880", []byte(`v_sh518880="1~x~518880~0.000~0~0"`)); err == nil {
+		t.Error("现价为 0 应报错")
+	}
+	if _, err := ParseTencentQuote("518880", []byte(`v_sz159934="1~x~159934~7.471~7.375"`)); err == nil {
+		t.Error("代码不匹配应报错")
+	}
+}
+
+func TestParseTencentBars(t *testing.T) {
+	body := []byte(`{"code":0,"msg":"","data":{"sh518880":{"qfqday":[["2026-12-23","7.407","7.380","7.446","7.373","4457159.000"],["2026-12-24","7.402","7.471","7.488","7.391","4613441.000"],["2026-12-25","0","0","0","0","0"]],"qt":{}}}}`)
+	bars, err := ParseTencentBars(body)
+	if err != nil {
+		t.Fatalf("解析失败：%v", err)
+	}
+	if len(bars) != 2 {
+		t.Fatalf("K 线数 = %d，期望 2（收盘 0 的坏行丢弃）", len(bars))
+	}
+	b := bars[1]
+	if b.Date != "2026-12-24" || b.Open != 7.402 || b.Close != 7.471 || b.High != 7.488 || b.Low != 7.391 {
+		t.Errorf("末根 K 线不对：%+v", b)
+	}
+	if b.Volume != 461344100 {
+		t.Errorf("成交量应换算为股（手×100），实际 %v", b.Volume)
+	}
+	// 无复权数据时腾讯返回 day 键
+	bars2, err := ParseTencentBars([]byte(`{"code":0,"data":{"sh518880":{"day":[["2026-12-24","7.402","7.471","7.488","7.391","4613441"]]}}}`))
+	if err != nil || len(bars2) != 1 || bars2[0].Close != 7.471 {
+		t.Errorf("day 键兼容失败：%v %+v", err, bars2)
+	}
+	if _, err := ParseTencentBars([]byte(`{"code":0,"data":{}}`)); err == nil {
+		t.Error("空数据应报错")
+	}
+}
+
+// 腾讯可用时直接返回，不应再打东财（东财在部分网络会挂住）。
+func TestQuotePrefersTencentAndSkipsEastmoney(t *testing.T) {
+	var emHits int32
+	srvs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/q=sh518880") {
+			_, _ = w.Write([]byte("v_sh518880=\"1~x~518880~7.471~7.375~7.402~4613441~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~20261224161443~0.096~1.30~7.488~7.391~7.471/4613441/3433084915~4613441~343308~4.11\";"))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/appstock/app/fqkline/get") {
+			if !strings.Contains(r.URL.RawQuery, "param=sh518880,day,,,40,qfq") {
+				t.Errorf("腾讯日K param 不应被 URL 编码：%s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"code":0,"data":{"sh518880":{"qfqday":[["2026-12-24","7.402","7.471","7.488","7.391","4613441"]]}}}`))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			atomic.AddInt32(&emHits, 1)
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srvs.Close()
+
+	c := NewClientWithBaseURL(srvs.URL)
+	q, err := c.Quote(context.Background(), "518880")
+	if err != nil || q.Price != 7.471 {
+		t.Fatalf("腾讯报价失败：%v %+v", err, q)
+	}
+	bars, err := c.DailyBars(context.Background(), "518880", 40)
+	if err != nil || len(bars) != 1 || bars[0].Close != 7.471 {
+		t.Fatalf("腾讯日K失败：%v %+v", err, bars)
+	}
+	if n := atomic.LoadInt32(&emHits); n != 0 {
+		t.Errorf("腾讯成功时不应请求东财，实际请求 %d 次", n)
+	}
+}
+
+// 东财「连上但不回」时：必须在 2.5 秒内切新浪，且随后熔断不再重复打东财（否则整体 8 秒预算会被耗光导致新浪也失败）。
+func TestQuoteEastmoneyHangFallsBackToSinaAndBreakers(t *testing.T) {
+	var emHits int32
+	srvs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/qt/stock/get") {
+			atomic.AddInt32(&emHits, 1)
+			select {
+			case <-time.After(5 * time.Second):
+			case <-r.Context().Done():
+			}
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/list/sh518880") {
+			_, _ = w.Write([]byte("var hq_str_sh518880=\"黄金ETF华安,7.402,7.375,7.471,7.488,7.391,7.470,7.471,461344083,3433084915.000,2026-12-24\";"))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srvs.Close()
+
+	c := NewClientWithBaseURL(srvs.URL)
+	c.sinaQBase = srvs.URL + "/list/"
+
+	// 模拟上游整体 8 秒预算：东财必须给新浪留出时间
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	start := time.Now()
+	q, err := c.Quote(ctx, "518880")
+	if err != nil {
+		t.Fatalf("东财超时后应切新浪成功：%v", err)
+	}
+	if q.Price != 7.471 {
+		t.Fatalf("价格 = %v，期望 7.471", q.Price)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("切换耗时 %v，超过 5 秒（东财未限时）", d)
+	}
+	if n := atomic.LoadInt32(&emHits); n != 1 {
+		t.Fatalf("首次应只打一次东财，实际 %d", n)
+	}
+
+	// 第二次：熔断生效，不再请求东财
+	if _, err := c.Quote(ctx, "518880"); err != nil {
+		t.Fatalf("第二次报价失败：%v", err)
+	}
+	if n := atomic.LoadInt32(&emHits); n != 1 {
+		t.Fatalf("熔断期内不应再请求东财，实际次数 %d", n)
 	}
 }

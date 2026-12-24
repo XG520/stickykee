@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"stickykee/server/internal/jdfinance"
+	"stickykee/server/internal/market"
 	"stickykee/server/internal/quotes"
 )
 
@@ -164,7 +165,9 @@ func (h *MarketData) OrderBook(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	book, err := h.jd.OrderBook(ctx)
+	// 实时优先；失败时回退后端最近保存的快照（后台定时刷新并覆盖），
+	// 并在响应里显式标注 cached / savedAt，App 据此显示「后端缓存」。
+	book, cached, savedAt, err := market.OrderBookWithFallback(ctx)
 	if err != nil {
 		writeJdError(w, err)
 		return
@@ -173,6 +176,13 @@ func (h *MarketData) OrderBook(w http.ResponseWriter, r *http.Request) {
 		"book":        book,
 		"generatedAt": time.Now().UnixMilli(),
 		"source":      "jd-opdataapi",
+		"cached":      cached,
+	}
+	if cached {
+		body["source"] = "backend-cache"
+		if !savedAt.IsZero() {
+			body["savedAt"] = savedAt.UnixMilli()
+		}
 	}
 	h.put("orderbook", body)
 	WriteJSON(w, 200, body)
