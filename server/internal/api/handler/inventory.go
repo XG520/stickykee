@@ -935,6 +935,8 @@ func (h *Inventory) Recognize(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]any{
 		"raw":       text,
 		"candidate": extractJSONObject(text),
+		// 原图会整张送第三方模型，可能含姓名/地址/条码等敏感内容；明确告知，避免误传。
+		"privacy_notice": "图片将原样发送至第三方模型做识别，请先遮挡姓名、住址、单号等敏感信息",
 	})
 }
 

@@ -941,6 +941,8 @@ func (h *Finance) Recognize(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]any{
 		"raw":   text,
 		"items": financeCandidatesFromText(text),
+		// 账单截图含账号、卡号、余额等敏感信息，且会整张送第三方模型；明确告知用户先遮挡。
+		"privacy_notice": "账单截图将原样发送至第三方模型识别，请先遮挡卡号、账号、余额等敏感信息",
 	})
 }
 

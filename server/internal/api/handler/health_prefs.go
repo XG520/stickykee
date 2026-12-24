@@ -11,6 +11,7 @@ import (
 	"stickykee/server/internal/auth"
 	"stickykee/server/internal/ha"
 	"stickykee/server/internal/hub"
+	"stickykee/server/internal/secure"
 	"stickykee/server/internal/store"
 )
 
@@ -22,7 +23,8 @@ type Prefs struct {
 	userPrefs *store.UserPrefs
 	manager   *ha.Manager
 	hb        *hub.Hub
-	bd        *Birthdays // 生日写入后触发 HA 传感器同步（账号级，见 birthdays.go）
+	bd        *Birthdays      // 生日写入后触发 HA 传感器同步（账号级，见 birthdays.go）
+	vault     *secure.Keyring // 静态加密密钥环：ai_config.api_key 落库前加密
 }
 
 // NewPrefs 构造 handler。hb 用于仪表盘变更后向本人全部设备推送刷新通知；
@@ -30,6 +32,9 @@ type Prefs struct {
 func NewPrefs(repo *store.InstanceRepo, userPrefs *store.UserPrefs, manager *ha.Manager, hb *hub.Hub, bd *Birthdays) *Prefs {
 	return &Prefs{repo: repo, userPrefs: userPrefs, manager: manager, hb: hb, bd: bd}
 }
+
+// SetVault 注入静态加密密钥环（路由组装阶段调用一次，与 AI / 京东凭据共用同一把密钥）。
+func (h *Prefs) SetVault(v *secure.Keyring) { h.vault = v }
 
 // 用户级偏好 key：按登录用户隔离；无值回退全局 prefs。
 // tts_engine（网页端引擎）与 tts_engine_apk（手机端引擎）都必须在列：
@@ -118,8 +123,12 @@ func (h *Prefs) Get(w http.ResponseWriter, r *http.Request) {
 
 	all := map[string]string{}
 
-	// 用户级：先用户配置，无则回退全局
+	// 用户级：先用户配置，无则回退全局。
+	// ai_config 例外：值里可能含加密后的 api_key，必须走下方专门的遮蔽分支，不能原样透传。
 	for _, key := range userScoped {
+		if key == "ai_config" {
+			continue
+		}
 		v := ""
 		if username != "" {
 			v = h.userPrefs.Get(r.Context(), username, key)
@@ -181,10 +190,15 @@ func (h *Prefs) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	all["ha_token_configured"] = strconv.FormatBool(hasToken)
 
-	// ai_config：api_key 永不明文回传，只回传 base_url/model 与 has_key 状态。
+	// ai_config：api_key 永不明文回传（落库值本身也是密文），只回传 base_url/model 与 has_key 状态。
 	// 生效顺序与 /ai/chat 一致：用户自配的 key 优先，否则回退管理员全局配置。
-	if username != "" {
-		own := parseMapConfig(h.userPrefs.Get(r.Context(), username, "ai_config"))
+	// 此处不依赖 username 非空：未登录/无用户上下文时也必须走遮蔽分支，
+	// 否则全局 ai_config 会被上面的通用分支原样透出。
+	{
+		own := map[string]any{}
+		if username != "" {
+			own = parseMapConfig(h.userPrefs.Get(r.Context(), username, "ai_config"))
+		}
 		globalRaw, _ := h.repo.GetPref(r.Context(), "ai_config")
 		global := parseMapConfig(globalRaw)
 		effective := own
@@ -516,12 +530,31 @@ func (h *Prefs) Put(w http.ResponseWriter, r *http.Request) {
 			} else {
 				cur = parseMapConfig(h.userPrefs.Get(r.Context(), username, "ai_config"))
 			}
-			if boolVal(in["clear_key"]) {
-				delete(cur, "api_key")
-			} else if kk := toString(in["api_key"]); kk != "" {
-				cur["api_key"] = kk
+			baseURL := strings.TrimRight(strings.TrimSpace(toString(in["base_url"])), "/")
+			if err := aiBaseURLError(baseURL); err != nil {
+				WriteErr(w, 400, "bad_base_url", err.Error())
+				return
 			}
-			cur["base_url"] = strings.TrimRight(strings.TrimSpace(toString(in["base_url"])), "/")
+			switch {
+			case boolVal(in["clear_key"]):
+				delete(cur, "api_key")
+			case toString(in["api_key"]) != "":
+				// 落库前用 AES-256-GCM 加密；密钥环不可用时拒绝保存，绝不退化为明文。
+				sealed, serr := sealAIKey(h.vault, toString(in["api_key"]))
+				if serr != nil {
+					WriteErr(w, 500, "secure_unavailable", serr.Error())
+					return
+				}
+				cur["api_key"] = sealed
+			default:
+				// 保留原 key；若历史值为明文，顺手迁移为密文。
+				if legacy := toString(cur["api_key"]); legacy != "" && !isSealedAIKey(legacy) {
+					if sealed, serr := sealAIKey(h.vault, legacy); serr == nil {
+						cur["api_key"] = sealed
+					}
+				}
+			}
+			cur["base_url"] = baseURL
 			cur["model"] = strings.TrimSpace(toString(in["model"]))
 			b, _ := json.Marshal(cur)
 			if global {

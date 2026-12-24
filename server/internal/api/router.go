@@ -86,7 +86,16 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 账号级生日（存取 + HA 传感器同步）：prefs 写入回调与管理员接口都依赖它
 	birthdays := handler.NewBirthdays(manager, repo, userPrefs, userRepo, serverDev)
 	prefs := handler.NewPrefs(repo, userPrefs, manager, hb, birthdays)
-	ai := handler.NewAI(userPrefs, repo)
+	// 静态数据加密密钥环：AI api_key 与京东金融 Cookie 共用同一把 AES-256-GCM 密钥，
+	// 数据库里不出现明文凭据。装载失败时相关写入会明确报错，绝不退化为明文存储。
+	vault, vaultErr := secure.LoadOrCreateKeyring()
+	if vaultErr != nil {
+		log.Printf("[secure] 静态数据加密密钥装载失败，AI API Key / 京东金融凭据保存将被拒绝: %v", vaultErr)
+	} else {
+		log.Printf("[secure] 静态数据加密已启用（密钥来源: %s）", vault.Source())
+	}
+	prefs.SetVault(vault)
+	ai := handler.NewAI(userPrefs, repo, vault)
 	// 实盘看盘：币安公开行情代理 + 现有 AI 配置做盘面分析（不涉及下单/仓位）。
 	marketSvc := market.NewService()
 	marketHandler := handler.NewMarketHandler(marketSvc, ai)
@@ -131,15 +140,9 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	financeSync := handler.NewFinanceSync(manager, userRepo, userPrefs, finRepo, serverDev)
 	finance := handler.NewFinance(finRepo, repo, financeSync, ai)
 	// 京东金融账户：凭证由用户在设置页自行填写（按账号隔离），保存即校验、即生效。
-	// 凭据落库前统一用 AES-256-GCM 加密（密钥来自 SN_DATA_KEY 或 data/.data_key），
+	// 凭据落库前统一用 AES-256-GCM 加密（复用上方同一密钥环），
 	// 密钥不可用时 handler 会拒绝保存，绝不退化为明文存储。
-	jdVault, vaultErr := secure.LoadOrCreateKeyring()
-	if vaultErr != nil {
-		log.Printf("[secure] 静态数据加密密钥装载失败，京东金融凭据保存将被拒绝: %v", vaultErr)
-	} else {
-		log.Printf("[secure] 静态数据加密已启用（密钥来源: %s）", jdVault.Source())
-	}
-	jdFinance := handler.NewJDFinance(userPrefs, jdVault)
+	jdFinance := handler.NewJDFinance(userPrefs, vault)
 	jdFinance.SetVaultError(vaultErr)
 	// 把京东金融实盘数据接入量化分析链路（看盘量化决策 + 后端积存金监控）：
 	// 未配置凭证时该维度自动缺席，原有分析链路不受影响。

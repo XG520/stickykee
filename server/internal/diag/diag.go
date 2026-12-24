@@ -329,9 +329,14 @@ var (
 	// JWT：三段式 Base64URL
 	jwtRe = regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{3,}\.[A-Za-z0-9_\-]{3,}\.[A-Za-z0-9_\-]{3,}\b`)
 	// 键值对凭证：token=... / "api_key":"..." / password: ...
-	secretKVRe = regexp.MustCompile(`(?i)\b(access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|client[_-]?secret|secret|password|passwd|passphrase|private[_-]?key|session[_-]?id|jsessionid|amap[_-]?key|token)"?\s*[=:]\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&"}']+)`)
+	// 前缀用 (^|[^A-Za-z0-9]) 而非 \b：下划线属于单词字符，\b 会让 pt_key / ha_token
+	// 这类「下划线 + 关键字」的写法整条漏网（曾实测未脱敏）。
+	secretKVRe = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])(access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|client[_-]?secret|secret|password|passwd|passphrase|private[_-]?key|session[_-]?id|jsessionid|amap[_-]?key|pt[_-]?key|pt[_-]?pin|token)"?\s*[=:]\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&"}']+)`)
 	// 账号字段：username=... / "account":"..." / email: ...
-	accountKVRe = regexp.MustCompile(`(?i)\b(user(?:name)?|account|login|owner|author|nick(?:name)?|email|phone|mobile)"?\s*[=:]\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&"}']+)`)
+	accountKVRe = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])(user(?:name)?|account|login|owner|author|nick(?:name)?|email|phone|mobile)"?\s*[=:]\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&"}']+)`)
+	// 无键名的裸密钥：sk-xxx / ghp_xxx / AKIAxxx。用户直接粘贴、日志里没有 key= 前缀时兜底。
+	bareSecretRe = regexp.MustCompile(`\b(?:sk|ghp|gho|ghu|ghs|xoxa|xoxb|xoxp|xoxr|xoxs|glpat)[-_][A-Za-z0-9_-]{12,}\b`)
+	awsKeyRe     = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
 	// 个人信息
 	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	phoneRe = regexp.MustCompile(`(?:\+?86[-\s]?)?\b1[3-9]\d{9}\b`)
@@ -354,8 +359,10 @@ func RedactForAI(text string, names []string) string {
 	text = credHeaderRe.ReplaceAllString(text, "$1: ***")
 	text = bearerRe.ReplaceAllString(text, "Bearer ***")
 	text = jwtRe.ReplaceAllString(text, "***")
-	text = secretKVRe.ReplaceAllString(text, "$1=***")
-	text = accountKVRe.ReplaceAllString(text, "$1=***")
+	text = bareSecretRe.ReplaceAllString(text, "***")
+	text = awsKeyRe.ReplaceAllString(text, "***")
+	text = secretKVRe.ReplaceAllString(text, "$1$2=***")
+	text = accountKVRe.ReplaceAllString(text, "$1$2=***")
 	text = emailRe.ReplaceAllString(text, "***@***")
 	text = phoneRe.ReplaceAllString(text, "***")
 	text = macRe.ReplaceAllString(text, "***")
@@ -404,7 +411,9 @@ func hasNonASCII(s string) bool {
 func sanitize(msg string) string {
 	msg = credHeaderRe.ReplaceAllString(msg, "$1: ***")
 	msg = bearerRe.ReplaceAllString(msg, "Bearer ***")
-	msg = secretKVRe.ReplaceAllString(msg, "$1=***")
+	msg = bareSecretRe.ReplaceAllString(msg, "***")
+	msg = awsKeyRe.ReplaceAllString(msg, "***")
+	msg = secretKVRe.ReplaceAllString(msg, "$1$2=***")
 	msg = strings.ReplaceAll(msg, "\x00", "")
 	if len(msg) > maxMsgLen {
 		msg = msg[:maxMsgLen] + "…"
