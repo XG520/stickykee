@@ -202,10 +202,49 @@ type goldDailyCache struct {
 	expires time.Time
 	xau     []Candle // T 为北京时间当日 0 点的 Unix 毫秒
 	fx      []Candle
-	fxLast  float64
 }
 
 var goldCache goldDailyCache
+
+// candleCache 带锁日线缓存：命中时在锁内快速返回，未命中时不持锁发起请求，
+// 避免缓存过期后的首个请求阻塞所有并发调用者；写入采用最后写赢（幂等）。
+type candleCache struct {
+	mu      sync.Mutex
+	expires time.Time
+	bars    []Candle
+}
+
+func (c *candleCache) get(now time.Time) ([]Candle, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if now.Before(c.expires) && len(c.bars) > 0 {
+		return c.bars, true
+	}
+	return nil, false
+}
+
+func (c *candleCache) store(bars []Candle, expires time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bars = bars
+	c.expires = expires
+}
+
+func (c *goldDailyCache) get(now time.Time) (xau, fx []Candle, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if now.Before(c.expires) && len(c.xau) > 0 {
+		return c.xau, c.fx, true
+	}
+	return nil, nil, false
+}
+
+func (c *goldDailyCache) store(xau, fx []Candle, expires time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.xau, c.fx = xau, fx
+	c.expires = expires
+}
 
 // getRaw 通用 HTTP GET（新浪接口需要 Referer），失败重试一次。
 func (s *Service) getRaw(ctx context.Context, url string) (string, error) {
@@ -255,10 +294,8 @@ func dateSec(date string) int64 {
 // quantBTCDaily 币安现货日线（data-api.binance.vision，含主动买盘额），10 分钟缓存。
 // 不走 fapi：部分网络环境下合约接口不可达，现货公开数据接口更稳。
 func (s *Service) quantBTCDaily(ctx context.Context) ([]Candle, error) {
-	btcDailyCache.mu.Lock()
-	defer btcDailyCache.mu.Unlock()
-	if time.Now().Before(btcDailyCache.expires) && len(btcDailyCache.bars) > 0 {
-		return btcDailyCache.bars, nil
+	if bars, ok := btcDailyCache.get(time.Now()); ok {
+		return bars, nil
 	}
 	base := envOr("SN_MARKET_SPOT_BASE", "https://data-api.binance.vision")
 	params := url.Values{}
@@ -280,16 +317,11 @@ func (s *Service) quantBTCDaily(ctx context.Context) ([]Candle, error) {
 	if len(bars) < 60 {
 		return nil, fmt.Errorf("币安 BTC 日线不足（%d 根）", len(bars))
 	}
-	btcDailyCache.bars = bars
-	btcDailyCache.expires = time.Now().Add(10 * time.Minute)
+	btcDailyCache.store(bars, time.Now().Add(10*time.Minute))
 	return bars, nil
 }
 
-var btcDailyCache struct {
-	mu      sync.Mutex
-	expires time.Time
-	bars    []Candle
-}
+var btcDailyCache candleCache
 
 // quantPAXGDaily 币安 PAXGUSDT（1:1 实物黄金背书代币）日线，作为伦敦金代理序列。
 // 新浪黄金接口不可达时的回退源；与 XAU 存在 <1% 基差，水平差由实时溢价校准吸收。

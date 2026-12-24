@@ -435,9 +435,43 @@ data class GoldQuantJdDto(
     val positionCapFactor: Double = 1.0,
     val applied: Boolean = false,
     val gate: String = "",
+    /** 交易记录维度：FIFO 已实现盈亏与执行质量；成交记录不可用时为 null。 */
+    val tradeFlow: GoldQuantTradeFlowDto? = null,
     val keyFeatures: List<String> = emptyList(),
     val suggestions: List<String> = emptyList(),
     val impact: String = "",
+)
+
+/**
+ * 交易记录维度：把逐笔成交纳入量化。
+ * 已实现盈亏用 FIFO（先进先出）配对，只覆盖能与买入配对的卖出克重；
+ * 卖出择时用「卖出加权均价 vs 当前价」的机会成本衡量。
+ */
+data class GoldQuantTradeFlowDto(
+    val available: Boolean = false,
+    val totalTrades: Int = 0,
+    val failedTrades: Int = 0,
+    val buys: Int = 0,
+    val sells: Int = 0,
+    val buyGram: Double = 0.0,
+    val sellGram: Double = 0.0,
+    val buyAvgPrice: Double = 0.0,
+    val sellAvgPrice: Double = 0.0,
+    val feeTotal: Double = 0.0,
+    val feePct: Double = 0.0,
+    val realizedPnl: Double = 0.0,
+    val realizedPnlPct: Double = 0.0,
+    val closedGram: Double = 0.0,
+    val closedLots: Int = 0,
+    val winLots: Int = 0,
+    val winRatePct: Double = 0.0,
+    val avgHoldDays: Double = 0.0,
+    val sellVsLivePct: Double = 0.0,
+    val sellOpportunityCny: Double = 0.0,
+    val turnoverRatio: Double = 0.0,
+    val recent30dTrades: Int = 0,
+    val recent90dTrades: Int = 0,
+    val notes: List<String> = emptyList(),
 )
 
 /** 积存金后端监控配置（全局，不按账号隔离）。 */
@@ -1007,11 +1041,40 @@ class MarketApi(private val api: ApiClient) {
             positionCapFactor = wt.dbl("position_cap_factor") ?: 1.0,
             applied = wt["applied"]?.jsonPrimitive?.booleanOrNull ?: false,
             gate = wt.str("gate"),
+            tradeFlow = (j["trade_flow"] as? JsonObject)?.let { parseTradeFlow(it) },
             keyFeatures = j.strList("key_features"),
             suggestions = j.strList("suggestions"),
             impact = j.str("impact"),
         )
     }
+
+    /** 解析交易记录维度（服务端取不到成交流水时该字段缺省为 null）。 */
+    private fun parseTradeFlow(o: JsonObject): GoldQuantTradeFlowDto = GoldQuantTradeFlowDto(
+        available = o["available"]?.jsonPrimitive?.booleanOrNull ?: false,
+        totalTrades = o.intVal("total_trades") ?: 0,
+        failedTrades = o.intVal("failed_trades") ?: 0,
+        buys = o.intVal("buys") ?: 0,
+        sells = o.intVal("sells") ?: 0,
+        buyGram = o.dbl("buy_gram") ?: 0.0,
+        sellGram = o.dbl("sell_gram") ?: 0.0,
+        buyAvgPrice = o.dbl("buy_avg_price") ?: 0.0,
+        sellAvgPrice = o.dbl("sell_avg_price") ?: 0.0,
+        feeTotal = o.dbl("fee_total") ?: 0.0,
+        feePct = o.dbl("fee_pct_of_amount") ?: 0.0,
+        realizedPnl = o.dbl("realized_pnl") ?: 0.0,
+        realizedPnlPct = o.dbl("realized_pnl_pct") ?: 0.0,
+        closedGram = o.dbl("closed_gram") ?: 0.0,
+        closedLots = o.intVal("closed_lots") ?: 0,
+        winLots = o.intVal("win_lots") ?: 0,
+        winRatePct = o.dbl("win_rate_pct") ?: 0.0,
+        avgHoldDays = o.dbl("avg_hold_days") ?: 0.0,
+        sellVsLivePct = o.dbl("sell_vs_live_pct") ?: 0.0,
+        sellOpportunityCny = o.dbl("sell_opportunity_cny") ?: 0.0,
+        turnoverRatio = o.dbl("turnover_ratio") ?: 0.0,
+        recent30dTrades = o.intVal("recent_30d_trades") ?: 0,
+        recent90dTrades = o.intVal("recent_90d_trades") ?: 0,
+        notes = o.strList("notes"),
+    )
 
     private fun candleJson(c: MarketCandleDto): JsonObject = buildJsonObject {
         put("t", JsonPrimitive(c.t))

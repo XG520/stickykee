@@ -2564,6 +2564,51 @@ private fun GoldQuantCard(
                             color = if (jd.floatingPnlPct >= 0) p.err else p.ok,
                         )
                     }
+                    // 交易记录维度：逐笔成交经 FIFO 配对，给出已实现盈亏与卖出择时质量
+                    jd.tradeFlow?.takeIf { it.available }?.let { tf ->
+                        Text(
+                            String.format(
+                                Locale.ROOT,
+                                "交易记录：成功 %d 笔（失败 %d）· 买入 %d 笔 %.2f 克 · 卖出 %d 笔 %.2f 克",
+                                tf.totalTrades - tf.failedTrades, tf.failedTrades,
+                                tf.buys, tf.buyGram, tf.sells, tf.sellGram,
+                            ),
+                            style = t.sub, color = p.textMid,
+                        )
+                        if (tf.closedLots > 0) {
+                            Text(
+                                String.format(
+                                    Locale.ROOT,
+                                    "FIFO 已实现盈亏 %+.2f 元（%+.2f%% · 配对 %.2f 克/%d 批次 · 胜率 %.0f%% · 平均持有 %.0f 天）",
+                                    tf.realizedPnl, tf.realizedPnlPct, tf.closedGram, tf.closedLots,
+                                    tf.winRatePct, tf.avgHoldDays,
+                                ),
+                                style = t.sub,
+                                color = if (tf.realizedPnl >= 0) p.err else p.ok,
+                            )
+                        }
+                        if (tf.buyAvgPrice > 0 && tf.sellAvgPrice > 0) {
+                            Text(
+                                String.format(
+                                    Locale.ROOT,
+                                    "买入均价 %.2f 元/克 · 卖出均价 %.2f 元/克（较现价 %+.2f%%）",
+                                    tf.buyAvgPrice, tf.sellAvgPrice, tf.sellVsLivePct,
+                                ),
+                                style = t.sub, color = p.textMid,
+                            )
+                        }
+                        if (tf.feeTotal > 0 || tf.turnoverRatio > 0) {
+                            Text(
+                                String.format(
+                                    Locale.ROOT,
+                                    "手续费 %.2f 元（占成交额 %.3f%%）· 换手率 %.2f 倍 · 近 30 天 %d 笔 / 近 90 天 %d 笔",
+                                    tf.feeTotal, tf.feePct, tf.turnoverRatio, tf.recent30dTrades, tf.recent90dTrades,
+                                ),
+                                style = t.sub, color = p.textLow,
+                            )
+                        }
+                        tf.notes.forEach { Text("· $it", style = t.sub, color = p.textLow) }
+                    }
                     if (!jd.applied && jd.gate.isNotBlank()) Text("⚠ ${jd.gate}", style = t.sub, color = p.warn)
                     jd.keyFeatures.forEach { Text("· $it", style = t.sub, color = p.textLow) }
                     jd.suggestions.forEach { Text("→ $it", style = t.sub, color = p.accent) }

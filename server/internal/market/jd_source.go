@@ -46,6 +46,8 @@ type QuantJDInput struct {
 	AvailableGram float64        `json:"available_gram,omitempty"`
 	CostPrice     float64        `json:"cost_price,omitempty"`
 	TotalIncome   float64        `json:"total_income,omitempty"`
+	// Trades 逐笔成交（含买入与卖出），用于 FIFO 已实现盈亏与执行质量分析。
+	Trades []JDTrade `json:"trades,omitempty"`
 }
 
 // QuantJDQuality 数据质量与一致性报告。
@@ -147,10 +149,12 @@ type QuantJDDimension struct {
 	Premium     QuantJDPremium     `json:"premium"`
 	Risk        QuantJDRisk        `json:"risk"`
 	Position    *QuantJDPosition   `json:"position,omitempty"`
-	Weight      QuantJDWeight      `json:"weight"`
-	KeyFeatures []string           `json:"key_features"`
-	Suggestions []string           `json:"suggestions"`
-	Impact      string             `json:"impact"`
+	// TradeFlow 交易记录维度：FIFO 已实现盈亏、卖出择时质量、手续费与换手。
+	TradeFlow   *QuantJDTradeFlow `json:"trade_flow,omitempty"`
+	Weight      QuantJDWeight     `json:"weight"`
+	KeyFeatures []string          `json:"key_features"`
+	Suggestions []string          `json:"suggestions"`
+	Impact      string            `json:"impact"`
 }
 
 // computeJDDimension 把京东金融实盘数据接入既有分析链路。
@@ -186,6 +190,8 @@ func computeJDDimension(gold, btc []Candle, jd *QuantJDInput, livePrice float64)
 	if jd.HoldingsGram > 0 && jd.CostPrice > 0 {
 		dim.Position = buildJDPosition(jd, livePrice, closes[len(closes)-1])
 	}
+	// 交易记录维度：逐笔成交做 FIFO 配对，量化真实执行质量
+	dim.TradeFlow = AnalyzeJDTrades(jd.Trades, livePrice, jd.HoldingsGram, time.Now().UnixMilli())
 
 	dim.Weight = weighJDDimension(dim)
 	dim.KeyFeatures = jdKeyFeatures(dim)
@@ -603,6 +609,15 @@ func weighJDDimension(dim *QuantJDDimension) QuantJDWeight {
 	if corrStrength >= 0.75 && !dim.Trend.Divergent && !dim.Risk.Elevated {
 		factor = math.Min(1.0, factor*1.05)
 	}
+	// 交易记录：执行质量偏弱（高换手、FIFO 胜率低）时只向下收紧仓位上限，不放大
+	if tf := dim.TradeFlow; tf != nil && tf.Available {
+		if tf.TurnoverRatio > 3 {
+			factor *= 0.95
+		}
+		if tf.ClosedLots >= 3 && tf.WinRatePct < 40 {
+			factor *= 0.95
+		}
+	}
 
 	w.Applied = dim.Quality.DailyBars >= jdMinBarsForAnalysis && dim.Quality.Score >= jdQualityGate
 	if w.Applied {
@@ -672,6 +687,29 @@ func jdSuggestions(dim *QuantJDDimension) []string {
 	if !dim.Weight.Applied {
 		out = append(out, "实盘样本不足，结论仍以合成序列为主：建议在设置页保持京东金融凭证有效，持续积累日线后再启用结论修正")
 	}
+	// 交易记录：把过去的真实执行质量反馈到下一次操作方式上（不改变打分，只约束执行纪律）
+	if tf := dim.TradeFlow; tf != nil && tf.Available {
+		if tf.ClosedLots >= 3 && tf.WinRatePct < 50 {
+			out = append(out, fmt.Sprintf(
+				"FIFO 配对胜率仅 %.0f%%（%d/%d 批次）：过去入场点偏溢价高位，后续买入应以折价分位为前置条件",
+				tf.WinRatePct, tf.WinLots, tf.ClosedLots))
+		}
+		if tf.SellGram > 0 && tf.SellVsLivePct < -2 && tf.SellOpportunityCny > 100 {
+			out = append(out, fmt.Sprintf(
+				"已卖部分均价低于现价 %.1f%%、机会成本约 %.0f 元：后续减仓改为按止盈位分批（单批 ≤ 计划量 1/3），避免一次性清仓",
+				-tf.SellVsLivePct, tf.SellOpportunityCny))
+		}
+		if tf.TurnoverRatio > 3 {
+			out = append(out, fmt.Sprintf(
+				"换手率 %.1f 倍、手续费 %.2f 元（占成交额 %.2f%%）：交易偏频繁，建议把最小操作间隔拉长到 1 周以上",
+				tf.TurnoverRatio, tf.FeeTotal, tf.FeePct))
+		}
+		if tf.AvgHoldDays > 0 && tf.AvgHoldDays < 15 && tf.ClosedLots >= 2 {
+			out = append(out, fmt.Sprintf(
+				"FIFO 平均持有仅 %.0f 天：短周期进出对买卖点差更敏感，可把持有目标提高到 30 天以上再评估",
+				tf.AvgHoldDays))
+		}
+	}
 	if len(out) == 0 {
 		out = append(out, "实盘溢价与波动均处常态：按既有量化决策的分批建仓与止损纪律执行即可")
 	}
@@ -696,8 +734,13 @@ func jdImpactText(dim *QuantJDDimension) string {
 	if !dim.Weight.Applied {
 		state = "仅作参考（未达修正门槛）"
 	}
-	return fmt.Sprintf("京东金融实盘维度影响权重 %.0f%%，对结论影响%s，置信度修正 %+.1f 个百分点，仓位系数 %.2f；%s",
-		dim.Weight.TotalPct, desc, dim.Weight.ConfidenceAdjustPct, dim.Weight.PositionCapFactor, state)
+	tradeText := ""
+	if tf := dim.TradeFlow; tf != nil && tf.Available {
+		tradeText = fmt.Sprintf("；交易记录侧 FIFO 胜率 %.0f%%（%d 批次配对）、换手 %.2f 倍、已实现盈亏 %+.2f 元",
+			tf.WinRatePct, tf.ClosedLots, tf.TurnoverRatio, tf.RealizedPnL)
+	}
+	return fmt.Sprintf("京东金融实盘维度影响权重 %.0f%%，对结论影响%s，置信度修正 %+.1f 个百分点，仓位系数 %.2f；%s%s",
+		dim.Weight.TotalPct, desc, dim.Weight.ConfidenceAdjustPct, dim.Weight.PositionCapFactor, state, tradeText)
 }
 
 // ---------------- 内部工具 ----------------

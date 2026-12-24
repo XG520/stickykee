@@ -380,6 +380,30 @@ func (h *JDFinance) QuantSource(ctx context.Context, username string) (*market.Q
 	for _, p := range points {
 		src.Points = append(src.Points, market.JDPricePoint{T: p.T, Price: p.Price})
 	}
+
+	// 逐笔成交：FIFO 已实现盈亏与执行质量需要完整买卖序列。
+	// 取最近 3 页（最多 150 笔）覆盖近半年；取不到时该子维度缺席，不影响其余分析。
+	if page, err := h.client.FetchTrades(ctx, cred.Cookie, 1, 50, jdfinance.SideAll); err == nil {
+		all := make([]market.JDTrade, 0, 150)
+		collect := func(p *jdfinance.TradePage) {
+			for _, t := range p.Trades {
+				all = append(all, market.JDTrade{
+					Side: t.Side, Gram: t.Gram, Price: t.Price, Amount: t.Amount,
+					Fee: t.Fee, Time: t.Time, Success: t.Success,
+				})
+			}
+		}
+		collect(page)
+		for n := 2; n <= 3 && page.HasMore; n++ {
+			next, err := h.client.FetchTrades(ctx, cred.Cookie, n, 50, jdfinance.SideAll)
+			if err != nil {
+				break
+			}
+			collect(next)
+			page = next
+		}
+		src.Trades = all
+	}
 	h.storeQuant(username, src)
 	return src, ""
 }
