@@ -45,12 +45,12 @@ var apkVersionsInName = regexp.MustCompile(`(?i)v?(\d+\.\d+(?:\.\d+)*)`)
 
 // releaseAPK 是 /data/release 中选中待发布的 APK 元信息。
 type releaseAPK struct {
-	Path         string
-	PackageName  string
-	Version      string
-	VersionCode  int64
-	Size         int64
-	ModTime      time.Time
+	Path        string
+	PackageName string
+	Version     string
+	VersionCode int64
+	Size        int64
+	ModTime     time.Time
 }
 
 // releaseDir 返回客户端 APK 发布目录。
@@ -127,12 +127,12 @@ func scanReleaseAPK(dir string) *releaseAPK {
 			continue
 		}
 		cand := &releaseAPK{
-			Path:         path,
-			PackageName:  meta.PackageName,
-			Version:      verName,
-			VersionCode:  verCode,
-			Size:         info.Size(),
-			ModTime:      info.ModTime(),
+			Path:        path,
+			PackageName: meta.PackageName,
+			Version:     verName,
+			VersionCode: verCode,
+			Size:        info.Size(),
+			ModTime:     info.ModTime(),
 		}
 		if isBetterReleaseAPK(cand, best) {
 			best = cand
@@ -214,12 +214,12 @@ func resolveAPK() *releaseAPK {
 		ver = appAPKVersion()
 	}
 	return &releaseAPK{
-		Path:         p,
-		PackageName:  meta.PackageName,
-		Version:      ver,
-		VersionCode:  meta.VersionCode,
-		Size:         st.Size(),
-		ModTime:      st.ModTime(),
+		Path:        p,
+		PackageName: meta.PackageName,
+		Version:     ver,
+		VersionCode: meta.VersionCode,
+		Size:        st.Size(),
+		ModTime:     st.ModTime(),
 	}
 }
 

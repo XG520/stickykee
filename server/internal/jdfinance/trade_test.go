@@ -73,7 +73,7 @@ func TestFetchTradesSplitsBuyAndSell(t *testing.T) {
 	body := tradeListPage([]string{
 		tradeRow(2, 2.0, 781.02, 1555.79, 6.25, 1798079216000, false), // 卖出
 		tradeRow(1, 2.0, 774.43, 1548.86, 0, 1798070000000, true),     // 买入（限价）
-		tradeRow(1, 0.5, 700.0, 350.0, 0, 1798060000000, false),        // 买入
+		tradeRow(1, 0.5, 700.0, 350.0, 0, 1798060000000, false),       // 买入
 	}, 1, 50)
 
 	c, _ := newTradeMock(t, map[string]string{"1": body})

@@ -1,4 +1,4 @@
-﻿package ha
+package ha
 
 import (
 	"sync"

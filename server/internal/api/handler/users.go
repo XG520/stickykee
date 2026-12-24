@@ -1,4 +1,4 @@
-﻿package handler
+package handler
 
 import (
 	"context"
@@ -18,8 +18,9 @@ import (
 )
 
 // 用户头像与地图关联实体均存于用户级偏好（user_prefs），无需改表结构。
-//   avatar            自定义头像 data URL（空串=未设置，前端回退默认图标）
-//   avatar_entities   地图关联的人/设备实体 ID 数组（标记优先展示该用户头像）
+//
+//	avatar            自定义头像 data URL（空串=未设置，前端回退默认图标）
+//	avatar_entities   地图关联的人/设备实体 ID 数组（标记优先展示该用户头像）
 const (
 	avatarPrefKey     = "avatar"
 	avatarEntitiesKey = "avatar_entities"

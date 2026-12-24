@@ -16,9 +16,9 @@ type Message struct {
 	Status    string         `json:"status"`  // share: '' | pending | accepted | declined；撤回：recalled
 	Read      bool           `json:"read"`
 	CreatedAt string         `json:"created_at"`
-	Device    map[string]any `json:"device,omitempty"` // device 类型：{entity_id,name,icon,domain,device_class,...}
-	Image     map[string]any `json:"image,omitempty"`  // image 类型：{url,name}
-	Audio     map[string]any `json:"audio,omitempty"`  // audio 类型：{url,name,duration}
+	Device    map[string]any `json:"device,omitempty"`  // device 类型：{entity_id,name,icon,domain,device_class,...}
+	Image     map[string]any `json:"image,omitempty"`   // image 类型：{url,name}
+	Audio     map[string]any `json:"audio,omitempty"`   // audio 类型：{url,name,duration}
 	Targets   []string       `json:"targets,omitempty"` // share 类型：分享目标端（web/apk）
 }
 

@@ -1,4 +1,4 @@
-﻿// Package config 加载服务运行配置。
+// Package config 加载服务运行配置。
 package config
 
 import (

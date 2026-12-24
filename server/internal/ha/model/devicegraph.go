@@ -49,18 +49,18 @@ type RegistryArea struct {
 // DeviceGraph 是供前端「设备管理」页展示的以设备为单位的聚合结构。
 // 一台物理设备聚合其下所有实体，并附带每个实体的实时状态。
 type DeviceGraph struct {
-	Device       RegistryDevice    `json:"device"`
-	DisplayName  string            `json:"display_name"`  // NameByUser || Name || 厂商+型号兜底
-	AreaID       string            `json:"area_id"`
-	AreaName     string            `json:"area_name"`
-	Domain       string            `json:"domain"`        // 由主要实体推断
-	Entities     []GraphEntity     `json:"entities"`
-	Disabled     bool              `json:"disabled"`
-	EntityCount  int               `json:"entity_count"`
-	ActiveCount  int               `json:"active_count"`  // 当前"开启"的实体数
-	MainFriendly string            `json:"main_friendly"`
-	MainIcon     string            `json:"main_icon"`
-	MainState    string            `json:"main_state"`
+	Device       RegistryDevice `json:"device"`
+	DisplayName  string         `json:"display_name"` // NameByUser || Name || 厂商+型号兜底
+	AreaID       string         `json:"area_id"`
+	AreaName     string         `json:"area_name"`
+	Domain       string         `json:"domain"` // 由主要实体推断
+	Entities     []GraphEntity  `json:"entities"`
+	Disabled     bool           `json:"disabled"`
+	EntityCount  int            `json:"entity_count"`
+	ActiveCount  int            `json:"active_count"` // 当前"开启"的实体数
+	MainFriendly string         `json:"main_friendly"`
+	MainIcon     string         `json:"main_icon"`
+	MainState    string         `json:"main_state"`
 }
 
 // GraphEntity 设备详情抽屉中的实体行：实体注册信息 + 实时状态。

@@ -459,7 +459,8 @@ func (h *Inventory) ImageFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteItem DELETE /inventory/items/{id}
-func (h *Inventory) DeleteItem(w http.ResponseWriter, r *http.Request) {	id, ok := h.active(w, r)
+func (h *Inventory) DeleteItem(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.active(w, r)
 	if !ok {
 		return
 	}

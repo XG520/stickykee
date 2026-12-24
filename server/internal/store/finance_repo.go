@@ -900,7 +900,6 @@ func (r *FinanceRepo) MigrateCategory(ctx context.Context, instanceID, fromID, t
 	return moved, nil
 }
 
-
 // ── 流水 ──────────────────────────────────────────────────────────
 
 // 前置空格保证与 SELECT 列段拼接时不粘连（原 finTxSelect 靠换行分隔）。
@@ -2182,7 +2181,7 @@ func (r *FinanceRepo) ReportData(ctx context.Context, instanceID int64, f Report
 		for _, ca := range list {
 			pct := float64(0)
 			if total > 0 {
-				pct = math.Round(float64(ca.sum) / float64(total) * 1000) / 10
+				pct = math.Round(float64(ca.sum)/float64(total)*1000) / 10
 			}
 			d.ByCategory = append(d.ByCategory, FinCatStat{Type: typ, CategoryID: ca.id, Name: ca.name, Amount: ca.sum, Percent: pct})
 		}

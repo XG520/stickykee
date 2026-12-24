@@ -163,7 +163,7 @@ func TestWalkForwardRollingWindows(t *testing.T) {
 
 // TestWalkForwardChainMatchesFoldReturns 防回归：拼接后的累计收益必须严格等于各窗口收益的几何连乘。
 // 历史缺陷是把窗口内累计净值当作日收益率重复连乘，导致累计收益与买入持有数值数量级爆炸
-//（真机曾出现「累计 +1599.1%、买入持有 +4925119.7%」，同时窗口收益均值仅 1.88%，自相矛盾）。
+// （真机曾出现「累计 +1599.1%、买入持有 +4925119.7%」，同时窗口收益均值仅 1.88%，自相矛盾）。
 func TestWalkForwardChainMatchesFoldReturns(t *testing.T) {
 	closes := make([]float64, 480)
 	for i := range closes {
@@ -483,7 +483,7 @@ func TestNormalizeCandlesAsc(t *testing.T) {
 		{T: 300, Close: 3},
 		{T: 100, Close: 1},
 		{T: 200, Close: 2},
-		{T: 0, Close: 0},    // 非法时间戳应被丢弃
+		{T: 0, Close: 0},     // 非法时间戳应被丢弃
 		{T: 200, Close: 2.5}, // 重复时间戳应被去重（保留先到者）
 		{T: 400, Close: 4},
 	}
@@ -501,4 +501,3 @@ func TestNormalizeCandlesAsc(t *testing.T) {
 		t.Fatalf("duplicate at same T must keep first occurrence, got %+v", got[1])
 	}
 }
-

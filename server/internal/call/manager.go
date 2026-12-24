@@ -35,8 +35,8 @@ type Room struct {
 	Owner     string // 发起人；owner 离开则房间解散
 	CreatedAt time.Time
 	mu        sync.RWMutex
-	members   map[string]bool // 含 owner；被邀请即占名
-	joined    map[string]bool // 实际已加入（接听）者；owner 创建即视为已加入
+	members   map[string]bool   // 含 owner；被邀请即占名
+	joined    map[string]bool   // 实际已加入（接听）者；owner 创建即视为已加入
 	joinedDev map[string]string // 按已加入者记录接听设备 id（多端语义补发时区分本设备/其它设备）
 }
 
@@ -244,10 +244,11 @@ func (m *Manager) Join(id, user, device string) (*Room, bool) {
 // PendingFor 按用户返回其占的通话房间状态消息列表，供 WS 连接时补发。
 // 通话事件按推送「离线即丢弃、不补发」，后台端（Doze 掐网络 / 原生心跳重建连接）
 // 时实时 invite 即永久丢失——该端不会响铃。补发让重连接后振铃/恢复通话。
-//   joined=false 房间仍在振铃等待中（前端振铃并弹来电 UI）；
-//   joined=true 本用户已接听，device 为接听设备（空即未知→前端本设备恢复通话中）；
-//   answered=false 房间内尚无 owner 以外的人加入（呼叫方重连时据此恢复"呼叫中+彩铃"，
-//   而不是误判成通话中直接开麦）。
+//
+//	joined=false 房间仍在振铃等待中（前端振铃并弹来电 UI）；
+//	joined=true 本用户已接听，device 为接听设备（空即未知→前端本设备恢复通话中）；
+//	answered=false 房间内尚无 owner 以外的人加入（呼叫方重连时据此恢复"呼叫中+彩铃"，
+//	而不是误判成通话中直接开麦）。
 func (m *Manager) PendingFor(user string) []map[string]any {
 	m.mu.Lock()
 	targets := make([]*Room, 0, len(m.rooms))
