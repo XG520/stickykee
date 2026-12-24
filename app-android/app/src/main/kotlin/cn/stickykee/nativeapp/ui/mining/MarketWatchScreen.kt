@@ -329,11 +329,22 @@ fun MarketWatchSection(
     }
 
     LaunchedEffect(Unit) {
+        // 目录类数据进程内只取一次：命中缓存直接落本地状态，不再多跑一个往返。
+        val cachedPresets = MiningSession.symbolPresets.value
+        if (cachedPresets.isNotEmpty()) {
+            presets = cachedPresets
+            MiningSession.symbolIntervals.value.takeIf { it.isNotEmpty() }?.let { intervals = it }
+            return@LaunchedEffect
+        }
         runCatching { marketApi.symbols() }.onSuccess { s ->
             if (s.presets.isNotEmpty()) {
                 presets = s.presets.map { it.symbol to it.name }
+                MiningSession.symbolPresets.value = presets
             }
-            if (s.intervals.isNotEmpty()) intervals = s.intervals
+            if (s.intervals.isNotEmpty()) {
+                intervals = s.intervals
+                MiningSession.symbolIntervals.value = s.intervals
+            }
         }
     }
 
@@ -2006,9 +2017,18 @@ private fun MarketCandleChart(
         val volH = size.height - volTop
         val padY = 8.dp.toPx()
 
-        val hi = candles.maxOf { it.high }
-        val lo = candles.minOf { it.low }
-        val span = (hi - lo).coerceAtLeast(1e-9)
+        // y 轴跨度不能直接用 [low, high]：1d 这类长周期聚合后，京东积存金一天只调几次价，
+        // 柱与柱之间常常只差几分甚至完全相同。跨度为 0 时所有蜡烛会塌到同一条像素线上，
+        // 整张图看起来像空白。这里给 y 轴一个与价格量级挂钩的最小可视跨度（0.4%），
+        // 并以 [low, high] 的中点为轴居中，保证任何波动幅度下柱子都落在绘图区中部。
+        val hiRaw = candles.maxOf { it.high }
+        val loRaw = candles.minOf { it.low }
+        val mid = (hiRaw + loRaw) / 2.0
+        val span = (hiRaw - loRaw).coerceAtLeast(
+            (mid * 0.004).coerceAtLeast(1e-6),
+        )
+        val hi = mid + span / 2
+        val lo = mid - span / 2
         val volMax = candles.maxOf { it.volume }.coerceAtLeast(1e-9)
         val firstT = candles.first().t
         val lastT = candles.last().t
@@ -2018,7 +2038,8 @@ private fun MarketCandleChart(
         fun y(v: Double): Float = padY + ((hi - v) / span).toFloat() * (plotH - padY * 1.6f)
         val plotBottom = plotH - padY * 0.6f
         val slotW = (intervalSec / spanT * size.width).toFloat()
-        val bodyW = (slotW * 0.62f).coerceIn(2.dp.toPx(), 11.dp.toPx())
+        // 1d/4h 这类长周期柱子只有几根，槽位很宽；上限放到 18dp，避免出现一根牙签立在半屏空白里
+        val bodyW = (slotW * 0.62f).coerceIn(2.dp.toPx(), 18.dp.toPx())
 
         // 1) 挂单热力图：按价位格子与采样列绘制，青=买盘为主，红=卖盘为主
         if (heat != null && heat.bin > 0 && heat.columns.isNotEmpty()) {
@@ -2114,19 +2135,30 @@ private fun MarketCandleChart(
         fun drawMa(values: List<Double?>, color: Color) {
             val path = Path()
             var started = false
+            var num = 0
+            var firstX = 0f
+            var firstY = 0f
             values.forEachIndexed { i, v ->
                 if (v != null) {
                     val x = xOf(candles[i].t + intervalSec / 2.0)
-                    val py = y(v)
+                    val py = y(v.coerceIn(lo, hi))
                     if (!started) {
                         path.moveTo(x, py)
+                        firstX = x
+                        firstY = py
                         started = true
                     } else {
                         path.lineTo(x, py)
                     }
+                    num++
                 }
             }
-            if (started) drawPath(path, color, style = Stroke(width = 1.2.dp.toPx()))
+            if (num >= 2) {
+                drawPath(path, color, style = Stroke(width = 1.2.dp.toPx()))
+            } else if (num == 1) {
+                // 柱子不足均线周期时只有单点，lineTo 不存在会画不出任何东西，这里落一个点占位
+                drawCircle(color, radius = 1.8.dp.toPx(), center = Offset(firstX, firstY))
+            }
         }
         drawMa(ma5, ma5Color)
         drawMa(ma10, ma10Color)

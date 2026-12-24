@@ -7,6 +7,7 @@ import cn.stickykee.nativeapp.common.api.JdTradeDto
 import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
 import cn.stickykee.nativeapp.common.api.MarketHeatDto
 import cn.stickykee.nativeapp.common.api.MarketStateDto
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 实盘看盘的分区：概览只留行情与图表，分析/交易/持仓各自进二级页。
@@ -77,4 +78,49 @@ object MiningSession {
 
     /** 实盘看盘页的滚动位置：从二级页返回 / 重进页面时回到原处，不跳回顶部。 */
     val watchScroll = mutableStateOf(0)
+
+    /** 币安品种与周期目录：进程内只取一次，重进页面直接用上次结果。 */
+    val symbolPresets = mutableStateOf<List<Pair<String, String>>>(emptyList())
+    val symbolIntervals = mutableStateOf<List<String>>(emptyList())
+
+    /** 图表参数：重进页面保持上次的区间与品种，不用重新点一遍。 */
+    val sensorRangeIdx = mutableStateOf(0)
+    val klineRangeIdx = mutableStateOf(0)
+    val klineAssetId = mutableStateOf("")
+
+    // ---------- 趋势分析 / 行情K线 的图表数据 ----------
+    // 图表数据以「数据源 + 区间」为键常驻内存：进入页面即预热，切分区 / 返回 / 重进都不再转圈，
+    // 命中后仍在后台按 [CHART_CACHE_TTL_MS] 静默刷新（stale-while-revalidate）。
+    // 写入可能来自预热协程，用并发容器避免与页面读取互相踩踏。
+    val sensorCharts = ConcurrentHashMap<String, SensorChartCache>()
+    val klineCharts = ConcurrentHashMap<String, KlineChartCache>()
 }
+
+/** 图表缓存的静默刷新周期：命中后这段时间内不再请求 HA 历史。 */
+internal const val CHART_CACHE_TTL_MS = 60_000L
+
+internal fun sensorChartKey(sourceId: String, rangeIdx: Int): String = "$sourceId|$rangeIdx"
+
+internal fun klineChartKey(assetId: String, sourceEntityId: String, rangeIdx: Int): String =
+    "$assetId|$sourceEntityId|$rangeIdx"
+
+/**
+ * 传感器折线缓存。
+ *
+ * [raw] 存 HA 历史原点（不含当前状态），命中缓存时再用实体当前值合并一次，
+ * 这样既不用重复拉历史，曲线最后一点也始终是最新读数。
+ */
+class SensorChartCache(
+    val raw: List<ChartPoint>,
+    val simulated: Boolean,
+    val note: String?,
+    val at: Long,
+)
+
+/** 行情 K 线缓存：存已聚合的蜡烛，区间切换即可直出。 */
+class KlineChartCache(
+    val candles: List<Candle>,
+    val simulated: Boolean,
+    val note: String?,
+    val at: Long,
+)

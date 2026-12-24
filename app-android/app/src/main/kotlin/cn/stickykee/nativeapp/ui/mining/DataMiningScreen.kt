@@ -29,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +63,123 @@ private val RANGE_LABELS = listOf("24小时", "7天", "30天")
 private val RANGE_SEC = listOf(24L * 3600, 7L * 86400, 30L * 86400)
 private val KLINE_LABELS = listOf("30日", "60日", "90日")
 private val KLINE_COUNTS = listOf(30, 60, 90)
+
+/**
+ * 预热实盘看盘首屏：HA 积存金快照（实体 + 历史 + 国际金报价 + AI 状态）先算好放进会话，
+ * 切到该分区时直接是完整画面，而不是先看一段「正在读取…」。
+ * 只写展示态，不碰选中项/告警条等交互态；页面挂载后 3 秒轮询会立刻用最新值覆盖。
+ */
+private suspend fun warmHaGoldWatch(
+    context: android.content.Context,
+    entityApi: EntityApi,
+    marketApi: MarketApi,
+    entities: Map<String, DisplayEntity>,
+) {
+    if (MiningSession.haSnap.value != null) return
+    val interval = DataMiningPrefs.marketWatchInterval(context)
+    val entity = entities[HA_GOLD_ENTITY_ID]
+        ?: runCatching { entityApi.getEntity(HA_GOLD_ENTITY_ID) }.getOrNull()
+        ?: return
+    val now = System.currentTimeMillis()
+    val points = runCatching {
+        DataMiningEngine.loadHistory(entityApi, HA_GOLD_ENTITY_ID, haHistoryRangeSec(interval), now)
+    }.getOrNull().orEmpty()
+    val xau = runCatching { marketApi.price("XAUUSDT") }.getOrNull()
+    val ai = runCatching { marketApi.aiStatus(HA_GOLD_SYMBOL, interval) }.getOrNull()
+    val snap = buildHaGoldSnapshot(
+        entity = entity,
+        points = points,
+        interval = interval,
+        xauQuote = xau,
+        entities = entities,
+        holdingsGrams = DataMiningPrefs.haGoldHoldingsGrams(context),
+        costPrice = DataMiningPrefs.haGoldCostPrice(context),
+        ai = ai,
+        nowMs = now,
+    ) ?: return
+    // 页面可能已经抢先写入，别用过期的预热结果覆盖它
+    if (MiningSession.haSnap.value != null) return
+    MiningSession.haSnap.value = snap
+    MiningSession.marketState.value = snap.market
+    MiningSession.marketUpdatedAt.value = now
+    MiningSession.loading.value = false
+}
+
+/** 预热京东金融账户与首页交易流水，让入口卡的持仓/交易摘要也直接有数（幂等写入）。 */
+private suspend fun warmJdFinance(marketApi: MarketApi) {
+    if (MiningSession.jdAcc.value == null) {
+        runCatching { marketApi.jdAccount() }.getOrNull()?.let { acc ->
+            if (MiningSession.jdAcc.value == null) {
+                MiningSession.jdAcc.value = acc
+                MiningSession.jdAccShownAt.value = System.currentTimeMillis()
+            }
+        }
+    }
+    if (MiningSession.jdTradeItems.value.isEmpty()) {
+        runCatching { marketApi.jdTrades(side = "", page = 1, size = 50) }.getOrNull()?.let { res ->
+            if (MiningSession.jdTradeItems.value.isEmpty()) {
+                MiningSession.jdTradeItems.value = res.trades
+                MiningSession.jdTradePage.value = res.page
+                MiningSession.jdTradeHasMore.value = res.hasMore
+                MiningSession.jdTradeSide.value = ""
+            }
+        }
+    }
+}
+
+/**
+ * 预热趋势分析分区的三个区间：串行并留小间隔，避免一口气打满 HA。
+ * 已有缓存（含上次进程内预热的结果）直接跳过。
+ */
+private suspend fun warmSensorCharts(
+    entityApi: EntityApi,
+    entities: Map<String, DisplayEntity>,
+    sourceId: String,
+) {
+    val bound = entities[sourceId.takeIf { it.isNotBlank() && it != SIM_SENSOR_ID }.orEmpty()]
+    val unit = bound?.unit.orEmpty().ifBlank {
+        if (bound == null) simUnitFor(sourceId) else ""
+    }
+    for (idx in RANGE_SEC.indices) {
+        val key = sensorChartKey(sourceId, idx)
+        if (MiningSession.sensorCharts[key] != null) continue
+        MiningSession.sensorCharts[key] = buildSensorChart(entityApi, bound, sourceId, idx, unit)
+        delay(120)
+    }
+}
+
+/**
+ * 预热行情 K 线分区的三个区间：只拉一次 200 天历史，聚合后写三个 key，
+ * 所以切「30日 / 60日 / 90日」也是直出。
+ */
+private suspend fun warmKlineCharts(
+    entityApi: EntityApi,
+    entities: Map<String, DisplayEntity>,
+    assetId: String,
+    sourceEntityId: String,
+) {
+    val asset = MARKET_ASSETS.firstOrNull { it.id == assetId } ?: return
+    val source = entities[sourceEntityId.takeIf { it.isNotBlank() }]
+    if (source == null) {
+        for (idx in KLINE_COUNTS.indices) {
+            val key = klineChartKey(assetId, sourceEntityId, idx)
+            if (MiningSession.klineCharts[key] == null) {
+                MiningSession.klineCharts[key] = buildKlineChart(entityApi, asset, null, idx)
+            }
+        }
+        return
+    }
+    val pending = KLINE_COUNTS.indices.filter { MiningSession.klineCharts[klineChartKey(assetId, sourceEntityId, it)] == null }
+    if (pending.isEmpty()) return
+    val pts = runCatching {
+        DataMiningEngine.loadHistory(entityApi, source.entityId, 200L * 86400L)
+    }.getOrNull().orEmpty()
+    val merged = DataMiningEngine.mergeCurrentState(pts, source.state, source.lastUpdated)
+    val now = System.currentTimeMillis()
+    for (idx in pending) {
+        MiningSession.klineCharts[klineChartKey(assetId, sourceEntityId, idx)] = klineCacheFrom(merged, idx, now)
+    }
+}
 
 internal enum class SensorChartMode(val label: String) {
     AUTO("智能"), LINE("折线"), AREA("面积"), BAR("柱状"), HISTOGRAM("分布")
@@ -135,13 +254,26 @@ fun DataMiningScreen(
     var sensorPickerOpen by remember { mutableStateOf(false) }
     var marketPickerOpen by remember { mutableStateOf(false) }
     var sensorSource by remember { mutableStateOf(DataMiningPrefs.sensorSource(context)) }
-    var assetId by remember { mutableStateOf(MARKET_ASSETS.first().id) }
+    var assetId by remember { mutableStateOf(MiningSession.klineAssetId.value.ifBlank { MARKET_ASSETS.first().id }) }
     var marketSource by remember(assetId) { mutableStateOf(DataMiningPrefs.marketSource(context, assetId)) }
     // 看盘页数据每 3 秒刷新，滚动状态提升到页面级，用于锚点补偿与防抖；
     // 起始位置取自会话缓存，从二级页返回 / 重进页面时不跳回顶部。
     val pageScrollState = rememberScrollState(initial = MiningSession.watchScroll.value)
     LaunchedEffect(pageScrollState) {
         snapshotFlow { pageScrollState.value }.collect { MiningSession.watchScroll.value = it }
+    }
+
+    // 首屏预热：进入数据分析就把其他分区的图表数据拉进内存（延迟 250ms，避开首帧绘制）。
+    // 之后切到「趋势分析 / 行情K线」直接出图，而不是点进去才开始转圈；命中已有缓存则整段跳过。
+    LaunchedEffect(Unit) {
+        delay(250)
+        launch { warmSensorCharts(entityApi, entities, sensorSource) }
+        launch { warmKlineCharts(entityApi, entities, assetId, marketSource) }
+        // 已经停在该分区时由页面自身拉取，不重复请求
+        if (MiningSession.tab.value != 3) {
+            launch { warmHaGoldWatch(context, entityApi, marketApi, entities) }
+            launch { warmJdFinance(marketApi) }
+        }
     }
 
     // 底栏与手环页（MiBandManageScreen）同一套写法：内容区 weight(1f) 独立滚动，
@@ -185,7 +317,10 @@ fun DataMiningScreen(
                         entityApi = entityApi,
                         sourceEntityId = marketSource,
                         onChangeSource = { marketPickerOpen = true },
-                        onSelectAsset = { assetId = it },
+                        onSelectAsset = {
+                            assetId = it
+                            MiningSession.klineAssetId.value = it
+                        },
                     )
                 }
                 else -> MarketWatchSection(
@@ -252,6 +387,38 @@ fun DataMiningScreen(
 // 传感器分析
 // ---------------------------------------------------------------------------
 
+/**
+ * 拉取并组装一条传感器折线（纯数据、不含展示态），趋势分析分区与首屏预热共用同一实现。
+ * 未绑定实体时用确定性模拟序列，保证演示态也能直出。
+ */
+private suspend fun buildSensorChart(
+    entityApi: EntityApi,
+    bound: DisplayEntity?,
+    sourceId: String,
+    rangeIdx: Int,
+    unit: String,
+): SensorChartCache {
+    val now = System.currentTimeMillis()
+    if (bound == null) {
+        return SensorChartCache(
+            raw = DataMiningEngine.simulatedSensorSeries("demo_temp", RANGE_SEC[rangeIdx], unit = unit),
+            simulated = true,
+            note = null,
+            at = now,
+        )
+    }
+    val real = runCatching {
+        DataMiningEngine.loadHistory(entityApi, bound.entityId, RANGE_SEC[rangeIdx])
+    }.getOrNull().orEmpty()
+    val present = DataMiningEngine.mergeCurrentState(real, bound.state, bound.lastUpdated)
+    return SensorChartCache(
+        raw = real,
+        simulated = false,
+        note = if (present.size < 2) "历史样本较少，展示当前/已有数值" else null,
+        at = now,
+    )
+}
+
 @Composable
 private fun SensorAnalysisSection(
     entities: Map<String, DisplayEntity>,
@@ -267,30 +434,45 @@ private fun SensorAnalysisSection(
         if (boundEntity == null) simUnitFor(sourceId) else ""
     }
     val sourceTitle = boundEntity?.let { "HA · ${displayName(it)}" } ?: "模拟演示 · 室内温度"
-    var rangeIdx by remember { mutableStateOf(0) }
-    var points by remember { mutableStateOf<List<ChartPoint>>(emptyList()) }
-    var simulated by remember(sourceId) { mutableStateOf(boundEntity == null) }
-    var loading by remember { mutableStateOf(true) }
-    var note by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<Int?>(null) }
-    var chartMode by remember { mutableStateOf(SensorChartMode.AUTO) }
+    var rangeIdx by MiningSession.sensorRangeIdx
+    val chartKey = sensorChartKey(sourceId, rangeIdx)
+    val cachedChart = MiningSession.sensorCharts[chartKey]
+    // 命中缓存时首帧直接出图：缓存的 raw 只含历史，这里再并入实体当前读数，最后一点仍是实时值。
+    var points by remember(chartKey) {
+        mutableStateOf(
+            cachedChart?.let { c ->
+                if (c.simulated || boundEntity == null) c.raw
+                else DataMiningEngine.mergeCurrentState(c.raw, boundEntity.state, boundEntity.lastUpdated)
+            }.orEmpty(),
+        )
+    }
+    var simulated by remember(chartKey) { mutableStateOf(cachedChart?.simulated ?: (boundEntity == null)) }
+    var loading by remember(chartKey) { mutableStateOf(cachedChart == null) }
+    var note by remember(chartKey) { mutableStateOf(cachedChart?.note) }
+    var selected by remember(chartKey) { mutableStateOf<Int?>(null) }
+    var chartMode by remember(sourceId) { mutableStateOf(SensorChartMode.AUTO) }
 
-    LaunchedEffect(sourceId, rangeIdx, entityApi, boundEntity?.state, boundEntity?.lastUpdated) {
-        loading = true
-        selected = null
-        note = null
-        if (boundEntity == null) {
-            simulated = true
-            points = DataMiningEngine.simulatedSensorSeries("demo_temp", RANGE_SEC[rangeIdx], unit = unit)
+    LaunchedEffect(chartKey, boundEntity?.state, boundEntity?.lastUpdated, entityApi) {
+        val fresh = MiningSession.sensorCharts[chartKey]
+        if (fresh != null && System.currentTimeMillis() - fresh.at < CHART_CACHE_TTL_MS) {
+            // 缓存仍新鲜：不请求 HA 历史，只把当前读数并入曲线
+            points = if (fresh.simulated || boundEntity == null) fresh.raw
+            else DataMiningEngine.mergeCurrentState(fresh.raw, boundEntity.state, boundEntity.lastUpdated)
+            simulated = fresh.simulated
+            note = fresh.note
             loading = false
             return@LaunchedEffect
         }
-        val real = runCatching {
-            DataMiningEngine.loadHistory(entityApi, boundEntity.entityId, RANGE_SEC[rangeIdx])
-        }.getOrNull().orEmpty()
-        points = DataMiningEngine.mergeCurrentState(real, boundEntity.state, boundEntity.lastUpdated)
-        simulated = false
-        note = if (points.size < 2) "历史样本较少，展示当前/已有数值" else null
+        if (fresh == null) {
+            // 只有冷启动（无任何缓存）才显示转圈，后续静默刷新
+            loading = true
+            selected = null
+        }
+        val entry = buildSensorChart(entityApi, boundEntity, sourceId, rangeIdx, unit)
+        points = if (entry.simulated || boundEntity == null) entry.raw
+        else DataMiningEngine.mergeCurrentState(entry.raw, boundEntity.state, boundEntity.lastUpdated)
+        simulated = entry.simulated
+        note = entry.note
         loading = false
     }
 
@@ -891,6 +1073,48 @@ private const val METRIC_PAGE_SIZE = 40
 // 行情 K 线
 // ---------------------------------------------------------------------------
 
+/**
+ * 拉取并聚合一条 K 线（纯数据），行情 K 线分区与首屏预热共用。
+ * 已绑定实体即使历史稀疏也不回退模拟行情，只给出说明。
+ */
+private suspend fun buildKlineChart(
+    entityApi: EntityApi,
+    asset: MarketAsset,
+    source: DisplayEntity?,
+    rangeIdx: Int,
+): KlineChartCache {
+    val now = System.currentTimeMillis()
+    val count = KLINE_COUNTS[rangeIdx]
+    if (source == null) {
+        return KlineChartCache(
+            candles = DataMiningEngine.simulatedCandles(asset, count),
+            simulated = true,
+            note = null,
+            at = now,
+        )
+    }
+    val pts = runCatching {
+        DataMiningEngine.loadHistory(entityApi, source.entityId, 200L * 86400L)
+    }.getOrNull().orEmpty()
+    val merged = DataMiningEngine.mergeCurrentState(pts, source.state, source.lastUpdated)
+    return klineCacheFrom(merged, rangeIdx, now)
+}
+
+/** 从已合并的历史点聚合出某个区间的 K 线缓存；三个区间共用一份历史，只付一次网络成本。 */
+private fun klineCacheFrom(merged: List<ChartPoint>, rangeIdx: Int, at: Long): KlineChartCache {
+    val candles = DataMiningEngine.candlesFromHistory(merged, KLINE_COUNTS[rangeIdx])
+    return KlineChartCache(
+        candles = candles,
+        simulated = false,
+        note = when {
+            candles.isEmpty() -> "实体历史不足，暂未聚合 K 线"
+            candles.size < 2 -> "历史样本较少，仅展示已有收盘点"
+            else -> null
+        },
+        at = at,
+    )
+}
+
 @Composable
 private fun MarketKlineSection(
     asset: MarketAsset,
@@ -905,37 +1129,34 @@ private fun MarketKlineSection(
     val sourceEntity = entities[sourceEntityId.takeIf { it.isNotBlank() }]
     val sourceTitle = sourceEntity?.let { "HA · ${displayName(it)}" } ?: "模拟行情（演示）"
     val unit = if (sourceEntity != null) sourceEntity.unit.orEmpty().ifBlank { asset.unit } else asset.unit
-    var rangeIdx by remember(asset.id) { mutableStateOf(0) }
-    var candles by remember(asset.id) { mutableStateOf<List<Candle>>(emptyList()) }
-    var simulated by remember(asset.id, sourceEntityId) { mutableStateOf(sourceEntity == null) }
-    var loading by remember(asset.id) { mutableStateOf(true) }
-    var note by remember(asset.id) { mutableStateOf<String?>(null) }
-    var selected by remember(asset.id) { mutableStateOf<Int?>(null) }
+    var rangeIdx by MiningSession.klineRangeIdx
+    val chartKey = klineChartKey(asset.id, sourceEntityId, rangeIdx)
+    val cachedChart = MiningSession.klineCharts[chartKey]
+    // 命中缓存时首帧直接出图，进入分区不再转圈
+    var candles by remember(chartKey) { mutableStateOf(cachedChart?.candles.orEmpty()) }
+    var simulated by remember(chartKey) { mutableStateOf(cachedChart?.simulated ?: (sourceEntity == null)) }
+    var loading by remember(chartKey) { mutableStateOf(cachedChart == null) }
+    var note by remember(chartKey) { mutableStateOf(cachedChart?.note) }
+    var selected by remember(chartKey) { mutableStateOf<Int?>(null) }
     var chartMode by remember(asset.id) { mutableStateOf(MarketChartMode.AUTO) }
 
-    LaunchedEffect(asset.id, rangeIdx, sourceEntityId, entityApi, sourceEntity?.state, sourceEntity?.lastUpdated) {
-        loading = true
-        selected = null
-        note = null
-        val count = KLINE_COUNTS[rangeIdx]
-        if (sourceEntity == null) {
-            simulated = true
-            candles = DataMiningEngine.simulatedCandles(asset, count)
+    LaunchedEffect(chartKey, sourceEntity?.state, sourceEntity?.lastUpdated, entityApi) {
+        val fresh = MiningSession.klineCharts[chartKey]
+        if (fresh != null && System.currentTimeMillis() - fresh.at < CHART_CACHE_TTL_MS) {
+            candles = fresh.candles
+            simulated = fresh.simulated
+            note = fresh.note
             loading = false
             return@LaunchedEffect
         }
-        val pts = runCatching {
-            DataMiningEngine.loadHistory(entityApi, sourceEntity.entityId, 200L * 86400L)
-        }.getOrNull().orEmpty()
-        val merged = DataMiningEngine.mergeCurrentState(pts, sourceEntity.state, sourceEntity.lastUpdated)
-        val realCandles = DataMiningEngine.candlesFromHistory(merged, count)
-        simulated = false
-        candles = realCandles
-        note = when {
-            realCandles.isEmpty() -> "实体历史不足，暂未聚合 K 线"
-            realCandles.size < 2 -> "历史样本较少，仅展示已有收盘点"
-            else -> null
+        if (fresh == null) {
+            loading = true
+            selected = null
         }
+        val entry = buildKlineChart(entityApi, asset, sourceEntity, rangeIdx)
+        candles = entry.candles
+        simulated = entry.simulated
+        note = entry.note
         loading = false
     }
 
