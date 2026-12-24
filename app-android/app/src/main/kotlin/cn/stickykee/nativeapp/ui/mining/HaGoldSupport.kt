@@ -320,7 +320,7 @@ fun buildHaGoldSnapshot(
     val comparison = buildHaGoldComparison(livePrice, xauQuote, entities)
     val warnings = buildList {
         if (bars.size < 5) add("HA 历史采样点较少，均线与支撑阻力仅供参考")
-        add("走势由 HA 历史状态按周期聚合，非交易所逐笔 K 线")
+        add("现价来自 HA 传感器；下方走势图取自京东金融积存金实时报价，非交易所逐笔 K 线")
     }
     val market = MarketStateDto(
         symbol = HA_GOLD_SYMBOL,

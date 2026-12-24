@@ -727,7 +727,7 @@ fun MarketWatchSection(
                     }
                     if (isHaGold) {
                         Text(
-                            "HA 更新 ${fmtTime(s.priceTimeMs, "MM-dd HH:mm")} · 历史聚合 ${bars.size} 根 · 昨收 ${haSnap?.prevClose?.let(::fmtPrice) ?: "--"}",
+                            "HA 更新 ${fmtTime(s.priceTimeMs, "MM-dd HH:mm")} · 昨收 ${haSnap?.prevClose?.let(::fmtPrice) ?: "--"} · 下方走势取自京东金融实时报价",
                             style = t.sub,
                             color = p.textLow,
                             maxLines = 2,
@@ -801,7 +801,7 @@ fun MarketWatchSection(
                 }
                 Text(
                     if (isHaGold) {
-                        "数据来自 Home Assistant 传感器与历史聚合，仅作行情分析与提醒，不构成投资建议，也不会自动下单。"
+                        "现价来自 Home Assistant 传感器，走势图取自京东金融积存金实时报价；仅作行情分析与提醒，不构成投资建议，也不会自动下单。"
                     } else {
                         "数据来自币安公开接口，仅作行情分析与提醒，不构成投资建议，也不会自动下单。"
                     },

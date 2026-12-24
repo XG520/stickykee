@@ -1,7 +1,7 @@
 package cn.stickykee.nativeapp.ui.mining
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -85,9 +85,13 @@ fun JdTrendChart(
         lowPoint?.let { measurer.measure(formatJdPrice(it.v), style = bubbleStyle, maxLines = 1, softWrap = false) }
     }
     val fmt = remember(timePattern) { SimpleDateFormat(timePattern, Locale.getDefault()) }
+    // 末档取窗口最后一毫秒：实时周期窗口是「今天 00:00..明天 00:00」，
+    // 直接画 xEnd 会出现首尾都是 00:00，京东图上末档是 23:59。
     val xTicks = remember(xStart, xEnd) {
         val n = 4
-        (0..n).map { i -> xStart + (xEnd - xStart) * i / n }
+        (0..n).map { i ->
+            if (i == n) (xEnd - 1L).coerceAtLeast(xStart) else xStart + (xEnd - xStart) * i / n
+        }
     }
     val xLayouts = remember(xTicks, timePattern) {
         xTicks.map { measurer.measure(fmt.format(Date(it)), style = tickStyle, maxLines = 1, softWrap = false) }
@@ -140,7 +144,8 @@ fun JdTrendChart(
                     }
                     return best
                 }
-                detectDragGestures(
+                // 只吃水平拖动：纵向滑动留给外层页面滚动，否则整页会被图表卡住。
+                detectHorizontalDragGestures(
                     onDragStart = { off -> pick(off.x, size.width)?.let(onSelect) },
                 ) { change, _ -> pick(change.position.x, size.width)?.let(onSelect) }
             },
@@ -193,13 +198,16 @@ fun JdTrendChart(
         drawPath(line, lineColor, style = Stroke(width = 2.dp.toPx()))
 
         // 3) 最高/最低气泡
+        // 左侧刻度列宽：气泡水平 clamp 时让开这一列，否则靠左的极值气泡会盖住价格刻度（771.68 那种）。
+        val tickColW = tickLayouts.maxOf { it.size.width } + 6.dp.toPx()
         fun bubble(layout: TextLayoutResult, cx: Float, cy: Float, above: Boolean, bg: Color) {
             val padH = 7.dp.toPx()
             val padV = 3.dp.toPx()
             val arrow = 4.dp.toPx()
             val w = layout.size.width + padH * 2
             val h = layout.size.height + padV * 2
-            val left = (cx - w / 2f).coerceIn(0f, (size.width - w).coerceAtLeast(0f))
+            val rightMax = (size.width - w).coerceAtLeast(tickColW)
+            val left = (cx - w / 2f).coerceIn(tickColW.coerceAtMost(rightMax), rightMax)
             val top = if (above) (cy - arrow - h).coerceAtLeast(0f) else (cy + arrow).coerceAtMost(axisBottom - h)
             drawRoundRect(bg, Offset(left, top), Size(w, h), CornerRadius(h / 2f))
             val tri = Path().apply {
@@ -252,8 +260,13 @@ fun JdTrendChart(
             val padV = 4.dp.toPx()
             val w = selLayout.size.width + padH * 2
             val h = selLayout.size.height + padV * 2
-            val left = (sx - w / 2f).coerceIn(0f, (size.width - w).coerceAtLeast(0f))
-            val top = (topPad + 2.dp.toPx())
+            val rightMax = (size.width - w).coerceAtLeast(tickColW)
+            val left = (sx - w / 2f).coerceIn(tickColW.coerceAtMost(rightMax), rightMax)
+            // 气泡贴住选中点：默认点在下方，点偏高时翻到上方，
+            // 这样既不会和顶部极值气泡叠在同一行，也不会盖住价格刻度。
+            val gap = 10.dp.toPx()
+            val wantTop = sy + gap
+            val top = if (wantTop + h <= axisBottom - 2.dp.toPx()) wantTop else (sy - gap - h).coerceAtLeast(topPad)
             drawRoundRect(
                 color = Color(0xFF1B2437).copy(alpha = 0.94f),
                 topLeft = Offset(left, top),
