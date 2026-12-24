@@ -35,15 +35,22 @@ type jdTrendRange struct {
 	Days  int    // 回溯自然日
 	Max   int    // 目标点位上限
 	DayK  bool   // 是否按自然日聚合成 OHLC（京东「日K」）
+	// Period 每日历史价的上游周期（w/m/q/h/y）。为空表示该周期走当天分时接口。
+	Period string
+	// Bars 日K 最多下发的柱数（手机屏宽放不下更多）。
+	Bars int
 }
 
 // jdTrendRanges 周期表：与京东金融 App 的「实时 / 近一月 / 近半年 / 近一年 / 日K」对齐。
+//
+// 实时走 cfGetPriceTrendChart（当天分钟级分时）；其余四个周期走 historyPrices，
+// 上游按 period 返回「每天一个价」——这正是此前四个周期全都退化成一当天曲线的原因。
 var jdTrendRanges = map[string]jdTrendRange{
 	"realtime": {Label: "实时", Days: 1, Max: 720},
-	"1m":       {Label: "近一月", Days: 30, Max: 420},
-	"6m":       {Label: "近半年", Days: 180, Max: 460},
-	"1y":       {Label: "近一年", Days: 365, Max: 500},
-	"dayk":     {Label: "日K", Days: 180, Max: 180, DayK: true},
+	"1m":       {Label: "近一月", Days: 30, Max: 420, Period: "m"},
+	"6m":       {Label: "近半年", Days: 183, Max: 460, Period: "h"},
+	"1y":       {Label: "近一年", Days: 365, Max: 500, Period: "y"},
+	"dayk":     {Label: "日K", Days: 183, Max: 126, DayK: true, Period: "h", Bars: 120},
 }
 
 // jdTrendPoint 走势点位。
@@ -109,7 +116,15 @@ func (h *JDFinance) History(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), jdRequestTimeout)
 	defer cancel()
-	points, err := h.client.PriceHistory(ctx, cred.Cookie, spec.Days, priceType)
+
+	// 实时 = 当天分时；其余周期 = 每日历史价。两条上游口径不同，不能混用。
+	var points []jdfinance.PricePoint
+	var err error
+	if spec.Period == "" {
+		points, err = h.client.PriceHistory(ctx, cred.Cookie, spec.Days, priceType)
+	} else {
+		points, err = h.client.DailyPrices(ctx, cred.Cookie, spec.Period, priceType)
+	}
 	if err != nil {
 		auditJD("history", ident.Username, "fail", "range", rangeKey, "reason", "upstream")
 		writeJdError(w, err)
@@ -133,10 +148,16 @@ func (h *JDFinance) History(w http.ResponseWriter, r *http.Request) {
 		"label":       spec.Label,
 		"type":        priceType,
 		"generatedAt": time.Now().UnixMilli(),
-		"source":      "京东金融积存金实盘报价",
+		"source":      jdTrendSource(spec),
 	}
 	if spec.DayK {
-		bars := aggregateDailyBars(points)
+		// 每日历史价只有收盘价，没有日内高低：开=前一交易日收盘，高低取开收极值，
+		// 并显式标注 basis，App 据此说明口径，绝不冒充交易所逐笔 OHLC。
+		bars := dailyCloseBars(points)
+		if spec.Bars > 0 && len(bars) > spec.Bars {
+			bars = bars[len(bars)-spec.Bars:]
+		}
+		body["basis"] = "daily-close"
 		body["bars"] = bars
 		body["count"] = len(bars)
 		if len(bars) > 0 {
@@ -264,41 +285,54 @@ func lttb(points []jdfinance.PricePoint, threshold int) []jdTrendPoint {
 	return out
 }
 
-// aggregateDailyBars 按北京时间自然日把点位聚合成 OHLC。
-// 开=当日首个点位，收=当日最后点位，高低=当日极值；同日多笔调价会被合并成一根。
-func aggregateDailyBars(points []jdfinance.PricePoint) []jdTrendBar {
-	loc := beijingZone()
-	type agg struct {
-		t                      int64
-		open, high, low, close float64
-		seen                   bool
+// jdTrendSource 数据源口径说明（随响应下发，App 直接展示，避免文案与数据源脱节）。
+func jdTrendSource(spec jdTrendRange) string {
+	switch {
+	case spec.DayK:
+		return "京东金融积存金每日收盘价（日K由收盘价序列生成，开=前收）"
+	case spec.Period == "":
+		return "京东金融积存金当天分时报价"
+	default:
+		return "京东金融积存金每日历史价"
 	}
-	buckets := make(map[int64]*agg, 64)
+}
+
+// dailyCloseBars 把「每天一个收盘价」序列转成日K柱。
+//
+// 上游每日历史价只有收盘价，没有日内高低与成交量，因此这里只做纯派生：
+// 收=当日收盘价，开=前一交易日收盘价（首根用自身收盘），高/低取开收极值。
+// 不猜日内波动、不合成成交量，口径在响应里用 basis=daily-close 显式标注。
+func dailyCloseBars(points []jdfinance.PricePoint) []jdTrendBar {
+	loc := beijingZone()
+	buckets := make(map[int64]float64, 128)
+	keys := make([]int64, 0, 128)
 	for _, p := range points {
-		day := time.Unix(p.T, 0).In(loc)
-		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc).Unix()
-		b, ok := buckets[start]
-		if !ok {
-			buckets[start] = &agg{t: start, open: p.Price, high: p.Price, low: p.Price, close: p.Price, seen: true}
+		if p.Price <= 0 {
 			continue
 		}
-		if p.Price > b.high {
-			b.high = p.Price
+		day := time.Unix(p.T, 0).In(loc)
+		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc).Unix()
+		if _, ok := buckets[start]; !ok {
+			keys = append(keys, start)
 		}
-		if p.Price < b.low {
-			b.low = p.Price
-		}
-		b.close = p.Price
-	}
-	keys := make([]int64, 0, len(buckets))
-	for k := range buckets {
-		keys = append(keys, k)
+		// 同一天多笔时取最后一笔（升序遍历，后写覆盖）
+		buckets[start] = p.Price
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	out := make([]jdTrendBar, 0, len(keys))
+	prevClose := 0.0
 	for _, k := range keys {
-		b := buckets[k]
-		out = append(out, jdTrendBar{T: b.t, Open: b.open, High: b.high, Low: b.low, Close: b.close})
+		close := buckets[k]
+		open := prevClose
+		if open <= 0 {
+			open = close
+		}
+		high, low := open, close
+		if close > open {
+			high, low = close, open
+		}
+		out = append(out, jdTrendBar{T: k, Open: open, High: high, Low: low, Close: close})
+		prevClose = close
 	}
 	return out
 }

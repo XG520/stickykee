@@ -90,6 +90,10 @@ data class JdTrendDto(
     val low: JdTrendPointDto? = null,
     val count: Int = 0,
     val generatedAt: Long = 0L,
+    /** 服务端给出的数据源口径（实时=当天分时报价，长周期=每日历史价）。 */
+    val source: String = "",
+    /** 日K口径：daily-close 表示开=前收、收=当日收盘，由收盘价序列派生。 */
+    val basis: String = "",
 )
 
 /** 实盘看盘预置品种。 */
@@ -799,6 +803,8 @@ class MarketApi(private val api: ApiClient) {
             low = point(root["low"] as? JsonObject),
             count = root.intVal("count") ?: (if (bars.isNotEmpty()) bars.size else points.size),
             generatedAt = root.lng("generated_at") ?: root.lng("generatedAt") ?: 0L,
+            source = root.str("source"),
+            basis = root.str("basis"),
         )
     }
 

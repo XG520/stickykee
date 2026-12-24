@@ -1408,6 +1408,8 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
     var jdMsg by remember { mutableStateOf("") }
     var jdErr by remember { mutableStateOf(false) }
     var jdInfo by remember { mutableStateOf("") }
+    // 短信登录面板（WebView 走官方 H5 登录页，登录态回填到同一个凭证接口）
+    var showJdLogin by remember { mutableStateOf(false) }
 
     fun jdFields() {
         jdPtKey = ""; jdPtPin = ""; jdEid = ""; jdSid = ""
@@ -1532,8 +1534,8 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
 
         Section("京东金融（积存金）") {
             Text(
-                "在京东金融 App 抓包获取登录 Cookie（至少含 pt_key、pt_pin），保存时服务端会立即校验并加密存储；" +
-                    "凭据只存在服务端并绑定当前账号，不会回传手机。",
+                "推荐直接用京东账号登录（手机号 + 短信验证码）：登录态由应用内官方登录页读出，提交服务端校验并加密存储，" +
+                    "只存在服务端、绑定当前账号，不会回传手机。下方 Cookie 字段是抓包手工兜底，二选一即可。",
                 style = t.fontXS.copy(color = p.textLow),
             )
             LabeledValue("状态", if (jdConfigured) "已配置" else "未配置")
@@ -1568,6 +1570,13 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
             StatusLine(jdMsg, jdErr)
             Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
                 SkButton(
+                    style = SkButtonStyle.Primary,
+                    text = if (jdBusy) "处理中…" else "用京东账号登录",
+                    onClick = { if (!jdBusy) showJdLogin = true },
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SkButton(
                     style = SkButtonStyle.Secondary,
                     text = if (jdBusy) "处理中…" else "保存并验证",
                     onClick = { if (!jdBusy) saveJd() },
@@ -1584,6 +1593,32 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
                         onClick = { if (!jdBusy) clearJd() },
                     )
                 }
+            }
+            if (showJdLogin) {
+                JdLoginDialog(
+                    onDismiss = { showJdLogin = false },
+                    onSaved = { info ->
+                        applyJdConfigured(true)
+                        jdFields()
+                        jdMsg = info
+                        jdErr = false
+                        // 登录态刚生效，顺手把账户摘要拉一次，省得用户再点「刷新账户」
+                        scope.launch {
+                            runCatching { ctx.apiClient.getJson("jd/account") }.onSuccess { el ->
+                                jdInfo = jdSummaryText((el as? JsonObject)?.get("snapshot") as? JsonObject)
+                            }
+                        }
+                    },
+                    saveCookie = { cookie ->
+                        val el = ctx.apiClient.putJson(
+                            "jd/config",
+                            buildJsonObject { put("cookie", cookie) },
+                        ) as? JsonObject
+                        jdInfo = jdSummaryText(el?.get("snapshot") as? JsonObject)
+                        (el?.get("message") as? JsonPrimitive)?.contentOrNull
+                            ?: "登录态校验通过，已加密保存"
+                    },
+                )
             }
             if (jdInfo.isNotBlank()) {
                 Text(jdInfo, style = t.fontSM.copy(color = p.textHi))

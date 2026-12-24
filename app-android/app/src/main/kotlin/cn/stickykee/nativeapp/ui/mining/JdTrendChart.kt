@@ -60,7 +60,6 @@ fun JdTrendChart(
     tickColor: Color,
     modifier: Modifier = Modifier,
     height: Dp = 230.dp,
-    timePattern: String = "HH:mm",
 ) {
     val measurer = rememberTextMeasurer()
     val tickStyle = TextStyle(color = tickColor, fontSize = 10.sp)
@@ -84,7 +83,18 @@ fun JdTrendChart(
     val lowLayout = remember(lowPoint) {
         lowPoint?.let { measurer.measure(formatJdPrice(it.v), style = bubbleStyle, maxLines = 1, softWrap = false) }
     }
-    val fmt = remember(timePattern) { SimpleDateFormat(timePattern, Locale.getDefault()) }
+    // 时间标签粒度按「窗口实际跨度」自适应，而不是按所选周期：
+    // 上游某个周期若只返回了当天点位，窗口就只有一天，此时必须显示 HH:mm，
+    // 否则五档标签会全是同一个日期（12-24 12-24 12-24 …）。
+    val effPattern = remember(xStart, xEnd) {
+        val days = (xEnd - xStart).toDouble() / 86_400_000.0
+        when {
+            days <= 2.5 -> "HH:mm"
+            days <= 120.0 -> "MM-dd"
+            else -> "yy-MM"
+        }
+    }
+    val fmt = remember(effPattern) { SimpleDateFormat(effPattern, Locale.getDefault()) }
     // 末档取窗口最后一毫秒：实时周期窗口是「今天 00:00..明天 00:00」，
     // 直接画 xEnd 会出现首尾都是 00:00，京东图上末档是 23:59。
     val xTicks = remember(xStart, xEnd) {
@@ -93,10 +103,10 @@ fun JdTrendChart(
             if (i == n) (xEnd - 1L).coerceAtLeast(xStart) else xStart + (xEnd - xStart) * i / n
         }
     }
-    val xLayouts = remember(xTicks, timePattern) {
+    val xLayouts = remember(xTicks, effPattern) {
         xTicks.map { measurer.measure(fmt.format(Date(it)), style = tickStyle, maxLines = 1, softWrap = false) }
     }
-    val selLayout = remember(selectedIndex, points, timePattern) {
+    val selLayout = remember(selectedIndex, points, effPattern) {
         val p = selectedIndex?.let { points.getOrNull(it) } ?: return@remember null
         measurer.measure(
             "${fmt.format(Date(p.t))}  ${formatJdPrice(p.v)}",

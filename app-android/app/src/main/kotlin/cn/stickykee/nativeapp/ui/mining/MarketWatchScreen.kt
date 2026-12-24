@@ -1993,13 +1993,18 @@ private fun JdGoldTrendCard(
     val lowPoint = remember(trend) {
         trend?.low?.takeIf { it.price > 0 }?.let { ChartPoint(it.t * 1000, it.price) }
     }
-    val timePattern = when (range) {
-        "realtime" -> "HH:mm"
-        "1m", "6m", "1y" -> "MM-dd"
-        else -> "MM-dd"
+    // 上游周期若只返回了更短的历史（常见于刚接入、历史还没攒够），
+    // 用它实际覆盖的天数提示用户，别让人以为「近一年」只有一天数据是坏了。
+    val coveredDays = remember(points) {
+        if (points.size < 2) 0.0 else (points.last().t - points.first().t) / 86_400_000.0
+    }
+    val rangeSpanPct = remember(points) {
+        val first = points.firstOrNull()?.v ?: 0.0
+        val last = points.lastOrNull()?.v ?: 0.0
+        if (first > 0) (last / first - 1) * 100 else 0.0
     }
     val selPoint = selectedIndex?.let { points.getOrNull(it) }
-    val selFmt = remember(timePattern) { SimpleDateFormat(if (range == "realtime") "MM-dd HH:mm" else "yyyy-MM-dd", Locale.getDefault()) }
+    val selFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
 
     SkSurface(contentPadding = PaddingValues(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2019,7 +2024,7 @@ private fun JdGoldTrendCard(
             }
 
             when {
-                isDayK && dayBars.size >= 2 -> MarketCandleChart(
+                isDayK && dayBars.isNotEmpty() -> MarketCandleChart(
                     candles = dayBars,
                     heat = null,
                     profile = null,
@@ -2050,7 +2055,6 @@ private fun JdGoldTrendCard(
                     lowBubble = p.ok,
                     tickColor = p.textLow,
                     modifier = Modifier.height(240.dp),
-                    timePattern = timePattern,
                 )
 
                 loading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2075,7 +2079,11 @@ private fun JdGoldTrendCard(
                     }
                 }
 
-                else -> Text("当前周期暂无报价点位", style = t.sub, color = p.textLow)
+                else -> Text(
+                    if (isDayK) "日K 需要每日收盘价，京东历史价接口当前没有返回可用数据" else "当前周期暂无报价点位",
+                    style = t.sub,
+                    color = p.textLow,
+                )
             }
 
             if (selPoint != null) {
@@ -2089,16 +2097,27 @@ private fun JdGoldTrendCard(
             }
 
             if (!isDayK && trend != null) {
-                val span = remember(points) {
-                    val first = points.firstOrNull()?.v ?: 0.0
-                    val last = points.lastOrNull()?.v ?: 0.0
-                    if (first > 0) (last / first - 1) * 100 else 0.0
-                }
                 Text(
-                    "区间 ${trend.count} 点 · 首末涨跌 ${fmtPct(span)} · 数据源：京东金融积存金实时报价（买入价），服务端做保形降采样",
+                    "覆盖 ${String.format(Locale.ROOT, "%.1f", coveredDays)} 天 · ${trend.count} 点 · 首末涨跌 ${fmtPct(rangeSpanPct)} · 数据源：${trend.source.ifBlank { "京东金融积存金报价" }}",
                     style = t.sub,
                     color = p.textLow,
                     maxLines = 2,
+                )
+                if (coveredDays > 0 && coveredDays < expectedDays(range) * 0.5) {
+                    Text(
+                        "该周期上游目前只回传了约 ${String.format(Locale.ROOT, "%.1f", coveredDays)} 天报价，更早的历史京东还没给；曲线上不会凭空补点。",
+                        style = t.sub,
+                        color = p.textMid,
+                        maxLines = 2,
+                    )
+                }
+            }
+            if (isDayK && dayBars.isNotEmpty()) {
+                Text(
+                    "共 ${dayBars.size} 根日K · 京东只提供每日收盘价：开=前一交易日收盘、收=当日收盘，高低为开收极值，不是交易所逐笔 OHLC",
+                    style = t.sub,
+                    color = p.textLow,
+                    maxLines = 3,
                 )
             }
         }
@@ -2158,8 +2177,11 @@ private fun JdHoldingOverviewCard(
                 else -> {
                     Text(fmtGram(acc.totalGram), style = t.display, color = p.textHi)
                     Text(
-                        "持仓克重（克）· 可用 ${fmtGram(acc.availableGram)} 克" +
-                            if (acc.frozenGram > 0) " · 冻结 ${fmtGram(acc.frozenGram)} 克" else "",
+                        buildString {
+                            append("持仓克重（克）")
+                            if (kotlin.math.abs(acc.availableGram - acc.totalGram) > 0.0001) append(" · 可用 ${fmtGram(acc.availableGram)} 克")
+                            if (acc.frozenGram > 0) append(" · 冻结 ${fmtGram(acc.frozenGram)} 克")
+                        },
                         style = t.sub,
                         color = p.textLow,
                     )
@@ -2182,18 +2204,17 @@ private fun JdHoldingOverviewCard(
                             tone = if (pnl >= 0) p.err else p.ok,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MiniKv(
-                            "累计买入",
-                            "${fmtGram(acc.totalBuyGram)} 克 · ${fmtYuan(acc.totalBuyAmount)} 元",
-                            Modifier.weight(1f),
-                        )
-                        MiniKv(
-                            "累计卖出",
-                            "${fmtGram(acc.totalSellGram)} 克 · 到账 ${fmtYuan(acc.totalSellAmount)} 元",
-                            Modifier.weight(1f),
-                        )
-                    }
+                    // 累计买卖金额位数长，单独占整行，避免被 ellipsis 截成「1,795,3…」
+                    MiniKv(
+                        "累计买入",
+                        "${fmtGram(acc.totalBuyGram)} 克 · ${fmtYuan(acc.totalBuyAmount)} 元",
+                        Modifier.fillMaxWidth(),
+                    )
+                    MiniKv(
+                        "累计卖出",
+                        "${fmtGram(acc.totalSellGram)} 克 · 到账 ${fmtYuan(acc.totalSellAmount)} 元",
+                        Modifier.fillMaxWidth(),
+                    )
                     Text(
                         "手续费按 0.4% 卖出费率估算，仅作参考；实际操作以京东金融为准。本页只读展示，不提供下单。",
                         style = t.sub,
@@ -2207,6 +2228,16 @@ private fun JdHoldingOverviewCard(
             }
         }
     }
+}
+
+/** 走势周期名义覆盖天数：用来判断上游是否「只回传了更短的历史」。 */
+private fun expectedDays(range: String): Double = when (range) {
+    "realtime" -> 1.0
+    "1m" -> 30.0
+    "6m" -> 180.0
+    "1y" -> 365.0
+    "dayk" -> 180.0
+    else -> 30.0
 }
 
 /** 金额千分位，保留两位。 */
