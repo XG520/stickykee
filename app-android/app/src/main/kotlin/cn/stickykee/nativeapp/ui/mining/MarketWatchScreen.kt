@@ -1853,6 +1853,26 @@ private fun SmallAction(text: String, onClick: () -> Unit) {
 }
 
 @Composable
+private fun SmallToggle(text: String, active: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(if (active) p.accent.copy(alpha = 0.18f) else Sk.surfaceHigh())
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+            color = if (active) p.accent else p.textMid,
+        )
+    }
+}
+
+@Composable
 private fun SettingSwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val p = LocalPalette.current
     val t = SkType
@@ -2220,33 +2240,45 @@ private fun JdAccountCard(
                         }
                     }
                     // 逐笔成交流水：持仓接口不返回整笔卖光的订单，卖出记录只能来自交易记录接口
-                    if (acc.trades.isNotEmpty() || tradeItems.isNotEmpty()) {
+                    if (acc.trades.isNotEmpty() || tradeItems.isNotEmpty() || tradeLoading) {
                         val source = tradeItems.ifEmpty { acc.trades }
                         // 上游会保留失败单（"实时卖金失败"），它不计入账户累计卖出，必须排除才能对账
-                        val okSells = source.filter { it.side == "sell" && it.success }
-                        val failedCount = source.count { !it.success }
+                        val okRows = source.filter { it.success }
+                        val failedCount = source.count { !it.success && (tradeSide.isEmpty() || it.side == tradeSide) }
+                        val sideRows = okRows.filter { tradeSide.isEmpty() || it.side == tradeSide }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (tradeSide == "sell") {
-                                    "卖出流水 ${okSells.size} 笔 · ${fmtGram(okSells.sumOf { it.gram })} 克"
-                                } else {
-                                    "交易流水 ${source.size} 笔"
-                                },
-                                style = t.label,
-                                color = p.textLow,
-                                modifier = Modifier.weight(1f),
-                            )
-                            SmallAction(if (tradeSide == "sell") "看全部" else "只看卖出") {
-                                onExpandTrade()
-                                onLoadTrades(if (tradeSide == "sell") "" else "sell", true)
-                            }
+                            Text("交易记录", style = t.label, color = p.textLow, modifier = Modifier.weight(1f))
                             SmallAction(if (tradeOpen) "收起" else "展开", onToggleTrade)
                         }
+                        // 方向筛选：服务端按上游 tradeType 分别取，各自可独立翻页
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallToggle("全部", tradeSide.isEmpty()) {
+                                onExpandTrade()
+                                onLoadTrades("", true)
+                            }
+                            SmallToggle("买入", tradeSide == "buy") {
+                                onExpandTrade()
+                                onLoadTrades("buy", true)
+                            }
+                            SmallToggle("卖出", tradeSide == "sell") {
+                                onExpandTrade()
+                                onLoadTrades("sell", true)
+                            }
+                        }
+                        Text(
+                            when (tradeSide) {
+                                "buy" -> "买入 ${sideRows.size} 笔 · ${fmtGram(sideRows.sumOf { it.gram })} 克"
+                                "sell" -> "卖出 ${sideRows.size} 笔 · ${fmtGram(sideRows.sumOf { it.gram })} 克"
+                                else -> "共 ${okRows.size} 笔"
+                            },
+                            style = t.sub,
+                            color = p.textLow,
+                        )
                         if (tradeOpen) {
                             if (tradeLoading && tradeItems.isEmpty()) {
                                 Text("正在读取交易记录…", style = t.sub, color = p.textMid)
                             }
-                            source.filter { it.success }.forEach { JdTradeRow(it) }
+                            sideRows.forEach { JdTradeRow(it) }
                             if (tradeError.isNotBlank()) {
                                 Text("读取交易失败：$tradeError", style = t.sub, color = p.err)
                             }
@@ -2257,14 +2289,14 @@ private fun JdAccountCard(
                             }
                             if (failedCount > 0) {
                                 Text(
-                                    "另有 $failedCount 笔失败单（未成交易，不计入累计卖出）",
+                                    "另有 $failedCount 笔失败单（未成交易，不计入累计买入/卖出）",
                                     style = t.sub,
                                     color = p.warn,
                                 )
                             }
                             Text(
                                 "取自京东「交易记录」：卖出为到账净额（已扣手续费），" +
-                                    "成功卖出逐笔合计与上方「累计卖出」一致。",
+                                    "买入为支付金额；成功单逐笔合计与上方「累计买入/卖出」一致。",
                                 style = t.sub,
                                 color = p.textLow,
                             )
