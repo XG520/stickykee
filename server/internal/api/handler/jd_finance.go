@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -290,6 +291,42 @@ func (h *JDFinance) Account(w http.ResponseWriter, r *http.Request) {
 	}
 	auditJD("account", ident.Username, "ok")
 	WriteJSON(w, 200, map[string]any{"configured": true, "saved_at": cred.SavedAt, "snapshot": snap})
+}
+
+// Trades GET /jd/trades?side=&page=&size= 逐笔成交流水。
+//
+// 持仓接口不返回整笔卖光的订单，卖出流水只能取「交易记录」；这里按上游 tradeType
+// 直接按方向取（side=sell 只返回卖出），因此可以翻页覆盖全部卖出历史，
+// 不需要把买卖混合流整页拉回再本地过滤。
+func (h *JDFinance) Trades(w http.ResponseWriter, r *http.Request) {
+	ident, _ := auth.From(r.Context())
+	cred, ok := h.loadCredential(r.Context(), ident.Username)
+	if !ok {
+		writeJdError(w, &jdfinance.Error{
+			Status:  400,
+			Code:    jdfinance.CodeNotConfigured,
+			Message: "尚未配置京东金融凭证，请先填写 Cookie 并保存",
+		})
+		return
+	}
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	size, _ := strconv.Atoi(q.Get("size"))
+	side := strings.ToLower(strings.TrimSpace(q.Get("side")))
+	if side != jdfinance.SideSell && side != jdfinance.SideBuy {
+		side = jdfinance.SideAll
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), jdRequestTimeout)
+	defer cancel()
+	res, err := h.client.FetchTrades(ctx, cred.Cookie, page, size, side)
+	if err != nil {
+		auditJD("trades", ident.Username, "fail", "reason", "upstream")
+		writeJdError(w, err)
+		return
+	}
+	auditJD("trades", ident.Username, "ok", "side", side, "page", res.Page, "rows", len(res.Trades))
+	WriteJSON(w, 200, res)
 }
 
 // Clear DELETE /jd/config 清除已保存的凭证。

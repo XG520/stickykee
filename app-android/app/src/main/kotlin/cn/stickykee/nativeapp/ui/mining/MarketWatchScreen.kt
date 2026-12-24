@@ -60,6 +60,7 @@ import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.GoldQuantDto
 import cn.stickykee.nativeapp.common.api.JdAccountDto
 import cn.stickykee.nativeapp.common.api.JdHoldingDto
+import cn.stickykee.nativeapp.common.api.JdTradeDto
 import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
 import cn.stickykee.nativeapp.common.api.MarketAIStateDto
 import cn.stickykee.nativeapp.common.api.MarketHAGoldAiInput
@@ -210,6 +211,15 @@ fun MarketWatchSection(
     var jdAccError by remember { mutableStateOf("") }
     var jdAccShownAt by remember { mutableStateOf(0L) }
     var jdHoldOpen by remember { mutableStateOf(false) }
+    var jdSoldOnly by remember { mutableStateOf(false) }
+    // 交易流水（逐笔买入/卖出）：持仓接口不返回整笔卖光的订单，卖出流水只能走「交易记录」分页接口
+    var jdTradeOpen by remember { mutableStateOf(false) }
+    var jdTradeSide by remember { mutableStateOf("") } // "" 全部 / "sell" 只卖出
+    var jdTradeItems by remember { mutableStateOf<List<JdTradeDto>>(emptyList()) }
+    var jdTradePage by remember { mutableStateOf(0) }
+    var jdTradeHasMore by remember { mutableStateOf(false) }
+    var jdTradeLoading by remember { mutableStateOf(false) }
+    var jdTradeError by remember { mutableStateOf("") }
     var alertBanner by remember { mutableStateOf("") }
     var lastNotifiedAIKey by remember { mutableStateOf("") }
     var aiSeenDataKey by remember { mutableStateOf("") }
@@ -525,6 +535,30 @@ fun MarketWatchSection(
         if (isHaGold) loadJdAccount(false)
     }
 
+    // 交易流水分页：reset=true 从第 1 页重新取（首次展开 / 切换方向），否则追加下一页。
+    val loadJdTrades: (String, Boolean) -> Unit = { side, reset ->
+        if (!jdTradeLoading) {
+            val nextPage = if (reset) 1 else jdTradePage + 1
+            scope.launch {
+                jdTradeLoading = true
+                jdTradeError = ""
+                try {
+                    val res = marketApi.jdTrades(side = side, page = nextPage, size = 50)
+                    jdTradeItems = if (reset) res.trades else jdTradeItems + res.trades
+                    jdTradePage = res.page
+                    jdTradeHasMore = res.hasMore
+                    jdTradeSide = side
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    jdTradeError = marketErrorMessage(e)
+                } finally {
+                    jdTradeLoading = false
+                }
+            }
+        }
+    }
+
     // 进入 HA 积存金看盘且快照就绪后自动跑一次量化决策；刷新按钮可强制重算。
     LaunchedEffect(isHaGold, haSnap != null) {
         val snap = haSnap
@@ -818,6 +852,23 @@ fun MarketWatchSection(
                 error = jdAccError,
                 holdOpen = jdHoldOpen,
                 onToggleHold = { jdHoldOpen = !jdHoldOpen },
+                soldOnly = jdSoldOnly,
+                onToggleSoldOnly = {
+                    jdSoldOnly = !jdSoldOnly
+                    if (jdSoldOnly) jdHoldOpen = true
+                },
+                tradeOpen = jdTradeOpen,
+                onToggleTrade = {
+                    jdTradeOpen = !jdTradeOpen
+                    if (jdTradeOpen && jdTradeItems.isEmpty()) loadJdTrades("", true)
+                },
+                tradeSide = jdTradeSide,
+                tradeItems = jdTradeItems,
+                tradeHasMore = jdTradeHasMore,
+                tradeLoading = jdTradeLoading,
+                tradeError = jdTradeError,
+                onLoadTrades = loadJdTrades,
+                onExpandTrade = { jdTradeOpen = true },
                 onRefresh = { loadJdAccount(true) },
             )
         }
@@ -2070,6 +2121,17 @@ private fun JdAccountCard(
     error: String,
     holdOpen: Boolean,
     onToggleHold: () -> Unit,
+    soldOnly: Boolean,
+    onToggleSoldOnly: () -> Unit,
+    tradeOpen: Boolean,
+    onToggleTrade: () -> Unit,
+    tradeSide: String,
+    tradeItems: List<JdTradeDto>,
+    tradeHasMore: Boolean,
+    tradeLoading: Boolean,
+    tradeError: String,
+    onLoadTrades: (String, Boolean) -> Unit,
+    onExpandTrade: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -2126,28 +2188,135 @@ private fun JdAccountCard(
                         "京东实时金价（买 / 卖）",
                         "${fmtPrice(acc.buyPrice)} / ${fmtPrice(acc.sellPrice)} 元/克",
                     )
+                    if (acc.totalBuyGram > 0 || acc.totalSellGram > 0) {
+                        Text("累计交易（京东口径）", style = t.label, color = p.textLow)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MiniKv("累计买入", "${fmtGram(acc.totalBuyGram)} 克", Modifier.weight(1f))
+                            MiniKv("累计卖出", "${fmtGram(acc.totalSellGram)} 克", Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MiniKv(
+                                "买入均价",
+                                if (acc.totalBuyGram > 0) "¥${fmtPrice(acc.totalBuyAmount / acc.totalBuyGram)}" else "-",
+                                Modifier.weight(1f),
+                            )
+                            MiniKv(
+                                "卖出均价",
+                                if (acc.totalSellGram > 0) "¥${fmtPrice(acc.totalSellAmount / acc.totalSellGram)}" else "-",
+                                Modifier.weight(1f),
+                            )
+                        }
+                        val extras = buildList {
+                            if (acc.totalInterestGram > 0) add("利息 ${fmtGram(acc.totalInterestGram)} 克")
+                            if (acc.buyUnconfirmGram > 0) add("待确认买入 ${fmtGram(acc.buyUnconfirmGram)} 克")
+                            if (acc.totalIncome != 0.0) add("累计收益 ¥${fmtCompact(acc.totalIncome)}")
+                        }
+                        if (extras.isNotEmpty()) {
+                            Text(
+                                extras.joinToString(" · ") + "（均价=金额÷克重，收益为京东口径原值）",
+                                style = t.sub,
+                                color = p.textLow,
+                            )
+                        }
+                    }
+                    // 逐笔成交流水：持仓接口不返回整笔卖光的订单，卖出记录只能来自交易记录接口
+                    if (acc.trades.isNotEmpty() || tradeItems.isNotEmpty()) {
+                        val source = tradeItems.ifEmpty { acc.trades }
+                        // 上游会保留失败单（"实时卖金失败"），它不计入账户累计卖出，必须排除才能对账
+                        val okSells = source.filter { it.side == "sell" && it.success }
+                        val failedCount = source.count { !it.success }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (tradeSide == "sell") {
+                                    "卖出流水 ${okSells.size} 笔 · ${fmtGram(okSells.sumOf { it.gram })} 克"
+                                } else {
+                                    "交易流水 ${source.size} 笔"
+                                },
+                                style = t.label,
+                                color = p.textLow,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SmallAction(if (tradeSide == "sell") "看全部" else "只看卖出") {
+                                onExpandTrade()
+                                onLoadTrades(if (tradeSide == "sell") "" else "sell", true)
+                            }
+                            SmallAction(if (tradeOpen) "收起" else "展开", onToggleTrade)
+                        }
+                        if (tradeOpen) {
+                            if (tradeLoading && tradeItems.isEmpty()) {
+                                Text("正在读取交易记录…", style = t.sub, color = p.textMid)
+                            }
+                            source.filter { it.success }.forEach { JdTradeRow(it) }
+                            if (tradeError.isNotBlank()) {
+                                Text("读取交易失败：$tradeError", style = t.sub, color = p.err)
+                            }
+                            if (tradeHasMore) {
+                                SmallAction(if (tradeLoading) "加载中…" else "加载更多") {
+                                    onLoadTrades(tradeSide, false)
+                                }
+                            }
+                            if (failedCount > 0) {
+                                Text(
+                                    "另有 $failedCount 笔失败单（未成交易，不计入累计卖出）",
+                                    style = t.sub,
+                                    color = p.warn,
+                                )
+                            }
+                            Text(
+                                "取自京东「交易记录」：卖出为到账净额（已扣手续费），" +
+                                    "成功卖出逐笔合计与上方「累计卖出」一致。",
+                                style = t.sub,
+                                color = p.textLow,
+                            )
+                        }
+                    }
+
                     Text(
-                        "账户 ${maskAccountId(acc.jrid)} · 积存金 ${maskAccountId(acc.goldAccount)}" +
-                            if (acc.totalIncome != 0.0) " · 累计收益 ¥${fmtCompact(acc.totalIncome)}" else "",
+                        "账户 ${maskAccountId(acc.jrid)} · 积存金 ${maskAccountId(acc.goldAccount)}",
                         style = t.sub,
                         color = p.textLow,
                     )
 
                     if (acc.holdings.isNotEmpty()) {
+                        val soldRows = acc.holdings.filter { it.orderGram - it.gram > 0.0001 }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "持仓明细 ${acc.holdings.size} 笔",
+                                if (soldOnly) {
+                                    "卖出记录 ${soldRows.size} 笔（部分赎回）"
+                                } else {
+                                    "持仓明细 ${acc.holdings.size} 笔"
+                                },
                                 style = t.label,
                                 color = p.textLow,
                                 modifier = Modifier.weight(1f),
                             )
+                            if (soldRows.isNotEmpty()) {
+                                SmallAction(if (soldOnly) "看持仓" else "看卖出", onToggleSoldOnly)
+                            }
                             SmallAction(if (holdOpen) "收起" else "展开", onToggleHold)
                         }
                         if (holdOpen) {
-                            acc.holdings.take(20).forEach { JdHoldingRow(it) }
-                            if (acc.holdings.size > 20) {
-                                Text("共 ${acc.holdings.size} 笔，仅显示最近 20 笔", style = t.sub, color = p.textLow)
+                            if (soldOnly) {
+                                if (soldRows.isEmpty()) {
+                                    Text("没有部分赎回的持仓", style = t.sub, color = p.textLow)
+                                }
+                                soldRows.forEach { JdHoldingRow(it) }
+                            } else {
+                                acc.holdings.take(20).forEach { JdHoldingRow(it) }
+                                if (acc.holdings.size > 20) {
+                                    Text(
+                                        "共 ${acc.holdings.size} 笔，仅显示最近 20 笔；有赎回的笔点「看卖出」筛选",
+                                        style = t.sub,
+                                        color = p.textLow,
+                                    )
+                                }
                             }
+                            Text(
+                                "「已卖」＝原买入−当前剩余，取自持仓接口；整笔卖完的订单上游不再返回，" +
+                                    "逐笔卖出时间与成交价见上方「交易流水」。",
+                                style = t.sub,
+                                color = p.textLow,
+                            )
                         }
                     } else if (!loading) {
                         Text("当前没有持仓", style = t.sub, color = p.textLow)
@@ -2172,16 +2341,53 @@ private fun JdHoldingRow(h: JdHoldingDto) {
             Text("买入 ¥${fmtPrice(h.buyPrice)}", style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.textHi, modifier = Modifier.weight(1f))
             Text("${fmtGram(h.gram)} 克", style = t.sub, color = p.textHi)
         }
+        val soldGram = h.orderGram - h.gram
         Text(
             "可用 ${fmtGram(h.availableGram)} 克 · 持有 ${h.holdDays.ifBlank { "-" }} 天 · ${h.createTime.ifBlank { "-" }}" +
-                if (h.orderGram > h.gram + 0.0001) " · 原买入 ${fmtGram(h.orderGram)} 克" else "",
+                if (soldGram > 0.0001) {
+                    " · 原买入 ${fmtGram(h.orderGram)} 克 · 已卖 ${fmtGram(soldGram)} 克" +
+                        if (Math.abs(h.cumulativePnl) > 0.005) " · 该笔已实现 ¥${fmtCompact(h.cumulativePnl)}" else ""
+                } else {
+                    ""
+                },
             style = t.sub,
             color = p.textLow,
         )
     }
 }
 
-/** 积存金量化决策卡片：结论/仓位/触发价/止损止盈/统计/回测/假设风险，全部来自服务端确定性计算。 */
+/** 逐笔成交流水单行：卖出/买入标签 + 克重 + 成交价 + 到账/支付金额 + 时间。 */
+@Composable
+private fun JdTradeRow(tr: JdTradeDto) {
+    val p = LocalPalette.current
+    val t = SkType
+    val isSell = tr.side == "sell"
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (isSell) "卖出" else "买入",
+                style = t.sub.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isSell) p.ok else p.textHi,
+            )
+            Text("${fmtGram(tr.gram)} 克", style = t.sub, color = p.textHi)
+            Text(
+                "¥${fmtPrice(tr.price)}/克",
+                style = t.sub,
+                color = p.textHi,
+                modifier = Modifier.weight(1f),
+            )
+            Text(fmtTime(tr.time, "MM-dd HH:mm"), style = t.sub, color = p.textLow)
+        }
+        val detail = buildString {
+            append(if (isSell) "到账" else "支付")
+            append(" ¥").append(fmtPrice(tr.amount))
+            if (tr.fee > 0) append(" · 手续费 ¥").append(fmtPrice(tr.fee))
+            if (tr.conditional) append(" · 限价单")
+            if (tr.statusDesc.isNotBlank()) append(" · ").append(tr.statusDesc)
+        }
+        Text(detail, style = t.sub, color = p.textLow)
+    }
+}
 @Composable
 private fun GoldQuantCard(
     res: GoldQuantDto?,

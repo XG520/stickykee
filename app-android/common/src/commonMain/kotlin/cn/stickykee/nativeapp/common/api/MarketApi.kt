@@ -24,6 +24,27 @@ data class JdHoldingDto(
     val cumulativePnl: Double = 0.0,
 )
 
+/** 京东金融积存金单笔成交（交易记录接口）。amount 为买入支付/卖出到账金额，fee 为手续费。 */
+data class JdTradeDto(
+    val orderId: String = "",
+    val side: String = "",
+    val gram: Double = 0.0,
+    val price: Double = 0.0,
+    val amount: Double = 0.0,
+    val fee: Double = 0.0,
+    val time: Long = 0L,
+    val statusDesc: String = "",
+    val conditional: Boolean = false,
+    val success: Boolean = true,
+)
+
+/** 一页成交流水（/jd/trades），按方向与页码分页。 */
+data class JdTradePageDto(
+    val trades: List<JdTradeDto> = emptyList(),
+    val page: Int = 1,
+    val hasMore: Boolean = false,
+)
+
 /** 京东金融积存金账户快照（/jd/account）。 */
 data class JdAccountDto(
     val configured: Boolean = false,
@@ -35,12 +56,19 @@ data class JdAccountDto(
     val frozenGram: Double = 0.0,
     val avgCostPrice: Double = 0.0,
     val totalIncome: Double = 0.0,
+    val totalBuyGram: Double = 0.0,
+    val totalBuyAmount: Double = 0.0,
+    val totalSellGram: Double = 0.0,
+    val totalSellAmount: Double = 0.0,
+    val totalInterestGram: Double = 0.0,
+    val buyUnconfirmGram: Double = 0.0,
     val buyPrice: Double = 0.0,
     val sellPrice: Double = 0.0,
     val marketValue: Double = 0.0,
     val floatingPnl: Double = 0.0,
     val floatingPnlRate: Double = 0.0,
     val holdings: List<JdHoldingDto> = emptyList(),
+    val trades: List<JdTradeDto> = emptyList(),
     val warnings: List<String> = emptyList(),
     val fetchedAt: Long = 0L,
 )
@@ -595,6 +623,21 @@ class MarketApi(private val api: ApiClient) {
                 cumulativePnl = o.dbl("cumulative_pnl") ?: 0.0,
             )
         } ?: emptyList()
+        val trades = (snap["trades"] as? JsonArray)?.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            JdTradeDto(
+                orderId = o.str("order_id"),
+                side = o.str("side"),
+                gram = o.dbl("gram") ?: 0.0,
+                price = o.dbl("price") ?: 0.0,
+                amount = o.dbl("amount") ?: 0.0,
+                fee = o.dbl("fee") ?: 0.0,
+                time = o.lng("time") ?: 0L,
+                statusDesc = o.str("status_desc"),
+                conditional = o["conditional"]?.jsonPrimitive?.booleanOrNull ?: false,
+                success = o["success"]?.jsonPrimitive?.booleanOrNull ?: true,
+            )
+        } ?: emptyList()
         return JdAccountDto(
             configured = root["configured"]?.jsonPrimitive?.booleanOrNull ?: false,
             savedAt = root.lng("saved_at") ?: 0L,
@@ -605,14 +648,56 @@ class MarketApi(private val api: ApiClient) {
             frozenGram = assets.dbl("frozen_gram") ?: 0.0,
             avgCostPrice = assets.dbl("avg_cost_price") ?: 0.0,
             totalIncome = assets.dbl("total_income") ?: 0.0,
+            totalBuyGram = assets.dbl("total_buy_gram") ?: 0.0,
+            totalBuyAmount = assets.dbl("total_buy_amount") ?: 0.0,
+            totalSellGram = assets.dbl("total_sell_gram") ?: 0.0,
+            totalSellAmount = assets.dbl("total_sell_amount") ?: 0.0,
+            totalInterestGram = assets.dbl("total_interest_gram") ?: 0.0,
+            buyUnconfirmGram = assets.dbl("buy_unconfirm_gram") ?: 0.0,
             buyPrice = price.dbl("buy_price") ?: 0.0,
             sellPrice = price.dbl("sell_price") ?: 0.0,
             marketValue = snap.dbl("market_value") ?: 0.0,
             floatingPnl = snap.dbl("floating_pnl") ?: 0.0,
             floatingPnlRate = snap.dbl("floating_pnl_rate") ?: 0.0,
             holdings = holdings,
+            trades = trades,
             warnings = snap.strList("warnings"),
             fetchedAt = snap.lng("fetched_at") ?: 0L,
+        )
+    }
+
+    /**
+     * 逐笔成交流水（/jd/trades）。
+     *
+     * side="sell" 时由服务端按上游 tradeType 只取卖出，因此能翻页拿到全部卖出历史；
+     * 持仓接口不返回整笔卖光的订单，卖出流水只能走这里。
+     */
+    suspend fun jdTrades(side: String = "", page: Int = 1, size: Int = 50): JdTradePageDto {
+        val qs = buildString {
+            append("jd/trades?page=").append(page)
+            append("&size=").append(size)
+            if (side.isNotBlank()) append("&side=").append(side)
+        }
+        val root = api.getJson(qs) as? JsonObject ?: return JdTradePageDto(page = page)
+        val trades = (root["trades"] as? JsonArray)?.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            JdTradeDto(
+                orderId = o.str("order_id"),
+                side = o.str("side"),
+                gram = o.dbl("gram") ?: 0.0,
+                price = o.dbl("price") ?: 0.0,
+                amount = o.dbl("amount") ?: 0.0,
+                fee = o.dbl("fee") ?: 0.0,
+                time = o.lng("time") ?: 0L,
+                statusDesc = o.str("status_desc"),
+                conditional = o["conditional"]?.jsonPrimitive?.booleanOrNull ?: false,
+                success = o["success"]?.jsonPrimitive?.booleanOrNull ?: true,
+            )
+        } ?: emptyList()
+        return JdTradePageDto(
+            trades = trades,
+            page = root.intVal("page") ?: page,
+            hasMore = root["has_more"]?.jsonPrimitive?.booleanOrNull ?: false,
         )
     }
 

@@ -65,6 +65,9 @@ type Snapshot struct {
 	Assets   Assets    `json:"assets"`
 	Price    Price     `json:"price"`
 	Holdings []Holding `json:"holdings"`
+	// Trades 最近成交（买入/卖出逐笔）。持仓接口不返回整笔卖完的订单，
+	// 卖出流水只能从交易记录接口取，故单独列出。
+	Trades []Trade `json:"trades,omitempty"`
 	// 由最新价与持仓成本推算的市值 / 浮动盈亏（仅展示，不构成交易建议）
 	MarketValue     float64  `json:"market_value"`
 	FloatingPnL     float64  `json:"floating_pnl"`
@@ -100,6 +103,16 @@ func (c *Client) Fetch(ctx context.Context, cookie string) (*Snapshot, error) {
 		snap.Warnings = append(snap.Warnings, "持仓明细获取失败："+err.Error())
 	} else {
 		snap.Holdings = holdings
+	}
+
+	// 交易流水（买入/卖出逐笔，含整笔卖完的卖出记录）
+	if trades, err := c.fetchTrades(ctx, cookie, tradeFetchPages); err != nil {
+		if IsCredentialError(err) {
+			return nil, err
+		}
+		snap.Warnings = append(snap.Warnings, "交易流水获取失败："+err.Error())
+	} else {
+		snap.Trades = trades
 	}
 
 	// 实时金价
