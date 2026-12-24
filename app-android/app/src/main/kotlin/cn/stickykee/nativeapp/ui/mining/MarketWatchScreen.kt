@@ -132,7 +132,7 @@ private fun quantErrorMessage(e: Throwable): String =
         marketErrorMessage(e)
     }
 
-private fun fmtPrice(v: Double): String {
+internal fun fmtPrice(v: Double): String {
     if (v <= 0.0) return "-"
     val a = abs(v)
     return when {
@@ -145,7 +145,7 @@ private fun fmtPrice(v: Double): String {
 
 private fun fmtOptPrice(v: Double?): String = if (v == null || v <= 0.0) "-" else fmtPrice(v)
 
-private fun fmtCompact(v: Double): String {
+internal fun fmtCompact(v: Double): String {
     val a = abs(v)
     return when {
         a >= 1e8 -> String.format(Locale.ROOT, "%.2f亿", v / 1e8)
@@ -155,9 +155,9 @@ private fun fmtCompact(v: Double): String {
     }
 }
 
-private fun fmtPct(v: Double): String = String.format(Locale.ROOT, "%+.2f%%", v)
+internal fun fmtPct(v: Double): String = String.format(Locale.ROOT, "%+.2f%%", v)
 
-private fun fmtTime(ms: Long, pattern: String = "MM-dd HH:mm"): String =
+internal fun fmtTime(ms: Long, pattern: String = "MM-dd HH:mm"): String =
     SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
 
 private fun toChartCandle(c: MarketCandleDto): Candle =
@@ -173,6 +173,9 @@ fun MarketWatchSection(
     entityApi: EntityApi,
     entities: Map<String, DisplayEntity>,
     scrollState: ScrollState,
+    /** 只渲染一个分区：概览放行情与图表，分析/交易/持仓在二级页各自展开。 */
+    pane: WatchPane = WatchPane.Overview,
+    onOpenPane: (WatchPane) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val t = SkType
@@ -187,11 +190,11 @@ fun MarketWatchSection(
     var interval by remember { mutableStateOf(DataMiningPrefs.marketWatchInterval(context)) }
     var flowOn by remember { mutableStateOf(DataMiningPrefs.marketWatchFlow(context)) }
     var heatOn by remember { mutableStateOf(DataMiningPrefs.marketWatchHeat(context)) }
-    var haSnap by remember { mutableStateOf<HaGoldSnapshot?>(null) }
-    var state by remember { mutableStateOf<MarketStateDto?>(null) }
-    var heat by remember { mutableStateOf<MarketHeatDto?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf("") }
+    var haSnap by MiningSession.haSnap
+    var state by MiningSession.marketState
+    var heat by MiningSession.heat
+    var loading by MiningSession.loading
+    var error by MiningSession.error
     var reloadKey by remember { mutableStateOf(0) }
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
     var showHeat by remember { mutableStateOf(true) }
@@ -201,34 +204,32 @@ fun MarketWatchSection(
     var aiStarting by remember { mutableStateOf(false) }
     var aiError by remember { mutableStateOf("") }
     // 积存金量化决策（服务端确定性计算）
-    var quantRes by remember { mutableStateOf<GoldQuantDto?>(null) }
-    var quantLoading by remember { mutableStateOf(false) }
-    var quantError by remember { mutableStateOf("") }
-    var quantExpanded by remember { mutableStateOf(false) }
+    var quantRes by MiningSession.quantRes
+    var quantLoading by MiningSession.quantLoading
+    var quantError by MiningSession.quantError
+    var quantExpanded by MiningSession.quantExpanded
     // 京东金融实盘账户（/jd/account）：与量化链路解耦，量化降级时也能看到持仓与浮盈
-    var jdAcc by remember { mutableStateOf<JdAccountDto?>(null) }
-    var jdAccLoading by remember { mutableStateOf(false) }
-    var jdAccError by remember { mutableStateOf("") }
-    var jdAccShownAt by remember { mutableStateOf(0L) }
-    var jdHoldOpen by remember { mutableStateOf(false) }
-    var jdSoldOnly by remember { mutableStateOf(false) }
+    var jdAcc by MiningSession.jdAcc
+    var jdAccLoading by MiningSession.jdAccLoading
+    var jdAccError by MiningSession.jdAccError
+    var jdAccShownAt by MiningSession.jdAccShownAt
+    var jdSoldOnly by MiningSession.jdSoldOnly
     // 交易流水（逐笔买入/卖出）：持仓接口不返回整笔卖光的订单，卖出流水只能走「交易记录」分页接口
-    var jdTradeOpen by remember { mutableStateOf(false) }
-    var jdTradeSide by remember { mutableStateOf("") } // "" 全部 / "sell" 只卖出
-    var jdTradeItems by remember { mutableStateOf<List<JdTradeDto>>(emptyList()) }
-    var jdTradePage by remember { mutableStateOf(0) }
-    var jdTradeHasMore by remember { mutableStateOf(false) }
-    var jdTradeLoading by remember { mutableStateOf(false) }
-    var jdTradeError by remember { mutableStateOf("") }
+    var jdTradeSide by MiningSession.jdTradeSide // "" 全部 / "sell" 只卖出
+    var jdTradeItems by MiningSession.jdTradeItems
+    var jdTradePage by MiningSession.jdTradePage
+    var jdTradeHasMore by MiningSession.jdTradeHasMore
+    var jdTradeLoading by MiningSession.jdTradeLoading
+    var jdTradeError by MiningSession.jdTradeError
     var alertBanner by remember { mutableStateOf("") }
     var lastNotifiedAIKey by remember { mutableStateOf("") }
     var aiSeenDataKey by remember { mutableStateOf("") }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var sheetError by remember { mutableStateOf("") }
     // 最近一次成功的 AI 结果：重新分析期间继续展示旧结果，避免卡片高度骤变导致视图跳动。
-    var lastAnalysis by remember { mutableStateOf<MarketAIAnalysisDto?>(null) }
-    var lastAnalysisFor by remember { mutableStateOf("") }
-    var lastAnalysisKey by remember { mutableStateOf("") }
+    var lastAnalysis by MiningSession.lastAnalysis
+    var lastAnalysisFor by MiningSession.lastAnalysisFor
+    var lastAnalysisKey by MiningSession.lastAnalysisKey
 
     // 设置弹层编辑态
     var editSource by remember { mutableStateOf(watchSource) }
@@ -378,7 +379,10 @@ fun MarketWatchSection(
     }
 
     LaunchedEffect(watchSource, symbol, interval, flowOn, heatOn, reloadKey) {
-        loading = true
+        // 会话缓存里已有同一品种/周期的结果时静默刷新：继续展示上次画面，不再闪骨架屏重载。
+        val wantedSymbol = if (watchSource == HA_GOLD_SOURCE) HA_GOLD_SYMBOL else symbol
+        val hasCache = state != null && state?.symbol == wantedSymbol && state?.interval == interval
+        if (!hasCache) loading = true
         error = ""
         aiError = ""
         if (watchSource == HA_GOLD_SOURCE) {
@@ -451,6 +455,7 @@ fun MarketWatchSection(
                             haSnap = snap
                             error = ""
                             loading = false
+                            MiningSession.marketUpdatedAt.value = now
                             checkHaGoldPriceAlert(context, snap.price) { msg -> alertBanner = msg }
                         }
                     }
@@ -478,6 +483,7 @@ fun MarketWatchSection(
                     state = s
                     error = ""
                     loading = false
+                    MiningSession.marketUpdatedAt.value = System.currentTimeMillis()
 
                     handleAIUpdate(s.symbol, "${s.symbol}|${s.interval}", s.ai)
                     checkMarketPriceAlert(context, s) { msg -> alertBanner = msg }
@@ -577,8 +583,22 @@ fun MarketWatchSection(
         }
     }
 
+    val showOverview = pane == WatchPane.Overview
+    val showAnalysis = pane == WatchPane.Analysis
+    val showTrades = pane == WatchPane.Trades
+    val showHoldings = pane == WatchPane.Holdings
+
+    // 交易记录二级页：进入即拉第一页（概览页不再内嵌交易列表，避免进页面白等）。
+    LaunchedEffect(showTrades, isHaGold) {
+        if (showTrades && isHaGold && jdTradeItems.isEmpty() && !jdTradeLoading) {
+            loadJdTrades("", true)
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // ---------- 顶部行情头 ----------
+        // ---------- 顶部行情头（仅概览）----------
+        // 二级页不重复整块行情头，改由 GoldWatchDetailScreen 顶部渲染一行紧凑价格条，把屏幕留给明细。
+        if (showOverview) {
         SkSurface(contentPadding = PaddingValues(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -739,9 +759,22 @@ fun MarketWatchSection(
                 )
             }
         }
+        }
+
+        // ---------- 概览：三类复盘的入口（明细各自进二级页，不在一屏堆叠） ----------
+        if (showOverview && isHaGold) {
+            WatchPaneEntries(
+                quant = quantRes,
+                quantLoading = quantLoading,
+                acc = jdAcc,
+                accLoading = jdAccLoading,
+                snap = haSnap,
+                onOpen = onOpenPane,
+            )
+        }
 
         // ---------- HA 积存金：持仓参考（只分析提醒，不提供交易） ----------
-        if (isHaGold && haSnap?.hasHoldings == true) {
+        if (showHoldings && isHaGold && haSnap?.hasHoldings == true) {
             val snap = haSnap!!
             SkSurface(contentPadding = PaddingValues(16.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -779,7 +812,7 @@ fun MarketWatchSection(
         }
 
         // ---------- HA 积存金：黄金价格对比（XAUUSDT / 黄金T+D） ----------
-        if (isHaGold && haSnap != null) {
+        if (showAnalysis && isHaGold && haSnap != null) {
             val cmpHolder = haSnap!!
             val cmp = cmpHolder.comparison
             if (cmp.hasComparison) {
@@ -845,36 +878,45 @@ fun MarketWatchSection(
         }
 
         // ---------- 京东金融实盘账户（直接读 /jd/account，不依赖量化链路） ----------
-        if (isHaGold) {
+        if (showHoldings && isHaGold) {
             JdAccountCard(
+                section = JdCardSection.Holdings,
                 acc = jdAcc,
                 loading = jdAccLoading,
                 error = jdAccError,
-                holdOpen = jdHoldOpen,
-                onToggleHold = { jdHoldOpen = !jdHoldOpen },
                 soldOnly = jdSoldOnly,
-                onToggleSoldOnly = {
-                    jdSoldOnly = !jdSoldOnly
-                    if (jdSoldOnly) jdHoldOpen = true
-                },
-                tradeOpen = jdTradeOpen,
-                onToggleTrade = {
-                    jdTradeOpen = !jdTradeOpen
-                    if (jdTradeOpen && jdTradeItems.isEmpty()) loadJdTrades("", true)
-                },
+                onToggleSoldOnly = { jdSoldOnly = !jdSoldOnly },
                 tradeSide = jdTradeSide,
                 tradeItems = jdTradeItems,
                 tradeHasMore = jdTradeHasMore,
                 tradeLoading = jdTradeLoading,
                 tradeError = jdTradeError,
                 onLoadTrades = loadJdTrades,
-                onExpandTrade = { jdTradeOpen = true },
                 onRefresh = { loadJdAccount(true) },
             )
         }
 
+        if (showTrades && isHaGold) {
+            JdAccountCard(
+                section = JdCardSection.Trades,
+                acc = jdAcc,
+                loading = jdAccLoading,
+                error = jdAccError,
+                soldOnly = jdSoldOnly,
+                onToggleSoldOnly = { jdSoldOnly = !jdSoldOnly },
+                tradeSide = jdTradeSide,
+                tradeItems = jdTradeItems,
+                tradeHasMore = jdTradeHasMore,
+                tradeLoading = jdTradeLoading,
+                tradeError = jdTradeError,
+                onLoadTrades = loadJdTrades,
+                onRefresh = { loadJdAccount(true) },
+            )
+            GoldTradeFlowCard(quant = quantRes, loading = quantLoading, error = quantError)
+        }
+
         // ---------- HA 积存金：量化决策（币安×积存金，服务端确定性计算） ----------
-        if (isHaGold && haSnap != null) {
+        if (showAnalysis && isHaGold && haSnap != null) {
             GoldQuantCard(
                 res = quantRes,
                 loading = quantLoading,
@@ -905,7 +947,7 @@ fun MarketWatchSection(
         }
 
         // ---------- AI 盘面分析 ----------
-        Box(
+        if (showAnalysis) Box(
             Modifier.onGloballyPositioned { coords ->
                 onAnchorPositioned(coords.positionInRoot().y + coords.size.height)
             },
@@ -949,7 +991,7 @@ fun MarketWatchSection(
         }
 
         // ---------- 主图 K 线（热力图 + 成交量分布叠加） ----------
-        if (candles.isNotEmpty()) {
+        if (showOverview && candles.isNotEmpty()) {
             SkSurface(contentPadding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1013,7 +1055,7 @@ fun MarketWatchSection(
         val bigCandles = remember(state) {
             state?.bigBars.orEmpty().map { Candle(it.t, it.open, it.high, it.low, it.close, it.volume) }
         }
-        if (bigCandles.size >= 2) {
+        if (showOverview && bigCandles.size >= 2) {
             val bigPoints = bigCandles.map { ChartPoint(it.t * 1000, it.close) }
             val bigEma = DataMiningEngine.movingAverage(bigCandles, 20)
             val bigSel = h1Selected?.coerceIn(0, bigPoints.lastIndex)
@@ -1054,7 +1096,7 @@ fun MarketWatchSection(
         }
 
         // ---------- 订单流与期权（HA 积存金无合约/期权数据，不展示） ----------
-        if (!isHaGold) {
+        if (showOverview && !isHaGold) {
             if (flowOn && state?.orderflow != null) {
                 OrderflowCard(state!!)
             } else if (!flowOn) {
@@ -1065,7 +1107,7 @@ fun MarketWatchSection(
         }
 
         // ---------- 热力图与成交量分布说明 ----------
-        if (!isHaGold && heatOn) {
+        if (showOverview && !isHaGold && heatOn) {
             HeatProfileCard(heat = activeHeat, profile = profile)
         }
     }
@@ -2123,7 +2165,7 @@ private fun maskAccountId(s: String): String {
     return s.take(2) + "****" + s.takeLast(4)
 }
 
-private fun fmtGram(v: Double): String {
+internal fun fmtGram(v: Double): String {
     val s = String.format(Locale.ROOT, "%.4f", v)
     return s.trimEnd('0').trimEnd('.')
 }
@@ -2134,32 +2176,37 @@ private fun fmtGram(v: Double): String {
  * 直接读 /jd/account，不经过量化链路：量化服务降级、回测失败时，账户持仓与浮盈仍然可见。
  * 账户标识只显示脱敏后的首尾位，避免在界面上完整暴露账号。
  */
+/** 京东账户卡的分区：概览只放入口，明细在「交易记录」「持仓明细」二级页各自展开。 */
+enum class JdCardSection { Trades, Holdings }
+
 @Composable
 private fun JdAccountCard(
+    section: JdCardSection,
     acc: JdAccountDto?,
     loading: Boolean,
     error: String,
-    holdOpen: Boolean,
-    onToggleHold: () -> Unit,
     soldOnly: Boolean,
     onToggleSoldOnly: () -> Unit,
-    tradeOpen: Boolean,
-    onToggleTrade: () -> Unit,
     tradeSide: String,
     tradeItems: List<JdTradeDto>,
     tradeHasMore: Boolean,
     tradeLoading: Boolean,
     tradeError: String,
     onLoadTrades: (String, Boolean) -> Unit,
-    onExpandTrade: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = SkType
+    val forTrades = section == JdCardSection.Trades
     SkSurface(contentPadding = PaddingValues(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("京东金融 · 积存金账户", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
+                Text(
+                    if (forTrades) "京东金融 · 交易记录" else "京东金融 · 持仓与账户",
+                    style = t.rowTitle,
+                    color = p.textHi,
+                    modifier = Modifier.weight(1f),
+                )
                 SmallAction(if (loading) "读取中…" else "刷新", onRefresh)
             }
             if (error.isNotBlank()) {
@@ -2191,24 +2238,26 @@ private fun JdAccountCard(
                 }
 
                 else -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MiniKv("持仓（克）", fmtGram(acc.totalGram), Modifier.weight(1f))
-                        MiniKv("可用（克）", fmtGram(acc.availableGram), Modifier.weight(1f))
+                    if (!forTrades) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MiniKv("持仓（克）", fmtGram(acc.totalGram), Modifier.weight(1f))
+                            MiniKv("可用（克）", fmtGram(acc.availableGram), Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MiniKv("成本均价", "¥${fmtPrice(acc.avgCostPrice)}", Modifier.weight(1f))
+                            MiniKv("持仓市值", "¥${fmtCompact(acc.marketValue)}", Modifier.weight(1f))
+                        }
+                        val pnlColor = if (acc.floatingPnl >= 0) p.err else p.ok
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MiniKv("浮动盈亏", "¥${fmtCompact(acc.floatingPnl)}", Modifier.weight(1f), tone = pnlColor)
+                            MiniKv("收益率", fmtPct(acc.floatingPnlRate), Modifier.weight(1f), tone = pnlColor)
+                        }
+                        MiniKv(
+                            "京东实时金价（买 / 卖）",
+                            "${fmtPrice(acc.buyPrice)} / ${fmtPrice(acc.sellPrice)} 元/克",
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MiniKv("成本均价", "¥${fmtPrice(acc.avgCostPrice)}", Modifier.weight(1f))
-                        MiniKv("持仓市值", "¥${fmtCompact(acc.marketValue)}", Modifier.weight(1f))
-                    }
-                    val pnlColor = if (acc.floatingPnl >= 0) p.err else p.ok
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MiniKv("浮动盈亏", "¥${fmtCompact(acc.floatingPnl)}", Modifier.weight(1f), tone = pnlColor)
-                        MiniKv("收益率", fmtPct(acc.floatingPnlRate), Modifier.weight(1f), tone = pnlColor)
-                    }
-                    MiniKv(
-                        "京东实时金价（买 / 卖）",
-                        "${fmtPrice(acc.buyPrice)} / ${fmtPrice(acc.sellPrice)} 元/克",
-                    )
-                    if (acc.totalBuyGram > 0 || acc.totalSellGram > 0) {
+                    if (forTrades && (acc.totalBuyGram > 0 || acc.totalSellGram > 0)) {
                         Text("累计交易（京东口径）", style = t.label, color = p.textLow)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             MiniKv("累计买入", "${fmtGram(acc.totalBuyGram)} 克", Modifier.weight(1f))
@@ -2240,28 +2289,25 @@ private fun JdAccountCard(
                         }
                     }
                     // 逐笔成交流水：持仓接口不返回整笔卖光的订单，卖出记录只能来自交易记录接口
-                    if (acc.trades.isNotEmpty() || tradeItems.isNotEmpty() || tradeLoading) {
+                    if (forTrades && (acc.trades.isNotEmpty() || tradeItems.isNotEmpty() || tradeLoading)) {
                         val source = tradeItems.ifEmpty { acc.trades }
                         // 上游会保留失败单（"实时卖金失败"），它不计入账户累计卖出，必须排除才能对账
                         val okRows = source.filter { it.success }
                         val failedCount = source.count { !it.success && (tradeSide.isEmpty() || it.side == tradeSide) }
                         val sideRows = okRows.filter { tradeSide.isEmpty() || it.side == tradeSide }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("交易记录", style = t.label, color = p.textLow, modifier = Modifier.weight(1f))
-                            SmallAction(if (tradeOpen) "收起" else "展开", onToggleTrade)
+                            Text("逐笔成交", style = t.label, color = p.textLow, modifier = Modifier.weight(1f))
+                            SmallAction("重新读取", { onLoadTrades(tradeSide, true) })
                         }
                         // 方向筛选：服务端按上游 tradeType 分别取，各自可独立翻页
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SmallToggle("全部", tradeSide.isEmpty()) {
-                                onExpandTrade()
                                 onLoadTrades("", true)
                             }
                             SmallToggle("买入", tradeSide == "buy") {
-                                onExpandTrade()
                                 onLoadTrades("buy", true)
                             }
                             SmallToggle("卖出", tradeSide == "sell") {
-                                onExpandTrade()
                                 onLoadTrades("sell", true)
                             }
                         }
@@ -2274,7 +2320,7 @@ private fun JdAccountCard(
                             style = t.sub,
                             color = p.textLow,
                         )
-                        if (tradeOpen) {
+                        run {
                             if (tradeLoading && tradeItems.isEmpty()) {
                                 Text("正在读取交易记录…", style = t.sub, color = p.textMid)
                             }
@@ -2303,13 +2349,15 @@ private fun JdAccountCard(
                         }
                     }
 
-                    Text(
-                        "账户 ${maskAccountId(acc.jrid)} · 积存金 ${maskAccountId(acc.goldAccount)}",
-                        style = t.sub,
-                        color = p.textLow,
-                    )
+                    if (!forTrades) {
+                        Text(
+                            "账户 ${maskAccountId(acc.jrid)} · 积存金 ${maskAccountId(acc.goldAccount)}",
+                            style = t.sub,
+                            color = p.textLow,
+                        )
+                    }
 
-                    if (acc.holdings.isNotEmpty()) {
+                    if (!forTrades && acc.holdings.isNotEmpty()) {
                         val soldRows = acc.holdings.filter { it.orderGram - it.gram > 0.0001 }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -2325,9 +2373,8 @@ private fun JdAccountCard(
                             if (soldRows.isNotEmpty()) {
                                 SmallAction(if (soldOnly) "看持仓" else "看卖出", onToggleSoldOnly)
                             }
-                            SmallAction(if (holdOpen) "收起" else "展开", onToggleHold)
                         }
-                        if (holdOpen) {
+                        run {
                             if (soldOnly) {
                                 if (soldRows.isEmpty()) {
                                     Text("没有部分赎回的持仓", style = t.sub, color = p.textLow)
@@ -2350,7 +2397,7 @@ private fun JdAccountCard(
                                 color = p.textLow,
                             )
                         }
-                    } else if (!loading) {
+                    } else if (!forTrades && !loading) {
                         Text("当前没有持仓", style = t.sub, color = p.textLow)
                     }
 

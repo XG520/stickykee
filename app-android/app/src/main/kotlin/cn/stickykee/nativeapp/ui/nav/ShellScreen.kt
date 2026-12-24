@@ -105,6 +105,8 @@ import cn.stickykee.nativeapp.ui.map.MapViewHolder
 import cn.stickykee.nativeapp.ui.map.TrackReplayScreen
 import cn.stickykee.nativeapp.ui.mining.DataMiningRuntime
 import cn.stickykee.nativeapp.ui.mining.DataMiningScreen
+import cn.stickykee.nativeapp.ui.mining.GoldWatchDetailScreen
+import cn.stickykee.nativeapp.ui.mining.WatchPane
 import cn.stickykee.nativeapp.ui.notification.NotificationsScreen
 import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
@@ -908,6 +910,15 @@ fun ShellScreen(
                 entities = store.states.collectAsState().value,
                 entityApi = entityApi,
                 marketApi = marketApi,
+                onOpenWatchPane = { pane -> push(Detail.GoldWatch(pane.key)) },
+            )
+
+            is Detail.GoldWatch -> GoldWatchDetailScreen(
+                pane = WatchPane.of(detail.pane),
+                marketApi = marketApi,
+                entityApi = entityApi,
+                entities = store.states.collectAsState().value,
+                onBack = ::pop,
             )
 
             Detail.Schedule -> ScheduleScreen(

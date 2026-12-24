@@ -1,0 +1,80 @@
+package cn.stickykee.nativeapp.ui.mining
+
+import androidx.compose.runtime.mutableStateOf
+import cn.stickykee.nativeapp.common.api.GoldQuantDto
+import cn.stickykee.nativeapp.common.api.JdAccountDto
+import cn.stickykee.nativeapp.common.api.JdTradeDto
+import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
+import cn.stickykee.nativeapp.common.api.MarketHeatDto
+import cn.stickykee.nativeapp.common.api.MarketStateDto
+
+/**
+ * 实盘看盘的分区：概览只留行情与图表，分析/交易/持仓各自进二级页。
+ * key 用于跨进程的二级页路由参数（[cn.stickykee.nativeapp.ui.nav.Detail.GoldWatch]），
+ * 不要依赖 enum 序号，避免后续插入分区导致历史路由错位。
+ */
+enum class WatchPane(val key: String, val title: String) {
+    Overview("overview", "实盘看盘"),
+    Analysis("analysis", "分析结论"),
+    Trades("trades", "交易记录"),
+    Holdings("holdings", "持仓明细"),
+    ;
+
+    companion object {
+        fun of(key: String?): WatchPane = entries.firstOrNull { it.key == key } ?: Overview
+    }
+}
+
+/**
+ * 数据分析页的进程级会话缓存。
+ *
+ * 项目没有 ViewModel：页面靠 `Detail` 栈的栈顶渲染，离开组合树后 `remember` 全部销毁，
+ * 于是每次进入都要重新拉行情/账户/AI，观感上就是「每次点进去都在重新加载」。
+ * 这里把展示态提升为进程级 Compose 状态，页面用 `by MiningSession.xxx` 直接委托：
+ *  - 重进先用上次结果出画面，`LaunchedEffect` 仍在后台按 3 秒轮询刷新（stale-while-revalidate）；
+ *  - 概览页与二级页共享同一份状态，进二级页不再触发全量重载；
+ *  - 只存展示态，不存请求参数（品种/周期等仍以 DataMiningPrefs 为准，用户改设置立即生效）。
+ */
+object MiningSession {
+    /** 数据分析底栏当前分区（0 实时数据 / 1 趋势分析 / 2 行情K线 / 3 实盘看盘）。 */
+    val tab = mutableStateOf(0)
+
+    // ---------- 实盘看盘：行情与图表 ----------
+    val haSnap = mutableStateOf<HaGoldSnapshot?>(null)
+    val marketState = mutableStateOf<MarketStateDto?>(null)
+    val heat = mutableStateOf<MarketHeatDto?>(null)
+    val loading = mutableStateOf(true)
+    val error = mutableStateOf("")
+
+    // ---------- 量化决策 ----------
+    val quantRes = mutableStateOf<GoldQuantDto?>(null)
+    val quantLoading = mutableStateOf(false)
+    val quantError = mutableStateOf("")
+    val quantExpanded = mutableStateOf(false)
+
+    // ---------- 京东金融实盘账户 ----------
+    val jdAcc = mutableStateOf<JdAccountDto?>(null)
+    val jdAccLoading = mutableStateOf(false)
+    val jdAccError = mutableStateOf("")
+    val jdAccShownAt = mutableStateOf(0L)
+    val jdSoldOnly = mutableStateOf(false)
+
+    // ---------- 逐笔交易流水（分页） ----------
+    val jdTradeSide = mutableStateOf("")
+    val jdTradeItems = mutableStateOf<List<JdTradeDto>>(emptyList())
+    val jdTradePage = mutableStateOf(0)
+    val jdTradeHasMore = mutableStateOf(false)
+    val jdTradeLoading = mutableStateOf(false)
+    val jdTradeError = mutableStateOf("")
+
+    // ---------- AI 盘面分析：最近一次成功结果（重新分析期间继续展示，避免卡片高度跳动） ----------
+    val lastAnalysis = mutableStateOf<MarketAIAnalysisDto?>(null)
+    val lastAnalysisFor = mutableStateOf("")
+    val lastAnalysisKey = mutableStateOf("")
+
+    /** 行情数据的落地时间，用于在页头标注「上次更新」。 */
+    val marketUpdatedAt = mutableStateOf(0L)
+
+    /** 实盘看盘页的滚动位置：从二级页返回 / 重进页面时回到原处，不跳回顶部。 */
+    val watchScroll = mutableStateOf(0)
+}

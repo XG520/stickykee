@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,11 +119,13 @@ fun DataMiningScreen(
     entities: Map<String, DisplayEntity>,
     entityApi: EntityApi,
     marketApi: MarketApi,
+    /** 实盘看盘的分区详情页（分析/交易/持仓）由外层导航栈打开。 */
+    onOpenWatchPane: (WatchPane) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val t = SkType
     val context = LocalContext.current
-    var tab by remember { mutableStateOf(0) }
+    var tab by MiningSession.tab
     val numericEntities = remember(entities) {
         entities.values
             .filter { it.domain in SENSOR_NUMERIC_DOMAINS && it.state.toDoubleOrNull() != null }
@@ -134,63 +137,83 @@ fun DataMiningScreen(
     var sensorSource by remember { mutableStateOf(DataMiningPrefs.sensorSource(context)) }
     var assetId by remember { mutableStateOf(MARKET_ASSETS.first().id) }
     var marketSource by remember(assetId) { mutableStateOf(DataMiningPrefs.marketSource(context, assetId)) }
-    // 看盘页数据每 3 秒刷新，滚动状态提升到页面级，用于锚点补偿与防抖。
-    val pageScrollState = rememberScrollState()
+    // 看盘页数据每 3 秒刷新，滚动状态提升到页面级，用于锚点补偿与防抖；
+    // 起始位置取自会话缓存，从二级页返回 / 重进页面时不跳回顶部。
+    val pageScrollState = rememberScrollState(initial = MiningSession.watchScroll.value)
+    LaunchedEffect(pageScrollState) {
+        snapshotFlow { pageScrollState.value }.collect { MiningSession.watchScroll.value = it }
+    }
 
-    Box(Modifier.fillMaxSize().skGlow(p.accentInk)) {
+    // 底栏与手环页（MiBandManageScreen）同一套写法：内容区 weight(1f) 独立滚动，
+    // 分段切换作为同级节点贴底，透明底 + 无分隔线，既不遮挡内容也不需要测高。
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .skGlow(p.accentInk)
+            .statusBarsPadding(),
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(pageScrollState)
-                .navigationBarsPadding()
                 .padding(horizontal = Sk.pageH)
-                .padding(top = 4.dp, bottom = 28.dp),
+                .padding(top = 4.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-                SegmentedControl(
-                    options = listOf("实时数据", "趋势分析", "行情K线", "实盘看盘"),
-                    selectedIndex = tab,
-                    onSelect = { tab = it },
-                    modifier = Modifier.fillMaxWidth(),
+            when (tab) {
+                0 -> DynamicSensorDashboard(
+                    numericEntities = numericEntities,
+                    onOpenEntity = { entityId ->
+                        sensorSource = entityId
+                        DataMiningPrefs.setSensorSource(context, entityId)
+                        tab = 1
+                    },
                 )
-
-                when (tab) {
-                    0 -> DynamicSensorDashboard(
-                        numericEntities = numericEntities,
-                        onOpenEntity = { entityId ->
-                            sensorSource = entityId
-                            DataMiningPrefs.setSensorSource(context, entityId)
-                            tab = 1
-                        },
-                    )
-                    1 -> SensorAnalysisSection(
+                1 -> SensorAnalysisSection(
+                    entities = entities,
+                    numericEntities = numericEntities,
+                    entityApi = entityApi,
+                    sourceId = sensorSource,
+                    onChangeSource = { sensorPickerOpen = true },
+                )
+                2 -> {
+                    val asset = MARKET_ASSETS.firstOrNull { it.id == assetId } ?: MARKET_ASSETS.first()
+                    MarketKlineSection(
+                        asset = asset,
                         entities = entities,
-                        numericEntities = numericEntities,
                         entityApi = entityApi,
-                        sourceId = sensorSource,
-                        onChangeSource = { sensorPickerOpen = true },
-                    )
-                    2 -> {
-                        val asset = MARKET_ASSETS.firstOrNull { it.id == assetId } ?: MARKET_ASSETS.first()
-                        MarketKlineSection(
-                            asset = asset,
-                            entities = entities,
-                            entityApi = entityApi,
-                            sourceEntityId = marketSource,
-                            onChangeSource = { marketPickerOpen = true },
-                            onSelectAsset = { assetId = it },
-                        )
-                    }
-                    else -> MarketWatchSection(
-                        marketApi = marketApi,
-                        entityApi = entityApi,
-                        entities = entities,
-                        scrollState = pageScrollState,
+                        sourceEntityId = marketSource,
+                        onChangeSource = { marketPickerOpen = true },
+                        onSelectAsset = { assetId = it },
                     )
                 }
+                else -> MarketWatchSection(
+                    marketApi = marketApi,
+                    entityApi = entityApi,
+                    entities = entities,
+                    scrollState = pageScrollState,
+                    pane = WatchPane.Overview,
+                    onOpenPane = onOpenWatchPane,
+                )
             }
         }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = Sk.pageH)
+                .padding(top = 8.dp, bottom = 10.dp),
+        ) {
+            SegmentedControl(
+                options = listOf("实时数据", "趋势分析", "行情K线", "实盘看盘"),
+                selectedIndex = tab,
+                onSelect = { tab = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 
     if (sensorPickerOpen) {
         SourcePickerSheet(
