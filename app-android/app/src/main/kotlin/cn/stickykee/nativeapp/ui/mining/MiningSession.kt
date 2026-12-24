@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import cn.stickykee.nativeapp.common.api.GoldQuantDto
 import cn.stickykee.nativeapp.common.api.JdAccountDto
 import cn.stickykee.nativeapp.common.api.JdTradeDto
+import cn.stickykee.nativeapp.common.api.JdTrendDto
 import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
 import cn.stickykee.nativeapp.common.api.MarketHeatDto
 import cn.stickykee.nativeapp.common.api.MarketStateDto
@@ -87,6 +88,18 @@ object MiningSession {
     val sensorRangeIdx = mutableStateOf(0)
     val klineRangeIdx = mutableStateOf(0)
     val klineAssetId = mutableStateOf("")
+
+    // ---------- 积存金：京东金融走势（/jd/history） ----------
+    /** 当前走势周期：realtime / 1m / 6m / 1y / dayk，重进页面保持上次选择。 */
+    val jdRange = mutableStateOf("realtime")
+    /** 已拉到的走势：按周期缓存，切回来直接出图，不用再等一轮往返。 */
+    val jdTrends = ConcurrentHashMap<String, JdTrendDto>()
+    /** 当前正在展示的走势（切换周期时先从 [jdTrends] 命中，命中不到才走网络）。 */
+    val jdTrend = mutableStateOf<JdTrendDto?>(null)
+    val jdTrendLoading = mutableStateOf(false)
+    val jdTrendError = mutableStateOf("")
+    /** 走势图选中的点位下标。 */
+    val jdSelIdx = mutableStateOf<Int?>(null)
 
     // ---------- 趋势分析 / 行情K线 的图表数据 ----------
     // 图表数据以「数据源 + 区间」为键常驻内存：进入页面即预热，切分区 / 返回 / 重进都不再转圈，

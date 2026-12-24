@@ -73,9 +73,27 @@ data class JdAccountDto(
     val fetchedAt: Long = 0L,
 )
 
+/**
+ * 京东金融积存金价格走势（/jd/history）。
+ *
+ * 服务端已按周期做过 LTTB 保形降采样，这里拿到的点位数量适合直接描线；
+ * high / low 是区间极值点，用于图上气泡标注。dayk 周期返回聚合后的日 K 柱。
+ */
+data class JdTrendPointDto(val t: Long = 0L, val price: Double = 0.0)
+
+data class JdTrendDto(
+    val range: String = "realtime",
+    val label: String = "",
+    val points: List<JdTrendPointDto> = emptyList(),
+    val bars: List<MarketCandleDto> = emptyList(),
+    val high: JdTrendPointDto? = null,
+    val low: JdTrendPointDto? = null,
+    val count: Int = 0,
+    val generatedAt: Long = 0L,
+)
+
 /** 实盘看盘预置品种。 */
 data class MarketSymbolDto(val symbol: String, val name: String)
-
 data class MarketSymbolsDto(
     val presets: List<MarketSymbolDto> = emptyList(),
     val intervals: List<String> = emptyList(),
@@ -735,8 +753,56 @@ class MarketApi(private val api: ApiClient) {
         )
     }
 
-    suspend fun monitorStatus(): MarketMonitorStatusDto {
-        val root = api.getJson("market/monitor") as? JsonObject ?: return MarketMonitorStatusDto()
+    /**
+     * 积存金价格走势（/jd/history）。
+     *
+     * range: realtime（当天）/ 1m / 6m / 1y / dayk（日 K）。
+     * 服务端按周期换算回看天数并用 LTTB 降采样，同时给出区间极值点；
+     * 未配置凭证时直接抛异常，由调用方展示「请先配置京东金融」的引导。
+     */
+    suspend fun jdHistory(range: String = "realtime", type: String = "buy"): JdTrendDto {
+        val root = api.getJson("jd/history?range=$range&type=$type") as? JsonObject
+            ?: return JdTrendDto(range = range)
+        val points = (root["points"] as? JsonArray)?.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val t = o.lng("t") ?: return@mapNotNull null
+            val price = o.dbl("price") ?: return@mapNotNull null
+            JdTrendPointDto(t = t, price = price)
+        } ?: emptyList()
+        val bars = (root["bars"] as? JsonArray)?.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val t = o.lng("t") ?: return@mapNotNull null
+            val open = o.dbl("open") ?: return@mapNotNull null
+            val close = o.dbl("close") ?: return@mapNotNull null
+            MarketCandleDto(
+                t = t,
+                open = open,
+                high = o.dbl("high") ?: open,
+                low = o.dbl("low") ?: open,
+                close = close,
+                // 报价接口没有成交量，这里留 0，图上不画量柱，避免用价格差冒充成交量
+                volume = 0.0,
+            )
+        } ?: emptyList()
+        fun point(o: JsonObject?): JdTrendPointDto? {
+            o ?: return null
+            val t = o.lng("t") ?: return null
+            val price = o.dbl("price") ?: return null
+            return JdTrendPointDto(t = t, price = price)
+        }
+        return JdTrendDto(
+            range = root.str("range").ifBlank { range },
+            label = root.str("label"),
+            points = points,
+            bars = bars,
+            high = point(root["high"] as? JsonObject),
+            low = point(root["low"] as? JsonObject),
+            count = root.intVal("count") ?: (if (bars.isNotEmpty()) bars.size else points.size),
+            generatedAt = root.lng("generated_at") ?: root.lng("generatedAt") ?: 0L,
+        )
+    }
+
+    suspend fun monitorStatus(): MarketMonitorStatusDto {        val root = api.getJson("market/monitor") as? JsonObject ?: return MarketMonitorStatusDto()
         return parseMonitor(root)
     }
 

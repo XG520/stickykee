@@ -61,6 +61,7 @@ import cn.stickykee.nativeapp.common.api.GoldQuantDto
 import cn.stickykee.nativeapp.common.api.JdAccountDto
 import cn.stickykee.nativeapp.common.api.JdHoldingDto
 import cn.stickykee.nativeapp.common.api.JdTradeDto
+import cn.stickykee.nativeapp.common.api.JdTrendDto
 import cn.stickykee.nativeapp.common.api.MarketAIAnalysisDto
 import cn.stickykee.nativeapp.common.api.MarketAIStateDto
 import cn.stickykee.nativeapp.common.api.MarketHAGoldAiInput
@@ -92,6 +93,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -221,6 +224,13 @@ fun MarketWatchSection(
     var jdTradeHasMore by MiningSession.jdTradeHasMore
     var jdTradeLoading by MiningSession.jdTradeLoading
     var jdTradeError by MiningSession.jdTradeError
+    // 积存金走势（京东金融报价）：周期与结果都常驻会话，切周期/返回重进直接出图
+    var jdRange by MiningSession.jdRange
+    var jdTrend by MiningSession.jdTrend
+    var jdTrendLoading by MiningSession.jdTrendLoading
+    var jdTrendError by MiningSession.jdTrendError
+    var jdSelIdx by MiningSession.jdSelIdx
+    var jdTrendReload by remember { mutableStateOf(0) }
     var alertBanner by remember { mutableStateOf("") }
     var lastNotifiedAIKey by remember { mutableStateOf("") }
     var aiSeenDataKey by remember { mutableStateOf("") }
@@ -552,6 +562,36 @@ fun MarketWatchSection(
         if (isHaGold) loadJdAccount(false)
     }
 
+    // 积存金走势（/jd/history）：命中会话缓存先出图，再按 60 秒静默刷新。
+    // 周期切换同理——切回已看过的周期不再走网络，避免图上先空一下再重画。
+    LaunchedEffect(isHaGold, jdRange, jdTrendReload) {
+        if (!isHaGold) return@LaunchedEffect
+        val key = jdRange
+        val cached = MiningSession.jdTrends[key]
+        if (cached != null) {
+            jdTrend = cached
+            jdSelIdx = null
+            if (System.currentTimeMillis() - cached.generatedAt < 60_000L) return@LaunchedEffect
+        } else {
+            jdTrendLoading = true
+        }
+        jdTrendError = ""
+        try {
+            val res = marketApi.jdHistory(range = key)
+            MiningSession.jdTrends[key] = res
+            if (jdRange == key) {
+                jdTrend = res
+                jdSelIdx = null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (jdTrend == null) jdTrendError = marketErrorMessage(e)
+        } finally {
+            jdTrendLoading = false
+        }
+    }
+
     // 交易流水分页：reset=true 从第 1 页重新取（首次展开 / 切换方向），否则追加下一页。
     val loadJdTrades: (String, Boolean) -> Unit = { side, reset ->
         if (!jdTradeLoading) {
@@ -770,6 +810,36 @@ fun MarketWatchSection(
                 )
             }
         }
+        }
+
+        // ---------- 积存金：京东金融报价走势（复刻京东 App 积存金页的走势图与持仓概览） ----------
+        // 走势直接用京东「价格趋势」接口的真实报价，不再用 HA 历史状态聚合。
+        if (showOverview && isHaGold) {
+            JdGoldTrendCard(
+                range = jdRange,
+                trend = jdTrend,
+                loading = jdTrendLoading,
+                error = jdTrendError,
+                selectedIndex = jdSelIdx,
+                onSelect = { jdSelIdx = it },
+                onRange = { next ->
+                    if (next != jdRange) {
+                        jdRange = next
+                        jdSelIdx = null
+                    }
+                },
+                onRetry = {
+                    MiningSession.jdTrends.remove(jdRange)
+                    jdTrendReload++
+                },
+                onOpenSettings = { settingsOpen = true },
+            )
+            JdHoldingOverviewCard(
+                acc = jdAcc,
+                loading = jdAccLoading,
+                error = jdAccError,
+                onRefresh = { loadJdAccount(true) },
+            )
         }
 
         // ---------- 概览：三类复盘的入口（明细各自进二级页，不在一屏堆叠） ----------
@@ -1001,8 +1071,11 @@ fun MarketWatchSection(
             )
         }
 
-        // ---------- 主图 K 线（热力图 + 成交量分布叠加） ----------
-        if (showOverview && candles.isNotEmpty()) {
+        // 积存金有京东实盘报价时，主图由 JdGoldTrendCard 承担；
+        // 京东凭证未配置 / 接口不可用时才回落到 HA 历史聚合 K 线，保证不出现空白页。
+        val jdChartReady = isHaGold &&
+            ((jdTrend?.points?.size ?: 0) >= 2 || (jdTrend?.bars?.size ?: 0) >= 2)
+        if (showOverview && candles.isNotEmpty() && !jdChartReady) {
             SkSurface(contentPadding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1867,9 +1940,280 @@ private fun HeatProfileCard(heat: MarketHeatDto?, profile: MarketVolumeProfileDt
     }
 }
 
+/** 积存金走势周期：与京东 App 的「实时 / 近一月 / 近半年 / 近一年 / 日K」对齐。 */
+private val JD_TREND_RANGES = listOf(
+    "realtime" to "实时",
+    "1m" to "近一月",
+    "6m" to "近半年",
+    "1y" to "近一年",
+    "dayk" to "日K",
+)
+
+/** 京东积存金走势卡：周期切换 + 走势图 + 最高/最低标注，数据来自 /jd/history。 */
 @Composable
-private fun MiniKv(label: String, value: String, modifier: Modifier = Modifier, tone: Color? = null) {
+private fun JdGoldTrendCard(
+    range: String,
+    trend: JdTrendDto?,
+    loading: Boolean,
+    error: String,
+    selectedIndex: Int?,
+    onSelect: (Int?) -> Unit,
+    onRange: (String) -> Unit,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val p = LocalPalette.current
+    val t = SkType
+    val zone = remember { ZoneId.of("Asia/Shanghai") }
+    val points: List<ChartPoint> = remember(trend) {
+        trend?.points.orEmpty().map { ChartPoint(it.t * 1000, it.price) }
+    }
+    val dayBars: List<Candle> = remember(trend) {
+        trend?.bars.orEmpty().map { Candle(it.t, it.open, it.high, it.low, it.close, 0.0) }
+    }
+    val isDayK = range == "dayk"
+
+    // 横轴时间窗固定到自然日：当天没走完时右侧自然留白，和京东图上「还没到的时间不画线」一致。
+    val window: Pair<Long, Long> = remember(points, dayBars, range) {
+        val firstMs = points.firstOrNull()?.t ?: dayBars.firstOrNull()?.let { it.t * 1000 } ?: 0L
+        val lastMs = points.lastOrNull()?.t ?: dayBars.lastOrNull()?.let { it.t * 1000 } ?: 0L
+        if (firstMs <= 0L) return@remember 0L to 1L
+        val startDay = java.time.Instant.ofEpochMilli(firstMs).atZone(zone).toLocalDate()
+        val endDay = java.time.Instant.ofEpochMilli(maxOf(lastMs, firstMs)).atZone(zone).toLocalDate()
+        val start = startDay.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = when (range) {
+            "realtime" -> startDay.plusDays(1)
+            else -> endDay.plusDays(1)
+        }.atStartOfDay(zone).toInstant().toEpochMilli()
+        start to end
+    }
+    val highPoint = remember(trend) {
+        trend?.high?.takeIf { it.price > 0 }?.let { ChartPoint(it.t * 1000, it.price) }
+    }
+    val lowPoint = remember(trend) {
+        trend?.low?.takeIf { it.price > 0 }?.let { ChartPoint(it.t * 1000, it.price) }
+    }
+    val timePattern = when (range) {
+        "realtime" -> "HH:mm"
+        "1m", "6m", "1y" -> "MM-dd"
+        else -> "MM-dd"
+    }
+    val selPoint = selectedIndex?.let { points.getOrNull(it) }
+    val selFmt = remember(timePattern) { SimpleDateFormat(if (range == "realtime") "MM-dd HH:mm" else "yyyy-MM-dd", Locale.getDefault()) }
+
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("积存金走势", style = t.rowTitle, color = p.textHi)
+                    Text("京东金融 · 民生银行报价（元/克）", style = t.sub, color = p.textLow, maxLines = 1)
+                }
+                SmallAction(if (loading) "刷新中…" else "刷新", onRetry)
+            }
+
+            // 周期切换：文字 tab + 底部短指示条，贴近京东那张图的分段样式
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                JD_TREND_RANGES.forEach { (key, label) ->
+                    JdRangeTab(label = label, selected = key == range, modifier = Modifier.weight(1f)) { onRange(key) }
+                }
+            }
+
+            when {
+                isDayK && dayBars.size >= 2 -> MarketCandleChart(
+                    candles = dayBars,
+                    heat = null,
+                    profile = null,
+                    intervalSec = 86400L,
+                    selectedIndex = null,
+                    onSelect = {},
+                    upColor = p.err,
+                    downColor = p.ok,
+                    gridColor = p.textMid,
+                    ma5Color = p.warn,
+                    ma10Color = p.info,
+                    pocColor = Color(0xFFFFC857),
+                    modifier = Modifier.height(240.dp),
+                    showVolume = false,
+                )
+
+                points.size >= 2 -> JdTrendChart(
+                    points = points,
+                    xStart = window.first,
+                    xEnd = window.second,
+                    highPoint = highPoint,
+                    lowPoint = lowPoint,
+                    selectedIndex = selectedIndex?.takeIf { it in points.indices },
+                    onSelect = { onSelect(it) },
+                    lineColor = Color(0xFFE39B3C),
+                    gridColor = p.textMid,
+                    highBubble = p.err,
+                    lowBubble = p.ok,
+                    tickColor = p.textLow,
+                    modifier = Modifier.height(240.dp),
+                    timePattern = timePattern,
+                )
+
+                loading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    Text("正在读取京东金融报价走势…", style = t.sub, color = p.textMid)
+                }
+
+                error.isNotBlank() -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (error.contains("尚未配置") || error.contains("未配置")) {
+                            "尚未配置京东金融凭证，配置后这里用实盘报价画图。"
+                        } else {
+                            "走势加载失败：$error"
+                        },
+                        style = t.sub,
+                        color = if (error.contains("尚未配置")) p.textMid else p.err,
+                        maxLines = 3,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallAction("重试", onRetry)
+                        SmallAction("去配置", onOpenSettings)
+                    }
+                }
+
+                else -> Text("当前周期暂无报价点位", style = t.sub, color = p.textLow)
+            }
+
+            if (selPoint != null) {
+                Text(
+                    "${selFmt.format(Date(selPoint.t))}  ${formatJdPrice(selPoint.v)} 元/克",
+                    style = t.sub.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.textHi,
+                )
+            } else if (!isDayK && points.size >= 2) {
+                Text("点击或拖动可查看任意时刻报价", style = t.sub, color = p.textLow)
+            }
+
+            if (!isDayK && trend != null) {
+                val span = remember(points) {
+                    val first = points.firstOrNull()?.v ?: 0.0
+                    val last = points.lastOrNull()?.v ?: 0.0
+                    if (first > 0) (last / first - 1) * 100 else 0.0
+                }
+                Text(
+                    "区间 ${trend.count} 点 · 首末涨跌 ${fmtPct(span)} · 数据源：京东金融积存金实时报价（买入价），服务端做保形降采样",
+                    style = t.sub,
+                    color = p.textLow,
+                    maxLines = 2,
+                )
+            }
+        }
+    }
+}
+
+/** 走势周期 tab：选中态加粗 + 底部指示条。 */
+@Composable
+private fun JdRangeTab(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            label,
+            style = SkType.sub.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
+            color = if (selected) p.textHi else p.textLow,
+            maxLines = 1,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+        Box(
+            Modifier
+                .height(2.dp)
+                .width(18.dp)
+                .clip(CircleShape)
+                .background(if (selected) Color(0xFFE39B3C) else Color.Transparent),
+        )
+    }
+}
+
+/**
+ * 京东积存金持仓概览（复刻京东 App 顶部持仓区）。
+ *
+ * 只展示接口给出的实盘字段：克重、市值、整仓均价、持仓收益、累计买卖。
+ * 卖出手续费在京东是实时估算值，这里按 0.4% 卖出费率折算并显式标注口径，不当成实际扣费。
+ */
+@Composable
+private fun JdHoldingOverviewCard(
+    acc: JdAccountDto?,
+    loading: Boolean,
+    error: String,
+    onRefresh: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("持仓概览", style = t.rowTitle, color = p.textHi, modifier = Modifier.weight(1f))
+                SmallAction(if (loading) "读取中…" else "刷新", onRefresh)
+            }
+            when {
+                acc == null || !acc.configured -> Text(
+                    "尚未配置京东金融凭证。配置后可在这里查看真实持仓克重、整仓均价与浮盈。",
+                    style = t.sub,
+                    color = p.textMid,
+                )
+
+                else -> {
+                    Text(fmtGram(acc.totalGram), style = t.display, color = p.textHi)
+                    Text(
+                        "持仓克重（克）· 可用 ${fmtGram(acc.availableGram)} 克" +
+                            if (acc.frozenGram > 0) " · 冻结 ${fmtGram(acc.frozenGram)} 克" else "",
+                        style = t.sub,
+                        color = p.textLow,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniKv("市值", if (acc.marketValue > 0) "≈ ${fmtYuan(acc.marketValue)} 元" else "—", Modifier.weight(1f))
+                        MiniKv(
+                            "卖出手续费",
+                            if (acc.marketValue > 0) "≈ ${fmtYuan(acc.marketValue * 0.004)} 元" else "—",
+                            Modifier.weight(1f),
+                            tone = p.textMid,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniKv("整仓均价", if (acc.avgCostPrice > 0) "${fmtPrice(acc.avgCostPrice)} 元/克" else "—", Modifier.weight(1f))
+                        val pnl = acc.floatingPnl
+                        MiniKv(
+                            "持仓收益",
+                            "${formatHaSigned(pnl)} 元 (${fmtPct(acc.floatingPnlRate)})",
+                            Modifier.weight(1f),
+                            tone = if (pnl >= 0) p.err else p.ok,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniKv(
+                            "累计买入",
+                            "${fmtGram(acc.totalBuyGram)} 克 · ${fmtYuan(acc.totalBuyAmount)} 元",
+                            Modifier.weight(1f),
+                        )
+                        MiniKv(
+                            "累计卖出",
+                            "${fmtGram(acc.totalSellGram)} 克 · 到账 ${fmtYuan(acc.totalSellAmount)} 元",
+                            Modifier.weight(1f),
+                        )
+                    }
+                    Text(
+                        "手续费按 0.4% 卖出费率估算，仅作参考；实际操作以京东金融为准。本页只读展示，不提供下单。",
+                        style = t.sub,
+                        color = p.textLow,
+                        maxLines = 2,
+                    )
+                }
+            }
+            if (error.isNotBlank()) {
+                Text("读取失败：$error", style = t.sub, color = p.err, maxLines = 2)
+            }
+        }
+    }
+}
+
+/** 金额千分位，保留两位。 */
+private fun fmtYuan(v: Double): String = String.format(Locale.ROOT, "%,.2f", v)
+
+@Composable
+private fun MiniKv(label: String, value: String, modifier: Modifier = Modifier, tone: Color? = null) {    val p = LocalPalette.current
     val t = SkType
     Column(modifier) {
         Text(label, style = t.label, color = p.textLow, maxLines = 1)
@@ -1993,6 +2337,8 @@ private fun MarketCandleChart(
     pocColor: Color,
     modifier: Modifier = Modifier,
     height: Dp = 300.dp,
+    // 京东积存金报价接口没有成交量，日 K 只画蜡烛与均线，不画量柱
+    showVolume: Boolean = true,
 ) {
     Canvas(
         modifier
@@ -2012,7 +2358,7 @@ private fun MarketCandleChart(
     ) {
         if (candles.isEmpty()) return@Canvas
         val n = candles.size
-        val plotH = size.height * 0.74f
+        val plotH = if (showVolume) size.height * 0.74f else size.height * 0.96f
         val volTop = size.height * 0.83f
         val volH = size.height - volTop
         val padY = 8.dp.toPx()
@@ -2104,7 +2450,9 @@ private fun MarketCandleChart(
             val gy = padY + (plotH - padY * 1.6f) * g / 3f
             drawLine(gridColor.copy(alpha = 0.13f), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
         }
-        drawLine(gridColor.copy(alpha = 0.16f), Offset(0f, volTop - 4.dp.toPx()), Offset(size.width, volTop - 4.dp.toPx()), strokeWidth = 1f)
+        if (showVolume) {
+            drawLine(gridColor.copy(alpha = 0.16f), Offset(0f, volTop - 4.dp.toPx()), Offset(size.width, volTop - 4.dp.toPx()), strokeWidth = 1f)
+        }
 
         // 4) K 线与量柱
         candles.forEachIndexed { i, c ->
@@ -2121,12 +2469,14 @@ private fun MarketCandleChart(
                 topLeft = Offset(x - bodyW / 2f, top),
                 size = Size(bodyW, bh),
             )
-            val vh = (c.volume / volMax).toFloat() * volH
-            drawRect(
-                color = color.copy(alpha = 0.40f),
-                topLeft = Offset(x - bodyW / 2f, volTop + (volH - vh)),
-                size = Size(bodyW, max(1f, vh)),
-            )
+            if (showVolume) {
+                val vh = (c.volume / volMax).toFloat() * volH
+                drawRect(
+                    color = color.copy(alpha = 0.40f),
+                    topLeft = Offset(x - bodyW / 2f, volTop + (volH - vh)),
+                    size = Size(bodyW, max(1f, vh)),
+                )
+            }
         }
 
         // 5) MA5 / MA10

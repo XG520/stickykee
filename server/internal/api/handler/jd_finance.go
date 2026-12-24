@@ -58,6 +58,11 @@ type JDFinance struct {
 	mu         sync.Mutex
 	quantCache map[string]jdQuantCacheEntry
 	writeLog   map[string][]time.Time
+
+	// trendMu / trendCache 缓存走势接口（/jd/history）的降采样结果，
+	// 键为「账号|周期|价格口径」，一分钟内重复进入看盘页直接命中。
+	trendMu    sync.Mutex
+	trendCache map[string]jdTrendCacheEntry
 }
 
 // jdQuantCacheTTL 量化数据源缓存时长：与量化结果缓存（5 分钟）同量级，避免重复打上游。
@@ -76,6 +81,7 @@ func NewJDFinance(userPrefs *store.UserPrefs, vault *secure.Keyring) *JDFinance 
 		vault:      vault,
 		quantCache: make(map[string]jdQuantCacheEntry),
 		writeLog:   make(map[string][]time.Time),
+		trendCache: make(map[string]jdTrendCacheEntry),
 	}
 }
 

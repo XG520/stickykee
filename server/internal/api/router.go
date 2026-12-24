@@ -261,6 +261,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Get("/status", jdFinance.Status)
 				r.Get("/account", jdFinance.Account)
 				r.Get("/trades", jdFinance.Trades)
+				r.Get("/history", jdFinance.History)
 				r.Put("/config", jdFinance.Save)
 				r.Post("/verify", jdFinance.Verify)
 				r.Delete("/config", jdFinance.Clear)
