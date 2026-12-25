@@ -58,6 +58,9 @@ const (
 	quantCtxBiasCap = 2
 	// quantCtxSpotMaxAge 现货价时效上限：超过就只展示不打分（收盘后定格价不能拿来比实时价）。
 	quantCtxSpotMaxAge = 15 * time.Minute
+	// quantCtxBookScoreFreshMin 盘口快照计分的新鲜度上限（分钟）：挂单簿以秒级变化，
+	// 超过该年龄的缓存快照只展示不计分（非交易时段的盘口同样不计分）。
+	quantCtxBookScoreFreshMin = 30
 	// quantCtxCapFloor 仓位系数下限：结构不利时收缩但不至于归零。
 	quantCtxCapFloor = 0.70
 	// quantETFCode 场内黄金 ETF：华安黄金 ETF，量化里作为积存金的替代渠道参照。
@@ -667,16 +670,18 @@ func analyzeETF(q *quotes.ETFQuote, bars []quotes.ETFCandle, gold []Candle, live
 	if out.Ret20Pct != 0 || out.GoldRet20Pct != 0 {
 		out.MomentumGapPct = out.Ret20Pct - out.GoldRet20Pct
 	}
-	if len(bars) >= 21 {
-		prev := bars[:len(bars)-1]
-		seg := prev[len(prev)-20:]
+	if len(bars) >= 22 {
+		// 量比只用已收盘柱：当日未收盘柱的成交量只走了半天，直接比前 20 日均量会系统性低估。
+		completed := bars[:len(bars)-1]
+		last := completed[len(completed)-1]
+		seg := completed[len(completed)-21 : len(completed)-1]
 		avg := 0.0
 		for _, b := range seg {
 			avg += b.Volume
 		}
 		avg /= float64(len(seg))
-		if avg > 0 && bars[len(bars)-1].Volume > 0 {
-			out.VolumeRatio = bars[len(bars)-1].Volume / avg
+		if avg > 0 && last.Volume > 0 {
+			out.VolumeRatio = last.Volume / avg
 		}
 	}
 	out.Note = etfNote(out)
@@ -712,9 +717,9 @@ func analyzeTradeGate(tw *jdfinance.TradeWindow) *QuantTradeGate {
 	case !tw.Trading:
 		out.Note = "当前不在积存金交易时段，结论按下次开市参考"
 	case !tw.OrderPlacement:
-		out.Note = "可交易但暂不可挂单，只能按实时价成交"
+		out.Note = "当前处于积存金交易时段，挂单窗口未开放"
 	case tw.CloseInSeconds > 0:
-		out.Note = fmt.Sprintf("交易中，距收盘约 %d 分钟，挂单可能来不及成交", tw.CloseInSeconds/60)
+		out.Note = fmt.Sprintf("当前处于积存金交易时段，距收盘约 %d 分钟", tw.CloseInSeconds/60)
 	default:
 		out.Note = "交易中"
 	}
@@ -734,8 +739,12 @@ func fuseQuantContext(c *QuantMarketContext) {
 		if b.Cached {
 			base = fmt.Sprintf("【后端缓存快照 %s】", formatOrderBookTime(b.SnapAtMs))
 		}
-		if b.Stale {
-			// 后端缓存超过时效上限：只展示结构，不参与加减分，避免拿过期盘口影响结论。
+		// 盘口是快照型微观结构信号，只在「快照够新且处于交易时段」时才允许计分：
+		// 挂单簿以秒级速度变化，休市期间或超过半小时的旧快照拿来 ±1 计分只会注入噪声。
+		trading := c.Gate == nil || c.Gate.Trading
+		fresh := !b.Cached || b.CacheAgeMin <= quantCtxBookScoreFreshMin
+		switch {
+		case b.Stale:
 			items = append(items, QuantContextItem{
 				Name:  "盘口挂单失衡（±2 元）",
 				Pass:  false,
@@ -743,7 +752,23 @@ func fuseQuantContext(c *QuantMarketContext) {
 				Detail: fmt.Sprintf("%s%s：OBI %+.2f（买 %.2f 克 / 卖 %.2f 克）；缓存已超过 %.0f 小时，本次只展示不计分",
 					base, b.BiasText, b.OBI2, b.BuyNear, b.SellNear, quantOrderBookScoreMaxAge.Hours()),
 			})
-		} else {
+		case !trading:
+			items = append(items, QuantContextItem{
+				Name:  "盘口挂单失衡（±2 元）",
+				Pass:  false,
+				Delta: 0,
+				Detail: fmt.Sprintf("%s%s：OBI %+.2f（买 %.2f 克 / 卖 %.2f 克）；当前不在积存金交易时段，盘口为休市前快照，只展示不计分",
+					base, b.BiasText, b.OBI2, b.BuyNear, b.SellNear),
+			})
+		case !fresh:
+			items = append(items, QuantContextItem{
+				Name:  "盘口挂单失衡（±2 元）",
+				Pass:  false,
+				Delta: 0,
+				Detail: fmt.Sprintf("%s%s：OBI %+.2f（买 %.2f 克 / 卖 %.2f 克）；快照已 %.0f 分钟，盘口结构可能已变化，只展示不计分",
+					base, b.BiasText, b.OBI2, b.BuyNear, b.SellNear, b.CacheAgeMin),
+			})
+		default:
 			support := b.OBI2 >= quantCtxOBIBuy
 			drag := b.OBI2 <= -quantCtxOBIBuy
 			delta := 0

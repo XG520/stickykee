@@ -38,7 +38,7 @@ type QuantScoreItem struct {
 // QuantDecision 可执行决策（价位单位：元/克）。
 type QuantDecision struct {
 	// Action 是融合「技术面评分 + 跨市场/盘口修正」后的最终结论；
-	// BaseAction 保留纯技术面（7 项打分）的原始结论，便于核对加分是否改变了方向。
+	// BaseAction 保留纯技术面（6 项打分）的原始结论，便于核对加分是否改变了方向。
 	Action           string     `json:"action"`
 	BaseAction       string     `json:"base_action,omitempty"`
 	Score            int        `json:"score"`
@@ -190,6 +190,7 @@ type QuantResult struct {
 	BacktestFull        QuantBacktest     `json:"backtest_full"`
 	BacktestTrain       QuantBacktest     `json:"backtest_train70"`
 	BacktestTest        QuantBacktest     `json:"backtest_test30"`
+	BacktestScoreRule   QuantBacktest     `json:"backtest_score_rule,omitempty"`
 	BacktestWalkForward QuantWalkForward  `json:"backtest_walkforward"`
 	ParamSensitivity    QuantSensitivity  `json:"param_sensitivity"`
 	// JD 京东金融实盘维度（趋势拟合 / 相关性校验 / 风险因子 / 影响权重）；
@@ -679,9 +680,8 @@ func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBa
 	if p.costRT < 0 {
 		p.costRT = quantCostRT
 	}
-	res := QuantBacktest{}
 	if len(bars) < 80 || evalStart < 1 || evalStart >= len(bars) {
-		return quantBacktestRun{QuantBacktest: res}
+		return quantBacktestRun{QuantBacktest: QuantBacktest{}}
 	}
 	closes := make([]float64, len(bars))
 	for i, b := range bars {
@@ -692,9 +692,32 @@ func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBa
 	atr := atrSeries(bars, 14)
 	rets := logReturns(bars)
 	vol20 := make([]float64, len(bars))
+	vol60 := make([]float64, len(bars))
 	for i := 21; i < len(bars); i++ {
 		seg := rets[i-21 : i-1] // 截至前一日收盘的 20 个收益
 		vol20[i] = stdSample(seg) * math.Sqrt(252)
+	}
+	for i := 61; i < len(bars); i++ {
+		seg := rets[i-61 : i-1] // 截至前一日收盘的 60 个收益
+		vol60[i] = stdSample(seg) * math.Sqrt(252)
+	}
+	sig := func(i int) bool { return bars[i-1].Close > eFast[i-1] && eFast[i-1] > eSlow[i-1] }
+	vol := func(i int) float64 {
+		v := 0.5 * (vol20[i] + vol60[i])
+		if v <= 0 {
+			v = vol20[i]
+		}
+		return v
+	}
+	return quantSimulate(bars, p, evalStart, atr, eFast, sig, sig, vol)
+}
+
+// quantSimulate 通用 T+1 日线模拟：enterFn/holdFn 为截至前一日收盘的入场/离场判定
+// （无未来函数），止损按日内最低价触碰判定；volFn 给出第 i 根的波动估计（入场时锁定仓位）。
+func quantSimulate(bars []Candle, p quantParams, evalStart int, atr, stopBase []float64, enterFn, holdFn func(int) bool, volFn func(int) float64) quantBacktestRun {
+	res := QuantBacktest{}
+	if len(bars) < 80 || evalStart < 1 || evalStart >= len(bars) || len(atr) < len(bars) || len(stopBase) < len(bars) {
+		return quantBacktestRun{QuantBacktest: res}
 	}
 	cst := time.FixedZone("CST", 8*3600)
 	lastIdx := len(bars) - 1
@@ -711,29 +734,38 @@ func quantRunBacktestWindow(bars []Candle, p quantParams, evalStart int) quantBa
 	for i := evalStart; i < len(bars); i++ {
 		prev := bars[i-1]
 		row := bars[i]
-		sigLong := prev.Close > eFast[i-1] && eFast[i-1] > eSlow[i-1]
-		ret := row.Close/prev.Close - 1
+		sigLong := holdFn(i)
 		if pos {
-			equity *= 1 + weight*ret
-			if row.Close > peak {
-				peak = row.Close
-			}
-			stop := math.Min(eFast[i-1]-p.stopATR*atr[i-1], peak-p.trailATR*atr[i-1])
-			// 窗口末没有未来行情可持有：按最后一根收盘强制平仓
-			if i == lastIdx || row.Close < stop || !sigLong {
+			// 止损用截至前一日的峰值与指标计算（日内路径未知，不得用当日收盘回填峰值）。
+			stop := math.Min(stopBase[i-1]-p.stopATR*atr[i-1], peak-p.trailATR*atr[i-1])
+			// 日内止损：最低价触及止损线即离场，按止损价与当日收盘孰劣成交（跳空劣化）；
+			// 只看收盘会把盘中打掉又收回的单子漏掉，回测会系统性偏乐观。
+			stopTouched := row.Low < stop
+			exitNow := i == lastIdx || !sigLong || stopTouched
+			if exitNow {
+				exitPx := row.Close
+				if stopTouched {
+					exitPx = math.Min(stop, row.Close)
+				}
+				equity *= 1 + weight*(exitPx/prev.Close-1)
 				equity *= 1 - weight*p.costRT/2
 				trades++
-				if row.Close > entry {
+				if exitPx > entry {
 					wins++
 				}
 				pos = false
+			} else {
+				equity *= 1 + weight*(row.Close/prev.Close-1)
+				if row.Close > peak {
+					peak = row.Close
+				}
 			}
 		}
-		if !pos && i < lastIdx && sigLong && vol20[i] > 0 {
+		if !pos && i < lastIdx && enterFn(i) && volFn(i) > 0 {
 			pos = true
 			entry = row.Close
 			peak = row.Close
-			weight = math.Min(1.0, p.volTarget/vol20[i])
+			weight = math.Min(1.0, p.volTarget/volFn(i))
 			equity *= 1 - weight*p.costRT/2
 		}
 		eqCurve = append(eqCurve, equity)
@@ -794,6 +826,128 @@ func quantRunBacktestWithParams(bars []Candle, p quantParams) QuantBacktest {
 
 func quantRunBacktest(bars []Candle) QuantBacktest {
 	return quantRunBacktestWithParams(bars, defaultQuantParams())
+}
+
+// rsi14Series Wilder RSI14 完整序列（与 rsi14 同口径，供逐日回测使用）。
+func rsi14Series(closes []float64) []float64 {
+	out := make([]float64, len(closes))
+	period := 14
+	if len(closes) <= period {
+		for i := range out {
+			out[i] = 50
+		}
+		return out
+	}
+	val := func(au, ad float64) float64 {
+		if ad <= 0 {
+			return 100
+		}
+		return 100 - 100/(1+au/ad)
+	}
+	var au, ad float64
+	for i := 1; i <= period; i++ {
+		d := closes[i] - closes[i-1]
+		if d > 0 {
+			au += d
+		} else {
+			ad -= d
+		}
+	}
+	au /= float64(period)
+	ad /= float64(period)
+	out[period] = val(au, ad)
+	for i := period + 1; i < len(closes); i++ {
+		d := closes[i] - closes[i-1]
+		var up, dn float64
+		if d > 0 {
+			up = d
+		} else {
+			dn = -d
+		}
+		au = (au*float64(period-1) + up) / float64(period)
+		ad = (ad*float64(period-1) + dn) / float64(period)
+		out[i] = val(au, ad)
+	}
+	return out
+}
+
+const quantScoreRuleWarmup = 210 // 评分规则回测暖机：EMA200 需要 200 根历史
+
+// quantRunScoreRuleBacktest 对「实盘实际使用的 6 项评分规则」做 T+1 全样本回测。
+// 均线交叉回测只验证趋势内核，不能证明评分规则本身有效；这条补上「验证的就是你交易的」。
+// 规则镜像实盘决策：≥5 分入场、<3 分离场（3–4 分持有），6 项全部用截至前一日的已收盘数据计算，
+// 不含 BTC 旁证项；止损口径与趋势回测一致（日内最低价触碰，EMA20−0.5×ATR / 峰值−3×ATR）。
+func quantRunScoreRuleBacktest(bars []Candle) QuantBacktest {
+	if len(bars) < quantScoreRuleWarmup+80 {
+		return QuantBacktest{}
+	}
+	closes := make([]float64, len(bars))
+	for i, b := range bars {
+		closes[i] = b.Close
+	}
+	e20 := emaSeries(closes, 20)
+	e50 := emaSeries(closes, 50)
+	e200 := emaSeries(closes, 200)
+	e12 := emaSeries(closes, 12)
+	e26 := emaSeries(closes, 26)
+	dif := make([]float64, len(closes))
+	for i := range closes {
+		dif[i] = e12[i] - e26[i]
+	}
+	dea := emaSeries(dif, 9)
+	rs := rsi14Series(closes)
+	atr := atrSeries(bars, 14)
+	rets := logReturns(bars)
+	vol20 := make([]float64, len(bars))
+	vol60 := make([]float64, len(bars))
+	for i := 21; i < len(bars); i++ {
+		vol20[i] = stdSample(rets[i-21:i-1]) * math.Sqrt(252)
+	}
+	for i := 61; i < len(bars); i++ {
+		vol60[i] = stdSample(rets[i-61:i-1]) * math.Sqrt(252)
+	}
+	scoreAt := func(i int) int {
+		j := i - 1
+		if j < quantScoreRuleWarmup {
+			return 0
+		}
+		lo := j - 29
+		if lo < 0 {
+			lo = 0
+		}
+		cyc := ClassifyCycle(bars[lo:j+1], atr[j], e20[j])
+		s := 0
+		if bars[j].Close > e20[j] {
+			s++
+		}
+		if e20[j] > e50[j] {
+			s++
+		}
+		if bars[j].Close > e200[j] {
+			s++
+		}
+		if cyc == "上涨通道" || cyc == "极速上涨" {
+			s++
+		}
+		if rs[j] > 50 {
+			s++
+		}
+		if (dif[j]-dea[j])*2 > 0 {
+			s++
+		}
+		return s
+	}
+	enter := func(i int) bool { return scoreAt(i) >= 5 }
+	hold := func(i int) bool { return scoreAt(i) >= 3 }
+	vol := func(i int) float64 {
+		v := 0.5 * (vol20[i] + vol60[i])
+		if v <= 0 {
+			v = vol20[i]
+		}
+		return v
+	}
+	run := quantSimulate(bars, defaultQuantParams(), quantScoreRuleWarmup, atr, e20, enter, hold, vol)
+	return run.QuantBacktest
 }
 
 func curveMaxDDPct(curve []float64) float64 {
@@ -1591,8 +1745,10 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		}
 	}
 
-	// 透明打分（7 项）：均线/支撑阻力来自已收盘日线，现价只参与「现价 vs 均线」比较，
+	// 透明打分（6 项）：均线/支撑阻力来自已收盘日线，现价只参与「现价 vs 均线」比较，
 	// 不再通过溢价平移历史序列，盘中价格波动才能真实反映到评分与关键价位距离。
+	// 币安 BTC 不参与计分：金-BTC 相关为状态依赖、不稳定，作为风险偏好旁证展示
+	// （结果 BTC 快照），不允许单独改变操作建议档位，与假设清单口径一致。
 	refClose := closes[len(closes)-1]
 	live := in.Price
 	items := []QuantScoreItem{
@@ -1602,7 +1758,6 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		{"周期为上涨通道/极速上涨", ind.MarketCycle == "上涨通道" || ind.MarketCycle == "极速上涨", ind.MarketCycle},
 		{"RSI14>50", rsi > 50, fmt.Sprintf("%.1f", rsi)},
 		{"MACD柱>0", macdHist > 0, fmt.Sprintf("%+.2f", macdHist)},
-		{"币安风险偏好回暖(BTC 7日>0 且 7日主动买盘>30日)", btcOK && ret7 > 0 && taker7 > taker30, fmt.Sprintf("7日%+.1f%%，买盘%.1f%% vs %.1f%%", ret7, taker7*100, taker30*100)},
 	}
 	score := 0
 	for _, it := range items {
@@ -1610,7 +1765,9 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			score++
 		}
 	}
-	// 技术面结论按 7 项打分给基线，再用跨市场修正（±1 分/条，见 quant_context.go）得到最终结论。
+	// 技术面结论按 6 项打分给基线，再用跨市场修正（±1 分/条，见 quant_context.go）得到最终结论。
+	// 6 项制下 ≥5 分才进买入档（约 83% 通过率），比原 7 项制的 5/7 更严格，
+	// 跨市场修正最多 ±2 分，修正后同样受该阈值约束。
 	actionFor := func(s int) string {
 		switch {
 		case s >= 5:
@@ -1625,7 +1782,10 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	fusedScore := score + ctxBias
 	fusedAction := actionFor(fusedScore)
 	newPos := 0.0
-	cap := math.Min(1.0, quantVolTarget/math.Max(vol20, 1e-6))
+	// 仓位波动估计用 20/60 日双窗均值：单窗已实现波动噪声大，双窗均值兼顾响应性与持续性，
+	// 与回测入场锁定仓位的口径保持一致。
+	volBlend := 0.5 * (vol20 + vol60)
+	cap := math.Min(1.0, quantVolTarget/math.Max(volBlend, 1e-6))
 	// 实盘维度修正：仅在通过质量门槛时生效，且只做有界收缩/轻微放宽
 	cap = math.Min(1.0, cap*jdCapFactor)
 	// 跨市场修正：盘口卖压、渠道偏贵、非交易时段都会收缩仓位，下限 0.70
@@ -1666,11 +1826,11 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		TakeProfit2:      R,
 		TakeProfit3:      R + atrV,
 		HolderRule:       fmt.Sprintf("反弹至 %.0f–%.0f 区间把仓位降到上限内；日收盘跌破 %.1f 无条件降仓，跌破 %.1f 清仓", ind.EMA20, tp1, S, stop),
-		PositionFormula:  fmt.Sprintf("min(1, %.0f%%波动目标 ÷ %.1f%%实际20日年化波动)", quantVolTarget*100, vol20*100),
+		PositionFormula:  fmt.Sprintf("min(1, %.0f%%波动目标 ÷ 20/60日年化波动均值 %.1f%%)", quantVolTarget*100, volBlend*100),
 		StopFormula:      "min(40日支撑 − 1×ATR14, 参考收盘 − 2.5×ATR14)",
 	}
 
-	// 回测：全样本 + 前 70% 训练 / 后 30% 样本外（带 60 根暖机）
+	// 回测：全样本 + 前 70% 训练 / 后 30% 样本外（带 60 根暖机）+ 评分规则回测
 	full := quantRunBacktest(gold)
 	split := int(float64(len(gold)) * 0.7)
 	train := quantRunBacktest(gold[:split])
@@ -1679,6 +1839,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		testStart = 0
 	}
 	test := quantRunBacktest(gold[testStart:])
+	scoreRuleBT := quantRunScoreRuleBacktest(gold)
 	wf := quantWalkForward(gold)
 	sensitivity := quantParamSensitivity(gold)
 
@@ -1688,7 +1849,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	assumptions := []string{
 		"积存金报价≈上金所 AU9999 + 银行点差，买卖价位以银行实际报价为准",
 		fmt.Sprintf("合成溢价按%s锚定为 %+.2f 元/克（不以实时价平移历史序列）；USDCNY 取 %.4f", premiumSource, premium, fxLast),
-		"币安维度只作为风险偏好/流动性旁证，不作为金价方向信号",
+		"币安 BTC 只作为风险偏好/流动性旁证展示（见 BTC 快照），不参与 6 项评分与方向结论：金-BTC 相关为状态依赖、不稳定，不允许单项旁证改变操作档位",
 		"回测成本 0.15% 往返为假设值，实际以银行公示为准",
 	}
 	if jdDim != nil {
@@ -1699,7 +1860,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	}
 	if mctx != nil && mctx.Available {
 		assumptions = append(assumptions,
-			"跨市场与盘口维度：挂单报告取现价 ±2 元近档做订单簿失衡 OBI=(买−卖)/(买+卖)（Cont-Kukanov-Stoikov 2014），|OBI|≥0.20 各修正 ±1 分；微价格=(买价×卖量+卖价×买量)/(买量+卖量)（Stoikov 2018）",
+			"跨市场与盘口维度：挂单报告取现价 ±2 元近档做订单簿失衡 OBI=(买−卖)/(买+卖)（Cont-Kukanov-Stoikov 2014），|OBI|≥0.20 各修正 ±1 分，且仅在快照 30 分钟内且处于交易时段时计分（休市或陈旧快照只展示）；微价格=(买价×卖量+卖价×买量)/(买量+卖量)（Stoikov 2018）",
 			"渠道成本：用近 20 个共同交易日「积存金收盘 ÷ ETF 收盘」中位数把 ETF 份额换算成克，避免写死 100；渠道价差 ≤−1.5 元/克 加 1 分（积存金更便宜）、≥+1.5 元/克 减 1 分（积存金更贵）",
 			"仓位系数：盘口卖压 OBI≤−0.20 或渠道价差≥3 元时各乘 0.90，非交易时段乘 0.85，下限 0.70；与实盘维度系数连乘后仍封顶 100%",
 			fmt.Sprintf("本次融合：技术面 %d/%d + 跨市场 %+d = %d 分（仓位系数 %.2f）", score, len(items), ctxBias, fusedScore, ctxCap))
@@ -1727,7 +1888,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	risks := []string{
 		"合成序列与实盘存在收盘时点差，精确挂单以实盘口径为准",
 		"挂单报告是整点/半点的全市场挂单快照（20 分钟一档），只代表当时供需意向，不是成交也不含你的账户挂单；盘口变化快，不可当趋势信号用",
-		"回测按收盘价成交且未计滑点：跳空（隔夜/周末重开价）只能按重开价处理，日内 ATR 止损无法覆盖缺口，实际成交价通常劣于模型",
+		"回测止损按日内最低价触及判定、跳空按止损价与当日收盘孰劣成交，比纯收盘口径更接近实盘；仍未计滑点与排队损耗，实际成交价通常仍劣于模型",
 		"成本用固定往返值近似点差，实际点差逐笔差异与买卖两侧不对称；参数敏感性给出的盈亏平衡成本是结论对成本假设的敏感度上限",
 		"趋势策略在震荡市会反复小亏，靠盈亏比与回撤控制取胜；历史表现不代表未来",
 		"相关性状态会切换（滚动相关每日重算），不假设当前联动/脱钩永久成立",
@@ -1769,18 +1930,20 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		BacktestFull:        full,
 		BacktestTrain:       train,
 		BacktestTest:        test,
+		BacktestScoreRule:   scoreRuleBT,
 		BacktestWalkForward: wf,
 		ParamSensitivity:    sensitivity,
 		BacktestParams: map[string]string{
-			"entry":       "前一日收盘>EMA20 且 EMA20>EMA50，当日收盘执行（T+1，无未来函数）；页面展示的 EMA20 为含最新收盘的值，回测入场用的均线为前一日值（差一天，属 T+1 口径）",
-			"exit":        "收盘 < min(EMA20−0.5×ATR14, 持仓峰值−3×ATR14) 或趋势条件失效",
-			"sizing":      fmt.Sprintf("min(1, %.2f/20日已实现波动)，入场时锁定", quantVolTarget),
-			"cost":        fmt.Sprintf("往返 %.2f%%（积存金点差+摩擦假设）", quantCostRT*100),
-			"fill":        "按收盘价成交，未计滑点；跳空按重开价处理，日内止损无法覆盖缺口",
-			"rf":          fmt.Sprintf("%.1f%%", quantRF*100),
-			"params_note": "参数先验固定，不做寻优；训练/样本外分段仅用于稳健性检验",
-			"walkforward": fmt.Sprintf("滚动样本外窗口：暖机 %d 根、每窗 %d 个交易日、窗口不重叠；参数固定不寻优；窗口独立空仓起步，策略与买入持有同点起算，窗口末强制平仓并计入统计", quantWFWarmupBars, quantWFTestBars),
-			"sensitivity": "单参数邻域扰动（EMA 快慢线、止损/移损 ATR 倍数、波动目标、往返成本），全样本同口径回测 + 逐窗正收益数 + 盈亏平衡成本",
+			"entry":         "前一日收盘>EMA20 且 EMA20>EMA50，当日收盘执行（T+1，无未来函数）；页面展示的 EMA20 为含最新收盘的值，回测入场用的均线为前一日值（差一天，属 T+1 口径）",
+			"exit":          "日内最低价触及 min(EMA20−0.5×ATR14, 持仓峰值−3×ATR14) 即离场，按止损价与当日收盘孰劣成交（跳空劣化），或趋势条件失效按收盘离场",
+			"sizing":        fmt.Sprintf("min(1, %.2f/20与60日年化波动均值)，入场时锁定", quantVolTarget),
+			"cost":          fmt.Sprintf("往返 %.2f%%（积存金点差+摩擦假设）", quantCostRT*100),
+			"fill":          "入场/趋势离场按收盘价成交；止损离场按日内止损价（跳空按当日收盘孰劣），均未计滑点",
+			"rf":            fmt.Sprintf("%.1f%%", quantRF*100),
+			"params_note":   "参数先验固定，不做寻优；训练/样本外分段仅用于稳健性检验",
+			"walkforward":   fmt.Sprintf("滚动样本外窗口：暖机 %d 根、每窗 %d 个交易日、窗口不重叠；参数固定不寻优；窗口独立空仓起步，策略与买入持有同点起算，窗口末强制平仓并计入统计", quantWFWarmupBars, quantWFTestBars),
+			"sensitivity":   "单参数邻域扰动（EMA 快慢线、止损/移损 ATR 倍数、波动目标、往返成本），全样本同口径回测 + 逐窗正收益数 + 盈亏平衡成本",
+			"score_rule_bt": "评分规则回测：对实盘实际使用的 6 项评分规则（≥5 入场、<3 离场、3–4 持有，不含 BTC 旁证）做 T+1 全样本回测，暖机 210 根（EMA200），止损与趋势回测同口径；用于核对「被交易的规则」本身的样本表现，与均线交叉回测互为印证",
 		},
 		JD:          jdDim,
 		Context:     mctx,
