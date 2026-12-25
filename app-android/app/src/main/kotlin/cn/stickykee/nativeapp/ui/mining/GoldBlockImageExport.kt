@@ -91,8 +91,16 @@ internal class BlockCaptureController {
     }
 
     /** 回读单块位图；图层尚未绘制或回读失败时返回 null（不抛给 UI）。 */
-    suspend fun capture(entry: BlockImageEntry): ImageBitmap? =
-        runCatching { entry.layer.toImageBitmap() }.getOrNull()
+    suspend fun capture(entry: BlockImageEntry): ImageBitmap? {
+        val r = runCatching { entry.layer.toImageBitmap() }
+        if (r.isFailure) {
+            android.util.Log.e("SkBlockExport", "capture fail ${entry.key} h=${entry.heightPx}", r.exceptionOrNull())
+        } else {
+            val b = r.getOrNull()
+            android.util.Log.i("SkBlockExport", "capture ok ${entry.key} w=${b?.width} h=${b?.height}")
+        }
+        return r.getOrNull()
+    }
 }
 
 /** 没有提供控制器时 [ExportableBlock] 退化为普通容器，页面其余功能不受影响。 */
@@ -152,12 +160,19 @@ internal suspend fun exportBlockImage(
     padPx: Int,
     stamp: String,
 ): BlockImageResult? {
-    val src = captureWithRetry(controller, entry)?.asAndroidBitmap() ?: return null
+    android.util.Log.i("SkBlockExport", "begin block ${entry.key} ${entry.title}")
+    val shot = captureWithRetry(controller, entry)
+    android.util.Log.i("SkBlockExport", "shot ${entry.key} = ${shot?.width}x${shot?.height}")
+    val src = runCatching { shot?.asAndroidBitmap() }.getOrElse {
+        android.util.Log.e("SkBlockExport", "asAndroid ${entry.key} fail", it); return null
+    } ?: return null
     if (src.width <= 0 || src.height <= 0) return null
-    val flat = flattenOnBg(src, bgArgb, padPx)
+    val flat = runCatching { flattenOnBg(src, bgArgb, padPx) }.getOrElse {
+        android.util.Log.e("SkBlockExport", "flatten ${entry.key} fail", it); return null
+    }
     val name = blockImageFileName(entry.title, stamp)
     val path = savePngToAlbum(context, name, flat)
-    return if (path.isBlank()) null else BlockImageResult(path, flat.width, flat.height)
+    android.util.Log.i("SkBlockExport", "save path=[$path] ${flat.width}x${flat.height}"); return if (path.isBlank()) null else BlockImageResult(path, flat.width, flat.height)
 }
 
 /** 导出全部块为一张长图：按页面顺序纵向拼接，块间留白与页面间距一致。 */
@@ -269,7 +284,7 @@ internal fun savePngToAlbum(context: Context, name: String, bitmap: Bitmap): Str
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         file.absolutePath
     }
-} catch (_: Exception) {
+} catch (e: Exception) { android.util.Log.e("SkBlockExport", "savePng fail", e)
     ""
 }
 

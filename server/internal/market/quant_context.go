@@ -160,6 +160,8 @@ type QuantETFLens struct {
 }
 
 // QuantTradeGate 交易窗口：能不能下单会直接影响「现在给的建议能不能执行」。
+// Note 只描述是否处于交易时段（含距收盘时间），不再展开挂单窗口状态；
+// OrderPlacement 仍随接口返回，供需要判断「可否挂单」的调用方自行取用。
 type QuantTradeGate struct {
 	Trading        bool   `json:"trading"`
 	OrderPlacement bool   `json:"order_placement"`
@@ -752,12 +754,10 @@ func analyzeTradeGate(tw *jdfinance.TradeWindow) *QuantTradeGate {
 	switch {
 	case !tw.Trading:
 		out.Note = "当前不在积存金交易时段，结论按下次开市参考"
-	case !tw.OrderPlacement:
-		out.Note = "当前处于积存金交易时段，挂单窗口未开放"
 	case tw.CloseInSeconds > 0:
 		out.Note = fmt.Sprintf("当前处于积存金交易时段，距收盘约 %d 分钟", tw.CloseInSeconds/60)
 	default:
-		out.Note = "交易中"
+		out.Note = "当前处于积存金交易时段"
 	}
 	return out
 }
