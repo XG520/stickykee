@@ -137,6 +137,8 @@ fun MiBandScreen(onBack: () -> Unit) {
         refreshPermissionStates()
         if (permissionsGranted) {
             Toast.makeText(context, "蓝牙权限已授权", Toast.LENGTH_SHORT).show()
+            // 首次安装：用户先打开直连再授权，需在此补拉前台服务并建连
+            if (enabled) MiBandRuntime.onBluetoothPermissionsGranted(context)
         } else {
             Toast.makeText(context, "未授权蓝牙权限，无法扫描和连接手环", Toast.LENGTH_SHORT).show()
         }
@@ -660,42 +662,50 @@ fun MiBandScreen(onBack: () -> Unit) {
                     containerColor = Sk.surface(),
                     title = { Text("选择通知应用", style = SkType.title, color = p.textHi) },
                     text = {
-                        when {
-                            appsLoading -> Box(
-                                Modifier.fillMaxWidth().height(96.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp)
-                            }
+                        // 必须显式包一层 Column：AlertDialog 的 text 槽是叠加容器，
+                        // 直接放多个子项会让列表盖住搜索框（曾出现「搜索被遮挡」）。
+                        Column(Modifier.fillMaxWidth()) {
+                            when {
+                                appsLoading -> Box(
+                                    Modifier.fillMaxWidth().height(96.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp)
+                                }
 
-                            installedApps.isEmpty() -> Text("未找到可选择的应用", style = SkType.sub, color = p.textMid)
-
-                            else -> {
-                                SkField(
-                                    value = appQuery,
-                                    onValueChange = { appQuery = it },
-                                    placeholder = "搜索应用名称或包名",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    keyboardType = KeyboardType.Text,
+                                installedApps.isEmpty() -> Text(
+                                    "未找到可选择的应用",
+                                    style = SkType.sub,
+                                    color = p.textMid,
                                 )
-                                Spacer(Modifier.height(10.dp))
-                                if (filteredApps.isEmpty()) {
-                                    Text("未匹配到应用", style = SkType.sub, color = p.textMid)
-                                } else {
-                                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                                        items(filteredApps, key = { it.packageName }) { app ->
-                                            val checked = app.packageName in whitelist
-                                            SkRow(
-                                                title = app.label,
-                                                sub = app.packageName,
-                                                onClick = { toggleWhitelistApp(app.packageName) },
-                                                trailing = {
-                                                    SkSwitch(
-                                                        checked = checked,
-                                                        onCheckedChange = { toggleWhitelistApp(app.packageName) },
-                                                    )
-                                                },
-                                            )
+
+                                else -> {
+                                    SkField(
+                                        value = appQuery,
+                                        onValueChange = { appQuery = it },
+                                        placeholder = "搜索应用名称或包名",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        keyboardType = KeyboardType.Text,
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    if (filteredApps.isEmpty()) {
+                                        Text("未匹配到应用", style = SkType.sub, color = p.textMid)
+                                    } else {
+                                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                                            items(filteredApps, key = { it.packageName }) { app ->
+                                                val checked = app.packageName in whitelist
+                                                SkRow(
+                                                    title = app.label,
+                                                    sub = app.packageName,
+                                                    onClick = { toggleWhitelistApp(app.packageName) },
+                                                    trailing = {
+                                                        SkSwitch(
+                                                            checked = checked,
+                                                            onCheckedChange = { toggleWhitelistApp(app.packageName) },
+                                                        )
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }

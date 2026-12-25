@@ -431,7 +431,12 @@ object MiBandRuntime {
         appContext = context.applicationContext
         MiBandStore.setEnabled(context, on)
         if (on) {
-            MiBandService.start(context)
+            // 未授予蓝牙权限时不拉起 connectedDevice 前台服务（否则 A14+ 直接 SecurityException 崩溃）
+            if (hasPermissions(context)) {
+                MiBandService.start(context)
+            } else {
+                log(context, "直连已开启，等待蓝牙权限后启动手环服务")
+            }
             if (hasPermissions(context) && MiBandStore.deviceAddress(context).isNotBlank() &&
                 MiBandStore.parseAuthKey(MiBandStore.authKeyHex(context)) != null
             ) {
@@ -442,6 +447,25 @@ object MiBandRuntime {
             MiBandService.stop(context)
         }
         refreshFromStore()
+    }
+
+    /**
+     * 蓝牙权限授予后的补拉入口：首次安装时用户先开直连再授权，需要在这里把前台服务拉起来并建连，
+     * 避免「开关是开的但服务没起来」。
+     */
+    fun onBluetoothPermissionsGranted(context: Context) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        if (!MiBandStore.isEnabled(ctx)) return
+        if (!hasPermissions(ctx)) return
+        MiBandService.start(ctx)
+        refreshFromStore()
+        if (MiBandStore.deviceAddress(ctx).isNotBlank() &&
+            MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx)) != null &&
+            !hasLiveConnection() && !isConnecting()
+        ) {
+            connectSaved(ctx, userInitiated = true)
+        }
     }
 
     /**

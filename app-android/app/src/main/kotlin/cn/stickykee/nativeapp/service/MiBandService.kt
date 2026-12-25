@@ -1,5 +1,6 @@
 package cn.stickykee.nativeapp.service
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -11,12 +12,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.MainActivity
 import cn.stickykee.nativeapp.band.MiBandRuntime
 import cn.stickykee.nativeapp.band.MiBandStore
@@ -27,14 +30,36 @@ import cn.stickykee.nativeapp.band.MiBandStore
  */
 class MiBandService : Service() {
 
+    /** 是否成功以前台服务形式常驻；为 false 时不再安排重启，避免无权限期间反复拉起退出。 */
+    private var foregroundPromoted = false
+
     companion object {
         private const val CHANNEL_ID = "stickykee_mi_band"
         private const val NOTIF_ID = 20261217
         private const val EXTRA_BLUETOOTH_STATE = "bluetooth_state"
         private const val NO_BLUETOOTH_STATE = Int.MIN_VALUE
 
+        /**
+         * Android 14+ 起，connectedDevice 类型的前台服务要求调用方已持有
+         * BLUETOOTH_CONNECT / BLUETOOTH_SCAN 等任一权限，否则 startForeground 抛 SecurityException
+         * 直接杀死进程（首次安装未授权时表现为黑屏）。这里先判权限，未授权就不拉起服务。
+         */
+        fun hasBluetoothPermissions(context: Context): Boolean {
+            val ctx = context.applicationContext
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        }
+
         fun start(context: Context, bluetoothState: Int? = null) {
             if (!MiBandStore.isEnabled(context)) return
+            if (!hasBluetoothPermissions(context)) {
+                KeepAlive.log(context, "手环服务未启动：缺少蓝牙权限")
+                return
+            }
             val intent = Intent(context, MiBandService::class.java)
             if (bluetoothState != null) {
                 intent.putExtra(EXTRA_BLUETOOTH_STATE, bluetoothState)
@@ -53,13 +78,28 @@ class MiBandService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        if (!hasBluetoothPermissions(this)) {
+            // 没有蓝牙权限时无法以前台服务形式常驻，直接退出，等服务重新被拉起（授权后）。
+            KeepAlive.log(this, "手环服务跳过创建：缺少蓝牙权限")
+            stopSelf()
+            return
+        }
         createNotificationChannel()
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(), type)
+        val promoted = runCatching {
+            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(), type)
+        }.onFailure {
+            KeepAlive.log(this, "手环前台服务启动失败", it.message.orEmpty())
+        }.isSuccess
+        if (!promoted) {
+            stopSelf()
+            return
+        }
+        foregroundPromoted = true
         MiBandRuntime.load(this)
         registerBluetoothStateReceiver()
         KeepAlive.log(this, "手环服务创建")
@@ -68,6 +108,11 @@ class MiBandService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!MiBandStore.isEnabled(this)) {
             KeepAlive.log(this, "手环服务退出：直连未开启")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!hasBluetoothPermissions(this)) {
+            KeepAlive.log(this, "手环服务退出：缺少蓝牙权限，等待授权后重启")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -117,10 +162,20 @@ class MiBandService : Service() {
         // 只有用户关闭手环直连时才释放连接；系统回收/重建服务时保持运行时连接，
         // 由 START_STICKY 重启后继续使用已有会话或自动重连。
         val stillEnabled = MiBandStore.isEnabled(this)
-        KeepAlive.log(this, "手环服务销毁", if (stillEnabled) "仍启用，安排重启" else "用户已关闭")
+        // 前台服务没能正常起来（如缺少蓝牙权限）时不再安排重启，否则会 1 秒一次地「拉起→退出」空转
+        val canKeepAlive = stillEnabled && foregroundPromoted
+        KeepAlive.log(
+            this,
+            "手环服务销毁",
+            when {
+                !stillEnabled -> "用户已关闭"
+                !foregroundPromoted -> "缺少蓝牙权限，暂不重启"
+                else -> "仍启用，安排重启"
+            },
+        )
         if (!stillEnabled) {
             MiBandRuntime.hostDestroyed()
-        } else {
+        } else if (canKeepAlive) {
             scheduleRestart()
         }
         super.onDestroy()
@@ -128,8 +183,9 @@ class MiBandService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val stillEnabled = MiBandStore.isEnabled(this)
-        KeepAlive.log(this, "手环任务被移除", if (stillEnabled) "安排重启" else "未启用，不重启")
-        if (stillEnabled) scheduleRestart()
+        val canKeepAlive = stillEnabled && foregroundPromoted
+        KeepAlive.log(this, "手环任务被移除", if (canKeepAlive) "安排重启" else "不重启")
+        if (canKeepAlive) scheduleRestart()
         super.onTaskRemoved(rootIntent)
     }
 
@@ -148,7 +204,6 @@ class MiBandService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(

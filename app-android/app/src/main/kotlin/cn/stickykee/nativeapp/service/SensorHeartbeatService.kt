@@ -101,6 +101,9 @@ class SensorHeartbeatService : Service() {
     private var batteryReceiver: BroadcastReceiver? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    /** 是否成功以前台服务形式常驻；为 false 时不再安排重启，避免无权限期间反复拉起退出。 */
+    private var foregroundPromoted = false
+
     private val heartbeat = object : Runnable {
         override fun run() {
             // 仅在真正执行采集/上报的这一小段时间持有 CPU 唤醒锁，完成后在 onReported 释放
@@ -129,11 +132,21 @@ class SensorHeartbeatService : Service() {
         thread = HandlerThread("sk-sensor-heartbeat").also { it.start() }
         handler = Handler(thread.looper)
         createNotificationChannel()
-        startForegroundInternal()
+        foregroundPromoted = startForegroundInternal()
+        if (!foregroundPromoted) {
+            // 前台服务起不来（缺权限 / 系统拒绝），直接退出，不能让异常继续抛到主线程
+            KeepAlive.log(this, "采集服务退出：前台服务无法启动")
+            stopSelf()
+            return
+        }
         KeepAlive.log(this, "采集服务创建")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!foregroundPromoted) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val fromAlarm = intent?.action == ACTION_HEARTBEAT_ALARM
         if (fromAlarm && userStopped) {
             stopSelf()
@@ -186,16 +199,26 @@ class SensorHeartbeatService : Service() {
         SensorCollector.stopLocationTracking()
         SensorCollector.releaseSensorListeners()
         thread.quitSafely()
-        KeepAlive.log(this, "采集服务销毁", if (stillEnabled && !userStopped) "仍启用，安排重启" else "用户已停用")
+        val canKeepAlive = stillEnabled && !userStopped && foregroundPromoted
+        KeepAlive.log(
+            this,
+            "采集服务销毁",
+            when {
+                userStopped || !stillEnabled -> "用户已停用"
+                !foregroundPromoted -> "前台服务未起来，暂不重启"
+                else -> "仍启用，安排重启"
+            },
+        )
         // 仍处于启用状态说明是被系统回收而非用户关闭，用 AlarmManager 立即拉回
-        if (stillEnabled && !userStopped) scheduleRestart()
+        if (canKeepAlive) scheduleRestart()
         super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val stillEnabled = SensorContextStore.complete(SensorContextStore.read(this))
-        KeepAlive.log(this, "任务被移除", if (stillEnabled && !userStopped) "安排重启" else "不重启")
-        if (stillEnabled && !userStopped) scheduleRestart()
+        val canKeepAlive = stillEnabled && !userStopped && foregroundPromoted
+        KeepAlive.log(this, "任务被移除", if (canKeepAlive) "安排重启" else "不重启")
+        if (canKeepAlive) scheduleRestart()
         super.onTaskRemoved(rootIntent)
     }
 
@@ -439,12 +462,39 @@ class SensorHeartbeatService : Service() {
         }
     }
 
-    /** Android 14+ 必须按 Manifest 声明的类型启动；无定位权限时用 dataSync 兜底。 */
-    private fun startForegroundInternal() {
-        val type = if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+    /**
+     * Android 14+ 必须按 Manifest 声明的类型启动前台服务，否则 startForeground 直接抛 SecurityException 杀死进程。
+     * 规则：
+     *  - 只有「前台定位 + 后台定位」都已授权时才用 location 类型（闹钟/开机从后台拉起时系统要求后台定位权限）；
+     *  - 否则退化为 dataSync（无需运行时权限），定位采集由 SensorCollector 自行按权限闸门降级；
+     *  - startForeground 失败时再兜底重试一次 dataSync，仍失败则让调用方停服而不是崩溃。
+     */
+    private fun startForegroundInternal(): Boolean {
+        val fineGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-        ) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("按间隔采集中"), type)
+        val backgroundGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val locationType = fineGranted && backgroundGranted
+        val type = if (locationType) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        val first = runCatching {
+            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("按间隔采集中"), type)
+        }.onFailure {
+            KeepAlive.log(this, "采集前台服务启动失败", "type=$type · ${it.message.orEmpty()}")
+        }.isSuccess
+        if (first) return true
+        if (type == ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) return false
+        return runCatching {
+            ServiceCompat.startForeground(
+                this,
+                NOTIF_ID,
+                buildNotification("按间隔采集中"),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        }.onFailure {
+            KeepAlive.log(this, "采集前台服务 dataSync 兜底失败", it.message.orEmpty())
+        }.isSuccess
     }
 
     private fun buildNotification(text: String): Notification {
