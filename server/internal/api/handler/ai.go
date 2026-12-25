@@ -53,27 +53,27 @@ func NewAI(userPrefs *store.UserPrefs, repo *store.InstanceRepo, vault *secure.K
 // sealedPrefix 与 secure.Keyring.SealText 的密文前缀保持一致，用于区分历史明文。
 const sealedPrefix = "v1:"
 
-func isSealedAIKey(v string) bool { return strings.HasPrefix(strings.TrimSpace(v), sealedPrefix) }
+func isSealedValue(v string) bool { return strings.HasPrefix(strings.TrimSpace(v), sealedPrefix) }
 
-// sealAIKey 加密 api_key。密钥环不可用时返回错误，由调用方拒绝保存——绝不退化为明文存储。
-func sealAIKey(vault *secure.Keyring, plain string) (string, error) {
+// sealSecret 加密偏好里的凭据值。密钥环不可用时返回错误，由调用方拒绝保存——绝不退化为明文存储。
+func sealSecret(vault *secure.Keyring, plain string) (string, error) {
 	if strings.TrimSpace(plain) == "" {
 		return "", nil
 	}
 	if vault == nil || !vault.Ready() {
-		return "", errors.New("服务端加密密钥未就绪，已拒绝明文存储 API Key")
+		return "", errors.New("服务端加密密钥未就绪，已拒绝明文保存凭据")
 	}
 	return vault.SealText(plain)
 }
 
-// openAIKey 解密 api_key。历史明文（无 v1: 前缀）原样返回以兼容旧配置；
+// openSecret 解密偏好里的凭据值。历史明文（无 v1: 前缀）原样返回以兼容旧配置；
 // 有密文但密钥环不可用或校验失败时返回空串，视为未配置，不静默降级。
-func openAIKey(vault *secure.Keyring, stored string) string {
+func openSecret(vault *secure.Keyring, stored string) string {
 	s := strings.TrimSpace(stored)
 	if s == "" {
 		return ""
 	}
-	if !isSealedAIKey(s) {
+	if !isSealedValue(s) {
 		return s
 	}
 	if vault == nil || !vault.Ready() {
@@ -103,7 +103,7 @@ func parseAIConfig(raw string) aiConfig {
 // loadAIConfig 解析配置并解密 api_key。
 func loadAIConfig(vault *secure.Keyring, raw string) aiConfig {
 	cfg := parseAIConfig(raw)
-	cfg.APIKey = openAIKey(vault, cfg.APIKey)
+	cfg.APIKey = openSecret(vault, cfg.APIKey)
 	return cfg
 }
 

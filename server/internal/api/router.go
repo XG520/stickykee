@@ -96,6 +96,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 		log.Printf("[secure] 静态数据加密已启用（密钥来源: %s）", vault.Source())
 	}
 	prefs.SetVault(vault)
+	userPrefs.SetVault(vault) // ha_token 等凭据类偏好键在 Get/Set 内部透明加解密
 	ai := handler.NewAI(userPrefs, repo, vault)
 	// 挂单报告后端持久化目录：优先 SN_CACHE_DIR，否则跟随数据目录（uploadDir 的上一级/cache）。
 	// 上传目录通常就是 <dataDir>/uploads；为空（未配置数据目录）时退回内存缓存不落盘。
@@ -141,6 +142,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 库存 / 食品库：本地 SQLite 存储 + HA 总数/临期传感器同步
 	inventorySync := handler.NewInventorySync(manager, repo, userRepo, userPrefs, invRepo, serverDev)
 	inventory := handler.NewInventory(invRepo, finRepo, repo, inventorySync, ai, uploadDir, authOpt.Authenticate)
+	inventory.SetVault(vault) // 解密 barcode_config 中加密落库的第三方凭据
 	// 库存图片（公开读取，安全性同聊天图片：128-bit 随机文件名不可枚举 + 目录内路径校验）
 	r.Get("/api/v1/inventory-files/", inventory.ImageFiles)
 	r.Get("/api/v1/inventory-files/*", inventory.ImageFiles)
@@ -158,6 +160,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 未配置凭证时该维度自动缺席，原有分析链路不受影响。
 	marketHandler.SetJDSource(jdFinance)
 	goldMonitor.SetJDSource(jdFinance)
+	goldMonitor.SetHub(hb)
 	// 量化请求会把「含持仓/成本的输入」回灌给监控器，让后台定时分析与 App 同源。
 	marketHandler.SetMonitor(goldMonitor)
 

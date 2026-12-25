@@ -3,6 +3,8 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+
+	"stickykee/server/internal/diag"
 )
 
 // meta 放置响应元信息。
@@ -37,10 +39,12 @@ func WriteMeta(w http.ResponseWriter, status int, data any, activeID int64) {
 }
 
 // WriteErr 写错误响应。
+// 消息统一过一遍凭据脱敏：错误文案有时会拼接上游返回或外部输入，
+// 若其中夹带 key/token/cookie，也不能原样回给客户端。
 func WriteErr(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(envelope{Error: &errBody{Code: code, Message: message}})
+	_ = json.NewEncoder(w).Encode(envelope{Error: &errBody{Code: code, Message: diag.SanitizeCredentials(message)}})
 }
 
 // maxDecodeBodyBytes 单个 JSON 请求体上限。远高于现有业务最大载荷

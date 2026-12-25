@@ -14,6 +14,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import cn.stickykee.nativeapp.MainActivity
+import cn.stickykee.nativeapp.band.MiBandRuntime
+import cn.stickykee.nativeapp.band.MiBandStore
 import cn.stickykee.nativeapp.call.CallManager
 import cn.stickykee.nativeapp.common.realtime.CallStateHolder
 import cn.stickykee.nativeapp.common.api.ApiClient
@@ -29,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * 前台保活 + 后台实时通道：
@@ -70,9 +73,12 @@ class WsForegroundService : Service() {
     private var wsClient: WsClient? = null
     private var imApi: ImApi? = null
     private var eventsJob: Job? = null
+    private var signalsJob: Job? = null
     private var statusJob: Job? = null
     private var callUiJob: Job? = null
     private var activeKey: String = ""
+    // 同一条外部通知可能同时来自服务端广播与 HA mobile_app 事件，短窗口内去重。
+    private val recentExternalNotify = ArrayDeque<Pair<String, Long>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -149,6 +155,12 @@ class WsForegroundService : Service() {
                 }
             }
         }
+        // 处理 HA mobile_app / 后端广播的 notify_apk：本机通知 + 直接推送到手环。
+        signalsJob = scope.launch {
+            runCatching {
+                ws.signals.collect { raw -> handleSignal(raw) }
+            }
+        }
         statusJob = scope.launch {
             runCatching {
                 ws.status.collect { st ->
@@ -179,11 +191,57 @@ class WsForegroundService : Service() {
                 preview.ifBlank { "新消息" },
                 NativePrefs.isImDnd(this),
             )
+            // 自己的通知会被 BandNotificationService 忽略，这里直接把手环当通知出口（聊天到手环）。
+            if (MiBandStore.isEnabled(this)) {
+                MiBandRuntime.pushPhoneNotification(
+                    context = this,
+                    packageName = this.packageName,
+                    appName = "聊天",
+                    title = latest.user,
+                    body = preview.ifBlank { "新消息" },
+                    epochSec = System.currentTimeMillis() / 1000L,
+                )
+            }
         }
+    }
+
+    /** 处理 WS 完整信号帧：notify_apk（HA 通知 / 后端止盈止损提醒）→ 手机通知 + 手环。 */
+    private fun handleSignal(raw: String) {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        when (obj.optString("type")) {
+            "notify_apk" -> {
+                val title = obj.optString("title").trim().ifBlank { "HA 通知" }
+                val message = obj.optString("message").trim()
+                if (message.isEmpty()) return
+                val nowMs = System.currentTimeMillis()
+                if (isDuplicateExternalNotify(title, message, nowMs)) return
+                NotificationService.showMarketAlert(this, title, message)
+                if (MiBandStore.isEnabled(this)) {
+                    MiBandRuntime.pushPhoneNotification(
+                        context = this,
+                        packageName = this.packageName,
+                        appName = "HA通知",
+                        title = title,
+                        body = message,
+                        epochSec = nowMs / 1000L,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun isDuplicateExternalNotify(title: String, message: String, nowMs: Long): Boolean {
+        val key = "$title\u0000$message"
+        recentExternalNotify.removeAll { nowMs - it.second > 30_000L }
+        if (recentExternalNotify.any { it.first == key }) return true
+        recentExternalNotify.addLast(key to nowMs)
+        if (recentExternalNotify.size > 16) recentExternalNotify.removeFirst()
+        return false
     }
 
     private fun teardownRealtime() {
         eventsJob?.cancel(); eventsJob = null
+        signalsJob?.cancel(); signalsJob = null
         statusJob?.cancel(); statusJob = null
         callUiJob?.cancel(); callUiJob = null
         runCatching { CallUiController.dismiss(applicationContext) }

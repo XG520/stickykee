@@ -1418,7 +1418,7 @@ fun MarketWatchSection(
                         SkSectionLabel("服务端智能监控（HA 通知）")
                         SettingSwitchRow(
                             "启用后端积存金监控",
-                            "服务端持续轮询 HA 积存金，复用 App 同一套量化决策；进入买入区、到达止盈①②③、触及止损、突破加仓、评分变化时经 HA 推送手机/手表（App 关闭也生效）",
+                            "服务端持续轮询 HA 积存金，复用 App 同一套量化决策；除技术面关键节点外，还会按京东实盘持仓克重/成本计算止盈①②③、硬止损、保本与移动止盈，触发后经 HA 推送手机/手表，并由 App 直接推送到手环（App 关闭也生效）",
                             editBackendMonitor,
                         ) { checked ->
                             editBackendMonitor = checked
@@ -1464,6 +1464,16 @@ fun MarketWatchSection(
                                         add("买入区 ${fmtPrice(d.buyZone[0])}–${fmtPrice(d.buyZone[1])} · 止损 ${fmtPrice(d.stopLoss)}")
                                     }
                                     add("止盈 ${fmtPrice(d.takeProfit1)} / ${fmtPrice(d.takeProfit2)} / ${fmtPrice(d.takeProfit3)} · 突破 ${fmtPrice(d.breakoutTrigger)}")
+                                }
+                                st.positionPlan?.let { pp ->
+                                    add("实盘持仓 ${pp.holdingsGrams} 克 · 成本 ${fmtPrice(pp.costPrice)} · 浮动 ${pp.floatingPnlPct}%")
+                                    add("实盘止盈 ${fmtPrice(pp.takeProfit1)} / ${fmtPrice(pp.takeProfit2)} / ${fmtPrice(pp.takeProfit3)}（${pp.takeProfit1Pct}% / ${pp.takeProfit2Pct}% / ${pp.takeProfit3Pct}%）")
+                                    val stopKind = when (pp.effectiveStopKind) {
+                                        "breakeven" -> "保本止损"
+                                        "trailing" -> "移动止盈"
+                                        else -> "硬止损"
+                                    }
+                                    add("实盘止损 ${fmtPrice(pp.stopLoss)}（-${pp.stopLossPct}%）· 当前生效：$stopKind ${fmtPrice(pp.effectiveStop)}")
                                 }
                                 st.lastAlerts.firstOrNull()?.let { a ->
                                     add("最近提醒：${fmtTime(a.atMs)} ${a.title}")

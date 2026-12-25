@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"stickykee/server/internal/auth"
+	"stickykee/server/internal/secure"
 	"stickykee/server/internal/store"
 
 	"github.com/go-chi/chi/v5"
@@ -32,6 +33,7 @@ type Inventory struct {
 	sync      *InventorySync
 	ai        *AI
 	uploadDir string
+	vault     *secure.Keyring // 解密 barcode_config 里的第三方凭据（加密落库）
 	// authenticate 校验 Bearer token 身份，供库存图片读取鉴权（S-05）。
 	authenticate func(token string) (auth.Identity, bool)
 }
@@ -40,6 +42,9 @@ type Inventory struct {
 func NewInventory(repo *store.InventoryRepo, fin *store.FinanceRepo, inst *store.InstanceRepo, sync *InventorySync, ai *AI, uploadDir string, authenticate func(token string) (auth.Identity, bool)) *Inventory {
 	return &Inventory{repo: repo, fin: fin, inst: inst, sync: sync, ai: ai, uploadDir: uploadDir, authenticate: authenticate}
 }
+
+// SetVault 注入静态加密密钥环（路由组装阶段调用一次）。
+func (h *Inventory) SetVault(v *secure.Keyring) { h.vault = v }
 
 // active 解析当前激活实例；未配置时写错误并返回 false。
 func (h *Inventory) active(w http.ResponseWriter, r *http.Request) (int64, bool) {

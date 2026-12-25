@@ -16,6 +16,7 @@ import (
 	"stickykee/server/internal/ha"
 	"stickykee/server/internal/ha/client"
 	"stickykee/server/internal/ha/model"
+	"stickykee/server/internal/hub"
 	"stickykee/server/internal/market"
 	"stickykee/server/internal/store"
 )
@@ -47,6 +48,8 @@ const (
 	goldMonitorInputBarsTTL = 10 * time.Minute
 	// goldMonitorSnapshotStaleMs 快照超过这个年龄就标记 stale，App 据此提示「后台未更新」。
 	goldMonitorSnapshotStaleMs = 15 * 60 * 1000
+	// goldMonitorPositionRefresh 实盘持仓（克重/成本/可用克重）刷新间隔，与 QuantSource 缓存同量级。
+	goldMonitorPositionRefresh = 5 * time.Minute
 )
 
 // GoldMonitorConfig 监控配置（全局持久化到 prefs 表）。
@@ -127,28 +130,31 @@ type GoldMonitorAlert struct {
 // 服务重启后如果状态只在内存里，已提醒过的节点会被重新判定为“首次触发”，
 // 于是启动瞬间把历史已成立条件刷成一整批通知。状态与实体绑定，换实体不能沿用旧状态位。
 type goldMonitorSignalSnapshot struct {
-	EntityID string                 `json:"entity_id"`
-	Signals  market.GoldSignalState `json:"signals"`
-	SavedAt  int64                  `json:"saved_at_ms"`
+	EntityID string                         `json:"entity_id"`
+	Signals  market.GoldSignalState         `json:"signals"`
+	Position market.GoldPositionSignalState `json:"position_signals,omitempty"`
+	SavedAt  int64                          `json:"saved_at_ms"`
 }
 
 // GoldMonitorStatus GET /market/monitor 返回的全局状态快照。
 type GoldMonitorStatus struct {
-	Config             GoldMonitorConfig      `json:"config"`
-	SupportedProducts  []string               `json:"supported_products"`
-	Running            bool                   `json:"running"`
-	Price              float64                `json:"price,omitempty"`
-	PriceAtMs          int64                  `json:"price_at_ms,omitempty"`
-	LastCheckAtMs      int64                  `json:"last_check_at_ms,omitempty"`
-	LastCheckError     string                 `json:"last_check_error,omitempty"`
-	DecisionAtMs       int64                  `json:"decision_at_ms,omitempty"`
-	DecisionError      string                 `json:"decision_error,omitempty"`
-	Decision           *GoldMonitorDecision   `json:"decision,omitempty"`
-	NotifyTargets      []string               `json:"notify_targets"`
-	Signals            market.GoldSignalState `json:"signals"`
-	SignalStateSavedAt int64                  `json:"signal_state_saved_at_ms,omitempty"`
-	LastAlerts         []GoldMonitorAlert     `json:"last_alerts"`
-	Disclaimer         string                 `json:"disclaimer"`
+	Config             GoldMonitorConfig              `json:"config"`
+	SupportedProducts  []string                       `json:"supported_products"`
+	Running            bool                           `json:"running"`
+	Price              float64                        `json:"price,omitempty"`
+	PriceAtMs          int64                          `json:"price_at_ms,omitempty"`
+	LastCheckAtMs      int64                          `json:"last_check_at_ms,omitempty"`
+	LastCheckError     string                         `json:"last_check_error,omitempty"`
+	DecisionAtMs       int64                          `json:"decision_at_ms,omitempty"`
+	DecisionError      string                         `json:"decision_error,omitempty"`
+	Decision           *GoldMonitorDecision           `json:"decision,omitempty"`
+	NotifyTargets      []string                       `json:"notify_targets"`
+	Signals            market.GoldSignalState         `json:"signals"`
+	PositionSignals    market.GoldPositionSignalState `json:"position_signals"`
+	PositionPlan       *market.GoldPositionPlan       `json:"position_plan,omitempty"`
+	SignalStateSavedAt int64                          `json:"signal_state_saved_at_ms,omitempty"`
+	LastAlerts         []GoldMonitorAlert             `json:"last_alerts"`
+	Disclaimer         string                         `json:"disclaimer"`
 }
 
 // GoldMonitor 全局监控器。
@@ -160,6 +166,7 @@ type GoldMonitor struct {
 	userPrefs *store.UserPrefs
 	log       *slog.Logger
 	jd        *JDFinance // 京东金融实盘数据源（可为 nil：不接入该维度）
+	hb        *hub.Hub   // 可选：把提醒同步广播给 App 在线端（再推手环）
 
 	wake chan struct{}
 	mu   sync.Mutex
@@ -173,6 +180,10 @@ type GoldMonitor struct {
 	decisionPrice float64 // 上次算决策时的价格，用于价格异动触发
 	forceRefresh  bool
 	signals       market.GoldSignalState
+	posSignals    market.GoldPositionSignalState // 实盘持仓止盈止损边沿状态
+	positionPlan  *market.GoldPositionPlan       // 最近一次按实盘持仓算出的个性化计划
+	jdPosition    *market.QuantJDInput           // 最近一次刷新的实盘持仓快照（5 分钟节流）
+	jdPosAt       time.Time
 	signalsSaved  int64 // 状态最后一次写入 prefs 的时间（毫秒）
 
 	// lastInput 最近一次 App 上报的量化输入（含持仓克重/成本/参考价）。
@@ -238,7 +249,30 @@ func (m *GoldMonitor) loadSignals(ctx context.Context) {
 		return
 	}
 	m.signals = copyGoldSignalState(snap.Signals)
+	m.posSignals = copyGoldPositionState(snap.Position)
 	m.signalsSaved = snap.SavedAt
+}
+
+func copyGoldPositionState(s market.GoldPositionSignalState) market.GoldPositionSignalState {
+	cp := s
+	if s.LastAlertAt != nil {
+		cp.LastAlertAt = make(map[string]int64, len(s.LastAlertAt))
+		for k, v := range s.LastAlertAt {
+			cp.LastAlertAt[k] = v
+		}
+	}
+	return cp
+}
+
+func copyGoldPositionPlan(p *market.GoldPositionPlan) *market.GoldPositionPlan {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	if p.SellPlan != nil {
+		cp.SellPlan = append([]market.GoldPositionSellTier{}, p.SellPlan...)
+	}
+	return &cp
 }
 
 // persistSignalsLocked 写入状态快照，调用方必须持有 m.mu。
@@ -247,6 +281,7 @@ func (m *GoldMonitor) persistSignalsLocked(ctx context.Context) {
 	snap := goldMonitorSignalSnapshot{
 		EntityID: m.cfg.EntityID,
 		Signals:  copyGoldSignalState(m.signals),
+		Position: copyGoldPositionState(m.posSignals),
 		SavedAt:  time.Now().UnixMilli(),
 	}
 	raw, err := json.Marshal(snap)
@@ -391,6 +426,9 @@ func (m *GoldMonitor) Update(w http.ResponseWriter, r *http.Request) {
 		m.decision = nil
 		m.decisionAt = time.Time{}
 		m.signals.Reset()
+		m.posSignals.Reset()
+		m.positionPlan = nil
+		m.jdPosition = nil
 		stateChanged = true
 		m.alerts = nil
 		m.notifyServices = nil
@@ -399,6 +437,7 @@ func (m *GoldMonitor) Update(w http.ResponseWriter, r *http.Request) {
 	if next.Enabled && !old.Enabled {
 		m.forceRefresh = true
 		m.signals.Reset()
+		m.posSignals.Reset()
 		stateChanged = true
 		// 清掉停用前的旧决策，避免启用瞬间用过期价位评估；
 		// 本次轮询会立即重算，失败时因 decision==nil 会在下一轮继续重试。
@@ -452,7 +491,7 @@ func (m *GoldMonitor) TestNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	title := market.GoldMonitorName + "监控测试通知"
-	message := fmt.Sprintf("%s 后端监控通道测试成功：进入买入区间、到达止盈①②③、触及止损、突破加仓与评分变化将通过 HA 通知推送到手机/手表。仅供分析，不自动下单。", market.GoldMonitorName)
+	message := fmt.Sprintf("%s 后端监控通道测试成功：技术面关键节点与按京东实盘持仓计算的止盈①②③、止损、保本/移动止盈都会经 HA 推送手机/手表，并由 App 同步推送到手环。仅供分析，不自动下单。", market.GoldMonitorName)
 	channels, errs := m.sendHANotify(ctx, rest, instanceID, title, message, "test")
 	WriteJSON(w, 200, map[string]any{
 		"ok":       len(channels) > 0,
@@ -480,6 +519,8 @@ func (m *GoldMonitor) snapshotLocked() GoldMonitorStatus {
 		DecisionError:      m.decisionError,
 		NotifyTargets:      m.notifyTargetsCopyLocked(),
 		Signals:            copyGoldSignalState(m.signals),
+		PositionSignals:    copyGoldPositionState(m.posSignals),
+		PositionPlan:       copyGoldPositionPlan(m.positionPlan),
 		SignalStateSavedAt: m.signalsSaved,
 		LastAlerts:         append([]GoldMonitorAlert{}, m.alerts...),
 		Disclaimer:         market.AIDisclaimer,
@@ -656,6 +697,20 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 	}
 
 	nowMs := now.UnixMilli()
+	// 实盘持仓快照：作为个性化止盈/止损的锚点，5 分钟刷新一次；失败沿用旧快照。
+	if m.jd != nil {
+		m.mu.Lock()
+		needPos := m.jdPosition == nil || now.Sub(m.jdPosAt) >= goldMonitorPositionRefresh
+		m.mu.Unlock()
+		if needPos {
+			if src := m.jdQuantSource(ctx); src != nil {
+				m.mu.Lock()
+				m.jdPosition = cloneJDPositionInput(src)
+				m.jdPosAt = time.Now()
+				m.mu.Unlock()
+			}
+		}
+	}
 	priceAt := in.UpdatedAtMs
 	if priceAt <= 0 {
 		priceAt = nowMs
@@ -671,8 +726,31 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		return
 	}
 	wasInit := m.signals.Initialized
+	wasPosKey := m.posSignals.PositionKey
+	wasPosInit := m.posSignals.Initialized
 	alerts := market.EvaluateGoldSignals(&m.signals, decRes.Decision, in.Price, nowMs)
-	if len(alerts) > 0 || !wasInit {
+
+	// 基于实盘持仓（克重/成本/可用克重）的个性化止盈止损信号，与通用节点提醒共用 HA 通知通道。
+	posInput := m.jdPosition
+	if posInput == nil && decRes.JD != nil && decRes.JD.Position != nil {
+		p := decRes.JD.Position
+		posInput = &market.QuantJDInput{
+			HoldingsGram:  p.HoldingsGram,
+			AvailableGram: p.AvailableGram,
+			CostPrice:     p.CostPrice,
+		}
+	}
+	if plan := market.BuildGoldPositionPlan(posInput, decRes, in.Price, nowMs); plan != nil {
+		posAlerts := market.EvaluateGoldPositionSignals(&m.posSignals, plan, in.Price, nowMs)
+		m.positionPlan = plan
+		alerts = append(alerts, posAlerts...)
+	} else {
+		// 无实盘持仓 / 数据不可用：不保留旧计划，避免清仓后仍按旧持仓提醒。
+		m.posSignals.Reset()
+		m.positionPlan = nil
+	}
+	posChanged := m.posSignals.PositionKey != wasPosKey || m.posSignals.Initialized != wasPosInit
+	if len(alerts) > 0 || !wasInit || posChanged {
 		// 基线与边沿状态落盘：重启后不会把已提醒过的节点重新触发
 		m.persistSignalsLocked(ctx)
 	}
@@ -735,6 +813,9 @@ func (m *GoldMonitor) recordAlert(rec GoldMonitorAlert) {
 // SetJDSource 注入京东金融数据源（路由组装阶段调用一次；nil 表示不接入）。
 func (m *GoldMonitor) SetJDSource(jd *JDFinance) { m.jd = jd }
 
+// SetHub 注入全局广播中心：提醒经 HA 发出后同步给 App 在线端，App 再推到手机通知/手环。
+func (m *GoldMonitor) SetHub(hb *hub.Hub) { m.hb = hb }
+
 // SetLastInput 记录 App 最近一次上报的量化输入。
 // 定时分析复用它，才能在后台也用「用户真实持仓/成本」算仓位建议；
 // 只保留当前监控实体对应、且未过期的输入，避免换实体后拿旧数据算。
@@ -751,6 +832,20 @@ func (m *GoldMonitor) SetLastInput(in *market.HAGoldInput) {
 	m.lastInput = cp
 	m.lastInputAt = time.Now()
 	m.mu.Unlock()
+}
+
+// cloneJDPositionInput 只复制构建持仓计划所需的实盘持仓字段，避免长时间持有整份报价/流水。
+func cloneJDPositionInput(in *market.QuantJDInput) *market.QuantJDInput {
+	if in == nil {
+		return nil
+	}
+	return &market.QuantJDInput{
+		Source:        in.Source,
+		HoldingsGram:  in.HoldingsGram,
+		AvailableGram: in.AvailableGram,
+		CostPrice:     in.CostPrice,
+		TotalIncome:   in.TotalIncome,
+	}
 }
 
 // cloneHAGoldInput 深拷贝量化输入（切片必须复制，否则后台改价会污染 App 上报的原对象）。
@@ -985,7 +1080,31 @@ func (m *GoldMonitor) sendHANotify(ctx context.Context, rest *client.Rest, insta
 	} else {
 		channels = append(channels, "persistent_notification")
 	}
+	// 同步广播给 App 在线端：App 收到 type=notify_apk 后弹本机通知并直接推送到手环，
+	// 不依赖 HA Companion 通知或系统通知白名单（HA 的 mobile_app.notify 事件若也到达，App 会去重）。
+	m.broadcastNotifyAPK(title, message, kind)
 	return channels, errs
+}
+
+// broadcastNotifyAPK 通过全局 WS 向所有在线端推送一条 HA 通知事件。
+func (m *GoldMonitor) broadcastNotifyAPK(title, message, kind string) {
+	if m.hb == nil {
+		return
+	}
+	payload, err := json.Marshal(map[string]any{
+		"type":      "notify_apk",
+		"device_id": "",
+		"title":     title,
+		"message":   message,
+		"data": map[string]any{
+			"tag":   "stickykee_gold_" + kind,
+			"group": "stickykee_gold_monitor",
+		},
+	})
+	if err != nil {
+		return
+	}
+	m.hb.BroadcastAll(payload)
 }
 
 // enrichGoldReference 补充 XAUUSDT 实时对比参考（与 App 上报的黄金对比口径一致），

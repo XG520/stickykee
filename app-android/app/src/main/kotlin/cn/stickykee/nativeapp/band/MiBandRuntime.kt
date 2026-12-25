@@ -252,6 +252,11 @@ object MiBandRuntime {
     @Volatile private var assistantRunning = false
     private var lastAssistantAt = 0L
 
+    // 同一条通知可能同时从系统通知监听（如 HA Companion）和 App 的 notify_apk 事件到达，
+    // 这里按标题+正文在短窗口内去重，避免手环上出现两条相同提醒。
+    private val recentPhoneNotifyAt = HashMap<String, Long>()
+    private const val PHONE_NOTIFY_DEDUPE_MS = 20_000L
+
     // ---------- 手环运动 GPS 辅助（WorkoutOpenWatch / WorkoutOpenReply / WorkoutLocation） ----------
     private var workoutGpsAssist: WorkoutGpsAssist? = null
     private var workoutGpsTimeout: Runnable? = null
@@ -1578,6 +1583,11 @@ object MiBandRuntime {
         }
         val safeTitle = title.take(20)
         val safeBody = body.take(160)
+        val nowMs = System.currentTimeMillis()
+        if (shouldSkipPhoneNotify("$safeTitle\u0000$safeBody", nowMs)) {
+            log("手环跳过重复通知：$safeTitle")
+            return
+        }
         runCatching {
             session.pushNotification(
                 packageName = packageName,
@@ -1587,6 +1597,19 @@ object MiBandRuntime {
                 epochSec = epochSec,
             )
         }.onFailure { log("手环推送手机通知失败：${it.message}") }
+    }
+
+    private fun shouldSkipPhoneNotify(key: String, nowMs: Long): Boolean = synchronized(recentPhoneNotifyAt) {
+        val last = recentPhoneNotifyAt[key]
+        if (last != null && nowMs - last in 0 until PHONE_NOTIFY_DEDUPE_MS) {
+            return true
+        }
+        recentPhoneNotifyAt[key] = nowMs
+        if (recentPhoneNotifyAt.size > 64) {
+            val cutoff = nowMs - PHONE_NOTIFY_DEDUPE_MS
+            recentPhoneNotifyAt.entries.removeIf { it.value < cutoff }
+        }
+        false
     }
 
     private fun pushAssistantReply(title: String, body: String) {

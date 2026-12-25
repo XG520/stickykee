@@ -407,14 +407,20 @@ func hasNonASCII(s string) bool {
 	return false
 }
 
-// sanitize 在日志入库时去除凭证，并限制单条长度（个人信息仅在提交 AI 前二次过滤）。
-func sanitize(msg string) string {
+// SanitizeCredentials 只抹掉凭据类信息（不处理个人信息），可安全用于日志与控制台输出。
+// 全项目统一用它，避免各处自行拼正则造成口径漂移。
+func SanitizeCredentials(msg string) string {
 	msg = credHeaderRe.ReplaceAllString(msg, "$1: ***")
 	msg = bearerRe.ReplaceAllString(msg, "Bearer ***")
 	msg = bareSecretRe.ReplaceAllString(msg, "***")
 	msg = awsKeyRe.ReplaceAllString(msg, "***")
 	msg = secretKVRe.ReplaceAllString(msg, "$1$2=***")
-	msg = strings.ReplaceAll(msg, "\x00", "")
+	return strings.ReplaceAll(msg, "\x00", "")
+}
+
+// sanitize 在日志入库时去除凭证，并限制单条长度（个人信息仅在提交 AI 前二次过滤）。
+func sanitize(msg string) string {
+	msg = SanitizeCredentials(msg)
 	if len(msg) > maxMsgLen {
 		msg = msg[:maxMsgLen] + "…"
 	}
@@ -441,11 +447,18 @@ func (h *CaptureHandler) Handle(ctx context.Context, r slog.Record) error {
 	if h.group != "" {
 		b.WriteString(h.group + ".")
 	}
-	b.WriteString(r.Message)
+	// 统一脱敏：持久化日志、实时会话、控制台三处都不能出现凭据原文。
+	msg := SanitizeCredentials(r.Message)
+	b.WriteString(msg)
+	attrs := make([]slog.Attr, 0, len(h.attrs)+r.NumAttrs())
 	for _, a := range h.attrs {
+		a = redactAttr(a)
+		attrs = append(attrs, a)
 		b.WriteString(" " + a.Key + "=" + a.Value.String())
 	}
 	r.Attrs(func(a slog.Attr) bool {
+		a = redactAttr(a)
+		attrs = append(attrs, a)
 		b.WriteString(" " + a.Key + "=" + a.Value.String())
 		return true
 	})
@@ -454,7 +467,18 @@ func (h *CaptureHandler) Handle(ctx context.Context, r slog.Record) error {
 	if defaultManager.Active() {
 		defaultManager.AppendServer("server", r.Level.String(), b.String())
 	}
-	return h.base.Handle(ctx, r)
+	// 交给下一层（控制台）的也是脱敏后的记录，避免 stdout/容器日志泄露凭据。
+	nr := slog.NewRecord(r.Time, r.Level, msg, r.PC)
+	nr.AddAttrs(attrs...)
+	return h.base.Handle(ctx, nr)
+}
+
+// redactAttr 对字符串属性值脱敏；其余类型原样保留（数字/布尔/时长不含凭据）。
+func redactAttr(a slog.Attr) slog.Attr {
+	if a.Value.Kind() == slog.KindString {
+		return slog.String(a.Key, SanitizeCredentials(a.Value.String()))
+	}
+	return a
 }
 
 func (h *CaptureHandler) WithAttrs(attrs []slog.Attr) slog.Handler {

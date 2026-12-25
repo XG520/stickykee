@@ -512,6 +512,7 @@ func clearBarcodeCache() {
 
 // barcodeCreds 解析扫码商品库凭据：设置页配置（barcode_config）优先，
 // 逐项回退环境变量；都没有时匿名调用（额度更低）。
+// 配置里的 AppSecret / ApiZero Key 以密文落库，这里解密后使用。
 type barcodeCreds struct {
 	taobaoKey    string
 	taobaoSecret string
@@ -538,10 +539,10 @@ func (h *Inventory) barcodeCreds(ctx context.Context) barcodeCreds {
 	if v := strings.TrimSpace(toString(cfg["taobao_app_key"])); v != "" {
 		c.taobaoKey = v
 	}
-	if v := strings.TrimSpace(toString(cfg["taobao_app_secret"])); v != "" {
+	if v := openSecret(h.vault, toString(cfg["taobao_app_secret"])); v != "" {
 		c.taobaoSecret = v
 	}
-	if v := strings.TrimSpace(toString(cfg["apizero_key"])); v != "" {
+	if v := openSecret(h.vault, toString(cfg["apizero_key"])); v != "" {
 		c.apizeroKey = v
 	}
 	return c

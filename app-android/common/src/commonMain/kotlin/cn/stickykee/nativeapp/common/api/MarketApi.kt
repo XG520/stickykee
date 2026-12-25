@@ -843,6 +843,26 @@ data class MarketMonitorAlertDto(
     val notifyError: String = "",
 )
 
+/** 按实盘持仓（克重/成本/可用克重）算出的个性化止盈止损计划。 */
+data class MarketPositionPlanDto(
+    val holdingsGrams: Double = 0.0,
+    val availableGrams: Double = 0.0,
+    val costPrice: Double = 0.0,
+    val livePrice: Double = 0.0,
+    val floatingPnlCny: Double = 0.0,
+    val floatingPnlPct: Double = 0.0,
+    val stopLoss: Double = 0.0,
+    val stopLossPct: Double = 0.0,
+    val takeProfit1: Double = 0.0,
+    val takeProfit2: Double = 0.0,
+    val takeProfit3: Double = 0.0,
+    val takeProfit1Pct: Double = 0.0,
+    val takeProfit2Pct: Double = 0.0,
+    val takeProfit3Pct: Double = 0.0,
+    val effectiveStop: Double = 0.0,
+    val effectiveStopKind: String = "",
+)
+
 /** 积存金后端监控状态（GET /market/monitor）。 */
 data class MarketMonitorStatusDto(
     val config: MarketMonitorConfigDto = MarketMonitorConfigDto(),
@@ -857,6 +877,7 @@ data class MarketMonitorStatusDto(
     val decision: MarketMonitorDecisionDto? = null,
     val notifyTargets: List<String> = emptyList(),
     val lastAlerts: List<MarketMonitorAlertDto> = emptyList(),
+    val positionPlan: MarketPositionPlanDto? = null,
     val disclaimer: String = "",
 )
 
@@ -1203,6 +1224,28 @@ class MarketApi(private val api: ApiClient) {
     private fun parseMonitor(o: JsonObject): MarketMonitorStatusDto {
         val cfg = o["config"] as? JsonObject ?: JsonObject(emptyMap())
         val dec = o["decision"] as? JsonObject
+        val posPlan = (o["position_plan"] as? JsonObject)?.takeIf {
+            it["available"]?.jsonPrimitive?.booleanOrNull == true
+        }?.let { p ->
+            MarketPositionPlanDto(
+                holdingsGrams = p.dbl("holdings_grams") ?: 0.0,
+                availableGrams = p.dbl("available_grams") ?: 0.0,
+                costPrice = p.dbl("cost_price") ?: 0.0,
+                livePrice = p.dbl("live_price") ?: 0.0,
+                floatingPnlCny = p.dbl("floating_pnl_cny") ?: 0.0,
+                floatingPnlPct = p.dbl("floating_pnl_pct") ?: 0.0,
+                stopLoss = p.dbl("stop_loss") ?: 0.0,
+                stopLossPct = p.dbl("stop_loss_pct") ?: 0.0,
+                takeProfit1 = p.dbl("take_profit_1") ?: 0.0,
+                takeProfit2 = p.dbl("take_profit_2") ?: 0.0,
+                takeProfit3 = p.dbl("take_profit_3") ?: 0.0,
+                takeProfit1Pct = p.dbl("take_profit_1_pct") ?: 0.0,
+                takeProfit2Pct = p.dbl("take_profit_2_pct") ?: 0.0,
+                takeProfit3Pct = p.dbl("take_profit_3_pct") ?: 0.0,
+                effectiveStop = p.dbl("effective_stop") ?: 0.0,
+                effectiveStopKind = p.str("effective_stop_kind"),
+            )
+        }
         return MarketMonitorStatusDto(
             config = MarketMonitorConfigDto(
                 enabled = cfg["enabled"]?.jsonPrimitive?.booleanOrNull ?: false,
@@ -1259,6 +1302,7 @@ class MarketApi(private val api: ApiClient) {
                     notifyError = a.str("notify_error"),
                 )
             },
+            positionPlan = posPlan,
             disclaimer = o.str("disclaimer"),
         )
     }

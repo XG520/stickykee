@@ -176,10 +176,21 @@ func (h *Prefs) Get(w http.ResponseWriter, r *http.Request) {
 	// map_config：组合管理员全局 key 与当前用户策略，返回生效 key
 	all["map_config"] = h.assembleMapConfig(r)
 
-	// barcode_config：扫码商品库 Key 属系统级配置，仅管理员返回（用于设置页编辑）
+	// barcode_config：扫码商品库凭据属系统级配置，仅管理员可见。
+	// AppSecret / ApiZero Key 属第三方凭据：只回传「是否已配置」，不回传明文（含密文）。
 	if auth.IsAdmin(r.Context()) {
 		if v, _ := h.repo.GetPref(r.Context(), "barcode_config"); v != "" {
-			all["barcode_config"] = v
+			cfg := parseMapConfig(v)
+			out := map[string]any{
+				"taobao_app_key":        toString(cfg["taobao_app_key"]),
+				"taobao_app_secret":     "",
+				"apizero_key":           "",
+				"has_taobao_app_secret": toString(cfg["taobao_app_secret"]) != "",
+				"has_apizero_key":       toString(cfg["apizero_key"]) != "",
+			}
+			if b, err := json.Marshal(out); err == nil {
+				all["barcode_config"] = string(b)
+			}
 		}
 	}
 
@@ -502,16 +513,38 @@ func (h *Prefs) Put(w http.ResponseWriter, r *http.Request) {
 		case k == "barcode_config":
 			// 扫码商品库 Key：系统级配置，仅管理员可写；变更后清空识别缓存，
 			// 否则此前的「未收录」结果会继续拦截新的查询。
+			// 凭据字段（AppSecret / ApiZero Key）落库前加密；传空表示保留原值不变，
+			// 前端只拿到「已配置」布尔，不会把密文回传上来。
 			if !isAdmin {
 				continue
 			}
 			cfg := parseMapConfig(v)
-			next, _ := json.Marshal(map[string]string{
-				"taobao_app_key":    strings.TrimSpace(toString(cfg["taobao_app_key"])),
-				"taobao_app_secret": strings.TrimSpace(toString(cfg["taobao_app_secret"])),
-				"apizero_key":       strings.TrimSpace(toString(cfg["apizero_key"])),
-			})
-			if old, _ := h.repo.GetPref(r.Context(), "barcode_config"); old != string(next) {
+			oldRaw, _ := h.repo.GetPref(r.Context(), "barcode_config")
+			old := parseMapConfig(oldRaw)
+			nextCfg := map[string]string{
+				"taobao_app_key": strings.TrimSpace(toString(cfg["taobao_app_key"])),
+			}
+			for _, f := range []string{"taobao_app_secret", "apizero_key"} {
+				if val := strings.TrimSpace(toString(cfg[f])); val != "" {
+					sealed, serr := sealSecret(h.vault, val)
+					if serr != nil {
+						WriteErr(w, 500, "secure_unavailable", serr.Error())
+						return
+					}
+					nextCfg[f] = sealed
+					continue
+				}
+				// 空值 = 保留原值；历史明文顺手迁移为密文。
+				prev := toString(old[f])
+				if prev != "" && !isSealedValue(prev) {
+					if sealed, serr := sealSecret(h.vault, prev); serr == nil {
+						prev = sealed
+					}
+				}
+				nextCfg[f] = prev
+			}
+			next, _ := json.Marshal(nextCfg)
+			if oldRaw != string(next) {
 				if err := h.repo.SetPref(r.Context(), "barcode_config", string(next)); err != nil {
 					WriteErr(w, 500, "internal", err.Error())
 					return
@@ -540,7 +573,7 @@ func (h *Prefs) Put(w http.ResponseWriter, r *http.Request) {
 				delete(cur, "api_key")
 			case toString(in["api_key"]) != "":
 				// 落库前用 AES-256-GCM 加密；密钥环不可用时拒绝保存，绝不退化为明文。
-				sealed, serr := sealAIKey(h.vault, toString(in["api_key"]))
+				sealed, serr := sealSecret(h.vault, toString(in["api_key"]))
 				if serr != nil {
 					WriteErr(w, 500, "secure_unavailable", serr.Error())
 					return
@@ -548,8 +581,8 @@ func (h *Prefs) Put(w http.ResponseWriter, r *http.Request) {
 				cur["api_key"] = sealed
 			default:
 				// 保留原 key；若历史值为明文，顺手迁移为密文。
-				if legacy := toString(cur["api_key"]); legacy != "" && !isSealedAIKey(legacy) {
-					if sealed, serr := sealAIKey(h.vault, legacy); serr == nil {
+				if legacy := toString(cur["api_key"]); legacy != "" && !isSealedValue(legacy) {
+					if sealed, serr := sealSecret(h.vault, legacy); serr == nil {
 						cur["api_key"] = sealed
 					}
 				}
