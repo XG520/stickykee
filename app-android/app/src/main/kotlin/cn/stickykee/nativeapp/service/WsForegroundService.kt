@@ -83,16 +83,25 @@ class WsForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        ServiceCompat.startForeground(
-            this,
-            NOTIF_ID,
-            buildNotification("实时连接已建立"),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            } else {
-                0
-            },
-        )
+        // 前台服务声明失败（个别 ROM 对 specialUse 类型限制）时不能让异常抛到主线程把进程带崩
+        val promoted = runCatching {
+            ServiceCompat.startForeground(
+                this,
+                NOTIF_ID,
+                buildNotification("实时连接已建立"),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                } else {
+                    0
+                },
+            )
+        }.onFailure {
+            cn.stickykee.nativeapp.service.KeepAlive.log(this, "实时连接前台服务启动失败", it.message.orEmpty())
+        }.isSuccess
+        if (!promoted) {
+            stopSelf()
+            return
+        }
         ensureRealtime()
     }
 
