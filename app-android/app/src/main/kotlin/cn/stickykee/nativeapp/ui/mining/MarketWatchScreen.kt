@@ -2478,6 +2478,34 @@ private fun InfoPill(text: String, color: Color) {
     }
 }
 
+/**
+ * 「假设与风险」折叠入口。
+ *
+ * 复用量化卡片里已验证可点的 SmallAction 芯片：此前用 Row/Box + Modifier.clickable 时，
+ * 语义树标记 clickable 但点击回调从不触发（同卡「刷新」正常），故改为同一实现路径。
+ */
+@Composable
+private fun AssumptionToggleRow(
+    expanded: Boolean,
+    count: Int,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val t = SkType
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SmallAction(if (expanded) "收起 ▲" else "假设与风险 ▼", onClick)
+        Text(
+            if (expanded) "参数扰动明细与风险提示" else "展开 $count 组参数扰动明细与风险提示",
+            style = t.sub,
+            color = p.textLow,
+        )
+    }
+}
+
 @Composable
 private fun SmallAction(text: String, onClick: () -> Unit) {
     val p = LocalPalette.current
@@ -3523,28 +3551,7 @@ private fun GoldQuantCard(
                     }
                 }
 
-                // 整行都是热区：显式高度 + 底色，避免只有文字本身可点（曾出现点不动）
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                        .background(p.accent.copy(alpha = 0.10f))
-                        .clickable {
-                            android.util.Log.w("SkToggle", "assumptions row tapped, expanded(before)=$expanded")
-                            onToggleExpand()
-                        }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(if (expanded) "收起假设与风险 ▲" else "假设与风险 ▼", style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.accent)
-                    Text(
-                        if (expanded) "参数扰动明细与风险提示" else "展开 ${sen.rows.size} 组参数扰动明细与风险提示",
-                        style = t.sub,
-                        color = p.textLow,
-                    )
-                }
+                AssumptionToggleRow(expanded = expanded, count = sen.rows.size, onClick = onToggleExpand)
                 if (expanded) {
                     res.assumptions.forEach { Text("· $it", style = t.sub, color = p.textLow) }
                     res.risks.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }

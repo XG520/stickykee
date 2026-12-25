@@ -1563,7 +1563,12 @@ object MiBandRuntime {
         }.onFailure { log("静音来电失败：${it.message}") }
     }
 
-    /** 状态栏通知转发入口：仅在会话已认证时下发，避免离线通知堆积。 */
+    /**
+     * 状态栏通知转发入口。
+     *
+     * 返回 false 表示「当前没有可用会话」，调用方（通知监听服务）可以稍后重试；
+     * 返回 true 表示已下发、或按去重/开关规则主动丢弃。
+     */
     fun pushPhoneNotification(
         context: Context,
         packageName: String,
@@ -1571,24 +1576,26 @@ object MiBandRuntime {
         title: String,
         body: String,
         epochSec: Long,
-    ) {
+    ): Boolean {
         appContext = context.applicationContext
         val session = session ?: run {
-            log("手环未连接，无法推送手机通知")
-            return
+            log("手环未连接，无法推送手机通知（已触发自动重连）")
+            autoConnectIfEnabled(context)
+            return false
         }
         if (!authenticated) {
-            log("手环未认证，无法推送手机通知")
-            return
+            log("手环未认证，无法推送手机通知（等待认证）")
+            if (!hasLiveConnection()) autoConnectIfEnabled(context)
+            return false
         }
         val safeTitle = title.take(20)
         val safeBody = body.take(160)
         val nowMs = System.currentTimeMillis()
         if (shouldSkipPhoneNotify("$safeTitle\u0000$safeBody", nowMs)) {
             log("手环跳过重复通知：$safeTitle")
-            return
+            return true
         }
-        runCatching {
+        return runCatching {
             session.pushNotification(
                 packageName = packageName,
                 appName = appName.ifBlank { "手机通知" },
@@ -1596,7 +1603,7 @@ object MiBandRuntime {
                 body = safeBody,
                 epochSec = epochSec,
             )
-        }.onFailure { log("手环推送手机通知失败：${it.message}") }
+        }.onFailure { log("手环推送手机通知失败：${it.message}") }.isSuccess
     }
 
     private fun shouldSkipPhoneNotify(key: String, nowMs: Long): Boolean = synchronized(recentPhoneNotifyAt) {
