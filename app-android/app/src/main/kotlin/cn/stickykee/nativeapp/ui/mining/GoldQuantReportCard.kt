@@ -1,11 +1,23 @@
 package cn.stickykee.nativeapp.ui.mining
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,15 +25,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import cn.stickykee.nativeapp.common.api.GoldQuantCoverageDto
 import cn.stickykee.nativeapp.common.api.GoldQuantReportDto
+import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import java.util.Locale
+
+/**
+ * 量化报告明细卡：把因子检验、跨资产相关性、风险画像、决策依据与报告全文收在一张独立卡片里。
+ * 折叠入口放在卡片内容顶层（这一层已验证可稳定响应点击），避免深层嵌套区域点不动。
+ */
+@Composable
+internal fun GoldQuantReportCard(report: GoldQuantReportDto?) {
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GoldQuantReportSection(report)
+        }
+    }
+}
 
 /**
  * 全量量化分析报告区块（数据来自服务端 QuantReport，未抽样、无模拟值）。
@@ -31,11 +59,10 @@ import java.util.Locale
 internal fun GoldQuantReportSection(report: GoldQuantReportDto?) {
     val p = LocalPalette.current
     val t = SkType
-    val ctx = LocalContext.current
     var fullOpen by remember { mutableStateOf(false) }
     var showAllFactors by remember { mutableStateOf(false) }
 
-    Text("全量量化分析报告", style = t.label, color = p.textLow)
+    Text("全量量化分析报告", style = t.rowTitle, color = p.textHi)
     if (report == null) {
         Text("服务端尚未返回完整报告（旧版本接口或仍在计算）", style = t.sub, color = p.textLow)
         return
@@ -101,11 +128,10 @@ internal fun GoldQuantReportSection(report: GoldQuantReportDto?) {
                 style = t.sub, color = tone,
             )
         }
-        Text(
-            if (showAllFactors) "收起因子明细 ▲" else "展开全部 ${report.factorTests.size} 个因子 ▼",
-            style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.accent,
-            modifier = Modifier.clickable { showAllFactors = !showAllFactors }.padding(vertical = 2.dp),
-        )
+        // 折叠入口做成 34dp 高的实体芯片（整块可点），避免纯文字小热区在深层嵌套里点不到。
+        ReportChip(if (showAllFactors) "收起因子明细 ▲" else "展开全部 ${report.factorTests.size} 个因子 ▼") {
+            showAllFactors = !showAllFactors
+        }
         if (showAllFactors) {
             Text(
                 "口径：|IC|<0.02 判「可忽略」——样本多时 p 值容易显著，但相关性太弱，扣掉手续费后没有可利用价值；「反向」表示显著但与假设方向相反或分块方向不稳定。",
@@ -211,28 +237,119 @@ internal fun GoldQuantReportSection(report: GoldQuantReportDto?) {
         report.dataGaps.forEach { Text("◦ $it", style = t.sub, color = p.textLow) }
     }
 
-    // 7) 报告全文
+    // 7) 报告全文：超长正文不再内联撑高卡片，改为独立全屏弹层
     if (report.markdown.isNotBlank()) {
-        Text(
-            if (fullOpen) "收起完整报告 ▲" else "查看完整量化报告全文（Markdown）▼",
-            style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.accent,
-            modifier = Modifier.clickable { fullOpen = !fullOpen }.padding(vertical = 2.dp),
-        )
+        ReportChip("打开完整量化报告全文（Markdown）") { fullOpen = true }
         if (fullOpen) {
-            Text(report.markdown, style = t.sub, color = p.textMid)
-            Text(
-                "展开全文",
-                style = t.sub, color = p.accent,
-                modifier = Modifier.clickable {
-                    // 通过系统分享把全文导出，方便在电脑上继续阅读/存档
-                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(android.content.Intent.EXTRA_SUBJECT, "积存金量化决策分析报告")
-                        putExtra(android.content.Intent.EXTRA_TEXT, report.markdown)
-                    }
-                    runCatching { ctx.startActivity(android.content.Intent.createChooser(send, "导出量化报告")) }
-                }.padding(vertical = 2.dp),
-            )
+            FullReportDialog(report.markdown) { fullOpen = false }
         }
+    }
+}
+
+/**
+ * 完整量化报告弹层：正文超长，单独滚动区域 + 分享/复制，避免把卡片撑到几千像素。
+ */
+@Composable
+private fun FullReportDialog(markdown: String, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    val ctx = LocalContext.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Sk.surface())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "完整量化分析报告",
+                        style = SkType.rowTitle,
+                        color = p.textHi,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "关闭 ✕",
+                        style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.accent,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Sk.surfaceHigh())
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                ) {
+                    Text(markdown, style = SkType.sub, color = p.textMid)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ReportChip("分享全文", Modifier.weight(1f)) {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, "积存金量化决策分析报告")
+                            putExtra(android.content.Intent.EXTRA_TEXT, markdown)
+                        }
+                        runCatching {
+                            ctx.startActivity(android.content.Intent.createChooser(send, "导出量化报告"))
+                        }
+                    }
+                    ReportChip("复制全文", Modifier.weight(1f)) {
+                        val copied = runCatching {
+                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("积存金量化分析报告", markdown))
+                            cm != null
+                        }.getOrDefault(false)
+                        android.widget.Toast.makeText(
+                            ctx,
+                            if (copied) "报告全文已复制到剪贴板" else "复制失败，请改用分享",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 报告区统一的折叠/操作芯片：整行可点、带底色，避免纯文字小热区点不到。 */
+@Composable
+private fun ReportChip(
+    text: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = modifier
+            .padding(top = 4.dp)
+            .clip(CircleShape)
+            .background(Sk.surfaceHigh())
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+            color = p.accent,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

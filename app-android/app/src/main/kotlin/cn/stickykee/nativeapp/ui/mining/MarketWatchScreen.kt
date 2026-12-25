@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1078,8 +1080,6 @@ fun MarketWatchSection(
                 res = quantRes,
                 loading = quantLoading,
                 error = quantError,
-                expanded = quantExpanded,
-                onToggleExpand = { quantExpanded = !quantExpanded },
                 onRefresh = {
                     if (!quantLoading) {
                         val snap = haSnap
@@ -1106,6 +1106,18 @@ fun MarketWatchSection(
             // 跨市场与盘口：把挂单/期货/ETF/交易时段的融合依据摊开，紧跟在结论卡之后。
             ExportableBlock(key = "ctx", title = "跨市场与盘口") {
                 GoldMarketContextCard(res = quantRes, loading = quantLoading, error = quantError)
+            }
+            // 假设与风险：单独成卡、整卡可点，避免深层嵌套区域点不动的问题。
+            ExportableBlock(key = "assume", title = "假设与风险") {
+                GoldAssumptionCard(
+                    res = quantRes,
+                    expanded = quantExpanded,
+                    onToggleExpand = { quantExpanded = !quantExpanded },
+                )
+            }
+            // 量化报告明细：同样独立成卡，折叠入口落在卡片头部这一层（已验证可点）。
+            ExportableBlock(key = "report", title = "量化报告明细") {
+                GoldQuantReportCard(report = quantRes?.report)
             }
         }
         if (showAnalysis) Box(
@@ -2484,25 +2496,73 @@ private fun InfoPill(text: String, color: Color) {
  * 复用量化卡片里已验证可点的 SmallAction 芯片：此前用 Row/Box + Modifier.clickable 时，
  * 语义树标记 clickable 但点击回调从不触发（同卡「刷新」正常），故改为同一实现路径。
  */
+/**
+ * 假设与风险 / 参数扰动明细：独立成卡、整卡可点。
+ *
+ * 之前折叠入口放在量化决策卡很深的位置，实测该区域触摸事件到不了（同卡头部的「刷新」正常），
+ * 因此改为单独一张卡片：整卡 onClick + 顶部行内按钮双通道，位置与「刷新」同级，触摸链路稳定。
+ */
 @Composable
-private fun AssumptionToggleRow(
+private fun GoldAssumptionCard(
+    res: GoldQuantDto?,
     expanded: Boolean,
-    count: Int,
-    onClick: () -> Unit,
+    onToggleExpand: () -> Unit,
 ) {
+    if (res == null) return
     val p = LocalPalette.current
     val t = SkType
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        SmallAction(if (expanded) "收起 ▲" else "假设与风险 ▼", onClick)
-        Text(
-            if (expanded) "参数扰动明细与风险提示" else "展开 $count 组参数扰动明细与风险提示",
-            style = t.sub,
-            color = p.textLow,
-        )
+    val sen = res.paramSensitivity
+    SkSurface(contentPadding = PaddingValues(16.dp)) {
+        // 头部行整行可点（与同卡其他卡片头部的「刷新」同层级），不再依赖深层嵌套区域的小热区。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleExpand),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("假设与风险", style = t.rowTitle, color = p.textHi)
+                Text(
+                    if (expanded) {
+                        "点标题行收起"
+                    } else {
+                        "点标题行展开 ${sen.rows.size} 组参数扰动、假设前提与风险提示"
+                    },
+                    style = t.sub,
+                    color = p.textLow,
+                )
+            }
+            SmallAction(if (expanded) "收起 ▲" else "展开 ▼", onToggleExpand)
+        }
+        if (!expanded) return@SkSurface
+
+        if (sen.rows.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text("参数扰动明细（单参数邻域）", style = t.label, color = p.textLow)
+            sen.rows.forEach { row ->
+                Text(
+                    "· ${row.group} ${row.value}${if (row.isBase) " [基准]" else ""}：" +
+                        String.format(
+                            Locale.ROOT,
+                            "%+.1f%% / 回撤 %.1f%% / Sharpe %.2f / %d 笔",
+                            row.totalRetPct, row.maxDDPct, row.sharpe, row.trades,
+                        ),
+                    style = t.sub,
+                    color = if (row.isBase) p.textMid else p.textLow,
+                )
+            }
+        }
+        if (res.assumptions.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text("假设前提", style = t.label, color = p.textLow)
+            res.assumptions.forEach { Text("· $it", style = t.sub, color = p.textLow) }
+        }
+        if (res.risks.isNotEmpty() || res.warnings.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text("风险提示", style = t.label, color = p.textLow)
+            res.risks.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
+            res.warnings.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
+        }
     }
 }
 
@@ -3127,6 +3187,7 @@ private fun JdTradeRow(tr: JdTradeDto) {
  * 与量化结论的加减分摆在一起，让「为什么是这个结论」看得见。
  * 四路都拿不到时只提示降级原因，不显示任何编造数值。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GoldMarketContextCard(res: GoldQuantDto?, loading: Boolean, error: String) {
     val p = LocalPalette.current
@@ -3166,7 +3227,12 @@ private fun GoldMarketContextCard(res: GoldQuantDto?, loading: Boolean, error: S
                             style = t.sub, color = p.textMid, modifier = Modifier.weight(1f),
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // 数据源标签：由后端返回，数量不定。用 FlowRow 自动换行，
+                    // 避免第 4 个标签被挤出卡片右侧（曾出现「交易时段」只剩「交易」）。
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         ctx.sources.forEach { InfoPill(it, p.accentInk) }
                     }
 
@@ -3306,8 +3372,6 @@ private fun GoldQuantCard(
     res: GoldQuantDto?,
     loading: Boolean,
     error: String,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -3498,7 +3562,9 @@ private fun GoldQuantCard(
                     }
                 }
 
-                GoldQuantReportSection(report = res.report)
+                // 因子检验/相关性/报告全文明细量大，且折叠入口在本卡深层点不动，
+                // 统一挪到紧邻的独立卡「量化报告明细」，本卡只留回测摘要与统计。
+                Text("因子检验、相关性与报告全文见下方「量化报告明细」卡", style = t.sub, color = p.textLow)
 
                 Text("策略回测（固定参数·T+1·无未来函数）", style = t.label, color = p.textLow)
                 val bt = res.backtestTest
@@ -3535,28 +3601,19 @@ private fun GoldQuantCard(
                 Text("参数敏感性分析（单参数邻域扰动）", style = t.label, color = p.textLow)
                 if (sen.rows.isEmpty()) {
                     Text("参数敏感性结果暂不可用", style = t.sub, color = p.textLow)
-                } else {
-                    if (sen.summary.isNotBlank()) Text(sen.summary, style = t.sub, color = p.textMid)
-                    if (expanded) {
-                        sen.rows.forEach { row ->
-                            Text(
-                                "· ${row.group} ${row.value}${if (row.isBase) " [基准]" else ""}：" +
-                                    String.format(Locale.ROOT, "%+.1f%% / 回撤 %.1f%% / Sharpe %.2f / %d 笔", row.totalRetPct, row.maxDDPct, row.sharpe, row.trades),
-                                style = t.sub,
-                                color = if (row.isBase) p.textMid else p.textLow,
-                            )
-                        }
+                } else if (sen.summary.isNotBlank()) {
+                    Text(sen.summary, style = t.sub, color = p.textMid)
+                }
+                // 折叠明细与风险提示已移到下面的「假设与风险」独立卡，避免深层嵌套里的点击丢失。
+                Text(
+                    if (sen.rows.isEmpty()) {
+                        "假设前提与风险提示见下方「假设与风险」卡"
                     } else {
-                        Text("展开「假设与风险」可查看 ${sen.rows.size} 组参数扰动明细", style = t.sub, color = p.textLow)
-                    }
-                }
-
-                AssumptionToggleRow(expanded = expanded, count = sen.rows.size, onClick = onToggleExpand)
-                if (expanded) {
-                    res.assumptions.forEach { Text("· $it", style = t.sub, color = p.textLow) }
-                    res.risks.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
-                    res.warnings.forEach { Text("⚠ $it", style = t.sub, color = p.warn) }
-                }
+                        "${sen.rows.size} 组参数扰动明细、假设前提与风险提示见下方「假设与风险」卡"
+                    },
+                    style = t.sub,
+                    color = p.textLow,
+                )
                 Text(
                     "数据 ${fmtTime(res.asOfMs)} · ${res.goldBars} 根日线 · 溢价锚定 ${res.premiumSource.ifBlank { "—" }} ${formatHaSigned(res.premiumCnyG)} 元/克",
                     style = t.sub,
