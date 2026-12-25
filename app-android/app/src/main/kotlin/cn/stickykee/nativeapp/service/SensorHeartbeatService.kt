@@ -465,18 +465,15 @@ class SensorHeartbeatService : Service() {
     /**
      * Android 14+ 必须按 Manifest 声明的类型启动前台服务，否则 startForeground 直接抛 SecurityException 杀死进程。
      * 规则：
-     *  - 只有「前台定位 + 后台定位」都已授权时才用 location 类型（闹钟/开机从后台拉起时系统要求后台定位权限）；
-     *  - 否则退化为 dataSync（无需运行时权限），定位采集由 SensorCollector 自行按权限闸门降级；
-     *  - startForeground 失败时再兜底重试一次 dataSync，仍失败则让调用方停服而不是崩溃。
+     *  - 已授予前台定位时优先用 location 类型（不受 dataSync 的后台 6 小时时限影响）；
+     *  - 但系统只在「有后台定位权限或应用处于前台」时允许以 location 类型启动，
+     *    后台/闹钟拉起被拒时会抛异常，此时退化为 dataSync，定位采集由 SensorCollector 自行按权限闸门降级；
+     *  - 两种都失败就让调用方停服，而不是崩溃。
      */
     private fun startForegroundInternal(): Boolean {
         val fineGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-        val backgroundGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        val locationType = fineGranted && backgroundGranted
-        val type = if (locationType) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        val type = if (fineGranted) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         val first = runCatching {
             ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("按间隔采集中"), type)
