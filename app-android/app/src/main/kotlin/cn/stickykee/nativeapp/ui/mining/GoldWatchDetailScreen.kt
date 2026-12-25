@@ -22,15 +22,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import cn.stickykee.nativeapp.common.api.EntityApi
 import cn.stickykee.nativeapp.common.api.GoldQuantDto
 import cn.stickykee.nativeapp.common.api.JdAccountDto
@@ -187,7 +192,68 @@ fun GoldWatchDetailScreen(
     val scroll = rememberScrollState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var exporting by remember { mutableStateOf(false) }
+    // 分块导出：控制器由本页持有，分析结论里每一块自己登记（ExportableBlock），
+    // 导出时回读该块图层的绘制内容，图上内容与界面完全一致。
+    val capture = remember { BlockCaptureController() }
+    var exportOpen by remember { mutableStateOf(false) }
+    var exportBusy by remember { mutableStateOf("") }
+    val density = LocalDensity.current
+    val pageBgArgb = p.bgBase.toArgb()
+
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+
+    // 整份文档（.docx）：沿用原有数据口径，一次导出所有章节。
+    fun exportDoc() {
+        val snap = MiningSession.haSnap.value
+        val quant = MiningSession.quantRes.value
+        if (snap == null && quant == null) {
+            toast("暂无可导出的分析内容，请稍候重试")
+            return
+        }
+        val acc = MiningSession.jdAcc.value
+        val ai = snap?.market?.ai?.takeIf { it.status == "done" }?.analysis
+            ?: MiningSession.lastAnalysis.value.takeIf {
+                MiningSession.lastAnalysisFor.value == "${HA_GOLD_SYMBOL}|${snap?.market?.interval}"
+            }
+        exportBusy = DOC_BUSY
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    val blocks = buildGoldAnalysisDoc(now, snap, quant, acc, ai)
+                    val bytes = buildDocx(blocks)
+                    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(now))
+                    saveDocxToDownloads(context, analysisDocFileName(stamp), bytes)
+                }.getOrDefault("")
+            }
+            exportBusy = ""
+            if (saved.isBlank()) toast("导出失败：无法写入文档") else toast("已导出文档：$saved")
+        }
+    }
+
+    // 图片导出：block 为空表示全部块合成一张长图。
+    fun exportImage(block: BlockImageEntry?) {
+        val padPx = with(density) { 12.dp.roundToPx() }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+        exportBusy = block?.title ?: ALL_BUSY
+        scope.launch {
+            val res = runCatching {
+                if (block == null) {
+                    exportAllBlocksImage(context, capture, pageBgArgb, padPx, padPx, stamp)
+                } else {
+                    exportBlockImage(context, capture, block, pageBgArgb, padPx, stamp)
+                }
+            }.getOrNull()
+            exportBusy = ""
+            if (res == null) {
+                toast("导出失败：图片未能生成，请稍后重试")
+            } else {
+                toast("已保存 ${res.width}×${res.height} 图片：${res.path}")
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalBlockCapture provides capture) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -212,43 +278,15 @@ fun GoldWatchDetailScreen(
             Text(pane.title, style = t.rowTitle, color = p.textHi, modifier = Modifier.align(Alignment.Center))
             if (pane == WatchPane.Analysis) {
                 Text(
-                    if (exporting) "导出中…" else "导出文档",
+                    if (exportBusy.isNotBlank()) "导出中…" else "导出",
                     style = t.sub.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (exporting) p.textLow else p.accentInk,
+                    color = if (exportBusy.isNotBlank()) p.textLow else p.accentInk,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .clip(RoundedCornerShape(50))
-                        .clickable(enabled = !exporting) {
-                            if (exporting) return@clickable
-                            val snap = MiningSession.haSnap.value
-                            val quant = MiningSession.quantRes.value
-                            if (snap == null && quant == null) {
-                                Toast.makeText(context, "暂无可导出的分析内容，请稍候重试", Toast.LENGTH_SHORT).show()
-                                return@clickable
-                            }
-                            val acc = MiningSession.jdAcc.value
-                            val ai = snap?.market?.ai?.takeIf { it.status == "done" }?.analysis
-                                ?: MiningSession.lastAnalysis.value.takeIf {
-                                    MiningSession.lastAnalysisFor.value == "${HA_GOLD_SYMBOL}|${snap?.market?.interval}"
-                                }
-                            exporting = true
-                            scope.launch {
-                                val saved = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val now = System.currentTimeMillis()
-                                        val blocks = buildGoldAnalysisDoc(now, snap, quant, acc, ai)
-                                        val bytes = buildDocx(blocks)
-                                        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(now))
-                                        saveDocxToDownloads(context, analysisDocFileName(stamp), bytes)
-                                    }.getOrDefault("")
-                                }
-                                exporting = false
-                                if (saved.isBlank()) {
-                                    Toast.makeText(context, "导出失败：无法写入文档", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, "已导出文档：$saved", Toast.LENGTH_LONG).show()
-                                }
-                            }
+                        .clickable(enabled = exportBusy.isBlank()) {
+                            if (exportBusy.isNotBlank()) return@clickable
+                            exportOpen = true
                         }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 )
@@ -264,13 +302,15 @@ fun GoldWatchDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // 一行价格条：够对照价位，又不把屏让给重复的行情卡。
-            WatchPriceStrip()
+            ExportableBlock(key = "price", title = "行情条") { WatchPriceStrip() }
             if (pane == WatchPane.Analysis) {
-                PlainTalkCard(
-                    snap = MiningSession.haSnap.value,
-                    quant = MiningSession.quantRes.value,
-                    acc = MiningSession.jdAcc.value,
-                )
+                ExportableBlock(key = "plain", title = "大白话解读") {
+                    PlainTalkCard(
+                        snap = MiningSession.haSnap.value,
+                        quant = MiningSession.quantRes.value,
+                        acc = MiningSession.jdAcc.value,
+                    )
+                }
             }
             MarketWatchSection(
                 marketApi = marketApi,
@@ -278,6 +318,27 @@ fun GoldWatchDetailScreen(
                 entities = entities,
                 scrollState = scroll,
                 pane = pane,
+            )
+        }
+    }
+    }
+    // 导出弹层：整份文档 / 全部块长图 / 单块存图，一个入口收拢。
+    if (exportOpen) {
+        Dialog(
+            onDismissRequest = { if (exportBusy.isBlank()) exportOpen = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnBackPress = false,
+            ),
+        ) {
+            AnalysisExportSheet(
+                controller = capture,
+                busy = exportBusy,
+                onDismiss = { if (exportBusy.isBlank()) exportOpen = false },
+                onExportDoc = { exportDoc() },
+                onExportAll = { exportImage(null) },
+                onExportBlock = { entry -> exportImage(entry) },
             )
         }
     }

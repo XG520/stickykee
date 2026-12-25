@@ -970,6 +970,7 @@ fun MarketWatchSection(
             val cmpHolder = haSnap!!
             val cmp = cmpHolder.comparison
             if (cmp.hasComparison) {
+                ExportableBlock(key = "compare", title = "黄金价格对比") {
                 SkSurface(contentPadding = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("黄金价格对比（仅参考）", style = t.rowTitle, color = p.textHi)
@@ -1028,6 +1029,7 @@ fun MarketWatchSection(
                         )
                     }
                 }
+                }
             }
         }
 
@@ -1071,6 +1073,7 @@ fun MarketWatchSection(
 
         // ---------- HA 积存金：量化决策（币安×积存金，服务端确定性计算） ----------
         if (showAnalysis && isHaGold && haSnap != null) {
+            ExportableBlock(key = "quant", title = "量化决策结论") {
             GoldQuantCard(
                 res = quantRes,
                 loading = quantLoading,
@@ -1099,14 +1102,18 @@ fun MarketWatchSection(
                     }
                 },
             )
+            }
             // 跨市场与盘口：把挂单/期货/ETF/交易时段的融合依据摊开，紧跟在结论卡之后。
-            GoldMarketContextCard(res = quantRes, loading = quantLoading, error = quantError)
+            ExportableBlock(key = "ctx", title = "跨市场与盘口") {
+                GoldMarketContextCard(res = quantRes, loading = quantLoading, error = quantError)
+            }
         }
         if (showAnalysis) Box(
             Modifier.onGloballyPositioned { coords ->
                 onAnchorPositioned(coords.positionInRoot().y + coords.size.height)
             },
         ) {
+            ExportableBlock(key = "ai", title = "AI 盘面分析") {
             AiAnalysisCard(
                 ai = state?.ai,
                 fallback = fallbackAnalysis,
@@ -1143,6 +1150,7 @@ fun MarketWatchSection(
                     }
                 },
             )
+            }
         }
 
         // 积存金有京东实盘报价时，主图由 JdGoldTrendCard 承担；
