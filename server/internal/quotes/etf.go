@@ -93,6 +93,8 @@ type Client struct {
 	sinaKBase string
 	txQBase   string
 	txKBase   string
+	// 东财数据中心基址（中美国债收益率，与 push2 行情是不同主机）。
+	dcBase string
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
@@ -130,6 +132,7 @@ func NewClient() *Client {
 		sinaKBase: defaultSinaKlineBase,
 		txQBase:   defaultTencentQuoteBase,
 		txKBase:   defaultTencentKlineBase,
+		dcBase:    defaultDatacenterBase,
 		cache:     make(map[string]cacheEntry),
 	}
 }
@@ -143,6 +146,7 @@ func NewClientWithBaseURL(base string) *Client {
 	c.txKBase = base + "/appstock/app/fqkline/get"
 	c.sinaQBase = base + "/list/"
 	c.sinaKBase = base + "/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
+	c.dcBase = base
 	return c
 }
 
@@ -347,6 +351,8 @@ func (c *Client) get(ctx context.Context, fullURL string, ttl time.Duration) ([]
 		req.Header.Set("Referer", "https://finance.sina.com.cn/")
 	case strings.Contains(fullURL, "qq.com"), strings.Contains(fullURL, "gtimg"):
 		req.Header.Set("Referer", "https://gu.qq.com/")
+	case strings.Contains(fullURL, "datacenter"):
+		req.Header.Set("Referer", "https://data.eastmoney.com/")
 	default:
 		req.Header.Set("Referer", "https://quote.eastmoney.com/")
 	}

@@ -488,6 +488,10 @@ func buildQuantFactors(gold []Candle, aligned QuantAlignedSeries) QuantFactorSet
 	alignFactor("copper", "copper_mom_20d", "铜 20 日动量", "宏观-商品", "铜是经济景气温度量，景气回升利好风险资产与实物需求", 1, 20, pctChange)
 	alignFactor("usdcny", "usdcny_mom_20d", "USDCNY 20 日变动", "宏观-汇率", "人民币贬值（USDCNY 上行）直接推升人民币计价金价", 1, 20, pctChange)
 	alignFactor("comex", "comex_mom_20d", "COMEX 黄金 20 日动量", "行情-外盘", "外盘金价动量对国内金价有领先传导", 1, 20, pctChange)
+	// 美债 10 年收益率（名义）：黄金定价的第一性宏观驱动。用 20 日变动（bp）而非绝对水平，
+	// 收益率水平非平稳，变动才是可检验的信号方向（利率上行 → 持金机会成本上升 → 压制金价）。
+	alignFactor("us10y", "us10y_chg_20d", "美债10年收益率 20 日变动（bp）", "宏观-利率", "美债利率快速上行提高持有无息资产的机会成本，历史上对金价偏负", -1, 20, bpChange)
+	alignFactor("us10y", "us10y_chg_60d", "美债10年收益率 60 日变动（bp）", "宏观-利率", "季度级别的利率趋势对金价中期方向有主导影响", -1, 60, bpChange)
 	// 金银比：黄金/白银的 20 日变化，比值上升=避险升温、白银跑输，往往出现在避险行情尾声，对未来金价偏负。
 	alignFactor("gold_silver", "gold_silver_ratio_20d", "金银比 20 日变化", "跨市场-贵金属", "金银比走高代表避险/衰退交易，通常对未来金价偏负", -1, 20, pctChange)
 	return set
@@ -521,6 +525,14 @@ func pctChange(cur, prev float64) (float64, bool) {
 		return 0, false
 	}
 	return (cur/prev - 1) * 100, true
+}
+
+// bpChange 收益率/利差类序列的区间变动（% → bp）。
+func bpChange(cur, prev float64) (float64, bool) {
+	if prev == 0 {
+		return 0, false
+	}
+	return (cur - prev) * 100, true
 }
 
 func mustFwd(closes []float64, h int) []float64 {

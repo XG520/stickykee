@@ -202,6 +202,7 @@ func buildQuantReport(p quantReportInputs) *QuantReport {
 	alignedItem("crude", "WTI 原油日线 CL", "宏观-商品", "新浪 GlobalFuturesService", false, "")
 	alignedItem("silver", "COMEX 白银日线 SI", "宏观-商品", "新浪 GlobalFuturesService", false, "")
 	alignedItem("copper", "COMEX 铜日线 HG", "宏观-商品", "新浪 GlobalFuturesService", false, "")
+	alignedItem("us10y", "美债 10 年收益率日线", "宏观-利率", "东方财富数据中心（名义利率，非实际利率）", false, "")
 	{
 		// 金银比是推导序列，没有独立清洗报告，单独登记。
 		validN := countTrue(p.aligned.Valid["gold_silver"])
@@ -315,9 +316,9 @@ func buildQuantReport(p quantReportInputs) *QuantReport {
 
 	// 明确未接入的基本面数据（如实披露，不伪造）
 	add(QuantCoverageItem{
-		Key: "fundamental_real_rate", Name: "美债实际利率 / 美元指数（宏观基本面）", Category: "基本面", Source: "无稳定免登录公开接口",
+		Key: "fundamental_real_rate", Name: "美债实际利率 / 美元指数（宏观基本面）", Category: "基本面", Source: "无稳定免登录公开接口（名义利率已接入，见宏观-利率覆盖项）",
 		Status: "unavailable", Used: false, InScore: false,
-		Note: "未接入：新浪/东财公开接口不提供美债 TIPS 实际利率与实时美元指数历史；改用 WTI 原油、白银、铜、USDCNY 作为通胀/景气/汇率的间接代理",
+		Note: "未接入：公开接口不提供美债 TIPS 实际利率与实时美元指数历史；名义 10 年收益率已接入（东财数据中心）作为替代，通胀预期稳定期两者方向接近",
 	})
 	add(QuantCoverageItem{
 		Key: "fundamental_cb_flow", Name: "央行购金 / 黄金 ETF 全球持仓流量（基本面）", Category: "基本面", Source: "无稳定免登录公开接口",
@@ -594,7 +595,7 @@ func renderQuantReportMarkdown(r *QuantReport, p quantReportInputs) string {
 	if len(r.AlignedClean) > 0 {
 		b.WriteString("- 其它序列清洗：")
 		parts := make([]string, 0, len(r.AlignedClean))
-		names := map[string]string{"usdcny": "USDCNY", "btc": "BTC", "comex": "COMEX金", "crude": "原油", "silver": "白银", "copper": "铜"}
+		names := map[string]string{"usdcny": "USDCNY", "btc": "BTC", "comex": "COMEX金", "crude": "原油", "silver": "白银", "copper": "铜", "us10y": "美债10年"}
 		for _, ac := range r.AlignedClean {
 			nm := names[ac.Key]
 			if nm == "" {

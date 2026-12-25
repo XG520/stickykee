@@ -321,7 +321,7 @@ func analyzeQuantFactors(gold []Candle, set QuantFactorSet, aligned QuantAligned
 	labels := []string{"人民币金"}
 	nameMap := map[string]string{
 		"gold": "人民币金", "btc": "BTC", "crude": "WTI原油", "silver": "白银",
-		"copper": "COMEX铜", "usdcny": "USDCNY", "comex": "COMEX黄金",
+		"copper": "COMEX铜", "usdcny": "USDCNY", "comex": "COMEX黄金", "us10y": "美债10年收益率",
 	}
 	goldCloses := make([]float64, len(gold))
 	goldValid := make([]bool, len(gold))
@@ -331,7 +331,7 @@ func analyzeQuantFactors(gold []Candle, set QuantFactorSet, aligned QuantAligned
 	}
 	series := map[string][]float64{"gold": goldCloses}
 	valid := map[string][]bool{"gold": goldValid}
-	order := []string{"btc", "crude", "silver", "copper", "usdcny", "comex"}
+	order := []string{"btc", "crude", "silver", "copper", "usdcny", "comex", "us10y"}
 	for _, k := range order {
 		v, ok := aligned.Close[k], aligned.Valid[k]
 		if len(v) != len(gold) || countTrue(ok) < 60 {

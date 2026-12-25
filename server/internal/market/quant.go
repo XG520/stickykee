@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"stickykee/server/internal/quotes"
 )
 
 // 积存金量化决策引擎：确定性计算，无 AI 参与，全部中间量随结果返回，可追溯可复现。
@@ -37,13 +39,14 @@ type QuantScoreItem struct {
 
 // QuantDecision 可执行决策（价位单位：元/克）。
 type QuantDecision struct {
-	// Action 是融合「技术面评分 + 跨市场/盘口修正」后的最终结论；
+	// Action 是融合「技术面评分 + 跨市场/盘口/因子修正」后的最终结论；
 	// BaseAction 保留纯技术面（6 项打分）的原始结论，便于核对加分是否改变了方向。
 	Action           string     `json:"action"`
 	BaseAction       string     `json:"base_action,omitempty"`
 	Score            int        `json:"score"`
 	ScoreMax         int        `json:"score_max"`
 	ContextBias      int        `json:"context_bias,omitempty"`
+	FactorBias       int        `json:"factor_bias,omitempty"`
 	ContextCapFactor float64    `json:"context_cap_factor,omitempty"`
 	FuseNote         string     `json:"fuse_note,omitempty"`
 	PositionCapPct   float64    `json:"position_cap_pct"`
@@ -157,42 +160,57 @@ type QuantBTC struct {
 	Vol20AnnPct   float64 `json:"vol_20_ann_pct"`
 }
 
+// QuantTreasury 美债收益率快照（名义利率，东财数据中心）。
+type QuantTreasury struct {
+	Available bool    `json:"available"`
+	AsOf      string  `json:"as_of"`
+	US2Y      float64 `json:"us_2y"`
+	US5Y      float64 `json:"us_5y"`
+	US10Y     float64 `json:"us_10y"`
+	US30Y     float64 `json:"us_30y"`
+	Chg20dBp  float64 `json:"chg_20d_bp"`
+	Chg60dBp  float64 `json:"chg_60d_bp"`
+	Note      string  `json:"note"`
+}
+
 // QuantResult 量化决策完整输出。
 type QuantResult struct {
-	AsOfMs              int64             `json:"as_of_ms"`
-	Symbol              string            `json:"symbol"`
-	GoldPrice           float64           `json:"gold_price"`
-	GoldSeriesSrc       string            `json:"gold_series_source"`
-	GoldBars            int               `json:"gold_bars"`
-	SeriesDegraded      bool              `json:"series_degraded,omitempty"`
-	PremiumCnyG         float64           `json:"premium_cny_per_g"`
-	PremiumSource       string            `json:"premium_source,omitempty"`
-	USDCNY              float64           `json:"usd_cny"`
-	Indicators          Indicators        `json:"indicators"`
-	EMA50               float64           `json:"ema50"`
-	EMA200              float64           `json:"ema200"`
-	RSI14               float64           `json:"rsi14"`
-	MACDHist            float64           `json:"macd_hist"`
-	BollUpper           float64           `json:"boll_upper"`
-	BollMid             float64           `json:"boll_mid"`
-	BollLower           float64           `json:"boll_lower"`
-	Vol20AnnPct         float64           `json:"vol_20_ann_pct"`
-	Vol60AnnPct         float64           `json:"vol_60_ann_pct"`
-	Vol20Pctile1y       float64           `json:"vol_20_percentile_1y"`
-	BTC                 QuantBTC          `json:"btc"`
-	Correlations        []QuantCorrWindow `json:"correlations"`
-	Roll30Last          float64           `json:"roll30_last"`
-	Roll30Min180        float64           `json:"roll30_min_180d"`
-	Roll30Max180        float64           `json:"roll30_max_180d"`
-	Beta90              float64           `json:"beta_gold_on_btc_90d"`
-	Score               []QuantScoreItem  `json:"score_items"`
-	Decision            QuantDecision     `json:"decision"`
-	BacktestFull        QuantBacktest     `json:"backtest_full"`
-	BacktestTrain       QuantBacktest     `json:"backtest_train70"`
-	BacktestTest        QuantBacktest     `json:"backtest_test30"`
-	BacktestScoreRule   QuantBacktest     `json:"backtest_score_rule,omitempty"`
-	BacktestWalkForward QuantWalkForward  `json:"backtest_walkforward"`
-	ParamSensitivity    QuantSensitivity  `json:"param_sensitivity"`
+	AsOfMs              int64                  `json:"as_of_ms"`
+	Symbol              string                 `json:"symbol"`
+	GoldPrice           float64                `json:"gold_price"`
+	GoldSeriesSrc       string                 `json:"gold_series_source"`
+	GoldBars            int                    `json:"gold_bars"`
+	SeriesDegraded      bool                   `json:"series_degraded,omitempty"`
+	PremiumCnyG         float64                `json:"premium_cny_per_g"`
+	PremiumSource       string                 `json:"premium_source,omitempty"`
+	USDCNY              float64                `json:"usd_cny"`
+	Indicators          Indicators             `json:"indicators"`
+	EMA50               float64                `json:"ema50"`
+	EMA200              float64                `json:"ema200"`
+	RSI14               float64                `json:"rsi14"`
+	MACDHist            float64                `json:"macd_hist"`
+	BollUpper           float64                `json:"boll_upper"`
+	BollMid             float64                `json:"boll_mid"`
+	BollLower           float64                `json:"boll_lower"`
+	Vol20AnnPct         float64                `json:"vol_20_ann_pct"`
+	Vol60AnnPct         float64                `json:"vol_60_ann_pct"`
+	Vol20Pctile1y       float64                `json:"vol_20_percentile_1y"`
+	BTC                 QuantBTC               `json:"btc"`
+	Treasury            *QuantTreasury         `json:"treasury,omitempty"`
+	FactorCorrection    *QuantFactorCorrection `json:"factor_correction,omitempty"`
+	Correlations        []QuantCorrWindow      `json:"correlations"`
+	Roll30Last          float64                `json:"roll30_last"`
+	Roll30Min180        float64                `json:"roll30_min_180d"`
+	Roll30Max180        float64                `json:"roll30_max_180d"`
+	Beta90              float64                `json:"beta_gold_on_btc_90d"`
+	Score               []QuantScoreItem       `json:"score_items"`
+	Decision            QuantDecision          `json:"decision"`
+	BacktestFull        QuantBacktest          `json:"backtest_full"`
+	BacktestTrain       QuantBacktest          `json:"backtest_train70"`
+	BacktestTest        QuantBacktest          `json:"backtest_test30"`
+	BacktestScoreRule   QuantBacktest          `json:"backtest_score_rule,omitempty"`
+	BacktestWalkForward QuantWalkForward       `json:"backtest_walkforward"`
+	ParamSensitivity    QuantSensitivity       `json:"param_sensitivity"`
 	// JD 京东金融实盘维度（趋势拟合 / 相关性校验 / 风险因子 / 影响权重）；
 	// 未接入该数据源时为 nil，其余字段与原有输出完全一致。
 	JD *QuantJDDimension `json:"jd_dimension,omitempty"`
@@ -1523,6 +1541,27 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			}
 		}
 	}
+	// 美债收益率（名义，东财数据中心）：黄金定价的第一性宏观驱动。
+	// 单源失败只降级本维度（因子检验会因有效样本不足自动跳过），不阻断主流程。
+	var treasuryPts []quotes.TreasuryPoint
+	if pts, terr := quantETFClient.USTreasury(ctx); terr == nil && len(pts) >= 60 {
+		treasuryPts = pts
+	} else if terr != nil {
+		warnings = append(warnings, "美债收益率维度降级为无（"+terr.Error()+"），宏观利率因子未参与检验")
+	}
+	if len(treasuryPts) > 0 {
+		us10yBars := make([]Candle, 0, len(treasuryPts))
+		for _, tp := range treasuryPts {
+			if tp.US10Y <= 0 {
+				continue
+			}
+			us10yBars = append(us10yBars, Candle{T: dateSec(tp.Date), Close: tp.US10Y})
+		}
+		if len(us10yBars) >= 60 {
+			others["us10y"] = us10yBars
+			dayFns["us10y"] = cstDay
+		}
+	}
 	aligned := alignDailySeries(gold, others, dayFns, quantMaxFillBars)
 	addGoldSilverRatio(&aligned, gold)
 	factorSet := buildQuantFactors(gold, aligned)
@@ -1779,7 +1818,38 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		}
 	}
 	action := actionFor(score)
-	fusedScore := score + ctxBias
+	// 美债收益率快照（展示与假设披露用）
+	var treasurySnap *QuantTreasury
+	if n := len(treasuryPts); n > 0 {
+		last := treasuryPts[n-1]
+		tn := &QuantTreasury{
+			Available: true, AsOf: last.Date,
+			US2Y: last.US2Y, US5Y: last.US5Y, US10Y: last.US10Y, US30Y: last.US30Y,
+			Note: "名义利率（东财数据中心）；实际利率需扣通胀预期（TIPS），暂无稳定免登录源",
+		}
+		if n > 20 {
+			tn.Chg20dBp = (last.US10Y - treasuryPts[n-21].US10Y) * 100
+		}
+		if n > 60 {
+			tn.Chg60dBp = (last.US10Y - treasuryPts[n-61].US10Y) * 100
+		}
+		treasurySnap = tn
+	} // 因子修正层：通过 FDR 检验的非趋势因子按当前分位投票（见 factor_correction.go）；
+	// 与跨市场/盘口修正合并后仍封顶 ±2，修正层没有凭修正翻盘的能力。
+	factorCorr := computeFactorCorrection(factorSet, factorTests)
+	factorBias := factorCorr.Bias
+	var factorCorrPtr *QuantFactorCorrection
+	if len(factorCorr.Items) > 0 {
+		factorCorrPtr = &factorCorr
+	}
+	totalBias := ctxBias + factorBias
+	if totalBias > quantCtxBiasCap {
+		totalBias = quantCtxBiasCap
+	}
+	if totalBias < -quantCtxBiasCap {
+		totalBias = -quantCtxBiasCap
+	}
+	fusedScore := score + totalBias
 	fusedAction := actionFor(fusedScore)
 	newPos := 0.0
 	// 仓位波动估计用 20/60 日双窗均值：单窗已实现波动噪声大，双窗均值兼顾响应性与持续性，
@@ -1813,8 +1883,9 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		Score:            score,
 		ScoreMax:         len(items),
 		ContextBias:      ctxBias,
+		FactorBias:       factorBias,
 		ContextCapFactor: ctxCap,
-		FuseNote:         fuseNoteText(score, len(items), ctxBias, fusedAction),
+		FuseNote:         fuseNoteText(score, len(items), totalBias, fusedAction),
 		PositionCapPct:   cap * 100,
 		NewPositionPct:   newPos * 100,
 		BuyZone:          [2]float64{S, S + 0.25*(R-S)},
@@ -1863,13 +1934,18 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			"跨市场与盘口维度：挂单报告取现价 ±2 元近档做订单簿失衡 OBI=(买−卖)/(买+卖)（Cont-Kukanov-Stoikov 2014），|OBI|≥0.20 各修正 ±1 分，且仅在快照 30 分钟内且处于交易时段时计分（休市或陈旧快照只展示）；微价格=(买价×卖量+卖价×买量)/(买量+卖量)（Stoikov 2018）",
 			"渠道成本：用近 20 个共同交易日「积存金收盘 ÷ ETF 收盘」中位数把 ETF 份额换算成克，避免写死 100；渠道价差 ≤−1.5 元/克 加 1 分（积存金更便宜）、≥+1.5 元/克 减 1 分（积存金更贵）",
 			"仓位系数：盘口卖压 OBI≤−0.20 或渠道价差≥3 元时各乘 0.90，非交易时段乘 0.85，下限 0.70；与实盘维度系数连乘后仍封顶 100%",
-			fmt.Sprintf("本次融合：技术面 %d/%d + 跨市场 %+d = %d 分（仓位系数 %.2f）", score, len(items), ctxBias, fusedScore, ctxCap))
+			fmt.Sprintf("本次融合：技术面 %d/%d + 跨市场/因子 %+d = %d 分（仓位系数 %.2f）", score, len(items), totalBias, fusedScore, ctxCap))
+	}
+	if treasurySnap != nil {
+		assumptions = append(assumptions,
+			fmt.Sprintf("美债收益率：东财数据中心名义利率（截至 %s，10Y %.2f%%，20 日变动 %+.0f bp、60 日变动 %+.0f bp）；为名义利率，未扣通胀预期", treasurySnap.AsOf, treasurySnap.US10Y, treasurySnap.Chg20dBp, treasurySnap.Chg60dBp),
+			"因子修正层：仅收录通过 BH-FDR 检验且非趋势/动量类的因子，按因子最新值的全样本分位（≥70% 顺向、≤30% 反向）投票，单因子 ±1、合计封顶 ±2，与跨市场修正合并后仍封顶 ±2；修正不会单独改变操作档位")
 	}
 	// 报告：覆盖清单 / 完整性校验 / 因子检验 / 相关性 / 风险 / 预期收益 / 决策依据。
 	// 始终基于本轮全量样本生成，不随账户是否绑定京东而变化。
 	report := buildQuantReport(quantReportInputs{
 		now: time.Now(), gold: gold, goldClean: goldClean, goldSrc: src, goldRawBars: rawGoldBars,
-		aligned: aligned, alignedOrder: []string{"usdcny", "btc", "comex", "crude", "silver", "copper"},
+		aligned: aligned, alignedOrder: []string{"usdcny", "btc", "comex", "crude", "silver", "copper", "us10y"},
 		tests: factorTests, corr: corrMatrix, risk: riskProfile,
 		macro: macroData, news: newsData, in: in, jd: jd, jdDim: jdDim, ctx: mctx,
 		livePrice: in.Price, premium: premium, premiumSrc: premiumSource, usdCny: fxLast,
@@ -1896,7 +1972,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		"跌破 40 日支撑后下方支撑参考更早历史平台，止损纪律优先",
 		"样本量小：walk-forward 窗口数有限，符号检验 p 值与自助法置信区间只说明样本内一致性，不能证明策略显著；参数扰动基于同一样本且未做多重检验校正",
 		"因子检验基于单资产时间序列且存在多重检验问题，已做 BH-FDR 校正，但历史显著不等于未来有效；舆情为标题词典情绪，不理解语义，仅作旁证不进入打分",
-		"基本面维度（美债实际利率、央行购金流量）暂无稳定免登录公开接口，本轮未接入，已在数据覆盖清单如实披露",
+		"美债维度接入的是名义 10 年收益率（东财数据中心，未扣通胀预期的非实际利率）；央行购金流量暂无稳定免登录公开接口未接入，已在数据覆盖清单如实披露",
+		"因子修正层存在样本内选择偏差：仅在通过 FDR 检验的因子中投票，其历史有效不保证未来有效；任何单一修正项都不应单独作为操作依据",
 	}
 	return &QuantResult{
 		AsOfMs:              time.Now().UnixMilli(),
@@ -1920,6 +1997,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		Vol60AnnPct:         vol60 * 100,
 		Vol20Pctile1y:       pctile,
 		BTC:                 qbtc,
+		Treasury:            treasurySnap,
+		FactorCorrection:    factorCorrPtr,
 		Correlations:        corrs,
 		Roll30Last:          rollLast,
 		Roll30Min180:        rollMin,

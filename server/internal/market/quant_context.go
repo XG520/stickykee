@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -484,6 +485,37 @@ func orderBookImbalance(bid, ask float64) float64 {
 	return (bid - ask) / sum
 }
 
+// goldFuturesRank 沪金合约选取优先级（值越小越优先）：
+//  1. 名称含「主力」：交易所公布的主力合约，最优先；
+//  2. 代码可解析出交割月（au2602 → 2026-02）：取距当前最近且未到期的合约（近月）；
+//  3. 代码解析失败：中优先级，按价格低者优先；
+//  4. 已到期合约：最低优先级，正常不应再出现在行情列表里。
+//
+// 只用确定性规则，不依赖成交量字段（京东期市速览接口不提供成交量）。
+func goldFuturesRank(code, name string) int {
+	if strings.Contains(name, "主力") {
+		return -1 << 30
+	}
+	digits := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(code)), "au")
+	if len(digits) == 4 {
+		if v, err := strconv.Atoi(digits); err == nil {
+			yy, mm := v/100, v%100
+			if mm >= 1 && mm <= 12 && yy >= 0 {
+				now := time.Now().In(time.FixedZone("CST", 8*3600))
+				curYY, curMM := now.Year(), int(now.Month())
+				months := (yy + 2000) * 12
+				curMonths := curYY*12 + curMM
+				delta := months - curMonths
+				if delta >= 0 {
+					return delta // 最近未到期月份
+				}
+				return 1<<24 + delta // 已到期：远低于任何正常合约
+			}
+		}
+	}
+	return 1 << 20 // 解析失败：介于「正常近月」与「已到期」之间，同分按价格低者优先
+}
+
 func orderBookBiasText(f *QuantBookFlow) string {
 	switch {
 	case f.OBI2 >= quantCtxOBIBuy*2:
@@ -505,6 +537,7 @@ func orderBookBiasText(f *QuantBookFlow) string {
 func analyzeBasis(quotesIn []jdfinance.MarketQuote, spread *jdfinance.GoldSpread, live float64) *QuantBasis {
 	out := &QuantBasis{}
 	var fut *jdfinance.MarketQuote
+	futRank, futPrice := 0, 0.0
 	for i := range quotesIn {
 		q := quotesIn[i]
 		code := strings.ToLower(strings.TrimSpace(q.Code))
@@ -512,10 +545,13 @@ func analyzeBasis(quotesIn []jdfinance.MarketQuote, spread *jdfinance.GoldSpread
 			continue
 		}
 		// 沪金合约代码形如 au2602 / au2702；名称含「沪金」时也认。
-		if strings.HasPrefix(code, "au") || strings.Contains(q.Name, "沪金") {
-			if fut == nil || q.Price > fut.Price {
-				fut = &quotesIn[i]
-			}
+		if !strings.HasPrefix(code, "au") && !strings.Contains(q.Name, "沪金") {
+			continue
+		}
+		rank := goldFuturesRank(code, q.Name)
+		// 同优先级取价格更低者：远月合约天然升水，取价高合约会把基差系统性读成「期货升水」。
+		if fut == nil || rank < futRank || (rank == futRank && q.Price < futPrice) {
+			fut, futRank, futPrice = &quotesIn[i], rank, q.Price
 		}
 	}
 	if fut != nil && live > 0 {
@@ -910,13 +946,13 @@ func quantContextNotes(c *QuantMarketContext) []string {
 // fuseNoteText 一句话说明总分是怎么被加减的。
 func fuseNoteText(baseScore, baseMax, bias int, action string) string {
 	if bias == 0 {
-		return fmt.Sprintf("技术面 %d/%d 分，跨市场与盘口无加减分，结论维持「%s」。", baseScore, baseMax, action)
+		return fmt.Sprintf("技术面 %d/%d 分，跨市场/盘口/因子无加减分，结论维持「%s」。", baseScore, baseMax, action)
 	}
 	sign := "+"
 	if bias < 0 {
 		sign = ""
 	}
-	return fmt.Sprintf("技术面 %d/%d 分，跨市场与盘口 %s%d 分，合计 %d 分，结论「%s」。",
+	return fmt.Sprintf("技术面 %d/%d 分，跨市场/盘口/因子修正 %s%d 分，合计 %d 分，结论「%s」。",
 		baseScore, baseMax, sign, bias, baseScore+bias, action)
 }
 
