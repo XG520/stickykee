@@ -35,43 +35,47 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import java.io.File
 import java.io.FileOutputStream
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 「分析结论」分块导出为图片。
  *
- * 口径：图片就是屏幕上那一块本身——用 [GraphicsLayer] 录制该块的真实绘制内容再回读成位图，
+ * 口径：图片就是屏幕上那一块本身——导出时让该块把自身绘制内容再画一遍进一张软件位图，
  * 不做二次排版、不重算数据，所以导出图与界面一致（含配色、涨跌红绿、展开状态）。
+ *
+ * 为什么不回读硬件图层：本机型上 GraphicsLayer.toImageBitmap() 只能拿到全透明位图，
+ * 因此改为「请求 + 重绘」：控制器发请求并触发重绘，块在 draw 阶段把内容画进 Bitmap。
  *
  * 结构：
  *  1. [BlockCaptureController] 由页面持有，每个块用 [ExportableBlock] 包一层自动登记；
- *  2. 导出时按块回读位图 → 铺页面底色并留白（透明 PNG 在相册/聊天软件里会变黑底）→ 存相册
+ *  2. 导出时按块取图 → 铺页面底色并留白（透明 PNG 在相册/聊天软件里会变黑底）→ 存相册
  *     `Pictures/StickyKee`；
  *  3. 也支持把全部块按页面顺序合成一张长图。
  */
 
-/** 一个已登记的可导出块：标题用于文件名，layer 是该块的绘制图层。 */
+/** 一个已登记的可导出块：标题用于文件名，尺寸用于弹层提示。 */
 internal class BlockImageEntry(
     val key: String,
     val title: String,
-    val layer: GraphicsLayer,
 ) {
-    /** 该块的布局高度（px），仅用于弹层里给出尺寸提示。 */
+    /** 该块的布局尺寸（px）。 */
     var heightPx by mutableIntStateOf(0)
+    var widthPx by mutableIntStateOf(0)
+}
+
+/** 单次取图请求：块在自己的绘制阶段把内容重画进位图并回填结果。 */
+internal class BlockCaptureRequest(val key: String) {
+    val result = CompletableDeferred<Bitmap?>()
 }
 
 /** 页面级导出登记表：块自己登记，导出时按登记顺序（即页面从上到下）产出。 */
@@ -82,24 +86,42 @@ internal class BlockCaptureController {
 
     val isEmpty: Boolean get() = entries.isEmpty()
 
+    /** 取图请求序号：变化时让块重绘一次（draw 阶段读取它）。 */
+    internal var epoch by mutableIntStateOf(0)
+        private set
+
+    private var request: BlockCaptureRequest? = null
+
     internal fun register(entry: BlockImageEntry) {
         if (entries.none { it.key == entry.key }) entries.add(entry)
     }
 
     internal fun unregister(entry: BlockImageEntry) {
-        entries.removeAll { it.key == entry.key && it.layer === entry.layer }
+        entries.removeAll { it.key == entry.key }
     }
 
-    /** 回读单块位图；图层尚未绘制或回读失败时返回 null（不抛给 UI）。 */
-    suspend fun capture(entry: BlockImageEntry): ImageBitmap? {
-        val r = runCatching { entry.layer.toImageBitmap() }
-        if (r.isFailure) {
-            android.util.Log.e("SkBlockExport", "capture fail ${entry.key} h=${entry.heightPx}", r.exceptionOrNull())
-        } else {
-            val b = r.getOrNull()
-            android.util.Log.i("SkBlockExport", "capture ok ${entry.key} w=${b?.width} h=${b?.height}")
+    /** 命中本块的取图请求；一次请求只被认领一次。 */
+    internal fun takeRequest(key: String): BlockCaptureRequest? {
+        val req = request ?: return null
+        if (req.key != key) return null
+        request = null
+        return req
+    }
+
+    internal fun dropRequest(req: BlockCaptureRequest) {
+        if (request === req) request = null
+    }
+
+    /** 取单块位图；超时或该块未参与绘制时返回 null（不抛给 UI）。 */
+    suspend fun capture(entry: BlockImageEntry): Bitmap? {
+        val req = BlockCaptureRequest(entry.key)
+        request = req
+        epoch++ // 触发绘制阶段重新执行
+        return try {
+            withTimeoutOrNull(2500) { req.result.await() }
+        } finally {
+            dropRequest(req)
         }
-        return r.getOrNull()
     }
 }
 
@@ -107,7 +129,7 @@ internal class BlockCaptureController {
 internal val LocalBlockCapture = compositionLocalOf<BlockCaptureController?> { null }
 
 /**
- * 把一块内容登记为「可导出图片」：只多录制一次绘制，不改变布局与交互。
+ * 把一块内容登记为「可导出图片」：平时只做普通绘制，被请求取图时多画一次到软件位图。
  */
 @Composable
 internal fun ExportableBlock(
@@ -121,23 +143,45 @@ internal fun ExportableBlock(
         content()
         return
     }
-    val layer = rememberGraphicsLayer()
-    val entry = remember(key, layer) { BlockImageEntry(key, title, layer) }
+    val entry = remember(key) { BlockImageEntry(key, title) }
     DisposableEffect(entry) {
         controller.register(entry)
         onDispose { controller.unregister(entry) }
     }
     Box(
         modifier = modifier
-            .onGloballyPositioned { entry.heightPx = it.size.height }
+            .onGloballyPositioned {
+                entry.heightPx = it.size.height
+                entry.widthPx = it.size.width
+            }
             .drawWithContent {
-                // 先把这一块画进离屏图层，再原样画到屏幕上：屏幕观感不变，图层里留下整块内容。
-                layer.record(
-                    density = this,
-                    layoutDirection = layoutDirection,
-                    size = IntSize(size.width.toInt(), size.height.toInt()),
-                ) { this@drawWithContent.drawContent() }
-                drawLayer(layer)
+                // 正常上屏
+                drawContent()
+                // 读取 epoch：取图请求变化时本块会重绘一次
+                val epoch = controller.epoch
+                if (epoch < 0) return@drawWithContent
+                val req = controller.takeRequest(key) ?: return@drawWithContent
+                val w = size.width.toInt()
+                val h = size.height.toInt()
+                val bmp = if (w <= 0 || h <= 0) {
+                    null
+                } else {
+                    runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull()
+                }
+                if (bmp == null) {
+                    req.result.complete(null)
+                    return@drawWithContent
+                }
+                val ok = runCatching {
+                    val prev = drawContext.canvas
+                    drawContext.canvas = ComposeCanvas(Canvas(bmp))
+                    try {
+                        this@drawWithContent.drawContent()
+                    } finally {
+                        drawContext.canvas = prev
+                    }
+                }.isSuccess
+                req.result.complete(if (ok) bmp else null)
             },
     ) {
         content()
@@ -150,7 +194,7 @@ internal fun ExportableBlock(
 internal data class BlockImageResult(val path: String, val width: Int, val height: Int)
 
 /**
- * 导出单块图片：回读 → 铺底色留白 → 存相册。
+ * 导出单块图片：取图 → 铺底色留白 → 存相册。
  */
 internal suspend fun exportBlockImage(
     context: Context,
@@ -160,19 +204,16 @@ internal suspend fun exportBlockImage(
     padPx: Int,
     stamp: String,
 ): BlockImageResult? {
-    android.util.Log.i("SkBlockExport", "begin block ${entry.key} ${entry.title}")
-    val shot = captureWithRetry(controller, entry)
-    android.util.Log.i("SkBlockExport", "shot ${entry.key} = ${shot?.width}x${shot?.height}")
-    val src = runCatching { shot?.asAndroidBitmap() }.getOrElse {
-        android.util.Log.e("SkBlockExport", "asAndroid ${entry.key} fail", it); return null
-    } ?: return null
+    val src = controller.capture(entry) ?: return null
     if (src.width <= 0 || src.height <= 0) return null
-    val flat = runCatching { flattenOnBg(src, bgArgb, padPx) }.getOrElse {
-        android.util.Log.e("SkBlockExport", "flatten ${entry.key} fail", it); return null
-    }
+    val flat = runCatching { flattenOnBg(src, bgArgb, padPx) }.getOrNull() ?: return null
+    val width = flat.width
+    val height = flat.height
     val name = blockImageFileName(entry.title, stamp)
     val path = savePngToAlbum(context, name, flat)
-    android.util.Log.i("SkBlockExport", "save path=[$path] ${flat.width}x${flat.height}"); return if (path.isBlank()) null else BlockImageResult(path, flat.width, flat.height)
+    flat.recycle()
+    if (src !== flat) src.recycle()
+    return if (path.isBlank()) null else BlockImageResult(path, width, height)
 }
 
 /** 导出全部块为一张长图：按页面顺序纵向拼接，块间留白与页面间距一致。 */
@@ -185,13 +226,18 @@ internal suspend fun exportAllBlocksImage(
     stamp: String,
 ): BlockImageResult? {
     val shots = controller.blocks.mapNotNull { entry ->
-        captureWithRetry(controller, entry)?.asAndroidBitmap()?.takeIf { it.width > 0 && it.height > 0 }
+        controller.capture(entry)?.takeIf { it.width > 0 && it.height > 0 }
     }
     if (shots.isEmpty()) return null
     val width = shots.maxOf { it.width } + padPx * 2
     val height = shots.sumOf { it.height } + gapPx * (shots.size - 1) + padPx * 2
     if (width <= 0 || height <= 0) return null
-    val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val out = runCatching {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    }.getOrNull() ?: run {
+        shots.forEach { it.recycle() }
+        return null
+    }
     val canvas = Canvas(out)
     canvas.drawColor(bgArgb)
     var y = padPx.toFloat()
@@ -199,26 +245,12 @@ internal suspend fun exportAllBlocksImage(
         canvas.drawBitmap(bitmap, padPx.toFloat(), y, null)
         y += bitmap.height
         if (index != shots.lastIndex) y += gapPx
+        bitmap.recycle()
     }
     val name = blockImageFileName("全部结论", stamp)
     val path = savePngToAlbum(context, name, out)
-    return if (path.isBlank()) null else BlockImageResult(path, out.width, out.height)
-}
-
-/** 首帧还没画完时给一两帧余量，再回读一次，避免刚进页面就导出得到空图。 */
-internal suspend fun captureWithRetry(
-    controller: BlockCaptureController,
-    entry: BlockImageEntry,
-    attempts: Int = 2,
-): ImageBitmap? {
-    var shot = controller.capture(entry)
-    var left = attempts
-    while (shot == null && left > 1) {
-        delay(120)
-        shot = controller.capture(entry)
-        left--
-    }
-    return shot
+    out.recycle()
+    return if (path.isBlank()) null else BlockImageResult(path, width, height)
 }
 
 /** 把位图铺到纯色底上并留边，避免透明底在相册/聊天软件里变成黑底。 */
@@ -284,10 +316,9 @@ internal fun savePngToAlbum(context: Context, name: String, bitmap: Bitmap): Str
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         file.absolutePath
     }
-} catch (e: Exception) { android.util.Log.e("SkBlockExport", "savePng fail", e)
+} catch (_: Exception) {
     ""
 }
-
 // ---------------------------------------------------------------- 导出弹层
 
 /**

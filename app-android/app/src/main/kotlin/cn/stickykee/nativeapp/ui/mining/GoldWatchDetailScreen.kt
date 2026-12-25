@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -236,7 +237,10 @@ fun GoldWatchDetailScreen(
         val padPx = with(density) { 12.dp.roundToPx() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
         exportBusy = block?.title ?: ALL_BUSY
+        // 图片来自页面自身的绘制：先收起弹层，避免遮罩盖住要截的块
+        exportOpen = false
         scope.launch {
+            delay(320)
             val res = runCatching {
                 if (block == null) {
                     exportAllBlocksImage(context, capture, pageBgArgb, padPx, padPx, stamp)
