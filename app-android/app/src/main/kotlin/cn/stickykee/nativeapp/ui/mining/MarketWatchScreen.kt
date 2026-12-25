@@ -3523,11 +3523,27 @@ private fun GoldQuantCard(
                     }
                 }
 
+                // 整行都是热区：显式高度 + 底色，避免只有文字本身可点（曾出现点不动）
                 Row(
-                    Modifier.fillMaxWidth().clickable(onClick = onToggleExpand).padding(vertical = 2.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .background(p.accent.copy(alpha = 0.10f))
+                        .clickable {
+                            android.util.Log.w("SkToggle", "assumptions row tapped, expanded(before)=$expanded")
+                            onToggleExpand()
+                        }
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(if (expanded) "收起假设与风险 ▲" else "假设与风险 ▼", style = t.sub.copy(fontWeight = FontWeight.SemiBold), color = p.accent)
+                    Text(
+                        if (expanded) "参数扰动明细与风险提示" else "展开 ${sen.rows.size} 组参数扰动明细与风险提示",
+                        style = t.sub,
+                        color = p.textLow,
+                    )
                 }
                 if (expanded) {
                     res.assumptions.forEach { Text("· $it", style = t.sub, color = p.textLow) }
