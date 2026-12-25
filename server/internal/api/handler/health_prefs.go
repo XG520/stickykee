@@ -180,17 +180,7 @@ func (h *Prefs) Get(w http.ResponseWriter, r *http.Request) {
 	// AppSecret / ApiZero Key 属第三方凭据：只回传「是否已配置」，不回传明文（含密文）。
 	if auth.IsAdmin(r.Context()) {
 		if v, _ := h.repo.GetPref(r.Context(), "barcode_config"); v != "" {
-			cfg := parseMapConfig(v)
-			out := map[string]any{
-				"taobao_app_key":        toString(cfg["taobao_app_key"]),
-				"taobao_app_secret":     "",
-				"apizero_key":           "",
-				"has_taobao_app_secret": toString(cfg["taobao_app_secret"]) != "",
-				"has_apizero_key":       toString(cfg["apizero_key"]) != "",
-			}
-			if b, err := json.Marshal(out); err == nil {
-				all["barcode_config"] = string(b)
-			}
+			all["barcode_config"] = maskBarcodeConfig(v)
 		}
 	}
 
@@ -241,6 +231,24 @@ func (h *Prefs) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	WriteJSON(w, 200, all)
+}
+
+// maskBarcodeConfig 把扫码商品库配置里的第三方凭据替换为「是否已配置」布尔。
+// AppSecret / ApiZero Key 以密文落库，任何情况下都不回传（明文或密文都不给）。
+func maskBarcodeConfig(raw string) string {
+	cfg := parseMapConfig(raw)
+	out := map[string]any{
+		"taobao_app_key":        toString(cfg["taobao_app_key"]),
+		"taobao_app_secret":     "",
+		"apizero_key":           "",
+		"has_taobao_app_secret": toString(cfg["taobao_app_secret"]) != "",
+		"has_apizero_key":       toString(cfg["apizero_key"]) != "",
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
 }
 
 // assembleMapConfig 组装 map_config：返回 { amap_key:<生效>, use_admin, has_own_key, admin_amap_key }。

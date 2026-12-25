@@ -18,7 +18,7 @@ import (
 type MarketHandler struct {
 	svc        *market.Service
 	ai         *AI
-	jd         *JDFinance  // 京东金融实盘数据源（可为 nil：不接入该维度）
+	jd         *JDFinance   // 京东金融实盘数据源（可为 nil：不接入该维度）
 	monitor    *GoldMonitor // 全局积存金监控（可为 nil）：量化请求会把输入回灌给它做定时分析
 	mu         sync.Mutex
 	jobs       map[string]*market.AIJobState
