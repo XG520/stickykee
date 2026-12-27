@@ -631,12 +631,17 @@ fun MapScreen(
         }
     }
 
-    // 点击标记展示人员/区域信息；false 让 SDK 继续弹 InfoWindow
+    // 点击标记展示人员/区域信息；人员点击返回 true 消费事件，由底部玻璃卡片承接信息，
+    // 不再叠一层高德老式白色 InfoWindow；区域/家标记返回 false 继续走系统气泡显示范围
     DisposableEffect(persons) {
         amap.setOnMarkerClickListener { m ->
             val tag = m.getObject() as? String
-            selectedPerson = persons.firstOrNull { tag == "person:" + it.entityId }
-            false
+            if (tag != null && tag.startsWith("person:")) {
+                selectedPerson = persons.firstOrNull { tag == "person:" + it.entityId }
+                true
+            } else {
+                false
+            }
         }
         onDispose { amap.setOnMarkerClickListener(null) }
     }
