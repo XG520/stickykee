@@ -381,51 +381,64 @@ private fun FinanceHeroCard(
             )
         }
 
-        // 近 7 天折线 + 最近账目滚动（与 Web 的 104dp 叠加区一致）
-        Spacer(Modifier.height(t.space2))
-        Box(modifier = Modifier.fillMaxWidth().height(104.dp)) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp)
-                    .align(Alignment.BottomCenter),
-            ) {
-                val ratios = sparkRatios(sparkValues(stats?.byDay ?: emptyList(), today))
-                if (ratios.isEmpty()) return@Canvas
-                val path = Path()
-                val w = size.width
-                val h = size.height
-                val pad = 4.dp.toPx()
-                ratios.forEachIndexed { i, r ->
-                    val x = if (ratios.size == 1) 0f else i * w / (ratios.size - 1)
-                    val y = h - pad - r * (h - 2 * pad)
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        // 本月完全没账目时不留 104dp 空区域（只剩一条孤零零的折线基线）：
+// 压成一行提示，把首屏高度让给快捷操作和下面的卡片
+        val hasActivity = recent.isNotEmpty() || expense > 0L || income > 0L
+        Spacer(Modifier.height(t.space3))
+        if (!hasActivity) {
+            Text(
+                text = "本月还没有账目，点这里或右上角 ＋ 记一笔",
+                style = t.fontXS,
+                color = p.textMid,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            // 近 7 天折线 + 最近账目滚动（与 Web 的 104dp 叠加区一致）
+            Box(modifier = Modifier.fillMaxWidth().height(104.dp)) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .align(Alignment.BottomCenter),
+                ) {
+                    val ratios = sparkRatios(sparkValues(stats?.byDay ?: emptyList(), today))
+                    if (ratios.isEmpty()) return@Canvas
+                    val path = Path()
+                    val w = size.width
+                    val h = size.height
+                    val pad = 4.dp.toPx()
+                    ratios.forEachIndexed { i, r ->
+                        val x = if (ratios.size == 1) 0f else i * w / (ratios.size - 1)
+                        val y = h - pad - r * (h - 2 * pad)
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = p.accent,
+                        style = Stroke(
+                            width = 2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
                 }
-                drawPath(
-                    path = path,
-                    color = p.accent,
-                    style = Stroke(
-                        width = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                    ),
+                Text(
+                    text = "近 7 天",
+                    style = t.fontXS.copy(fontSize = 9.sp),
+                    color = p.textLow,
+                    modifier = Modifier.align(Alignment.TopStart),
+                )
+                RecentTicker(
+                    recent = recent,
+                    todayKey = todayKey,
+                    yesterdayKey = yesterdayKey,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .fillMaxWidth(0.54f)
+                        .height(72.dp),
                 )
             }
-            Text(
-                text = "近 7 天",
-                style = t.fontXS.copy(fontSize = 9.sp),
-                color = p.textLow,
-                modifier = Modifier.align(Alignment.TopStart),
-            )
-            RecentTicker(
-                recent = recent,
-                todayKey = todayKey,
-                yesterdayKey = yesterdayKey,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .fillMaxWidth(0.54f)
-                    .height(72.dp),
-            )
         }
 
         if (budgetTotal > 0L) {

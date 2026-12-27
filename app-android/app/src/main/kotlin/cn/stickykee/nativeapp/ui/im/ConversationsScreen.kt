@@ -25,12 +25,8 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,6 +52,8 @@ import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.design.Sk
+import cn.stickykee.nativeapp.ui.design.SkButton
+import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkEmpty
 import cn.stickykee.nativeapp.ui.design.SkHero
 import cn.stickykee.nativeapp.ui.design.SkIconBadge
@@ -63,6 +61,7 @@ import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkPage
 import cn.stickykee.nativeapp.ui.design.SkSearchField
 import cn.stickykee.nativeapp.ui.design.SkSectionLabel
+import cn.stickykee.nativeapp.ui.design.SkSheet
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skPressable
@@ -284,53 +283,62 @@ fun ConversationsScreen(
     }
 
     if (showContacts) {
-        AlertDialog(
-            onDismissRequest = { showContacts = false },
-            containerColor = Sk.surface(),
-            title = { Text("发起聊天", style = SkType.title, color = p.textHi) },
-            text = {
-                when {
-                    contactsLoading -> Box(
-                        Modifier.fillMaxWidth().height(96.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp) }
+        // 与其余页面统一走底部弹层 SkSheet，不再用 Material 默认对话框
+        SkSheet(
+            title = "发起聊天",
+            subtitle = when {
+                contactsLoading -> "正在加载联系人…"
+                contactsError != null -> "联系人加载失败"
+                else -> "选择一位联系人开始对话"
+            },
+            onDismiss = { showContacts = false },
+            scrollable = false,
+        ) {
+            when {
+                contactsLoading -> Box(
+                    Modifier.fillMaxWidth().height(120.dp),
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(26.dp)) }
 
-                    contactsError != null -> Column {
-                        Text(contactsError!!, style = SkType.sub, color = p.textMid)
-                        TextButton(onClick = { scope.launch { loadContacts() } }) {
-                            Text("重试", color = p.accentInk)
-                        }
-                    }
+                contactsError != null -> {
+                    Text(contactsError!!, style = SkType.sub, color = p.textMid)
+                    Spacer(Modifier.height(10.dp))
+                    SkButton(
+                        text = "重试",
+                        onClick = { scope.launch { loadContacts() } },
+                        style = SkButtonStyle.Secondary,
+                    )
+                }
 
-                    contacts.isEmpty() -> Text("暂无可聊天的联系人", style = SkType.sub, color = p.textMid)
+                contacts.isEmpty() -> Box(
+                    Modifier.fillMaxWidth().height(96.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("暂无可聊天的联系人", style = SkType.sub, color = p.textMid) }
 
-                    else -> LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(contacts, key = { it }) { name ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(Sk.shape(Sk.radiusInner))
-                                    .clickable {
-                                        showContacts = false
-                                        onOpenChat(name)
-                                    }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(Modifier.size(38.dp).clip(CircleShape)) {
-                                    UserAvatar(name, displayAvatar(name), 38.dp)
+                else -> LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(contacts, key = { it }) { name ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(Sk.shape(Sk.radiusInner))
+                                .clickable {
+                                    showContacts = false
+                                    onOpenChat(name)
                                 }
-                                Spacer(Modifier.width(12.dp))
-                                Text(displayName(name), style = SkType.rowTitle, color = p.textHi)
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(38.dp).clip(CircleShape)) {
+                                UserAvatar(name, displayAvatar(name), 38.dp)
                             }
+                            Spacer(Modifier.width(12.dp))
+                            Text(displayName(name), style = SkType.rowTitle, color = p.textHi)
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showContacts = false }) { Text("关闭", color = p.textMid) }
-            },
-        )
+            }
+        }
     }
 }
 
