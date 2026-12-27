@@ -1,24 +1,23 @@
 package cn.stickykee.nativeapp.ui.map
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.Layers
@@ -28,6 +27,7 @@ import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,7 +94,6 @@ import java.util.Locale
  *
  * @param onBack 返回主地图（系统返回键由 ShellScreen 的 BackHandler 弹栈）。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrackReplayScreen(
     onBack: () -> Unit,
@@ -416,7 +417,22 @@ fun TrackReplayScreen(
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
-        // 顶栏：独立窗口带回退入口（主地图不显示箭头）
+        // 顶部渐变遮罩：浅色底图上保证状态栏与顶栏的可读性
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.34f),
+                        1f to Color.Transparent,
+                    ),
+                )
+                .statusBarsPadding()
+                .height(36.dp),
+        )
+
+        // 顶栏：返回主地图 + 标题胶囊（自适应宽度，不再拉成通栏大胶囊）+ 行程设置开关
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -426,9 +442,13 @@ fun TrackReplayScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(t.space2),
         ) {
-            SkGlassPill(
-                modifier = Modifier.weight(1f),
-            ) {
+            SkIconButton(
+                icon = Icons.Outlined.ChevronLeft,
+                contentDescription = "返回主地图",
+                onClick = onBack,
+                tint = p.textHi,
+            )
+            SkGlassPill(modifier = Modifier.widthIn(max = 248.dp)) {
                 Column {
                     Text(text = "足迹回放", style = t.fontMD.copy(color = p.textHi), maxLines = 1)
                     Text(
@@ -440,6 +460,7 @@ fun TrackReplayScreen(
                     )
                 }
             }
+            Spacer(Modifier.weight(1f))
             SkIconButton(
                 icon = if (settingsOpen) Icons.Outlined.Close else Icons.Outlined.Layers,
                 contentDescription = if (settingsOpen) "收起设置" else "行程设置",
@@ -448,23 +469,22 @@ fun TrackReplayScreen(
             )
         }
 
-        // 行程设置卡（右上窄卡）：设备 / 时间范围 / 图层 / 跟随，生成后自动收起
+        // 行程设置卡：定位来源 / 时间范围 / 地图样式 / 生成，生成后自动收起
         if (settingsOpen) {
             SkGlassCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
                     .padding(top = t.minTouch + t.space3 + t.space2, end = t.space3)
-                    .fillMaxWidth(0.82f)
+                    .fillMaxWidth(0.9f)
                     .widthIn(max = 340.dp),
             ) {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(t.space2),
                 ) {
                     SkPanelTitle("行程设置")
 
-                    Text(text = "选择定位来源（设备下的位置传感器）", style = t.fontSM.copy(color = p.textLow))
                     if (sources.isEmpty()) {
                         Text(text = "暂无可用的 HA 定位来源（设备下「所在位置」传感器）", style = t.fontSM.copy(color = p.textLow))
                     } else {
@@ -477,41 +497,51 @@ fun TrackReplayScreen(
                         )
                     }
 
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(t.space2),
-                        verticalArrangement = Arrangement.spacedBy(t.space1),
-                    ) {
-                        listOf(1 to "近1小时", 6 to "近6小时", 24 to "近24小时", 168 to "近7天", 720 to "近30天").forEach { (h, label) ->
+                    TrackSectionLabel("时间范围")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        listOf(1 to "近1小时", 6 to "近6小时", 24 to "近24小时").forEach { (h, label) ->
                             SkGlassChip(
                                 text = label,
                                 selected = rangeHours == h,
                                 onClick = { rangeHours = if (rangeHours == h) null else h },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        listOf(168 to "近7天", 720 to "近30天").forEach { (h, label) ->
+                            SkGlassChip(
+                                text = label,
+                                selected = rangeHours == h,
+                                onClick = { rangeHours = if (rangeHours == h) null else h },
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
 
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(t.space2),
-                        verticalArrangement = Arrangement.spacedBy(t.space1),
-                    ) {
+                    TrackSectionLabel("地图样式")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         listOf(MapLayer.Normal, MapLayer.Satellite, MapLayer.Night).forEach { l ->
                             SkGlassChip(
                                 text = l.label,
                                 selected = layer == l,
                                 onClick = { layer = l },
+                                modifier = Modifier.weight(1f),
                             )
                         }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
                         SkGlassChip(
                             text = "3D 建筑",
                             selected = buildings3D,
                             onClick = { buildings3D = !buildings3D },
+                            modifier = Modifier.weight(1f),
                         )
                         SkGlassChip(
                             text = "镜头跟随",
                             selected = follow,
                             onClick = { follow = !follow },
+                            modifier = Modifier.weight(1f),
                         )
                     }
 
@@ -565,16 +595,23 @@ fun TrackReplayScreen(
                         )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                        // 时长文案最长（如「23 小时 59 分」），列宽按内容分配避免被截断
                         listOf(
-                            "里程" to st.distanceText,
-                            "时长" to st.durationText,
-                            "定位点" to "${st.points}",
-                            "均速" to st.avgSpeedText,
-                        ).forEach { (k, v) ->
-                            Column(Modifier.weight(1f)) {
+                            Triple("里程", st.distanceText, 1f),
+                            Triple("时长", st.durationText, 1.6f),
+                            Triple("定位点", "${st.points}", 0.9f),
+                            Triple("均速", st.avgSpeedText, 1.25f),
+                        ).forEach { (k, v, w) ->
+                            Column(Modifier.weight(w)) {
                                 Text(text = v, style = t.fontSM.copy(color = p.textHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(text = k, style = t.fontXS.copy(color = p.textLow))
                             }
+                        }
+                    }
+
+                    error?.let {
+                        if (!settingsOpen) {
+                            Text(text = it, style = t.fontSM.copy(color = p.err))
                         }
                     }
 
@@ -587,16 +624,22 @@ fun TrackReplayScreen(
                                 updateMoving(true); timeText = fmtTime(vTime)
                             }
                         },
+                        colors = SliderDefaults.colors(
+                            thumbColor = p.accent,
+                            activeTrackColor = p.accent,
+                            inactiveTrackColor = p.accentInk.copy(alpha = 0.22f),
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    // 倍速单独一行，避免窄播放条里被裁切
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space1)) {
-                        items(listOf(0.5, 1.0, 2.0, 4.0, 8.0)) { s ->
+                    // 倍速：五档等宽一行，不再横向滚动
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                        listOf(0.5, 1.0, 2.0, 4.0, 8.0).forEach { s ->
                             SkGlassChip(
                                 text = "${s}x",
                                 selected = speed == s,
                                 onClick = { speed = s },
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
@@ -612,11 +655,13 @@ fun TrackReplayScreen(
                         },
                         tint = p.textMid,
                     )
+                    // 可回放时播放键用主色实心圆强调
                     SkIconButton(
                         icon = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                         contentDescription = if (playing) "暂停" else "播放行程",
                         onClick = { startOrPause() },
-                        tint = if (points.size < 2) p.textLow else p.accentInk,
+                        tint = if (points.size < 2) p.textLow else p.onAccent,
+                        filled = points.size >= 2,
                     )
                     SkIconButton(
                         icon = Icons.Outlined.FastForward,
@@ -637,7 +682,6 @@ fun TrackReplayScreen(
                         tint = p.textMid,
                     )
                     Spacer(Modifier.weight(1f))
-                    Text(text = "${speed}x 倍速", style = t.fontSM.copy(color = p.textLow))
                 }
 
                 if (points.size < 2 && points.isNotEmpty()) {
@@ -647,11 +691,13 @@ fun TrackReplayScreen(
                     )
                 }
                 if (points.isNotEmpty()) {
+                    // 清除行程是低频破坏性操作：收成右对齐小胶囊，不再占满一整行抢焦点
                     SkButton(
                         text = "清除行程",
                         onClick = { clearTrack(); settingsOpen = true },
                         style = SkButtonStyle.Danger,
-                        fillWidth = true,
+                        fillWidth = false,
+                        modifier = Modifier.align(Alignment.End),
                     )
                 }
             }
@@ -680,4 +726,15 @@ fun TrackReplayScreen(
             }
         }
     }
+}
+
+/** 设置卡里的小节标题：给时间范围、地图样式这类选项组一个轻量分组名。 */
+@Composable
+private fun TrackSectionLabel(text: String) {
+    val p = LocalPalette.current
+    Text(
+        text = text,
+        style = DesignTokens.fontXS.copy(color = p.textLow),
+        modifier = Modifier.padding(top = 2.dp),
+    )
 }
