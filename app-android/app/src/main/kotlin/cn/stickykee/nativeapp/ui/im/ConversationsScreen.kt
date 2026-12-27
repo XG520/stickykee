@@ -25,8 +25,12 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,11 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.common.api.AssistantName
 import cn.stickykee.nativeapp.common.api.AssistantUser
 import cn.stickykee.nativeapp.common.api.ImApi
@@ -52,17 +54,10 @@ import cn.stickykee.nativeapp.service.AssistantPrefs
 import cn.stickykee.nativeapp.service.AvatarRepository
 import cn.stickykee.nativeapp.ui.components.UserAvatar
 import cn.stickykee.nativeapp.ui.design.Sk
-import cn.stickykee.nativeapp.ui.design.SkButton
-import cn.stickykee.nativeapp.ui.design.SkButtonStyle
 import cn.stickykee.nativeapp.ui.design.SkEmpty
-import cn.stickykee.nativeapp.ui.design.SkHero
 import cn.stickykee.nativeapp.ui.design.SkIconBadge
-import cn.stickykee.nativeapp.ui.design.SkIconButton
 import cn.stickykee.nativeapp.ui.design.SkPage
 import cn.stickykee.nativeapp.ui.design.SkSearchField
-import cn.stickykee.nativeapp.ui.design.SkSectionLabel
-import cn.stickykee.nativeapp.ui.design.SkSheet
-import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.design.SkType
 import cn.stickykee.nativeapp.ui.design.skPressable
 import cn.stickykee.nativeapp.ui.notification.NOTIFICATION_DOMAIN
@@ -152,130 +147,78 @@ fun ConversationsScreen(
     }
     var searchOpen by remember { mutableStateOf(false) }
 
-    val totalUnread = remember(state.items) { state.items.sumOf { it.unread } }
-    val subtitle = when {
-        state.loading && state.items.isEmpty() -> "正在同步会话…"
-        state.items.isEmpty() -> "还没有会话"
-        totalUnread > 0 -> "${state.items.size} 个会话 · $totalUnread 条未读"
-        else -> "${state.items.size} 个会话 · 全部已读"
-    }
-
-    // 与「设备·场景 / 数据分析」同一套页头：大标题 + 概要副标题 + 右上角圆形动作，
-    // 系统通知和会话各自成区、各自有计数，不再是页面上一条悬空的行。
     SkPage {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            SkHero(
-                title = "消息",
-                subtitle = subtitle,
-                onBack = onBack,
-                actions = {
-                    SkIconButton(
-                        icon = Icons.Outlined.Search,
-                        contentDescription = if (searchOpen) "收起搜索" else "搜索会话",
-                        onClick = {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) query = ""
-                        },
-                        filled = searchOpen,
-                    )
-                    SkIconButton(
-                        icon = Icons.Rounded.Add,
-                        contentDescription = "发起聊天",
-                        onClick = {
-                            showContacts = true
-                            scope.launch { loadContacts() }
-                        },
-                    )
-                },
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = Sk.pageH, end = Sk.pageH, top = Sk.pageTop),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { searchOpen = !searchOpen }) {
+                    Icon(Icons.Outlined.Search, contentDescription = "搜索会话", tint = p.textMid)
+                }
+                IconButton(onClick = {
+                    showContacts = true
+                    scope.launch { loadContacts() }
+                }) {
+                    Icon(Icons.Rounded.Add, contentDescription = "发起聊天", tint = p.textMid)
+                }
+            }
 
             if (searchOpen) {
                 SkSearchField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = "搜索会话或消息内容",
-                    modifier = Modifier.padding(horizontal = Sk.pageH).padding(top = 12.dp),
+                    modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 10.dp),
                 )
             }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = Sk.pageH, end = Sk.pageH, top = 14.dp, bottom = Sk.listBottom),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "notice_label") {
-                    SkSectionLabel(
-                        text = "系统通知",
-                        count = if (notices.size > 0) "${notices.size} 条" else null,
-                    )
-                }
-                item(key = "notice_row") {
-                    SkSurface(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        tint = p.accent,
-                        tintAlpha = 0.05f,
-                    ) {
-                        NotifyEntryRow(
-                            count = notices.size,
-                            preview = noticePreview,
-                            time = noticeTime,
-                            onClick = onOpenNotifications,
-                        )
-                    }
+            NotifyEntryRow(
+                count = notices.size,
+                preview = noticePreview,
+                time = noticeTime,
+                onClick = onOpenNotifications,
+                modifier = Modifier.padding(horizontal = Sk.pageH),
+            )
+
+            when {
+                state.loading && state.items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
                 }
 
-                item(key = "conv_label") {
-                    SkSectionLabel(
-                        text = if (query.isBlank()) "会话" else "搜索结果",
-                        count = if (state.error != null) null else "${visible.size} 个",
-                    )
-                }
+                state.error != null -> SkEmpty(
+                    title = state.error!!,
+                    hint = "消息解密或网络异常都不会影响其他页面，可重试",
+                    icon = Icons.Rounded.Forum,
+                    actionLabel = "重试",
+                    onAction = { scope.launch { reload() } },
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-                when {
-                    state.loading && state.items.isEmpty() -> item(key = "loading") {
-                        Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
-                        }
-                    }
+                visible.isEmpty() -> SkEmpty(
+                    title = if (query.isBlank()) "暂无会话" else "没有匹配的会话",
+                    hint = if (query.isBlank()) "右上角 ＋ 可以从联系人发起聊天" else "换个关键词试试",
+                    icon = Icons.Rounded.Forum,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-                    state.error != null -> item(key = "error") {
-                        SkEmpty(
-                            title = state.error!!,
-                            hint = "消息解密或网络异常都不会影响其他页面，可重试",
-                            icon = Icons.Rounded.Forum,
-                            actionLabel = "重试",
-                            onAction = { scope.launch { reload() } },
-                            modifier = Modifier.fillMaxWidth().height(300.dp),
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = Sk.pageH, end = Sk.pageH, bottom = Sk.listBottom),
+                ) {
+                    items(visible, key = { it.user }) { conv ->
+                        ConversationRow(
+                            conv = conv,
+                            name = displayName(conv.user),
+                            avatar = displayAvatar(conv.user),
+                            onClick = {
+                                scope.launch {
+                                    runCatching { api.markRead(conv.user) }
+                                    onOpenChat(conv.user)
+                                }
+                            },
                         )
-                    }
-
-                    visible.isEmpty() -> item(key = "empty") {
-                        SkEmpty(
-                            title = if (query.isBlank()) "暂无会话" else "没有匹配的会话",
-                            hint = if (query.isBlank()) "点右上角 ＋ 从联系人发起聊天" else "换个关键词试试",
-                            icon = Icons.Rounded.Forum,
-                            modifier = Modifier.fillMaxWidth().height(300.dp),
-                        )
-                    }
-
-                    else -> items(visible, key = { it.user }) { conv ->
-                        SkSurface(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        ) {
-                            ConversationRow(
-                                conv = conv,
-                                name = displayName(conv.user),
-                                avatar = displayAvatar(conv.user),
-                                onClick = {
-                                    scope.launch {
-                                        runCatching { api.markRead(conv.user) }
-                                        onOpenChat(conv.user)
-                                    }
-                                },
-                            )
-                        }
                     }
                 }
             }
@@ -283,62 +226,53 @@ fun ConversationsScreen(
     }
 
     if (showContacts) {
-        // 与其余页面统一走底部弹层 SkSheet，不再用 Material 默认对话框
-        SkSheet(
-            title = "发起聊天",
-            subtitle = when {
-                contactsLoading -> "正在加载联系人…"
-                contactsError != null -> "联系人加载失败"
-                else -> "选择一位联系人开始对话"
-            },
-            onDismiss = { showContacts = false },
-            scrollable = false,
-        ) {
-            when {
-                contactsLoading -> Box(
-                    Modifier.fillMaxWidth().height(120.dp),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(26.dp)) }
+        AlertDialog(
+            onDismissRequest = { showContacts = false },
+            containerColor = Sk.surface(),
+            title = { Text("发起聊天", style = SkType.title, color = p.textHi) },
+            text = {
+                when {
+                    contactsLoading -> Box(
+                        Modifier.fillMaxWidth().height(96.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator(color = p.accentInk, strokeWidth = 2.dp) }
 
-                contactsError != null -> {
-                    Text(contactsError!!, style = SkType.sub, color = p.textMid)
-                    Spacer(Modifier.height(10.dp))
-                    SkButton(
-                        text = "重试",
-                        onClick = { scope.launch { loadContacts() } },
-                        style = SkButtonStyle.Secondary,
-                    )
-                }
+                    contactsError != null -> Column {
+                        Text(contactsError!!, style = SkType.sub, color = p.textMid)
+                        TextButton(onClick = { scope.launch { loadContacts() } }) {
+                            Text("重试", color = p.accentInk)
+                        }
+                    }
 
-                contacts.isEmpty() -> Box(
-                    Modifier.fillMaxWidth().height(96.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text("暂无可聊天的联系人", style = SkType.sub, color = p.textMid) }
+                    contacts.isEmpty() -> Text("暂无可聊天的联系人", style = SkType.sub, color = p.textMid)
 
-                else -> LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(contacts, key = { it }) { name ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .clip(Sk.shape(Sk.radiusInner))
-                                .clickable {
-                                    showContacts = false
-                                    onOpenChat(name)
+                    else -> LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(contacts, key = { it }) { name ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(Sk.shape(Sk.radiusInner))
+                                    .clickable {
+                                        showContacts = false
+                                        onOpenChat(name)
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(38.dp).clip(CircleShape)) {
+                                    UserAvatar(name, displayAvatar(name), 38.dp)
                                 }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(38.dp).clip(CircleShape)) {
-                                UserAvatar(name, displayAvatar(name), 38.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Text(displayName(name), style = SkType.rowTitle, color = p.textHi)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Text(displayName(name), style = SkType.rowTitle, color = p.textHi)
                         }
                     }
                 }
-            }
-        }
+            },
+            confirmButton = {
+                TextButton(onClick = { showContacts = false }) { Text("关闭", color = p.textMid) }
+            },
+        )
     }
 }
 
@@ -401,8 +335,8 @@ private fun ConversationRow(
                 ) {
                     Text(
                         text = if (conv.unread > 99) "99+" else conv.unread.toString(),
-                        style = SkType.label.copy(fontSize = 11.sp),
-                        color = Color.White,
+                        style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.onAccent,
                     )
                 }
             }
@@ -474,8 +408,8 @@ private fun NotifyEntryRow(
             ) {
                 Text(
                     text = if (count > 99) "99+" else count.toString(),
-                    style = SkType.label.copy(fontSize = 11.sp),
-                    color = Color.White,
+                    style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.onAccent,
                 )
             }
         }
