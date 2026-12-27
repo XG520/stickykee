@@ -45,6 +45,7 @@ import cn.stickykee.nativeapp.ui.components.GlassSheet
 import cn.stickykee.nativeapp.ui.components.SegmentedControl
 import cn.stickykee.nativeapp.ui.design.Sk
 import cn.stickykee.nativeapp.ui.design.SkChip
+import cn.stickykee.nativeapp.ui.design.SkMeasure
 import cn.stickykee.nativeapp.ui.design.SkSearchField
 import cn.stickykee.nativeapp.ui.design.SkSectionLabel
 import cn.stickykee.nativeapp.ui.design.SkStat
@@ -152,6 +153,9 @@ private suspend fun warmSensorCharts(
     sourceId: String,
 ) {
     val bound = entities[sourceId.takeIf { it.isNotBlank() && it != SIM_SENSOR_ID }.orEmpty()]
+    // 选的是真实传感器但实体列表还没下发：不预热、不写缓存，
+    // 否则会把模拟序列写进真实传感器的缓存键，之后一直显示「模拟数据」
+    if (bound == null && sourceId.isNotBlank() && sourceId != SIM_SENSOR_ID) return
     val unit = bound?.unit.orEmpty().ifBlank {
         if (bound == null) simUnitFor(sourceId) else ""
     }
@@ -269,6 +273,18 @@ fun DataMiningScreen(
     var sensorPickerOpen by remember { mutableStateOf(false) }
     var marketPickerOpen by remember { mutableStateOf(false) }
     var sensorSource by remember { mutableStateOf(DataMiningPrefs.sensorSource(context)) }
+    // 有真实数值传感器时，趋势分析不该默认停在「模拟演示」：偏好为空或指向已不存在的实体时，
+    // 自动绑定第一个真实传感器并回写偏好；只有用户明确选过模拟演示才保留。
+    LaunchedEffect(numericEntities, sensorSource) {
+        if (sensorSource != SIM_SENSOR_ID &&
+            numericEntities.isNotEmpty() &&
+            numericEntities.none { it.entityId == sensorSource }
+        ) {
+            val pick = numericEntities.first().entityId
+            sensorSource = pick
+            DataMiningPrefs.setSensorSource(context, pick)
+        }
+    }
     var assetId by remember { mutableStateOf(MiningSession.klineAssetId.value.ifBlank { MARKET_ASSETS.first().id }) }
     var marketSource by remember(assetId) { mutableStateOf(DataMiningPrefs.marketSource(context, assetId)) }
     // 看盘页数据每 3 秒刷新，滚动状态提升到页面级，用于锚点补偿与防抖；
@@ -451,7 +467,10 @@ private fun SensorAnalysisSection(
     val sourceTitle = boundEntity?.let { "HA · ${displayName(it)}" } ?: "模拟演示 · 室内温度"
     var rangeIdx by MiningSession.sensorRangeIdx
     val chartKey = sensorChartKey(sourceId, rangeIdx)
-    val cachedChart = MiningSession.sensorCharts[chartKey]
+    val realSourcePending = sourceId.isNotBlank() && sourceId != SIM_SENSOR_ID
+    val isSimSource = sourceId.isBlank() || sourceId == SIM_SENSOR_ID
+    // 真实传感器已生效时，忽略此前可能被写进来的模拟缓存
+    val cachedChart = MiningSession.sensorCharts[chartKey]?.takeIf { c -> !(c.simulated && realSourcePending && boundEntity != null) }
     // 命中缓存时首帧直接出图：缓存的 raw 只含历史，这里再并入实体当前读数，最后一点仍是实时值。
     var points by remember(chartKey) {
         mutableStateOf(
@@ -461,14 +480,28 @@ private fun SensorAnalysisSection(
             }.orEmpty(),
         )
     }
-    var simulated by remember(chartKey) { mutableStateOf(cachedChart?.simulated ?: (boundEntity == null)) }
+    var simulated by remember(chartKey) { mutableStateOf(cachedChart?.simulated ?: isSimSource) }
     var loading by remember(chartKey) { mutableStateOf(cachedChart == null) }
     var note by remember(chartKey) { mutableStateOf(cachedChart?.note) }
     var selected by remember(chartKey) { mutableStateOf<Int?>(null) }
     var chartMode by remember(sourceId) { mutableStateOf(SensorChartMode.AUTO) }
 
     LaunchedEffect(chartKey, boundEntity?.state, boundEntity?.lastUpdated, entityApi) {
-        val fresh = MiningSession.sensorCharts[chartKey]
+        if (boundEntity == null && realSourcePending) {
+            // 真实传感器实体还没下发到本地：先保持转圈，实体到达后本效果会被取消并重启；
+            // 兜底 4 秒仍找不到实体才退回模拟序列，避免永久转圈或把模拟数据写进真实缓存键。
+            loading = true
+            delay(4000)
+            val fallback = buildSensorChart(entityApi, null, sourceId, rangeIdx, unit)
+            points = fallback.raw
+            simulated = true
+            note = "未找到该传感器，暂用模拟序列"
+            loading = false
+            return@LaunchedEffect
+        }
+        val fresh = MiningSession.sensorCharts[chartKey]?.takeIf { c ->
+            !(c.simulated && realSourcePending && boundEntity != null)
+        }
         if (fresh != null && System.currentTimeMillis() - fresh.at < CHART_CACHE_TTL_MS) {
             // 缓存仍新鲜：不请求 HA 历史，只把当前读数并入曲线
             points = if (fresh.simulated || boundEntity == null) fresh.raw
@@ -657,9 +690,33 @@ private fun SensorAnalysisSection(
                     )
                 }
             }
+            // 样本不足时画布画不出曲线：不要留一块 190dp 的空白框，给出明确的空态说明
+            val chartReady = when (activeKind) {
+                SensorChartKind.HISTOGRAM -> histBins.isNotEmpty()
+                SensorChartKind.BAR -> barPoints.size >= 2
+                else -> points.size >= 2
+            }
             if (loading) {
                 Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = p.accent, strokeWidth = 2.5.dp, modifier = Modifier.height(26.dp))
+                }
+            } else if (!chartReady) {
+                Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            if (points.isEmpty()) "该时段还没有历史采样" else "该时段只有 1 个采样点，暂不成线",
+                            style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                            color = p.textHi,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (points.isEmpty()) "换到更长的时间范围，或等待数据上报后再看"
+                            else "再上报一个点就会连成走势，也可以先切到更长的时间范围",
+                            style = t.sub,
+                            color = p.textMid,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
                 }
             } else {
                 when (activeKind) {
@@ -900,16 +957,19 @@ private fun DynamicSensorDashboard(
                 Text("实时数据", style = t.title, color = p.textHi)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "按设备与传感器名称自动归类，HA 新增实体无需额外配置",
+                    if (metrics.isEmpty()) "HA 新增数值传感器后会自动归类到这里"
+                    else "已自动归类 · HA 新增实体无需配置",
                     style = t.sub,
                     color = p.textMid,
-                    maxLines = 2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                "${metrics.size}",
-                style = t.number.copy(fontSize = t.number.fontSize * 1.25f),
+            SkMeasure(
+                value = "${metrics.size}",
+                unit = "项",
                 color = p.accentInk,
+                scale = 1.2f,
             )
         }
     }
@@ -1016,12 +1076,10 @@ private fun MetricCard(
         MetricCategory.DEVICE -> p.textMid
         MetricCategory.OTHER -> p.accent
     }
-    val location = e.area?.takeIf { it.isNotBlank() }
-        ?: e.floor?.takeIf { it.isNotBlank() }
-        ?: e.entityId.substringAfter('.')
-    val footer = listOf(location, sensorUpdateLabel(e.lastUpdated))
-        .filter { it.isNotBlank() }
-        .joinToString(" · ")
+    // 左上角是"在哪里的哪类读数"，右上角只放区域；不再用实体 ID 兜底（master_temperature 这类
+    // 英文 ID 对用户没有意义，还会被截断），脚注只保留"更新于何时"。
+    val area = e.area?.takeIf { it.isNotBlank() } ?: e.floor?.takeIf { it.isNotBlank() }
+    val footer = sensorUpdateLabel(e.lastUpdated)
 
     SkSurface(
         modifier = modifier,
@@ -1046,22 +1104,24 @@ private fun MetricCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                e.unit.orEmpty(),
-                style = t.label,
-                color = p.textLow,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (!area.isNullOrBlank()) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    area,
+                    style = t.sub,
+                    color = p.textMid,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
-        Text(
-            valueText,
-            style = t.number.copy(fontSize = t.number.fontSize * 1.22f),
-            color = p.textHi,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        // 数值与单位同行基线对齐：23.8 后面紧跟 °C，而不是把单位飘在卡片右上角
+        SkMeasure(
+            value = valueText,
+            unit = e.unit,
+            scale = 1.22f,
         )
         Spacer(Modifier.height(7.dp))
         Text(
@@ -1075,7 +1135,7 @@ private fun MetricCard(
         Text(
             footer,
             style = t.label,
-            color = p.textLow,
+            color = p.textMid,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

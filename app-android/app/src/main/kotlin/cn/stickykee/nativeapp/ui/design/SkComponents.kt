@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import cn.stickykee.nativeapp.ui.theme.Motion
@@ -263,7 +265,7 @@ fun SkIconBadge(
     }
 }
 
-/** 圆形图标按钮（顶栏 / 页头动作）：42dp 表面底，无描边 */
+/** 圆形图标按钮（顶栏 / 页头动作）：42dp 表面底，无描边；badge 非空时在右上角挂计数角标 */
 @Composable
 fun SkIconButton(
     icon: ImageVector,
@@ -272,23 +274,45 @@ fun SkIconButton(
     modifier: Modifier = Modifier,
     tint: Color = LocalPalette.current.textHi,
     filled: Boolean = false,
+    badge: String? = null,
 ) {
     val p = LocalPalette.current
     val shape = CircleShape
-    Box(
-        modifier = modifier
-            .size(42.dp)
-            .background(if (filled) p.accent else Sk.surfaceHigh(), shape)
-            .clip(shape)
-            .skPressable(scaleTo = 0.92f, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (filled) p.onAccent else tint,
-            modifier = Modifier.size(20.dp),
-        )
+    Box(modifier = modifier.size(42.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (filled) p.accent else Sk.surfaceHigh(), shape)
+                .clip(shape)
+                .skPressable(scaleTo = 0.92f, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (filled) p.onAccent else tint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (!badge.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 2.dp, y = (-2).dp)
+                    .heightIn(min = 18.dp)
+                    .widthIn(min = 18.dp)
+                    .background(p.err, CircleShape)
+                    .padding(horizontal = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = badge,
+                    style = SkType.label.copy(fontSize = 11.sp, letterSpacing = 0.sp),
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -310,10 +334,46 @@ fun SkSectionLabel(
         Text(text = text, style = SkType.label, color = p.textLow)
         if (count != null) {
             Spacer(Modifier.width(8.dp))
-            Text(text = count, style = SkType.sub, color = p.textLow.copy(alpha = 0.8f))
+            // 计数是"有多少"的答案，不是脚注：用次级文字色 + Medium，和标题拉开但不消失
+            Text(text = count, style = SkType.sub.copy(fontWeight = FontWeight.Medium), color = p.textMid)
         }
         Spacer(Modifier.weight(1f))
         trailing?.invoke()
+    }
+}
+
+/**
+ * 度量读数（柔光层 v2.1）：数字与单位同行基线对齐，单位只做次级说明。
+ * 用于传感器卡、统计卡等所有「数值 + 单位」场景，避免各地自行乘系数、单位飘到角落。
+ */
+@Composable
+fun SkMeasure(
+    value: String,
+    modifier: Modifier = Modifier,
+    unit: String? = null,
+    color: Color = LocalPalette.current.textHi,
+    scale: Float = 1f,
+) {
+    val p = LocalPalette.current
+    val valueStyle = SkType.number.copy(fontSize = SkType.number.fontSize * scale)
+    Row(modifier = modifier, verticalAlignment = Alignment.Bottom) {
+        Text(
+            text = value,
+            style = valueStyle,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!unit.isNullOrBlank()) {
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = unit,
+                style = SkType.sub.copy(fontWeight = FontWeight.Medium),
+                color = p.textMid,
+                maxLines = 1,
+                modifier = Modifier.padding(bottom = 5.dp),
+            )
+        }
     }
 }
 

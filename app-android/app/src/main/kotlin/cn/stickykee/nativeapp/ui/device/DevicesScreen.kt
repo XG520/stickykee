@@ -129,6 +129,13 @@ fun DevicesScreen(
                     subtitle = subtitle,
                     onBack = onBack,
                     actions = {
+                        // 通知收进页头动作位（带角标），把首屏整行高度还给设备列表
+                        SkIconButton(
+                            icon = Icons.Outlined.Notifications,
+                            contentDescription = if (notifCount > 0) "通知，$notifCount 条提醒" else "通知",
+                            onClick = onOpenNotifications,
+                            badge = if (notifCount > 0) "$notifCount" else null,
+                        )
                         SkIconButton(
                             icon = Icons.Rounded.Refresh,
                             contentDescription = "重新同步",
@@ -137,24 +144,11 @@ fun DevicesScreen(
                     },
                 )
 
-                SkRow(
-                    title = "通知",
-                    sub = if (notifCount > 0) "$notifCount 条提醒" else "查看 Home Assistant 提醒",
-                    icon = Icons.Outlined.Notifications,
-                    tone = p.warn,
-                    onClick = onOpenNotifications,
-                    showChevron = true,
-                    trailing = if (notifCount > 0) {
-                        { SkCountBadge("$notifCount", p.warn) }
-                    } else null,
-                    modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 2.dp),
-                )
-
                 SkSegmented(
                     options = listOf("设备", "场景"),
                     selectedIndex = tab,
                     onSelect = { tab = it },
-                    modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = Sk.pageH, vertical = 12.dp),
                 )
 
                 if (tab == 1) {
@@ -215,6 +209,9 @@ private fun DevicePane(
                 e.entityId.contains(query, ignoreCase = true))
     }.sortedWith(compareBy({ it.area.orEmpty() }, { it.friendlyName }))
 
+    // 各域台数：筛选标签直接给出"有多少"，不点进去也知道分布
+    val domainCounts = remember(entities) { entities.groupingBy { it.domain }.eachCount() }
+
     Column(Modifier.fillMaxSize()) {
         SkSearchField(
             value = query,
@@ -224,15 +221,18 @@ private fun DevicePane(
         )
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = Sk.pageH, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = Sk.pageH, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(DOMAIN_LABELS.entries.toList(), key = { it.key }) { (key, label) ->
-                SkChip(
-                    text = label,
-                    selected = domain == key,
-                    onClick = { domain = key },
-                )
+                val count = if (key.isEmpty()) entities.size else domainCounts[key] ?: 0
+                if (key.isEmpty() || count > 0) {
+                    SkChip(
+                        text = "$label $count",
+                        selected = domain == key,
+                        onClick = { domain = key },
+                    )
+                }
             }
         }
 
@@ -284,19 +284,9 @@ private fun EntityRow(entity: DisplayEntity, onToggle: (DisplayEntity) -> Unit) 
 
     SkRow(
         title = entity.friendlyName.ifBlank { entity.entityId },
-        sub = entity.state.let { raw ->
-            when (raw) {
-                "on" -> "已开启"
-                "off" -> "已关闭"
-                "open" -> "已打开"
-                "closed" -> "已关闭"
-                "playing" -> "播放中"
-                "paused" -> "已暂停"
-                "unavailable" -> "不可用"
-                "" -> "未知"
-                else -> raw
-            }
-        },
+        // 可开关设备：右侧开关本身就是状态，不再重复一行「已关闭」；
+        // 不可开关的设备：读数带单位，枚举状态译成中文，避免生造英文/裸数字。
+        sub = if (switchable) null else entitySubText(entity),
         icon = SkIcons.domain(entity.domain),
         tone = tone,
         solidBadge = switchable && isOn,
@@ -306,4 +296,59 @@ private fun EntityRow(entity: DisplayEntity, onToggle: (DisplayEntity) -> Unit) 
             null
         },
     )
+}
+
+/** 设备行副标题：数值读数补单位，常见枚举状态译成中文；未知状态原样返回。 */
+private fun entitySubText(entity: DisplayEntity): String? {
+    val raw = entity.state.trim()
+    if (raw.isEmpty()) return "未知"
+    val unit = entity.unit?.trim().orEmpty()
+    if (raw.toDoubleOrNull() != null) return if (unit.isNotEmpty()) "$raw $unit" else raw
+    if (entity.domain == "binary_sensor") {
+        return when (raw) {
+            "on" -> "已触发"
+            "off" -> "未触发"
+            "unavailable" -> "不可用"
+            else -> raw
+        }
+    }
+    return when (raw) {
+        "on" -> "已开启"
+        "off" -> "已关闭"
+        "open" -> "已打开"
+        "closed" -> "已关闭"
+        "opening" -> "正在打开"
+        "closing" -> "正在关闭"
+        "playing" -> "播放中"
+        "paused" -> "已暂停"
+        "idle" -> "待机"
+        "standby" -> "待机"
+        "heat" -> "制热"
+        "cool" -> "制冷"
+        "auto" -> "自动"
+        "dry" -> "除湿"
+        "fan_only" -> "送风"
+        "heating" -> "制热中"
+        "cooling" -> "制冷中"
+        "docked" -> "已回充"
+        "cleaning" -> "清扫中"
+        "returning" -> "回充中"
+        "locked" -> "已上锁"
+        "unlocked" -> "已解锁"
+        "home" -> "在家"
+        "not_home" -> "离家"
+        "sunny" -> "晴"
+        "partlycloudy" -> "多云"
+        "cloudy" -> "阴"
+        "rainy" -> "雨"
+        "snowy" -> "雪"
+        "fog" -> "雾"
+        "windy" -> "大风"
+        "lightning" -> "雷雨"
+        "above_horizon" -> "白天"
+        "below_horizon" -> "夜晚"
+        "unavailable" -> "不可用"
+        "unknown" -> "未知"
+        else -> raw
+    }
 }
