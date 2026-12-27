@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Cloud
@@ -105,8 +106,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val ONLINE_PAGE_SIZE = 6
 
@@ -354,9 +357,18 @@ private fun HealthSection(
     val steps = cache.liveSteps ?: cache.todaySteps
     val heart = cache.liveHeartRate?.takeIf { it > 0 } ?: cache.todayHrResting?.takeIf { it > 0 }
     val hours = cache.liveStandingHours
+    // 今日概览的日期与同步状态都取真实缓存，不再写死「12-18 · 已同步」
+    val overviewMeta = remember(cache.todayDate, cache.syncedAt, cache.todaySteps) {
+        val day = cache.todayDate.takeIf { it.isNotBlank() }
+            ?: cache.syncedAt.takeIf { it > 0L }?.let { SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(it)) }
+            ?: "今日"
+        val synced = cache.syncedAt > 0L || cache.todaySteps != null || cache.todayCalories != null ||
+            cache.todayDistanceMeters != null
+        "$day · ${if (synced) "已同步" else "未同步"}"
+    }
 
     SkSurface(modifier = Modifier.fillMaxWidth()) {
-        SkSectionLabel(text = "今日概览", count = "12-18 · 已同步")
+        SkSectionLabel(text = "今日概览", count = overviewMeta)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SummaryStat(Icons.AutoMirrored.Outlined.DirectionsRun, "步数", steps?.toString() ?: "—", "步", p.ok, Modifier.weight(1f))
@@ -366,7 +378,7 @@ private fun HealthSection(
         }
     }
 
-    SkSectionLabel(text = "健康数据 · 柱状")
+    SkSectionLabel(text = "今日健康数据")
     HealthBarChart(cache = cache)
 
     SkSectionLabel(text = "心率曲线")
@@ -374,7 +386,7 @@ private fun HealthSection(
 
     val latestHeart = samples.maxByOrNull { it.first }?.second
     SkSectionLabel(
-        text = "近期心率 · 折线",
+        text = "近期心率样本",
         count = if (samples.isEmpty()) "暂无样本" else buildString {
             append("${samples.size} 条")
             latestHeart?.let { append(" · $it bpm") }
@@ -418,66 +430,135 @@ private fun SummaryStat(
     }
 }
 
-/** 健康数据柱状图：步数 / 热量 / 心率 / 活动 / 距离 五根彩色柱 */
+/**
+ * 今日健康数据柱状图：只画真实有值的指标（步数 / 热量 / 心率 / 活动 / 距离）。
+ * 全部为空时给出明确空态，不再摆五根「—」占位彩条。
+ */
 @Composable
 private fun HealthBarChart(cache: MiBandCache) {
     val p = LocalPalette.current
     data class BarSpec(val label: String, val value: String, val ratio: Float, val tone: Color)
-    val steps = (cache.liveSteps ?: cache.todaySteps ?: 0)
-    val calories = (cache.liveCalories ?: cache.todayCalories ?: 0)
-    val heart = (cache.liveHeartRate ?: cache.todayHrResting ?: 0)
+    val steps = cache.liveSteps ?: cache.todaySteps ?: 0
+    val calories = cache.liveCalories ?: cache.todayCalories ?: 0
+    val heart = cache.liveHeartRate ?: cache.todayHrResting ?: 0
     val hours = cache.liveStandingHours ?: 0
     val distanceKm = (cache.todayDistanceMeters ?: 0) / 1000.0
-    val bars = listOf(
-        BarSpec("步数", if (steps > 0) steps.toString() else "—", (steps / 10000f).coerceIn(0.08f, 1f), p.ok),
-        BarSpec("热量", if (calories > 0) calories.toString() else "—", (calories / 1000f).coerceIn(0.08f, 1f), p.warn),
-        BarSpec("心率", if (heart > 0) heart.toString() else "—", (heart / 200f).coerceIn(0.08f, 1f), p.err),
-        BarSpec("活动", if (hours > 0) hours.toString() else "—", (hours / 12f).coerceIn(0.08f, 1f), p.info),
-        BarSpec("距离", "%.1f".format(distanceKm), (distanceKm / 10.0).toFloat().coerceIn(0.08f, 1f), p.info),
+    val bars = listOfNotNull(
+        if (steps > 0) BarSpec("步数", steps.toString(), (steps / 10000f).coerceIn(0.12f, 1f), p.ok) else null,
+        if (calories > 0) BarSpec("热量", calories.toString(), (calories / 1000f).coerceIn(0.12f, 1f), p.warn) else null,
+        if (heart > 0) BarSpec("心率", heart.toString(), (heart / 180f).coerceIn(0.12f, 1f), p.err) else null,
+        if (hours > 0) BarSpec("活动", hours.toString(), (hours / 12f).coerceIn(0.12f, 1f), p.info) else null,
+        if (distanceKm > 0) BarSpec("距离", "%.1f".format(distanceKm), (distanceKm / 10.0).toFloat().coerceIn(0.12f, 1f), p.info) else null,
     )
     SkSurface(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(96.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            bars.forEach { bar ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(bar.value, style = SkType.sub, color = p.textMid)
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        Modifier
-                            .width(26.dp)
-                            .height((96.dp * bar.ratio).coerceAtLeast(6.dp))
-                            .background(bar.tone, Sk.shape(8.dp)),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(bar.label, style = SkType.sub, color = p.textLow)
+        if (bars.isEmpty()) {
+            BandEmptyState(
+                icon = Icons.AutoMirrored.Outlined.ShowChart,
+                title = "暂无今日健康数据",
+                hint = "连接手环并同步后，这里显示步数、热量、心率、活动与距离",
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(96.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                bars.forEach { bar ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(bar.value, style = SkType.sub, color = p.textMid)
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            Modifier
+                                .width(26.dp)
+                                .height((96.dp * bar.ratio).coerceAtLeast(10.dp))
+                                .background(bar.tone, Sk.shape(8.dp)),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(bar.label, style = SkType.sub, color = p.textLow)
+                    }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Text("单位：步 / 千卡 / bpm / 小时 / km", style = SkType.sub, color = p.textLow)
         }
-        Spacer(Modifier.height(8.dp))
-        Text("单位：步 / 千卡 / bpm / 小时 / km", style = SkType.sub, color = p.textLow)
     }
 }
 
+/**
+ * 全天心率曲线：只用真实心率样本（按「一天中的时刻」铺到 00:00–24:00 轴）。
+ * 没有样本时给空态，不再用模拟正弦波与写死的 72/78。
+ */
 @Composable
 private fun HrCurveCard(samples: List<Pair<Long, Int>>, cache: MiBandCache) {
     val p = LocalPalette.current
+    // 以最新样本所在的自然日为基准，取当天 00:00–24:00 的样本落在时间轴上
+    val daySamples = remember(samples) {
+        val latest = samples.maxByOrNull { it.first }?.first ?: return@remember emptyList()
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = latest * 1000L
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val dayStartSec = cal.timeInMillis / 1000L
+        val dayEndSec = dayStartSec + 24 * 3600L
+        samples.filter { it.first in dayStartSec until dayEndSec && it.second in 30..220 }
+            .sortedBy { it.first }
+            .map { (it.first - dayStartSec) to it.second }
+    }
+    val values = daySamples.map { it.second }
+    val avg = values.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
+    val latestBpm = values.lastOrNull()
+    val minBpm = values.minOrNull()
+    val maxBpm = values.maxOrNull()
+
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SkSectionLabel(text = "静息 ${cache.todayHrResting ?: "—"} · 平均 78", modifier = Modifier.weight(1f))
+            SkSectionLabel(
+                text = buildString {
+                    append("静息 ${cache.todayHrResting ?: "—"}")
+                    if (avg != null) append(" · 平均 $avg")
+                },
+                modifier = Modifier.weight(1f),
+            )
             Column(horizontalAlignment = Alignment.End) {
-                Text("72", style = SkType.number, color = p.err)
-                Text("当前 bpm", style = SkType.sub, color = p.textMid)
+                Text(
+                    if (latestBpm != null) "$latestBpm" else "—",
+                    style = SkType.number,
+                    color = if (latestBpm != null) p.err else p.textLow,
+                )
+                Text(
+                    if (latestBpm != null) "最新 bpm" else "暂无样本",
+                    style = SkType.sub,
+                    color = p.textMid,
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
-        HeartRateCurve(stroke = p.err, fill = p.err, modifier = Modifier.fillMaxWidth().height(80.dp))
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("00:00", "06:00", "12:00", "18:00", "24:00").forEach {
-                Text(it, style = SkType.sub, color = p.textLow)
+        if (daySamples.isEmpty()) {
+            Text(
+                "连接手环后按时间自动记录心率，生成当天 00:00–24:00 心率曲线",
+                style = SkType.sub,
+                color = p.textMid,
+            )
+        } else {
+            DayHrCurve(
+                samples = daySamples,
+                stroke = p.err,
+                fill = p.err,
+                modifier = Modifier.fillMaxWidth().height(80.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf("00:00", "06:00", "12:00", "18:00", "24:00").forEach {
+                    Text(it, style = SkType.sub, color = p.textLow)
+                }
+            }
+            if (minBpm != null && maxBpm != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "最低 $minBpm · 最高 $maxBpm bpm · 共 ${daySamples.size} 个样本",
+                    style = SkType.sub,
+                    color = p.textLow,
+                )
             }
         }
     }
@@ -488,7 +569,11 @@ private fun RecentHrLineCard(samples: List<Pair<Long, Int>>) {
     val p = LocalPalette.current
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         if (samples.isEmpty()) {
-            Text("连接后自动拉取心率样本", style = SkType.sub, color = p.textMid)
+            BandEmptyState(
+                icon = Icons.Outlined.Favorite,
+                title = "暂无近期心率样本",
+                hint = "连接手环后自动拉取心率样本并绘制折线",
+            )
         } else {
             val pts = samples.sortedBy { it.first }.takeLast(5)
             val bps = pts.map { it.second.toFloat() }
@@ -527,6 +612,16 @@ private fun SleepCard(cache: MiBandCache) {
         }
     }
     val segments = report?.segments.orEmpty()
+    if (total == 0 && segments.isEmpty() && report == null && cache.sleepScore == null) {
+        SkSurface(modifier = Modifier.fillMaxWidth()) {
+            BandEmptyState(
+                icon = Icons.Outlined.Schedule,
+                title = "昨夜睡眠暂无数据",
+                hint = "佩戴手环入睡并同步后，这里显示睡眠时长、分期与评分",
+            )
+        }
+        return
+    }
     var segmentsExpanded by remember(report?.segments) { mutableStateOf(false) }
     val scoreLine = when {
         report != null -> "评分 ${fmt1(report.score)} · ${report.grade.label}"
@@ -681,58 +776,33 @@ private fun WorkoutSection(
     onRefresh: () -> Unit,
 ) {
     val p = LocalPalette.current
-    var elapsedSec by remember { mutableStateOf(0L) }
-    var running by remember { mutableStateOf(false) }
-    LaunchedEffect(running) {
-        if (!running) return@LaunchedEffect
-        while (true) {
-            delay(1000)
-            elapsedSec++
-        }
-    }
-
-    val active = status != null && status.state in 0..1
-    val activeName = if (active) workoutName(status.sport) else null
-
-    if (activeName != null || running) {
+    // 手环端正在进行的运动：只展示协议实际带来的项目、状态与开始时间，
+    // 实时距离/心率/配速手环不会经由该通道上报，不做本地推算或写死。
+    if (status != null && status.state in 0..1) {
+        val activeName = workoutName(status.sport)
         SkSurface(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SkIconBadge(icon = Icons.AutoMirrored.Outlined.DirectionsRun, tone = p.ok, size = Sk.badge)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(activeName ?: "运动中", style = SkType.rowTitle, color = p.textHi)
-                    Text("进行中", style = SkType.sub, color = p.textMid)
+                    Text(activeName, style = SkType.rowTitle, color = p.textHi)
+                    Text(
+                        if (status.state == 0) "进行中 · 手环端记录" else "已暂停 · 手环端记录",
+                        style = SkType.sub,
+                        color = p.textMid,
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            if (status.timestampSec > 0L) {
+                Spacer(Modifier.height(10.dp))
+                Text("开始于 ${formatTime(status.timestampSec * 1000L)}", style = SkType.sub, color = p.textMid)
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
-                "%02d:%02d".format(elapsedSec / 60, elapsedSec % 60),
-                style = SkType.number,
-                color = p.textHi,
-                modifier = Modifier.fillMaxWidth(),
+                "实时距离、配速与心率请在手表端查看；运动结束后记录保存在手环内",
+                style = SkType.sub,
+                color = p.textLow,
             )
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LiveStat("%.1f".format(elapsedSec * 0.002f), "km 距离", Modifier.weight(1f))
-                LiveStat("${(elapsedSec * 0.35).toInt()}", "千卡", Modifier.weight(1f))
-                LiveStat("142", "bpm", Modifier.weight(1f))
-                LiveStat("--'", "配速", Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SkButton(
-                    text = if (running) "暂停" else "继续",
-                    onClick = { running = !running },
-                    style = SkButtonStyle.Secondary,
-                    modifier = Modifier.weight(1f),
-                )
-                SkButton(
-                    text = "结束",
-                    onClick = { running = false; elapsedSec = 0 },
-                    style = SkButtonStyle.Ghost,
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 
@@ -743,7 +813,11 @@ private fun WorkoutSection(
         }
         Spacer(Modifier.height(10.dp))
         if (types.isEmpty()) {
-            Text("连接后自动拉取运动类型", style = SkType.sub, color = p.textMid)
+            BandEmptyState(
+                icon = Icons.AutoMirrored.Outlined.DirectionsRun,
+                title = "暂无运动类型",
+                hint = "连接手环后自动拉取手环支持的运动项目",
+            )
         } else {
             val items = types.take(12)
             for (start in items.indices step 3) {
@@ -762,15 +836,6 @@ private fun WorkoutSection(
     }
 
     RecentWorkoutCard()
-}
-
-@Composable
-private fun LiveStat(value: String, label: String, modifier: Modifier) {
-    val p = LocalPalette.current
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = SkType.number, color = p.textHi)
-        Text(label, style = SkType.sub, color = p.textMid)
-    }
 }
 
 @Composable
@@ -795,39 +860,15 @@ private fun WorkoutTypeTile(type: BandWorkoutType, modifier: Modifier) {
 
 @Composable
 private fun RecentWorkoutCard() {
-    val p = LocalPalette.current
     SkSurface(modifier = Modifier.fillMaxWidth()) {
-        SkSectionLabel(text = "最近运动", count = "3 条")
+        SkSectionLabel(text = "最近运动")
         Spacer(Modifier.height(8.dp))
-        RecentWorkoutRow("户外跑步", "12-17 06:30 · 45 分钟", "6.8 km", "428 千卡", p.ok)
-        Spacer(Modifier.height(4.dp))
-        RecentWorkoutRow("户外骑行", "12-15 18:00 · 32 分钟", "12.4 km", "312 千卡", p.info)
-        Spacer(Modifier.height(4.dp))
-        RecentWorkoutRow("步行", "12-16 18:00 · 32 分钟", "2.4 km", "98 千卡", p.warn)
-    }
-}
-
-@Composable
-private fun RecentWorkoutRow(title: String, sub: String, distance: String, calories: String, tone: Color) {
-    val p = LocalPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(Sk.shape(Sk.radiusInner))
-            .background(Sk.surfaceHigh())
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SkIconBadge(icon = Icons.AutoMirrored.Outlined.DirectionsRun, tone = tone, size = Sk.badgeSm)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = SkType.rowTitle, color = p.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, style = SkType.sub, color = p.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(distance, style = SkType.body, color = p.textHi, fontWeight = FontWeight.Bold)
-            Text(calories, style = SkType.sub, color = p.textMid)
-        }
+        // 客户端尚未接入手环运动记录文件的读取与解析，这里如实展示空态，不摆放示例记录。
+        BandEmptyState(
+            icon = Icons.AutoMirrored.Outlined.DirectionsRun,
+            title = "暂无运动记录",
+            hint = "客户端暂未接入手环运动记录读取，当前仅支持查看支持的运动类型",
+        )
     }
 }
 
@@ -997,7 +1038,11 @@ private fun DeviceSection(
         SkSectionLabel(text = "已安装表盘", count = "${state.watchfaces.size}")
         Spacer(Modifier.height(10.dp))
         if (state.watchfaces.isEmpty()) {
-            Text("连接后自动拉取已安装表盘", style = SkType.sub, color = p.textMid)
+            BandEmptyState(
+                icon = Icons.Outlined.Watch,
+                title = "暂无已安装表盘",
+                hint = "连接手环后自动拉取已安装表盘",
+            )
         } else {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 state.watchfaces.forEach { wf ->
@@ -1051,7 +1096,11 @@ private fun DeviceSection(
         }
         Spacer(Modifier.height(8.dp))
         if (state.quickApps.isEmpty()) {
-            Text("暂未读取到快应用列表，连接后点击刷新", style = SkType.sub, color = p.textMid)
+            BandEmptyState(
+                icon = Icons.Outlined.Watch,
+                title = "暂无已安装快应用",
+                hint = "暂未读取到快应用列表，连接手环后点击右上角刷新",
+            )
         } else {
             state.quickApps.forEach { app ->
                 Row(
@@ -1318,6 +1367,7 @@ private fun UpdateFrequencyCard(
     }
     val parsedCustom = BandUpdateFrequencyPolicy.parseCustom(customText)
     val customError = if (customText.isEmpty()) null else BandUpdateFrequencyPolicy.customError(customText)
+    var notesExpanded by remember { mutableStateOf(false) }
 
     SkSurface(modifier = Modifier.fillMaxWidth()) {
         SkSectionLabel(text = "数据更新频率", count = "当前 ${currentSeconds} 秒")
@@ -1328,29 +1378,38 @@ private fun UpdateFrequencyCard(
             color = p.textMid,
         )
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BandUpdateFrequencyPolicy.PRESETS.forEach { sec ->
-                Chip(
-                    text = if (sec == BandUpdateFrequencyPolicy.DEFAULT_SECONDS) "${sec}秒 · 推荐" else "${sec}秒",
-                    selected = !showCustom && currentSeconds == sec,
-                    onClick = {
-                        showCustom = false
-                        customText = ""
-                        onApply(sec)
-                    },
-                )
+        // 档位胶囊 3 枚一行等宽，避免横滑时右侧「60秒 / 自定义」被裁掉一半。
+        val chips = BandUpdateFrequencyPolicy.PRESETS.map { sec ->
+            sec to (if (sec == BandUpdateFrequencyPolicy.DEFAULT_SECONDS) "${sec}秒 · 推荐" else "${sec}秒")
+        } + (-1 to "自定义")
+        chips.chunked(3).forEachIndexed { rowIdx, row ->
+            if (rowIdx > 0) Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (sec, label) ->
+                    if (sec < 0) {
+                        Chip(
+                            text = label,
+                            selected = showCustom || !currentPreset,
+                            onClick = {
+                                showCustom = true
+                                if (currentPreset) customText = "" else customText = currentSeconds.toString()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Chip(
+                            text = label,
+                            selected = !showCustom && currentSeconds == sec,
+                            onClick = {
+                                showCustom = false
+                                customText = ""
+                                onApply(sec)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
-            Chip(
-                text = "自定义",
-                selected = showCustom || !currentPreset,
-                onClick = {
-                    showCustom = true
-                    if (currentPreset) customText = "" else customText = currentSeconds.toString()
-                },
-            )
         }
         if (showCustom || !currentPreset) {
             Spacer(Modifier.height(10.dp))
@@ -1398,6 +1457,27 @@ private fun UpdateFrequencyCard(
             color = p.textMid,
         )
         Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(Sk.shape(Sk.radiusInner))
+                .skPressable(scaleTo = 0.98f, onClick = { notesExpanded = !notesExpanded })
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (notesExpanded) "收起档位与实现说明" else "查看档位与实现说明",
+                style = SkType.sub,
+                color = p.info,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Outlined.KeyboardArrowDown,
+                contentDescription = if (notesExpanded) "收起" else "展开",
+                tint = p.info,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Text(
             if (connected) {
                 "手环端：已开启实时数据流（每 30 秒保活）；手机端按 ${currentSeconds} 秒节流接收、落盘与上报"
@@ -1407,18 +1487,20 @@ private fun UpdateFrequencyCard(
             style = SkType.sub,
             color = if (connected) p.ok else p.textLow,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "档位参考：1 秒 = 最快接收窗口（手环实际约 1–5 秒/帧）、高功耗；5–10 秒 = 中等功耗、日常推荐；30–60 秒 = 低功耗；自定义 ${BandUpdateFrequencyPolicy.MIN_SECONDS}–${BandUpdateFrequencyPolicy.MAX_SECONDS} 秒 = 更低功耗、延迟相应增加。",
-            style = SkType.sub,
-            color = p.textLow,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "说明：手环固件实时统计流没有秒级频率字段，无法直接设置 1/5/10/30/60 秒采集周期。应用通过下发实时流开启命令，由手机端按设定档位节流接收、落盘并上报；手环本身推送节奏约 1–5 秒一帧（待机时约 5 秒），1 秒档为手机端最快接收窗口。为降低手环耗电，实时流只在本页可见或运动期间常开；离开本页后改为每 60 秒开窗采样 12 秒（与档位取较大值），避免心率传感器持续工作。",
-            style = SkType.sub,
-            color = p.textLow,
-        )
+        if (notesExpanded) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "档位参考：1 秒 = 最快接收窗口（手环实际约 1–5 秒/帧）、高功耗；5–10 秒 = 中等功耗、日常推荐；30–60 秒 = 低功耗；自定义 ${BandUpdateFrequencyPolicy.MIN_SECONDS}–${BandUpdateFrequencyPolicy.MAX_SECONDS} 秒 = 更低功耗、延迟相应增加。",
+                style = SkType.sub,
+                color = p.textLow,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "说明：手环固件实时统计流没有秒级频率字段，无法直接设置 1/5/10/30/60 秒采集周期。应用通过下发实时流开启命令，由手机端按设定档位节流接收、落盘并上报；手环本身推送节奏约 1–5 秒一帧（待机时约 5 秒），1 秒档为手机端最快接收窗口。为降低手环耗电，实时流只在本页可见或运动期间常开；离开本页后改为每 60 秒开窗采样 12 秒（与档位取较大值），避免心率传感器持续工作。",
+                style = SkType.sub,
+                color = p.textLow,
+            )
+        }
     }
 }
 
@@ -1628,32 +1710,71 @@ private fun formatWatchfaceSize(bytes: Long): String = when {
 /*  图表 Canvas                                                        */
 /* ==================================================================== */
 
-/** 心率曲线：模拟 24 小时波形折线 + 渐变填充 */
+/**
+ * 手环各数据卡片的统一空态：图标徽章 + 标题 + 一句说明。
+ * 数据为空时直接这样展示，不用占位彩条、零值或模拟曲线冒充「已有数据」。
+ */
 @Composable
-private fun HeartRateCurve(stroke: Color, fill: Color, modifier: Modifier) {
+private fun BandEmptyState(icon: ImageVector, title: String, hint: String) {
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SkIconBadge(icon = icon, tone = p.textMid, size = Sk.badge)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = SkType.rowTitle, color = p.textHi)
+            Spacer(Modifier.height(2.dp))
+            Text(hint, style = SkType.sub, color = p.textMid)
+        }
+    }
+}
+
+/**
+ * 全天心率曲线：samples 为 (当天 0 点起的秒数, bpm)，按真实时间落在 00:00–24:00 的横轴上，
+ * 纵轴固定 40–140 bpm 并夹紧，样本越少越稀疏、不补点不做波形平滑造假。
+ */
+@Composable
+private fun DayHrCurve(
+    samples: List<Pair<Long, Int>>,
+    stroke: Color,
+    fill: Color,
+    modifier: Modifier,
+) {
     Canvas(modifier) {
+        if (samples.isEmpty()) return@Canvas
         val w = size.width
         val h = size.height
-        val mid = h * 0.5f
-        val amp = h * 0.28f
-        val pts = (0..60).map { i ->
-            val x = w * i / 60f
-            val t = i / 60f
-            val y = mid - (sinf(t * 9.42f) * amp * 0.5f) - (sinf(t * 21.99f) * amp * 0.3f)
-            Offset(x, y)
+        val pad = 10f
+        val usableW = w - pad * 2f
+        val usableH = h - pad * 2f
+        val loBpm = 40f
+        val hiBpm = 140f
+        val daySec = 24f * 3600f
+        val pts = samples.map { (secOfDay, bpm) ->
+            Offset(
+                x = pad + usableW * (secOfDay.toFloat() / daySec).coerceIn(0f, 1f),
+                y = pad + usableH * (1f - ((bpm.toFloat() - loBpm) / (hiBpm - loBpm)).coerceIn(0f, 1f)),
+            )
+        }
+        if (pts.size == 1) {
+            drawCircle(color = stroke, radius = 8f, center = pts.first())
+            return@Canvas
         }
         val line = Path().apply {
             moveTo(pts.first().x, pts.first().y)
             pts.drop(1).forEach { lineTo(it.x, it.y) }
         }
-        drawPath(line, style = Stroke(width = 4f, cap = StrokeCap.Round), color = stroke.copy(alpha = 0.7f))
+        drawPath(line, style = Stroke(width = 5f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round), color = stroke.copy(alpha = 0.85f))
         val area = Path().apply {
-            moveTo(pts.first().x, h)
+            moveTo(pts.first().x, h - pad)
             pts.forEach { lineTo(it.x, it.y) }
-            lineTo(pts.last().x, h)
+            lineTo(pts.last().x, h - pad)
             close()
         }
-        drawPath(area, color = fill.copy(alpha = 0.12f))
+        drawPath(area, color = fill.copy(alpha = 0.14f))
+        pts.forEach { drawCircle(color = stroke, radius = 5f, center = it) }
     }
 }
 
@@ -1842,5 +1963,3 @@ private fun formatTime(ts: Long): String {
     if (ts <= 0L) return ""
     return SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(ts))
 }
-
-private fun sinf(value: Float): Float = kotlin.math.sin(value)
