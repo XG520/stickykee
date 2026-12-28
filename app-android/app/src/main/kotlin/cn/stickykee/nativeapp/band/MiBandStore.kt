@@ -78,7 +78,7 @@ enum class MiBandModel(val label: String, val catalogModel: String) {
 object MiBandStore {
 
     private const val PREFS = "mi_band_prefs"
-    private const val MAX_LOGS = 300
+    private const val MAX_LOGS = 800
     private const val KEY_DEVICES = "saved_devices_json"
     private const val KEY_UPDATE_INTERVAL_SEC = "update_interval_sec"
 

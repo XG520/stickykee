@@ -22,8 +22,9 @@ import (
 )
 
 // GoldMonitor 后端积存金智能监控：
-//   - 轮询 HA 积存金实体价格，复用 market.Service.QuantGold（与 App 看盘页同一套量化逻辑）计算关键价位；
-//   - 在进入买入区间、到达止盈①②③、触及止损、突破加仓、评分/操作建议变化时实时提醒；
+//   - 每 10 秒轮询一次：优先取京东金融 Go 后端实时买入价与当日分时低点，HA 实体仅作兜底；
+//     到达量化买入区间、触及买入区下沿/日内新低、止盈止损等关键节点时实时提醒，并附带趋势分析；
+//   - 复用 market.Service.QuantGold（与 App 看盘页同一套量化逻辑）计算关键价位，价格异动时即时重算；
 //   - 通知统一走 HA：自动发现 notify.mobile_app_* 推送到手机/手表，并写一条 persistent_notification 记录；
 //   - 状态全局唯一，不按账号隔离；边沿触发状态持久化到 prefs（重启后不会把已提醒过的节点重刷一遍）；
 //   - 只做分析与提醒，不包含任何下单/自动交易能力。
@@ -31,10 +32,12 @@ import (
 const (
 	goldMonitorConfigKey               = "gold_monitor_config"
 	goldMonitorSignalsKey              = "gold_monitor_signals"
-	goldMonitorDefaultPriceIntervalSec = 30
-	goldMonitorDefaultDecisionRefresh  = 15 // 分钟
-	goldMonitorNotifyCacheTTL          = time.Hour
-	goldMonitorMaxAlerts               = 30
+	goldMonitorDefaultPriceIntervalSec = 10
+	// goldMonitorLegacyPriceIntervalSec 旧版本默认轮询间隔；读取旧配置时自动升级为 10 秒实时监控。
+	goldMonitorLegacyPriceIntervalSec = 30
+	goldMonitorDefaultDecisionRefresh = 15 // 分钟
+	goldMonitorNotifyCacheTTL         = time.Hour
+	goldMonitorMaxAlerts              = 30
 
 	// goldMonitorPriceMoveTrigger 价格异动触发的重算阈值：涨跌超过 0.25% 不等周期到点就重算，
 	// 避免急拉急跌时 App 拿到的是 15 分钟前的老结论。
@@ -231,6 +234,9 @@ func (m *GoldMonitor) loadConfig(ctx context.Context) {
 	}
 	var cfg GoldMonitorConfig
 	if json.Unmarshal([]byte(raw), &cfg) == nil {
+		if cfg.PriceIntervalSec == goldMonitorLegacyPriceIntervalSec {
+			cfg.PriceIntervalSec = goldMonitorDefaultPriceIntervalSec
+		}
 		m.cfg = normalizeGoldMonitorConfig(cfg)
 	}
 }
@@ -626,6 +632,21 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		return
 	}
 
+	// 行情价格优先取京东金融 Go 后端实时报价与当日分时低点（不依赖 HA 传感器的更新频率，
+	// 避免 HA 漏掉盘中瞬时低点导致到价/买入区提醒不触发）；JD 未配置或拉取失败时回退 HA 现价。
+	todayLow := 0.0
+	var monitorQuote *JDMonitorQuote
+	if jq := m.jdMonitorQuote(ctx); jq != nil {
+		monitorQuote = jq
+		applyJDQuoteToHAGoldInput(in, jq)
+		if jq.TodayLow > 0 {
+			todayLow = jq.TodayLow
+		}
+	}
+	if todayLow <= 0 || todayLow > in.Price {
+		todayLow = in.Price
+	}
+
 	m.mu.Lock()
 	lastDecisionAt := m.decisionAt
 	lastDecisionPrice := m.decisionPrice
@@ -726,9 +747,10 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		return
 	}
 	wasInit := m.signals.Initialized
+	beforeSignals := copyGoldSignalState(m.signals)
 	wasPosKey := m.posSignals.PositionKey
 	wasPosInit := m.posSignals.Initialized
-	alerts := market.EvaluateGoldSignals(&m.signals, decRes.Decision, in.Price, nowMs)
+	alerts := market.EvaluateGoldSignalsWithContext(&m.signals, decRes.Decision, in.Price, todayLow, nowMs, buildGoldTrendBrief(decRes, monitorQuote, in.Price))
 
 	// 基于实盘持仓（克重/成本/可用克重）的个性化止盈止损信号，与通用节点提醒共用 HA 通知通道。
 	posInput := m.jdPosition
@@ -750,7 +772,8 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		m.positionPlan = nil
 	}
 	posChanged := m.posSignals.PositionKey != wasPosKey || m.posSignals.Initialized != wasPosInit
-	if len(alerts) > 0 || !wasInit || posChanged {
+	sigChanged := goldSignalStateChanged(beforeSignals, m.signals)
+	if len(alerts) > 0 || !wasInit || posChanged || sigChanged {
 		// 基线与边沿状态落盘：重启后不会把已提醒过的节点重新触发
 		m.persistSignalsLocked(ctx)
 	}
@@ -959,6 +982,160 @@ func (m *GoldMonitor) jdQuantSource(ctx context.Context) *market.QuantJDInput {
 		}
 	}
 	return nil
+}
+
+// jdMonitorQuote 取首个已配置京东凭证的管理员账号，拉取实时买入价与当日分时低点。
+// 未配置 / 拉取失败返回 nil，由调用方回退 HA 实体价格。
+func (m *GoldMonitor) jdMonitorQuote(ctx context.Context) *JDMonitorQuote {
+	if m.jd == nil {
+		return nil
+	}
+	users, err := m.users.List(ctx)
+	if err != nil {
+		return nil
+	}
+	for _, u := range users {
+		if !u.IsAdmin || m.userPrefs.Get(ctx, u.Username, jdPrefKey) == "" {
+			continue
+		}
+		q, warn := m.jd.MonitorQuote(ctx, u.Username)
+		if warn != "" {
+			m.log.Warn("gold monitor: jd quote degraded", "user", u.Username, "reason", warn)
+		}
+		if q != nil {
+			return q
+		}
+	}
+	return nil
+}
+
+// applyJDQuoteToHAGoldInput 用京东实时报价覆盖由 HA 实体解析出的行情字段。
+func applyJDQuoteToHAGoldInput(in *market.HAGoldInput, q *JDMonitorQuote) {
+	if in == nil || q == nil || q.Price <= 0 {
+		return
+	}
+	in.Price = q.Price
+	if q.AtMs > 0 {
+		in.UpdatedAtMs = q.AtMs
+	}
+	if q.PrevClose > 0 {
+		pc := q.PrevClose
+		in.PrevClose = &pc
+		ch := q.Price - pc
+		in.ChangeAmount = &ch
+		pct := ch / pc * 100
+		in.ChangePct = &pct
+	} else {
+		// 无昨收时清空 HA 的旧涨跌字段，避免与新价格不一致。
+		in.PrevClose, in.ChangeAmount, in.ChangePct = nil, nil, nil
+	}
+}
+
+// buildGoldTrendBrief 汇总「分时走势 + 日线量化指标」的趋势分析摘要，随买入区提醒一起推送。
+// 数据缺失时降级为可用的部分，不因单一指标缺失而省略整段趋势说明。
+func buildGoldTrendBrief(res *market.QuantResult, q *JDMonitorQuote, price float64) string {
+	if res == nil || price <= 0 {
+		return ""
+	}
+	parts := make([]string, 0, 3)
+	if q != nil && q.TodayPoints >= 2 && q.TodayHigh > 0 && q.TodayLow > 0 {
+		dir := "分时走平"
+		if q.RecentChgPct >= 0.15 {
+			dir = "分时回升"
+		} else if q.RecentChgPct <= -0.15 {
+			dir = "分时走弱"
+		}
+		pos := 50.0
+		if q.TodayHigh > q.TodayLow {
+			pos = (price - q.TodayLow) / (q.TodayHigh - q.TodayLow) * 100
+			if pos < 0 {
+				pos = 0
+			} else if pos > 100 {
+				pos = 100
+			}
+		}
+		win := q.RecentWindowMn
+		if win < 1 {
+			win = 1
+		}
+		parts = append(parts, fmt.Sprintf("分时近%d分钟 %+.2f%%（%s），日内区间 %.2f–%.2f，现价位于区间 %.0f%%",
+			win, q.RecentChgPct, dir, q.TodayLow, q.TodayHigh, pos))
+	}
+
+	ind := res.Indicators
+	ema20 := ind.EMA20
+	var tech []string
+	if ind.MarketCycle != "" {
+		tech = append(tech, "周期="+ind.MarketCycle)
+	}
+	if ema20 > 0 {
+		if price >= ema20 {
+			tech = append(tech, fmt.Sprintf("现价站上EMA20(%.2f)", ema20))
+		} else {
+			tech = append(tech, fmt.Sprintf("现价低于EMA20(%.2f)", ema20))
+		}
+	}
+	if ema20 > 0 && res.EMA50 > 0 {
+		if ema20 >= res.EMA50 {
+			tech = append(tech, fmt.Sprintf("EMA20≥EMA50(%.2f，均线偏多)", res.EMA50))
+		} else {
+			tech = append(tech, fmt.Sprintf("EMA20<EMA50(%.2f，均线偏弱)", res.EMA50))
+		}
+	}
+	if res.RSI14 > 0 {
+		state := "中性"
+		switch {
+		case res.RSI14 >= 70:
+			state = "超买"
+		case res.RSI14 >= 50:
+			state = "偏强"
+		case res.RSI14 <= 30:
+			state = "超卖"
+		default:
+			state = "偏弱"
+		}
+		tech = append(tech, fmt.Sprintf("RSI14 %.1f（%s）", res.RSI14, state))
+	}
+	if res.MACDHist != 0 {
+		if res.MACDHist > 0 {
+			tech = append(tech, fmt.Sprintf("MACD柱 +%.2f（多头动能）", res.MACDHist))
+		} else {
+			tech = append(tech, fmt.Sprintf("MACD柱 %.2f（空头动能）", res.MACDHist))
+		}
+	}
+	trend := "震荡"
+	strong := ema20 > 0 && price >= ema20 && res.MACDHist > 0 && res.RSI14 >= 50
+	weak := ema20 > 0 && price < ema20 && res.MACDHist < 0 && res.RSI14 < 50
+	if strong {
+		trend = "偏强"
+	} else if weak {
+		trend = "偏弱、尚未企稳"
+	}
+	if len(tech) > 0 {
+		parts = append(parts, fmt.Sprintf("日线趋势%s：%s", trend, strings.Join(tech, "，")))
+	}
+	d := res.Decision
+	parts = append(parts, fmt.Sprintf("量化评分 %d/%d，建议：%s", d.Score, d.ScoreMax, d.Action))
+	return strings.Join(parts, "；")
+}
+
+func goldSignalStateChanged(a, b market.GoldSignalState) bool {
+	if a.InBuyZone != b.InBuyZone || a.BuyLowHit != b.BuyLowHit ||
+		a.TP1Hit != b.TP1Hit || a.TP2Hit != b.TP2Hit || a.TP3Hit != b.TP3Hit ||
+		a.StopHit != b.StopHit || a.BreakoutHit != b.BreakoutHit ||
+		a.LastScore != b.LastScore || a.LastAction != b.LastAction ||
+		a.Day != b.Day || a.DayLow != b.DayLow || a.DipAlertLow != b.DipAlertLow {
+		return true
+	}
+	if len(a.LastAlertAt) != len(b.LastAlertAt) {
+		return true
+	}
+	for k, v := range a.LastAlertAt {
+		if bv, ok := b.LastAlertAt[k]; !ok || bv != v {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveRest 解析全局 HA REST 连接：实例取配置值或当前 active 实例，Token 取首个配置了 ha_token 的管理员。

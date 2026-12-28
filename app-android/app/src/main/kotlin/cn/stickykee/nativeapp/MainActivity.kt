@@ -100,6 +100,17 @@ class MainActivity : ComponentActivity() {
         Thread { MiBandRuntime.importBandResourceFromUri(applicationContext, uri) }.start()
     }
 
+    override fun onStart() {
+        super.onStart()
+        // 应用回到前台才允许手环实时流常开；Home/息屏触发 onStop 后切回后台按需采样
+        runCatching { MiBandRuntime.setAppInForeground(applicationContext, true) }
+    }
+
+    override fun onStop() {
+        runCatching { MiBandRuntime.setAppInForeground(applicationContext, false) }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         DeviceSensorReporter.foreground = true

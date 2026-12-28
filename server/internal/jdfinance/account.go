@@ -413,6 +413,11 @@ func (c *Client) fetchHoldings(ctx context.Context, cookie string) ([]Holding, e
 	return out, nil
 }
 
+// LatestPrice 拉取京东积存金实时报价（公开给监控等后台任务复用）。
+func (c *Client) LatestPrice(ctx context.Context, cookie string) (Price, error) {
+	return c.fetchPrice(ctx, cookie)
+}
+
 // fetchPrice 实时金价。上游要求携带 eid（设备指纹），它本身就是 Cookie 的一部分，
 // 因此从用户填写的 Cookie 中提取，不额外硬编码。
 func (c *Client) fetchPrice(ctx context.Context, cookie string) (Price, error) {

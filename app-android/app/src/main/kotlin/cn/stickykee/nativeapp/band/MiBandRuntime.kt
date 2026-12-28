@@ -202,6 +202,7 @@ object MiBandRuntime {
     private val sppWriteQueue = LinkedBlockingQueue<ByteArray>()
     private var sppBuffer = ByteArray(0)
     private var sppConnecting = false
+    @Volatile private var sppConnectingSocket: BluetoothSocket? = null
     private var sppUseV2 = false
     private var sppSessionStarted = false
     private var session: MiBandSession? = null
@@ -239,9 +240,12 @@ object MiBandRuntime {
     @Volatile private var probeSentAt = 0L
     // 数据更新频率：手环实时流常开，手机端按配置档位节流接收、落盘与上报（详见 BandUpdateFrequencyPolicy）。
     @Volatile private var lastLiveAcceptAt = 0L
+    @Volatile private var lastLiveStatsAt = 0L
     @Volatile private var liveStreamOn = false
     private var liveKeepaliveRunnable: Runnable? = null
     private const val LIVE_KEEPALIVE_MS = 30_000L
+    /** 连续多久没收到实时帧才补发开启命令，健康流不再每 30 秒重复下发。 */
+    private const val LIVE_KEEPALIVE_SILENCE_MS = 20_000L
     private var connectTimeout: Runnable? = null
     private var reconnectRunnable: Runnable? = null
     private var phoneRingtone: android.media.Ringtone? = null
@@ -268,12 +272,18 @@ object MiBandRuntime {
     private var pendingWorkoutOpenSport: Int? = null
     private var lastWorkoutGpsLocation: Location? = null
     private var lastWorkoutRepeatReplyLogAt = 0L
-    // 实时流策略：前台（手环页可见）与运动中常开，其余时间改为按档位开窗采样，降低手环耗电。
+    // 实时流策略：应用在前台且手环页可见、或运动中常开；其余时间按档位开窗采样。
     @Volatile private var liveUiVisible = false
+    @Volatile private var appInForeground = false
     private var backgroundSampleRunnable: Runnable? = null
+    private var backgroundSampleStopRunnable: Runnable? = null
     private const val BACKGROUND_SAMPLE_WINDOW_MS = 12_000L
     private const val BACKGROUND_SAMPLE_MIN_INTERVAL_SEC = 60
     private const val WORKOUT_GPS_OPEN_TIMEOUT_MS = 30_000L
+    // 手环不在线时的重连退避：5s → 10s → 20s → 40s → 60s 封顶，避免每 10 秒无限 RFCOMM 寻呼。
+    private const val RECONNECT_BASE_DELAY_MS = 5_000L
+    private const val RECONNECT_MAX_DELAY_MS = 60_000L
+    private const val RECONNECT_MAX_SHIFT = 4
 
     // ---------- 星历（GPS 历书）子系统 ----------
     private var gnssRepository: GnssEphemerisRepository? = null
@@ -481,7 +491,7 @@ object MiBandRuntime {
         log("数据更新频率设为 ${normalized} 秒（接收阈值 ${thresholdMs}ms）")
         lastLiveAcceptAt = 0L
         if (authenticated && session != null) {
-            if (liveUiVisible || workoutGpsAssist != null) {
+            if (wantLiveStream()) {
                 startRealtimeStream(forceDownlink = true)
             } else {
                 enterBackgroundSampling()
@@ -514,6 +524,8 @@ object MiBandRuntime {
         }
         // 自动重连状态机运行期间（含重试等待窗口）由其统一调度，避免心跳/服务启动触发并行建连
         if (bluetoothReconnectController.isReconnecting) return
+        // 已有排程中的退避重试时不要再拉起一次建连（通知补发等入口会频繁调用本函数）
+        if (reconnectRunnable != null) return
         val address = MiBandStore.deviceAddress(context)
         val key = MiBandStore.parseAuthKey(MiBandStore.authKeyHex(context))
         if (address.isBlank() || key == null) return
@@ -922,15 +934,17 @@ object MiBandRuntime {
         closed = false
         connectingAddress = address
         authenticated = false
-        reconnectAttempts = 0
+        // 仅手动连接重置退避计数；自动重连保留计数以逐次拉长间隔
+        if (userInitiated) reconnectAttempts = 0
         val profile = MiBandStore.deviceForAddress(ctx, address)
         val name = profile?.name?.ifBlank { MiBandStore.deviceName(ctx) } ?: MiBandStore.deviceName(ctx)
         val model = profile?.model?.ifBlank { MiBandStore.deviceModel(ctx) } ?: MiBandStore.deviceModel(ctx)
         val hardware = profile?.hardwareModel.orEmpty()
         val bandModel = MiBandModel.resolve(profile ?: MiBandStore.activeDevice(ctx))
-        log(ctx, "按 ${bandModel.label} 协议连接 ${name.ifBlank { address }}（${bandModel.catalogModel}）")
+        val verbose = userInitiated || reconnectAttempts <= 1
+        if (verbose) log(ctx, "按 ${bandModel.label} 协议连接 ${name.ifBlank { address }}（${bandModel.catalogModel}）")
         return if (isClassicSppBand(name, listOf(model, hardware).joinToString(" "), address)) {
-            connectSpp(ctx, address, name)
+            connectSpp(ctx, address, name, verbose)
         } else {
             connectGatt(ctx, address)
         }
@@ -979,10 +993,10 @@ object MiBandRuntime {
     // ---------- 经典蓝牙 SPP（8 Pro / 9 Pro） ----------
 
     @SuppressLint("MissingPermission")
-    private fun connectSpp(ctx: Context, address: String, name: String): Boolean {
+    private fun connectSpp(ctx: Context, address: String, name: String, verbose: Boolean): Boolean {
         // RFCOMM 同一时刻只能有一个连接请求，否则两次 RFCOMM 互抢通道全部失败
         if (sppConnecting || hasLiveConnection()) {
-            log(ctx, "SPP 已在连接或已连接，忽略重复建连")
+            if (verbose) log(ctx, "SPP 已在连接或已连接，忽略重复建连")
             return false
         }
         val adapter = bluetoothAdapter(ctx) ?: run {
@@ -996,30 +1010,42 @@ object MiBandRuntime {
             log(ctx, "设备地址无效：$address")
             return false
         }
-        sppConnecting = true
-        updatePhase(Phase.CONNECTING, "正在连接经典蓝牙 SPP…")
-        log(ctx, "SPP 连接 ${name.ifBlank { address }} ($address)")
-        Thread {
-            val sock = runCatching {
-                try {
-                    device.createRfcommSocketToServiceRecord(SPP_UUID)
-                } catch (_: Throwable) {
-                    device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-                }
-            }.getOrNull()
-            if (sock == null) {
-                main.post { sppFail("无法创建 RFCOMM 通道") }
-                return@Thread
+        val sock = runCatching {
+            try {
+                device.createRfcommSocketToServiceRecord(SPP_UUID)
+            } catch (_: Throwable) {
+                device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
             }
+        }.getOrNull()
+        if (sock == null) {
+            sppConnecting = false
+            sppFail("无法创建 RFCOMM 通道")
+            return true
+        }
+        sppConnecting = true
+        sppConnectingSocket = sock
+        updatePhase(Phase.CONNECTING, "正在连接经典蓝牙 SPP…")
+        if (verbose) log(ctx, "SPP 连接 ${name.ifBlank { address }} ($address)")
+        Thread {
             val connected = runCatching { sock.connect() }.isSuccess
             if (!connected) {
                 main.post {
                     runCatching { sock.close() }
-                    sppFail("RFCOMM 连接失败（可能需要在系统蓝牙中配对手环）")
+                    // 连接已被取消/替换时不再触发失败重连，避免旧线程误杀新会话
+                    if (sppConnectingSocket === sock) {
+                        sppFail("RFCOMM 连接失败（可能需要在系统蓝牙中配对手环）")
+                    }
                 }
                 return@Thread
             }
-            main.post { onSppConnected(ctx, sock) }
+            main.post {
+                if (sppConnectingSocket !== sock || manualDisconnect || closed) {
+                    runCatching { sock.close() }
+                } else {
+                    sppConnectingSocket = null
+                    onSppConnected(ctx, sock)
+                }
+            }
         }.start()
         scheduleConnectTimeout()
         return true
@@ -1028,6 +1054,7 @@ object MiBandRuntime {
     @SuppressLint("MissingPermission")
     private fun onSppConnected(ctx: Context, sock: BluetoothSocket) {
         sppConnecting = false
+        sppConnectingSocket = null
         if (manualDisconnect || !sock.isConnected) {
             runCatching { sock.close() }
             return
@@ -1136,6 +1163,7 @@ object MiBandRuntime {
     private fun enterBluetoothOffWaiting(ctx: Context) {
         manualDisconnect = true
         clearPendingReconnect()
+        reconnectAttempts = 0
         bluetoothReconnectController.onBluetoothOff()
         closeGatt()
         if (bluetoothReconnectController.status.state == BluetoothReconnectState.WAITING_BLUETOOTH) {
@@ -1193,6 +1221,11 @@ object MiBandRuntime {
         }
     }
 
+    private fun nextReconnectDelayMs(): Long {
+        val shift = reconnectAttempts.coerceIn(0, RECONNECT_MAX_SHIFT)
+        return minOf(RECONNECT_MAX_DELAY_MS, RECONNECT_BASE_DELAY_MS shl shift)
+    }
+
     private fun scheduleAutoReconnect() {
         val ctx = appContext ?: return
         if (!MiBandStore.isEnabled(ctx) || manualDisconnect) return
@@ -1200,23 +1233,35 @@ object MiBandRuntime {
             enterBluetoothOffWaiting(ctx)
             return
         }
-        if (_state.value.phase != Phase.CONNECTING) {
-            updatePhase(Phase.CONNECTING, "等待重连手环…")
-        }
+        // 所有失败分支统一走这里排程，已有待执行重试时不重复叠加
+        reconnectRunnable?.let { main.removeCallbacks(it) }
+        val attempt = reconnectAttempts
+        val delay = nextReconnectDelayMs()
+        reconnectAttempts = attempt + 1
+        val delaySec = delay / 1000L
+        updatePhase(
+            Phase.CONNECTING,
+            if (attempt == 0) "连接已断开，${delaySec} 秒后重试" else "手环未响应，${delaySec} 秒后第 ${attempt} 次重试",
+        )
         val retry = Runnable {
             reconnectRunnable = null
             connectSaved(ctx, userInitiated = false)
         }
         reconnectRunnable = retry
-        main.postDelayed(retry, 5_000L)
+        main.postDelayed(retry, delay)
     }
 
     private fun closeSpp() {
+        cancelLiveKeepalive()
+        stopBackgroundSampling()
         stopHeartbeat()
         stopHealthCheck()
         autoSyncRunnable?.let { main.removeCallbacks(it) }
         autoSyncRunnable = null
         sppConnecting = false
+        // 关闭仍在 connect() 阻塞中的 RFCOMM socket，避免超时/取消后旧线程滞留并与新连接互抢
+        runCatching { sppConnectingSocket?.close() }
+        sppConnectingSocket = null
         sppReaderThread?.interrupt()
         sppWriterThread?.interrupt()
         sppReaderThread = null
@@ -2314,9 +2359,9 @@ object MiBandRuntime {
         if (had && reason != null) {
             appContext?.let { log(it, reason) }
         }
-        // 运动结束后回到按需采样；手环页仍可见时保持常开。
+        // 运动结束后回到按需采样；手环页在前台可见时保持常开。
         if (had && authenticated && session != null) {
-            if (liveUiVisible) startRealtimeStream(forceDownlink = false) else enterBackgroundSampling()
+            if (wantLiveStream()) startRealtimeStream(forceDownlink = false) else enterBackgroundSampling()
         }
     }
 
@@ -2360,19 +2405,8 @@ object MiBandRuntime {
                             )
                             return@post
                         }
-                        val delay = minOf(30_000L, 3_000L * (reconnectAttempts + 1))
-                        reconnectAttempts += 1
-                        updatePhase(Phase.CONNECTING, "连接断开，${delay / 1000} 秒后重试")
-                        // 保存为可取消的 reconnectRunnable：手动断开 / 页面退出能立即取消；
-                        // 回调真正执行时再校验一次，避免取消瞬间的竞态把连接重新拉起来。
-                        reconnectRunnable?.let { main.removeCallbacks(it) }
-                        val retry = Runnable {
-                            reconnectRunnable = null
-                            val c = appContext ?: return@Runnable
-                            if (!manualDisconnect && MiBandStore.isEnabled(c)) connectSaved(c, userInitiated = false)
-                        }
-                        reconnectRunnable = retry
-                        main.postDelayed(retry, delay)
+                        // 统一走指数退避重连，避免短时间反复建连/寻呼手环
+                        scheduleAutoReconnect()
                     } else if (bluetoothReconnectController.isReconnecting) {
                         // 蓝牙关闭流程中取消连接时由状态机接管，避免把状态覆盖成未连接
                         bluetoothReconnectController.onAttemptFailure("连接已取消")
@@ -2595,8 +2629,8 @@ object MiBandRuntime {
                     runCatching { s.requestWatchfaceList() }
                     runCatching { s.listQuickApps() }
                     runCatching { s.requestWorkoutTypes() }
-                    // 手环页可见或运动期间实时流常开，其余时间按档位开窗采样以降低手环耗电。
-                    if (liveUiVisible || workoutGpsAssist != null) {
+                    // 应用在前台且手环页可见，或运动期间实时流常开；其余时间按档位开窗采样以降低手环耗电。
+                    if (wantLiveStream()) {
                         startRealtimeStream(forceDownlink = false)
                     } else {
                         enterBackgroundSampling()
@@ -2671,8 +2705,9 @@ object MiBandRuntime {
         override fun onLiveStats(stats: BandLiveStats) {
             val ctx = appContext ?: return
             val now = System.currentTimeMillis()
-            val intervalSeconds = _state.value.updateIntervalSec
-            if (!BandUpdateFrequencyPolicy.shouldAcceptLiveStats(
+            lastLiveStatsAt = now // 记录任意实时帧到达时间，供保活判断流是否真的静默
+        val intervalSeconds = _state.value.updateIntervalSec
+        if (!BandUpdateFrequencyPolicy.shouldAcceptLiveStats(
                     intervalSeconds = intervalSeconds,
                     lastAcceptedAtMs = lastLiveAcceptAt,
                     nowMs = now,
@@ -2969,7 +3004,7 @@ object MiBandRuntime {
         liveKeepaliveRunnable = null
     }
 
-    /** 手环实时统计流长时间静默后会停止上报，定期发送开启命令保持实时流存活。 */
+    /** 手环实时统计流长时间静默后才补发一次开启命令，避免健康流被每 30 秒重复下发命令。 */
     private fun scheduleLiveKeepalive(seconds: Int) {
         cancelLiveKeepalive()
         if (!authenticated || session == null) return
@@ -2978,7 +3013,10 @@ object MiBandRuntime {
                 if (liveKeepaliveRunnable !== this) return
                 if (!authenticated || session == null) return
                 if (_state.value.updateIntervalSec != seconds) return
-                runCatching { session?.startRealtimeStats() }
+                val silentMs = System.currentTimeMillis() - lastLiveStatsAt
+                if (lastLiveStatsAt <= 0L || silentMs >= LIVE_KEEPALIVE_SILENCE_MS) {
+                    runCatching { session?.startRealtimeStats() }
+                }
                 main.postDelayed(this, LIVE_KEEPALIVE_MS)
             }
         }
@@ -3002,29 +3040,48 @@ object MiBandRuntime {
         log("数据更新频率生效：${seconds} 秒（手环实时流已开启，手机端按 ${seconds} 秒节流接收并上报）")
     }
 
-    /** 手环页是否可见：可见时实时流常开，离开页面后切到按档位开窗采样。 */
+    /** 当前是否应让手环实时流常开：应用在前台且手环页可见，或正在运动定位辅助。 */
+    private fun wantLiveStream(): Boolean = (liveUiVisible && appInForeground) || workoutGpsAssist != null
+
+    /** 手环页是否可见：可见且应用在前台时实时流常开，离开页面/退后台后切到按档位开窗采样。 */
     fun setLiveUiVisible(context: Context, visible: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
         if (liveUiVisible == visible) return
         liveUiVisible = visible
         if (!authenticated || session == null) return
-        if (visible) {
-            startRealtimeStream(forceDownlink = false)
-        } else if (workoutGpsAssist == null) {
-            enterBackgroundSampling()
-        }
+        applyLiveStreamPolicy()
+    }
+
+    /**
+     * 应用前后台切换（MainActivity.onStart/onStop 调用）。
+     * 仅靠手环页的 DisposableEffect 无法感知 Home 键/息屏：那样 App 退到后台后 liveUiVisible 仍为 true，
+     * 手环实时心率流会整夜常开并每 30 秒被重新下发开启命令，既耗电又干扰手环固件。
+     */
+    fun setAppInForeground(context: Context, foreground: Boolean) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        if (appInForeground == foreground) return
+        appInForeground = foreground
+        if (!authenticated || session == null) return
+        applyLiveStreamPolicy()
+    }
+
+    private fun applyLiveStreamPolicy() {
+        if (wantLiveStream()) startRealtimeStream(forceDownlink = false) else enterBackgroundSampling()
     }
 
     private fun stopBackgroundSampling() {
         backgroundSampleRunnable?.let { main.removeCallbacks(it) }
         backgroundSampleRunnable = null
+        backgroundSampleStopRunnable?.let { main.removeCallbacks(it) }
+        backgroundSampleStopRunnable = null
     }
 
     /**
      * 后台按需采样：手环实时流常开会让心率传感器持续工作，是手环耗电的主要来源。
-     * 离开手环页后改为「每 max(档位, 60) 秒开窗 12 秒」，采到数据即关闭；
-     * 前台与运动期间仍常开，数据节奏与档位设置保持一致。
+     * 离开手环页/退到后台后改为「每 max(档位, 60) 秒开窗 12 秒」，采到数据即关闭；
+     * 应用在前台且手环页可见、或运动期间仍常开，数据节奏与档位设置保持一致。
      */
     private fun enterBackgroundSampling() {
         cancelLiveKeepalive()
@@ -3036,18 +3093,23 @@ object MiBandRuntime {
         liveStreamOn = false
         log(
             "实时流改为后台按需采样：每 ${intervalSec} 秒开窗 ${BACKGROUND_SAMPLE_WINDOW_MS / 1000} 秒" +
-                "（手环页可见或运动期间仍常开）",
+                "（应用前台手环页可见或运动期间仍常开）",
         )
         val r = object : Runnable {
             override fun run() {
                 if (backgroundSampleRunnable !== this) return
-                if (liveUiVisible || workoutGpsAssist != null || !authenticated || session == null) return
+                if (wantLiveStream() || !authenticated || session == null) return
                 runCatching { session?.startRealtimeStats() }
-                main.postDelayed({
-                    if (!liveUiVisible && workoutGpsAssist == null) {
-                        runCatching { session?.stopRealtimeStats() }
+                var stopRef: Runnable? = null
+                val stop = Runnable {
+                    if (backgroundSampleStopRunnable === stopRef) {
+                        backgroundSampleStopRunnable = null
+                        if (!wantLiveStream()) runCatching { session?.stopRealtimeStats() }
                     }
-                }, BACKGROUND_SAMPLE_WINDOW_MS)
+                }
+                stopRef = stop
+                backgroundSampleStopRunnable = stop
+                main.postDelayed(stop, BACKGROUND_SAMPLE_WINDOW_MS)
                 main.postDelayed(this, intervalSec * 1000L)
             }
         }
@@ -3241,12 +3303,7 @@ object MiBandRuntime {
                     updatePhase(Phase.ERROR, "连接超时")
                     closeGatt()
                     if (MiBandStore.isEnabled(ctx) && !manualDisconnect) {
-                        val retry = Runnable {
-                            reconnectRunnable = null
-                            connectSaved(ctx, userInitiated = false)
-                        }
-                        reconnectRunnable = retry
-                        main.postDelayed(retry, 5_000L)
+                        scheduleAutoReconnect()
                     }
                 }
             }

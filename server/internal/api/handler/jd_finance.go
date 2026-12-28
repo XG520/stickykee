@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -55,9 +56,10 @@ type JDFinance struct {
 	vault     *secure.Keyring
 	vaultErr  error
 
-	mu         sync.Mutex
-	quantCache map[string]jdQuantCacheEntry
-	writeLog   map[string][]time.Time
+	mu            sync.Mutex
+	quantCache    map[string]jdQuantCacheEntry
+	intradayCache map[string]jdIntradayCacheEntry
+	writeLog      map[string][]time.Time
 
 	// trendMu / trendCache 缓存走势接口（/jd/history）的降采样结果，
 	// 键为「账号|周期|价格口径」，一分钟内重复进入看盘页直接命中。
@@ -73,15 +75,25 @@ type jdQuantCacheEntry struct {
 	src *market.QuantJDInput
 }
 
+// jdIntradayCacheTTL 当日分时缓存：实时监控轮询 10 秒，但分时接口每 30 秒取一次即可，
+// 避免高频请求同一份分时数据；实时价仍由 LatestPrice 每轮单独拉取。
+const jdIntradayCacheTTL = 30 * time.Second
+
+type jdIntradayCacheEntry struct {
+	at     time.Time
+	points []jdfinance.PricePoint
+}
+
 // NewJDFinance 构造 handler。vault 为 nil 时拒绝保存凭据（避免退化为明文存储）。
 func NewJDFinance(userPrefs *store.UserPrefs, vault *secure.Keyring) *JDFinance {
 	return &JDFinance{
-		userPrefs:  userPrefs,
-		client:     jdfinance.NewClient(),
-		vault:      vault,
-		quantCache: make(map[string]jdQuantCacheEntry),
-		writeLog:   make(map[string][]time.Time),
-		trendCache: make(map[string]jdTrendCacheEntry),
+		userPrefs:     userPrefs,
+		client:        jdfinance.NewClient(),
+		vault:         vault,
+		quantCache:    make(map[string]jdQuantCacheEntry),
+		intradayCache: make(map[string]jdIntradayCacheEntry),
+		writeLog:      make(map[string][]time.Time),
+		trendCache:    make(map[string]jdTrendCacheEntry),
 	}
 }
 
@@ -139,6 +151,7 @@ func (h *JDFinance) saveCredential(ctx context.Context, username, cookie string)
 func (h *JDFinance) dropQuant(username string) {
 	h.mu.Lock()
 	delete(h.quantCache, username)
+	delete(h.intradayCache, username)
 	h.mu.Unlock()
 }
 
@@ -412,6 +425,130 @@ func (h *JDFinance) QuantSource(ctx context.Context, username string) (*market.Q
 	}
 	h.storeQuant(username, src)
 	return src, ""
+}
+
+// JDMonitorQuote 后台监控用的京东积存金实时报价与当日分时统计。
+type JDMonitorQuote struct {
+	Price          float64
+	PrevClose      float64
+	AtMs           int64
+	TodayLow       float64
+	TodayLowAtMs   int64
+	TodayHigh      float64
+	TodayFirst     float64
+	TodayPoints    int
+	RecentChgPct   float64 // 现价相对约 30 分钟前分时价的变化百分比
+	RecentWindowMn int     // 实际回溯分钟数（开盘不足 30 分钟时按可得区间算）
+}
+
+func (h *JDFinance) cachedIntraday(username string) ([]jdfinance.PricePoint, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ent, ok := h.intradayCache[username]
+	if !ok || time.Since(ent.at) > jdIntradayCacheTTL {
+		return nil, false
+	}
+	return ent.points, true
+}
+
+func (h *JDFinance) storeIntraday(username string, points []jdfinance.PricePoint) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.intradayCache == nil {
+		h.intradayCache = make(map[string]jdIntradayCacheEntry)
+	}
+	h.intradayCache[username] = jdIntradayCacheEntry{at: time.Now(), points: points}
+}
+
+// MonitorQuote 拉取京东实时买入价 + 当日分时高低点/近 30 分钟走势，供积存金后台监控使用。
+// 实时价失败时返回 warn；分时失败仅降级为「无当日低点」，仍保留实时价可用。
+func (h *JDFinance) MonitorQuote(ctx context.Context, username string) (*JDMonitorQuote, string) {
+	if h == nil || strings.TrimSpace(username) == "" {
+		return nil, ""
+	}
+	cred, ok := h.loadCredential(ctx, username)
+	if !ok {
+		return nil, ""
+	}
+	p, err := h.client.LatestPrice(ctx, cred.Cookie)
+	if err != nil {
+		return nil, "实时金价拉取失败：" + err.Error()
+	}
+	price := p.BuyPrice
+	if price <= 0 {
+		price = p.SellPrice
+	}
+	if price <= 0 || math.IsNaN(price) || math.IsInf(price, 0) {
+		return nil, "京东金融实时金价为空"
+	}
+	atMs := p.Time
+	if atMs > 0 && atMs < 1e12 {
+		atMs *= 1000
+	}
+	q := &JDMonitorQuote{Price: price, PrevClose: p.YesterdayPrice, AtMs: atMs}
+	points, cached := h.cachedIntraday(username)
+	if !cached {
+		var herr error
+		points, herr = h.client.PriceHistory(ctx, cred.Cookie, 1, "buy")
+		if herr != nil {
+			return q, "当日分时拉取失败：" + herr.Error()
+		}
+		h.storeIntraday(username, points)
+	}
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Now().In(loc)
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).Unix()
+	var lastT int64
+	for _, pt := range points {
+		if pt.T < dayStart || pt.Price <= 0 || math.IsNaN(pt.Price) {
+			continue
+		}
+		q.TodayPoints++
+		if q.TodayFirst <= 0 {
+			q.TodayFirst = pt.Price
+		}
+		if q.TodayHigh <= 0 || pt.Price > q.TodayHigh {
+			q.TodayHigh = pt.Price
+		}
+		if q.TodayLow <= 0 || pt.Price < q.TodayLow {
+			q.TodayLow = pt.Price
+			q.TodayLowAtMs = pt.T * 1000
+		}
+		if pt.T > lastT {
+			lastT = pt.T
+		}
+	}
+	if q.TodayPoints >= 2 && lastT > 0 {
+		// 取约 30 分钟前最近的一个分时点；开盘不足 30 分钟时退回当日首个点。
+		target := lastT - 30*60
+		baseT := int64(0)
+		base := 0.0
+		for _, pt := range points {
+			if pt.T < dayStart || pt.Price <= 0 || pt.T >= lastT {
+				continue
+			}
+			if pt.T <= target {
+				baseT, base = pt.T, pt.Price
+			}
+		}
+		if base <= 0 {
+			base = q.TodayFirst
+			for _, pt := range points {
+				if pt.T >= dayStart && pt.Price > 0 {
+					baseT = pt.T
+					break
+				}
+			}
+		}
+		if base > 0 && baseT > 0 && lastT > baseT {
+			q.RecentWindowMn = int((lastT - baseT) / 60)
+			if q.RecentWindowMn < 1 {
+				q.RecentWindowMn = 1
+			}
+			q.RecentChgPct = (price/base - 1) * 100
+		}
+	}
+	return q, ""
 }
 
 func (h *JDFinance) cachedQuant(username string) *market.QuantJDInput {
