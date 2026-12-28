@@ -223,6 +223,8 @@ object MiBandRuntime {
     )
     private var pendingResource: PendingResource? = null
     private var manualDisconnect = false
+    /** 密钥不匹配时置位：停止通知/服务回调触发的自动重连，避免反复抢连手环、把官方 App 挤掉线。 */
+    @Volatile private var authFailed = false
     @Volatile private var closed = false
     private var reconnectAttempts = 0
     private var autoSyncRunnable: Runnable? = null
@@ -524,6 +526,8 @@ object MiBandRuntime {
         }
         // 自动重连状态机运行期间（含重试等待窗口）由其统一调度，避免心跳/服务启动触发并行建连
         if (bluetoothReconnectController.isReconnecting) return
+        // 认证失败（密钥不匹配/过期）或用户手动断开后，通知补发等入口不得再偷偷建连抢通道
+        if (manualDisconnect || authFailed) return
         // 已有排程中的退避重试时不要再拉起一次建连（通知补发等入口会频繁调用本函数）
         if (reconnectRunnable != null) return
         val address = MiBandStore.deviceAddress(context)
@@ -644,7 +648,24 @@ object MiBandRuntime {
         val key = MiBandStore.parseAuthKey(hex) ?: return false
         MiBandStore.setAuthKeyHex(context, key.joinToString("") { "%02x".format(it) })
         refreshFromStore()
+        reconnectWithNewKey(context)
         return true
+    }
+
+    /** 保存/导入新密钥后重置认证失败状态，并在直连开启时立即用新密钥重连。 */
+    @SuppressLint("MissingPermission")
+    private fun reconnectWithNewKey(context: Context) {
+        val ctx = context.applicationContext
+        authFailed = false
+        manualDisconnect = false
+        closed = false
+        clearPendingReconnect()
+        bluetoothReconnectController.reset()
+        closeGatt()
+        if (!MiBandStore.isEnabled(ctx) || !hasPermissions(ctx)) return
+        if (MiBandStore.parseAuthKey(MiBandStore.authKeyHex(ctx)) == null) return
+        if (bluetoothAdapter(ctx)?.isEnabled != true) return
+        connectSaved(ctx, userInitiated = true)
     }
 
     private fun authKeyForAddress(context: Context, address: String): String =
@@ -718,18 +739,24 @@ object MiBandRuntime {
         }
     }
 
-    /** 从用户选择的小米健康日志文件中解析并保存 9 Pro 认证密钥；不覆盖已选蓝牙地址。 */
+    /** 从用户选择的小米健康日志文件中解析并保存手环认证密钥（8 Pro / 9 Pro）；不覆盖已选蓝牙地址。 */
     fun importKeyFromLogUri(context: Context, uri: Uri): MiBandImportedKey? {
         appContext = context.applicationContext
         val text = readOfficialLogText(context, uri) ?: return null
         val imported = MiBandLogKeyImporter.parse(text) ?: return null
 
-        MiBandStore.saveImportedNineProKey(context, imported)
+        val saved = MiBandStore.saveImportedKey(context, imported)
         refreshFromStore()
-        if (MiBandStore.hasPendingNinePro(context)) {
-            log(context, "已暂存 9 Pro 密钥（${imported.sourceField}）${MiBandStore.maskKey(imported.authKeyHex)}，扫描绑定 9 Pro 后自动应用")
+        val modelLabel = when (MiBandStore.importedModel(imported)) {
+            MiBandModel.BAND_8_PRO -> "8 Pro"
+            MiBandModel.BAND_9_PRO -> "9 Pro"
+            else -> imported.model.ifBlank { "手环" }
+        }
+        if (!saved) {
+            log(context, "已暂存 $modelLabel 密钥（${imported.sourceField}）${MiBandStore.maskKey(imported.authKeyHex)}，扫描绑定对应的手环后自动应用")
         } else {
-            log(context, "已从日志导入手环密钥（${imported.sourceField}）${MiBandStore.maskKey(imported.authKeyHex)}")
+            log(context, "已从日志导入 $modelLabel 密钥（${imported.sourceField}）${MiBandStore.maskKey(imported.authKeyHex)}")
+            reconnectWithNewKey(context)
         }
         return imported
     }
@@ -934,8 +961,11 @@ object MiBandRuntime {
         closed = false
         connectingAddress = address
         authenticated = false
-        // 仅手动连接重置退避计数；自动重连保留计数以逐次拉长间隔
-        if (userInitiated) reconnectAttempts = 0
+        // 仅手动连接重置退避计数与认证失败封锁；自动重连保留计数以逐次拉长间隔
+        if (userInitiated) {
+            reconnectAttempts = 0
+            authFailed = false
+        }
         val profile = MiBandStore.deviceForAddress(ctx, address)
         val name = profile?.name?.ifBlank { MiBandStore.deviceName(ctx) } ?: MiBandStore.deviceName(ctx)
         val model = profile?.model?.ifBlank { MiBandStore.deviceModel(ctx) } ?: MiBandStore.deviceModel(ctx)
@@ -2612,6 +2642,7 @@ object MiBandRuntime {
         override fun onAuthResult(ok: Boolean, message: String) {
             main.post {
                 if (ok) {
+                    authFailed = false
                     authenticated = true
                     reconnectAttempts = 0
                     lastRxAt = System.currentTimeMillis()
@@ -2667,14 +2698,17 @@ object MiBandRuntime {
                     }
                 } else {
                     authenticated = false
+                    authFailed = true
                     log("认证失败：$message")
                     manualDisconnect = true
+                    clearPendingReconnect()
                     closeGatt()
                     if (bluetoothReconnectController.isReconnecting) {
                         bluetoothReconnectController.onAttemptFailure("认证失败：$message")
                     } else {
-                        updatePhase(Phase.ERROR, "认证失败：$message")
+                        updatePhase(Phase.ERROR, "认证失败：密钥错误或已失效，请重新导入密钥")
                     }
+                    log("已停止自动重连：密钥不匹配时反复建连会把手环挤出官方 App 连接，导致手环反复重连/异常重启")
                 }
             }
         }

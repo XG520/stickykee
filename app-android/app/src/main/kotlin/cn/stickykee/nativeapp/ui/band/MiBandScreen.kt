@@ -166,14 +166,19 @@ fun MiBandScreen(onBack: () -> Unit) {
         val imported = MiBandRuntime.importKeyFromLogUri(context, uri)
         if (imported != null) {
             keyInput = MiBandStore.authKeyHex(context)
-            val tip = if (MiBandStore.hasPendingNinePro(context)) {
-                "已暂存 9 Pro 密钥（${imported.sourceField}），扫描绑定 9 Pro 后自动应用"
+            val label = when (MiBandStore.importedModel(imported)) {
+                MiBandModel.BAND_8_PRO -> "8 Pro"
+                MiBandModel.BAND_9_PRO -> "9 Pro"
+                else -> "手环"
+            }
+            val tip = if (MiBandStore.hasPendingKey(context)) {
+                "已暂存 $label 密钥（${imported.sourceField}），扫描绑定 $label 后自动应用"
             } else {
-                "已导入 9 Pro 密钥（${imported.sourceField}），已保存到对应手环"
+                "已导入 $label 密钥（${imported.sourceField}），已保存到对应手环并开始连接"
             }
             Toast.makeText(context, tip, Toast.LENGTH_LONG).show()
         } else {
-            Toast.makeText(context, "未在日志中找到 9 Pro 的 32 位密钥", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "未在日志中找到 8 Pro / 9 Pro 的 32 位密钥", Toast.LENGTH_SHORT).show()
         }
     }
 

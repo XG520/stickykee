@@ -255,27 +255,37 @@ object MiBandStore {
         } else {
             val hint = (name + " " + p.getString("device_info", "")).lowercase()
             val looks9Pro = hint.contains("9 pro") || hint.contains("n67")
+            val looks8Pro = hint.contains("8 pro") || hint.contains("m67")
             val pending9 = looks9Pro && p.getString(KEY_PENDING_9PRO_KEY, "").orEmpty().isNotBlank()
+            val pending8 = looks8Pro && p.getString(KEY_PENDING_8PRO_KEY, "").orEmpty().isNotBlank()
             // 尚未绑定任何手环时先填写的密钥/型号作为新设备的初始配置。
             val pendingKey = when {
                 pending9 -> p.getString(KEY_PENDING_9PRO_KEY, "").orEmpty()
+                pending8 -> p.getString(KEY_PENDING_8PRO_KEY, "").orEmpty()
                 wasNoActive -> p.getString("auth_key_hex", "").orEmpty()
                 else -> ""
             }
             val pendingModel = when {
                 pending9 -> p.getString(KEY_PENDING_9PRO_MODEL, "").orEmpty()
+                pending8 -> p.getString(KEY_PENDING_8PRO_MODEL, "").orEmpty()
                 wasNoActive -> p.getString("device_model_meta", "").orEmpty()
+                else -> ""
+            }
+            val pendingName = when {
+                pending9 -> p.getString(KEY_PENDING_9PRO_NAME, "").orEmpty()
+                pending8 -> p.getString(KEY_PENDING_8PRO_NAME, "").orEmpty()
                 else -> ""
             }
             list.add(
                 MiBandSavedDevice(
                     address = address,
-                    name = name.trim().ifBlank { if (pending9) p.getString(KEY_PENDING_9PRO_NAME, "").orEmpty() else "" },
+                    name = name.trim().ifBlank { pendingName },
                     model = pendingModel,
                     authKeyHex = pendingKey,
                 ),
             )
             if (pending9) p.edit().remove(KEY_PENDING_9PRO_KEY).remove(KEY_PENDING_9PRO_MODEL).remove(KEY_PENDING_9PRO_NAME).apply()
+            if (pending8) p.edit().remove(KEY_PENDING_8PRO_KEY).remove(KEY_PENDING_8PRO_MODEL).remove(KEY_PENDING_8PRO_NAME).apply()
         }
         writeDevices(p, list)
         val e = p.edit().putString("device_address", address)
@@ -362,48 +372,86 @@ object MiBandStore {
         }
     }
 
-    /** 将导入日志得到的 9 Pro 密钥写入匹配的 9 Pro；若当前只有 8 Pro 等其他手环则暂存，绝不覆盖它们。 */
-    fun saveImportedNineProKey(context: Context, imported: MiBandImportedKey) {
+    /** 从日志文本判断这台手环的协议型号；未命中时返回 GENERIC。 */
+    fun importedModel(imported: MiBandImportedKey): MiBandModel {
+        val s = (imported.model + " " + imported.name).lowercase()
+        return when {
+            s.contains("n67") || s.contains("9 pro") || s.contains("手环9") -> MiBandModel.BAND_9_PRO
+            s.contains("m67") || s.contains("8 pro") || s.contains("手环8") -> MiBandModel.BAND_8_PRO
+            else -> MiBandModel.GENERIC
+        }
+    }
+
+    /**
+     * 将日志导入的密钥写入型号匹配的手环（优先当前激活设备），支持 8 Pro 与 9 Pro。
+     * 若当前只有其他型号的手环则不覆盖它，而是按型号暂存，等扫描绑定对应型号时自动应用。
+     * @return true 已写入某只手环；false 已暂存等待绑定。
+     */
+    fun saveImportedKey(context: Context, imported: MiBandImportedKey): Boolean {
         val p = prefs(context)
-        val list = loadDevices(p)
+        val list = loadDevices(p).toMutableList()
         val activeAddr = p.getString("device_address", "")?.trim().orEmpty()
-        var idx = list.indexOfFirst { it.address.equals(activeAddr, ignoreCase = true) && MiBandModel.resolve(it) == MiBandModel.BAND_9_PRO }
-        if (idx < 0) idx = list.indexOfFirst { MiBandModel.resolve(it) == MiBandModel.BAND_9_PRO }
+        val targetModel = importedModel(imported)
+        val key = imported.authKeyHex.lowercase()
+        var idx = if (targetModel != MiBandModel.GENERIC) {
+            list.indexOfFirst { it.address.equals(activeAddr, ignoreCase = true) && MiBandModel.resolve(it) == targetModel }
+        } else {
+            -1
+        }
+        if (idx < 0 && targetModel != MiBandModel.GENERIC) {
+            idx = list.indexOfFirst { MiBandModel.resolve(it) == targetModel }
+        }
         if (idx < 0) {
-            val active = list.firstOrNull { it.address.equals(activeAddr, ignoreCase = true) }
-            if (active != null) {
-                // 已有其他手环（如 8 Pro）：只暂存 9 Pro 密钥，等扫描绑定 9 Pro 时自动应用。
+            if (list.isEmpty()) {
                 p.edit()
-                    .putString(KEY_PENDING_9PRO_KEY, imported.authKeyHex.lowercase())
-                    .putString(KEY_PENDING_9PRO_MODEL, imported.model.ifBlank { MiBandModel.BAND_9_PRO.catalogModel })
-                    .putString(KEY_PENDING_9PRO_NAME, imported.name)
+                    .putString("auth_key_hex", key)
+                    .putString("device_model_meta", imported.model.ifBlank { targetModel.catalogModel })
+                    .putString("device_name", imported.name)
                     .apply()
-                return
+                return true
+            }
+            val (pk, pm, pn) = when (targetModel) {
+                MiBandModel.BAND_8_PRO -> Triple(KEY_PENDING_8PRO_KEY, KEY_PENDING_8PRO_MODEL, KEY_PENDING_8PRO_NAME)
+                else -> Triple(KEY_PENDING_9PRO_KEY, KEY_PENDING_9PRO_MODEL, KEY_PENDING_9PRO_NAME)
             }
             p.edit()
-                .putString("auth_key_hex", imported.authKeyHex.lowercase())
-                .putString("device_model_meta", imported.model.ifBlank { MiBandModel.BAND_9_PRO.catalogModel })
+                .putString(pk, key)
+                .putString(pm, imported.model.ifBlank { targetModel.catalogModel })
+                .putString(pn, imported.name)
                 .apply()
-            if (imported.name.isNotBlank() && p.getString("device_name", "").isNullOrBlank()) {
-                p.edit().putString("device_name", imported.name).apply()
-            }
-            return
+            return false
         }
         val old = list[idx]
+        val keepModel = old.model.takeIf { MiBandModel.resolve(old) == targetModel }
+            ?: imported.model.ifBlank { targetModel.catalogModel }
         list[idx] = old.copy(
-            authKeyHex = imported.authKeyHex.lowercase(),
-            model = imported.model.ifBlank { old.model.ifBlank { MiBandModel.BAND_9_PRO.catalogModel } },
+            authKeyHex = key,
+            model = keepModel,
             name = old.name.ifBlank { imported.name },
         )
         writeDevices(p, list)
+        return true
+    }
+
+    /** 旧入口保留，等价于 saveImportedKey（同时兼容 8 Pro / 9 Pro）。 */
+    fun saveImportedNineProKey(context: Context, imported: MiBandImportedKey) {
+        saveImportedKey(context, imported)
     }
 
     private const val KEY_PENDING_9PRO_KEY = "pending_9pro_auth_key"
     private const val KEY_PENDING_9PRO_MODEL = "pending_9pro_model"
     private const val KEY_PENDING_9PRO_NAME = "pending_9pro_name"
+    private const val KEY_PENDING_8PRO_KEY = "pending_8pro_auth_key"
+    private const val KEY_PENDING_8PRO_MODEL = "pending_8pro_model"
+    private const val KEY_PENDING_8PRO_NAME = "pending_8pro_name"
 
     fun hasPendingNinePro(context: Context): Boolean =
         prefs(context).getString(KEY_PENDING_9PRO_KEY, "").orEmpty().isNotBlank()
+
+    fun hasPendingEightPro(context: Context): Boolean =
+        prefs(context).getString(KEY_PENDING_8PRO_KEY, "").orEmpty().isNotBlank()
+
+    fun hasPendingKey(context: Context): Boolean = hasPendingNinePro(context) || hasPendingEightPro(context)
 
     /** 当前手环应使用的协议/表盘模型：按绑定手环自身型号判断，而不是全局最后一台。 */
     fun activeModel(context: Context): MiBandModel = MiBandModel.resolve(activeDevice(context))
