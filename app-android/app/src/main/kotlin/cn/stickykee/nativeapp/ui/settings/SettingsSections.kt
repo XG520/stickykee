@@ -2058,13 +2058,11 @@ private fun NotifyChannelsSection(ctx: SettingsContext, onBack: () -> Unit) {
                 checked = wecomEnabled,
                 onChange = { wecomEnabled = it },
             )
-            if (wecomEnabled) {
-                FieldRow(
-                    "Webhook", wecomWebhook, { wecomWebhook = it },
-                    if (hasWecomWebhook) "已配置，留空表示不修改" else "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…",
-                    secret = true,
-                )
-            }
+            FieldRow(
+                "Webhook", wecomWebhook, { wecomWebhook = it },
+                if (hasWecomWebhook) "已配置，留空表示不修改" else "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…",
+                secret = true,
+            )
         }
 
         Section("钉钉") {
@@ -2074,18 +2072,16 @@ private fun NotifyChannelsSection(ctx: SettingsContext, onBack: () -> Unit) {
                 checked = dingtalkEnabled,
                 onChange = { dingtalkEnabled = it },
             )
-            if (dingtalkEnabled) {
-                FieldRow(
-                    "Webhook", dingtalkWebhook, { dingtalkWebhook = it },
-                    if (hasDingtalkWebhook) "已配置，留空表示不修改" else "https://oapi.dingtalk.com/robot/send?access_token=…",
-                    secret = true,
-                )
-                FieldRow(
-                    "加签密钥", dingtalkSecret, { dingtalkSecret = it },
-                    if (hasDingtalkSecret) "已配置，留空表示不修改" else "SEC 开头，可选",
-                    secret = true,
-                )
-            }
+            FieldRow(
+                "Webhook", dingtalkWebhook, { dingtalkWebhook = it },
+                if (hasDingtalkWebhook) "已配置，留空表示不修改" else "https://oapi.dingtalk.com/robot/send?access_token=…",
+                secret = true,
+            )
+            FieldRow(
+                "加签密钥", dingtalkSecret, { dingtalkSecret = it },
+                if (hasDingtalkSecret) "已配置，留空表示不修改" else "SEC 开头，可选",
+                secret = true,
+            )
         }
 
         Section("QQ") {
@@ -2095,25 +2091,23 @@ private fun NotifyChannelsSection(ctx: SettingsContext, onBack: () -> Unit) {
                 checked = qqEnabled,
                 onChange = { qqEnabled = it },
             )
-            if (qqEnabled) {
-                FieldRow("AppID", qqAppId, { qqAppId = it }, "机器人 AppID")
-                FieldRow(
-                    "AppSecret", qqAppSecret, { qqAppSecret = it },
-                    if (hasQqSecret) "已配置，留空表示不修改" else "机器人 AppSecret",
-                    secret = true,
-                )
-                Text("推送目标", style = t.fontXS.copy(color = p.textLow))
-                SkSegmented(
-                    options = listOf("QQ 群", "QQ 频道"),
-                    selectedIndex = if (qqTargetType == "channel") 1 else 0,
-                    onSelect = { qqTargetType = if (it == 1) "channel" else "group" },
-                )
-                FieldRow(
-                    if (qqTargetType == "channel") "频道 ID" else "群 OpenID",
-                    qqTargetId, { qqTargetId = it },
-                    if (qqTargetType == "channel") "频道 ID" else "group_openid",
-                )
-            }
+            FieldRow("AppID", qqAppId, { qqAppId = it }, "机器人 AppID")
+            FieldRow(
+                "AppSecret", qqAppSecret, { qqAppSecret = it },
+                if (hasQqSecret) "已配置，留空表示不修改" else "机器人 AppSecret",
+                secret = true,
+            )
+            Text("推送目标", style = t.fontXS.copy(color = p.textLow))
+            SkSegmented(
+                options = listOf("QQ 群", "QQ 频道"),
+                selectedIndex = if (qqTargetType == "channel") 1 else 0,
+                onSelect = { qqTargetType = if (it == 1) "channel" else "group" },
+            )
+            FieldRow(
+                if (qqTargetType == "channel") "频道 ID" else "群 OpenID",
+                qqTargetId, { qqTargetId = it },
+                if (qqTargetType == "channel") "频道 ID" else "group_openid",
+            )
         }
 
         Section("邮件") {
@@ -2123,31 +2117,29 @@ private fun NotifyChannelsSection(ctx: SettingsContext, onBack: () -> Unit) {
                 checked = emailEnabled,
                 onChange = { emailEnabled = it },
             )
-            if (emailEnabled) {
-                FieldRow("SMTP 服务器", emailHost, { emailHost = it }, "如 smtp.qq.com")
-                FieldRow("端口", emailPort, { emailPort = it }, "默认 587 / SSL 用 465", hint = "留空自动按加密方式选择端口")
-                Text("加密方式", style = t.fontXS.copy(color = p.textLow))
-                SkSegmented(
-                    options = listOf("STARTTLS", "SSL", "不加密"),
-                    selectedIndex = when (emailTls) {
-                        "ssl" -> 1
-                        "none" -> 2
-                        else -> 0
-                    },
-                    onSelect = { emailTls = listOf("starttls", "ssl", "none")[it] },
-                )
-                FieldRow("登录用户名", emailUsername, { emailUsername = it }, "通常是邮箱地址")
-                FieldRow(
-                    "密码 / 授权码", emailPassword, { emailPassword = it },
-                    if (hasEmailPassword) "已配置，留空表示不修改" else "SMTP 密码或授权码",
-                    secret = true,
-                )
-                FieldRow("发件人", emailFrom, { emailFrom = it }, "发件人邮箱地址")
-                FieldRow(
-                    "收件人", emailTo, { emailTo = it }, "多个用逗号分隔",
-                    hint = "已添加 ${parseReceivers(emailTo).size} 个",
-                )
-            }
+            FieldRow("SMTP 服务器", emailHost, { emailHost = it }, "如 smtp.qq.com")
+            FieldRow("端口", emailPort, { emailPort = it }, "默认 587 / SSL 用 465", hint = "留空自动按加密方式选择端口")
+            Text("加密方式", style = t.fontXS.copy(color = p.textLow))
+            SkSegmented(
+                options = listOf("STARTTLS", "SSL", "不加密"),
+                selectedIndex = when (emailTls) {
+                    "ssl" -> 1
+                    "none" -> 2
+                    else -> 0
+                },
+                onSelect = { emailTls = listOf("starttls", "ssl", "none")[it] },
+            )
+            FieldRow("登录用户名", emailUsername, { emailUsername = it }, "通常是邮箱地址")
+            FieldRow(
+                "密码 / 授权码", emailPassword, { emailPassword = it },
+                if (hasEmailPassword) "已配置，留空表示不修改" else "SMTP 密码或授权码",
+                secret = true,
+            )
+            FieldRow("发件人", emailFrom, { emailFrom = it }, "发件人邮箱地址")
+            FieldRow(
+                "收件人", emailTo, { emailTo = it }, "多个用逗号分隔",
+                hint = "已添加 ${parseReceivers(emailTo).size} 个",
+            )
         }
 
         Section("保存与测试") {

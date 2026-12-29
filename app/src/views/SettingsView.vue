@@ -723,6 +723,8 @@
               </span>
             </p>
             <p class="text-muted text-xs mt-0.5 leading-relaxed">复用上方「微信通知」卡片里的测试号模板消息配置。</p>
+            <button type="button" class="mt-1 text-xs text-accent font-medium hover:underline"
+              @click="scrollToSection('sec-wechat')">去填写微信模板消息配置</button>
           </div>
           <ToggleSwitch v-model="notify.wechat_enabled" />
         </div>
@@ -743,7 +745,7 @@
           </div>
           <ToggleSwitch v-model="notify.wecom_enabled" />
         </div>
-        <div v-if="notify.wecom_enabled" class="mt-2.5">
+        <div class="mt-2.5">
           <input v-model="notify.wecom_webhook" spellcheck="false" autocomplete="off"
             class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
             :placeholder="notify.has_wecom_webhook ? '已配置，留空表示不修改' : 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…'">
@@ -771,7 +773,7 @@
           </div>
           <ToggleSwitch v-model="notify.dingtalk_enabled" />
         </div>
-        <div v-if="notify.dingtalk_enabled" class="mt-2.5 grid grid-cols-1 gap-2">
+        <div class="mt-2.5 grid grid-cols-1 gap-2">
           <input v-model="notify.dingtalk_webhook" spellcheck="false" autocomplete="off"
             class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
             :placeholder="notify.has_dingtalk_webhook ? '已配置，留空表示不修改' : 'https://oapi.dingtalk.com/robot/send?access_token=…'">
@@ -806,7 +808,7 @@
           </div>
           <ToggleSwitch v-model="notify.qq_enabled" />
         </div>
-        <div v-if="notify.qq_enabled" class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input v-model="notify.qq_app_id" spellcheck="false" autocomplete="off"
             class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
             placeholder="机器人 AppID">
@@ -844,7 +846,7 @@
           </div>
           <ToggleSwitch v-model="notify.email_enabled" />
         </div>
-        <div v-if="notify.email_enabled" class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input v-model="notify.email_host" spellcheck="false" autocomplete="off"
             class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
             placeholder="SMTP 服务器，如 smtp.qq.com">
