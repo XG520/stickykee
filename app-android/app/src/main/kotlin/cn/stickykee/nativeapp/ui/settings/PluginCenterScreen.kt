@@ -130,6 +130,7 @@ fun PluginCenterScreen(
     var draft by remember { mutableStateOf<PluginImportDraft?>(null) }
     var uninstallTarget by remember { mutableStateOf<PluginRecord?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var installError by remember { mutableStateOf<String?>(null) }
 
     suspend fun refresh() {
         loading = true
@@ -168,7 +169,7 @@ fun PluginCenterScreen(
             runCatching {
                 val (fileName, bytes) = readPluginFile(context, uri)
                 PluginImportDraft(fileName, bytes, api.validate(fileName, bytes))
-            }.onSuccess { draft = it }
+            }.onSuccess { draft = it; installError = null }
                 .onFailure { snackbar.showSnackbar("解析失败：${it.message ?: "文件不可读"}") }
             busy = false
         }
@@ -293,7 +294,6 @@ fun PluginCenterScreen(
             canManage = canManage,
             api = api,
             theme = theme,
-            snackbar = snackbar,
             onDismiss = { selectedId = null },
             onToggle = { setEnabled(selected, it) },
             onUninstall = { uninstallTarget = selected },
@@ -354,21 +354,23 @@ fun PluginCenterScreen(
         PluginImportSheet(
             draft = d,
             canManage = canManage,
-            onDismiss = { draft = null },
+            installing = busy,
+            error = installError,
+            onDismiss = { draft = null; installError = null },
             onInstall = { granted ->
                 scope.launch {
                     busy = true
+                    installError = null
                     runCatching { api.install(d.fileName, d.bytes, granted) }
                         .onSuccess {
                             draft = null
                             snackbar.showSnackbar("已安装「${it.name}」v${it.version}")
                             refresh()
                         }
-                        .onFailure { snackbar.showSnackbar("安装失败：${it.message}") }
+                        .onFailure { installError = it.message ?: "安装失败" }
                     busy = false
                 }
             },
-            installing = busy,
         )
     }
 }
@@ -449,7 +451,6 @@ private fun PluginDetailSheet(
     canManage: Boolean,
     api: PluginApi,
     theme: ThemeState,
-    snackbar: SnackbarHostState,
     onDismiss: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onUninstall: () -> Unit,
@@ -459,6 +460,11 @@ private fun PluginDetailSheet(
     val scope = rememberCoroutineScope()
     var applying by remember(record.id) { mutableStateOf(false) }
     var importingCards by remember(record.id) { mutableStateOf(false) }
+    // 弹层打开时底部 Snackbar 会被遮住，操作结果就地显示
+    var notice by remember(record.id) { mutableStateOf<String?>(null) }
+    var noticeFailed by remember(record.id) { mutableStateOf(false) }
+    val report: (Boolean, String) -> Unit = { ok, msg -> noticeFailed = !ok; notice = msg }
+    val reportOk: (String) -> Unit = { msg -> report(true, msg) }
 
     SkSheet(
         title = record.name.ifBlank { record.id },
@@ -486,6 +492,11 @@ private fun PluginDetailSheet(
     ) {
         if (record.description.isNotBlank()) {
             Text(record.description, style = SkType.sub, color = p.textMid)
+            Spacer(Modifier.height(Sk.gap))
+        }
+
+        notice?.let {
+            Text(it, style = SkType.sub, color = if (noticeFailed) p.err else p.ok)
             Spacer(Modifier.height(Sk.gap))
         }
 
@@ -535,8 +546,8 @@ private fun PluginDetailSheet(
                                 theme.store.saveCustom(spec)
                                 theme.applyTheme(spec)
                                 spec
-                            }.onSuccess { snackbar.showSnackbar("已应用主题「${it.name}」") }
-                                .onFailure { snackbar.showSnackbar("应用主题失败：${it.message}") }
+                            }.onSuccess { reportOk("已应用主题「${it.name}」") }
+                                .onFailure { report(false, "应用主题失败：${it.message}") }
                             applying = false
                         }
                     },
@@ -561,12 +572,12 @@ private fun PluginDetailSheet(
                             importingCards = true
                             runCatching { importCards(record, api) }
                                 .onSuccess { names ->
-                                    snackbar.showSnackbar(
+                                    reportOk(
                                         if (names.isEmpty()) "没有可导入的卡片"
                                         else "已导入 ${names.size} 张卡片：${names.joinToString("、")}",
                                     )
                                 }
-                                .onFailure { snackbar.showSnackbar("卡片导入失败：${it.message}") }
+                                .onFailure { report(false, "卡片导入失败：${it.message}") }
                             importingCards = false
                         }
                     },
@@ -595,7 +606,7 @@ private fun PluginDetailSheet(
         if (record.config.isNotEmpty()) {
             SkSectionLabel("插件配置")
             SkSurface(modifier = Modifier.fillMaxWidth()) {
-                PluginConfigForm(record = record, api = api, canManage = canManage, snackbar = snackbar)
+                PluginConfigForm(record = record, api = api, canManage = canManage, onReport = report)
             }
         }
     }
@@ -620,7 +631,8 @@ private fun PluginConfigForm(
     record: PluginRecord,
     api: PluginApi,
     canManage: Boolean,
-    snackbar: SnackbarHostState,
+    /** 就地提示：(是否成功, 文案) —— 弹层内不用底部 Snackbar，避免被遮挡 */
+    onReport: (Boolean, String) -> Unit,
 ) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
@@ -640,7 +652,7 @@ private fun PluginConfigForm(
                 }
                 secretSet = cfg.secretSet
             }
-            .onFailure { snackbar.showSnackbar("读取配置失败：${it.message}") }
+            .onFailure { onReport(false, "读取配置失败：${it.message}") }
         loading = false
     }
 
@@ -670,14 +682,14 @@ private fun PluginConfigForm(
                 field.required && !field.secret && values[field.key].isNullOrBlank()
             }
             if (missing.isNotEmpty()) {
-                scope.launch { snackbar.showSnackbar("请填写：${missing.joinToString("、") { it.label.ifBlank { it.key } }}") }
+                onReport(false, "请填写：${missing.joinToString("、") { it.label.ifBlank { it.key } }}")
                 return@SkButton
             }
             scope.launch {
                 saving = true
                 runCatching { api.saveConfig(record.id, values) }
-                    .onSuccess { snackbar.showSnackbar("配置已保存") }
-                    .onFailure { snackbar.showSnackbar("保存失败：${it.message}") }
+                    .onSuccess { onReport(true, "配置已保存") }
+                    .onFailure { onReport(false, "保存失败：${it.message}") }
                 saving = false
             }
         },
@@ -942,6 +954,7 @@ private fun PluginImportSheet(
     draft: PluginImportDraft,
     canManage: Boolean,
     installing: Boolean,
+    error: String?,
     onDismiss: () -> Unit,
     onInstall: (List<String>) -> Unit,
 ) {
@@ -1031,6 +1044,11 @@ private fun PluginImportSheet(
         if (!canManage) {
             Spacer(Modifier.height(Sk.gap))
             Text("仅管理员可以安装插件", style = SkType.sub, color = p.err)
+        }
+
+        error?.let {
+            Spacer(Modifier.height(Sk.gap))
+            Text("安装失败：$it", style = SkType.sub, color = p.err)
         }
     }
 }
