@@ -36,7 +36,9 @@ import cn.stickykee.nativeapp.ui.design.SkSearchField
 import cn.stickykee.nativeapp.ui.design.SkSectionLabel
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /**
  * 设置主页（柔光层 v2）：页头大标题 + 胶囊搜索框 + 分组卡列表。
@@ -66,6 +68,20 @@ fun SettingsScreen(
     }
 
     val agentPref by AssistantPrefs.agent.collectAsState()
+
+    // 微信通知配置摘要：仅管理员可见的那一行，进页面时读一次（与二级页同源）
+    var wechatValue by remember { mutableStateOf("") }
+    LaunchedEffect(ctx.apiClient, ctx.session.isAdmin) {
+        if (!ctx.session.isAdmin) return@LaunchedEffect
+        runCatching { ctx.apiClient.getJson("wechat/config") }
+            .onSuccess { el ->
+                val configured = ((el as? JsonObject)?.get("configured") as? JsonPrimitive)
+                    ?.booleanOrNull ?: false
+                wechatValue = if (configured) "已配置" else "未配置"
+            }
+            .onFailure { wechatValue = "不可用" }
+    }
+
     val groups = settingGroups(
         accountValue = ctx.session.username,
         devicesValue = "${ctx.instances.size} 个实例",
@@ -84,7 +100,9 @@ fun SettingsScreen(
         notifyValue = if (NativePrefs.isImDnd(LocalContext.current)) "免打扰开" else "免打扰关",
         assistantValue = friendlyAgentName(agentPref),
         aboutValue = cn.stickykee.nativeapp.service.UpdateChecker.appVersion(LocalContext.current),
+        wechatValue = wechatValue,
         showUsers = ctx.session.isAdmin,
+        showWechat = ctx.session.isAdmin,
     ).let { filterGroups(it, query) }
 
     Scaffold(containerColor = Color.Transparent) { padding ->

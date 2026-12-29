@@ -1,6 +1,7 @@
 package cn.stickykee.nativeapp.ui.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Group
@@ -39,6 +40,7 @@ object SettingIds {
     const val MI_BAND = "mi_band"
     const val AUTO_FINANCE = "auto_finance"
     const val NOTIFY = "notify"
+    const val WECHAT_PUSH = "wechat_push"
     const val ASSISTANT = "assistant"
     const val ABOUT = "about"
 }
@@ -76,6 +78,7 @@ private val GlyphWeatherTheme = SettingGlyph(Color(0xFF4C9FE8), Icons.Filled.WbC
 private val GlyphMiBand = SettingGlyph(Color(0xFF3FA37A), Icons.Filled.Watch)
 private val GlyphAuto = SettingGlyph(Color(0xFFE07A50), Icons.Filled.ReceiptLong)
 private val GlyphNotify = SettingGlyph(Color(0xFFE05C5C), Icons.Filled.Notifications)
+private val GlyphWechat = SettingGlyph(Color(0xFF3DBE7B), Icons.Filled.Chat)
 private val GlyphAssistant = SettingGlyph(Color(0xFF7C83F6), Icons.Filled.SmartToy)
 private val GlyphAbout = SettingGlyph(Color(0xFF78899E), Icons.Filled.Info)
 
@@ -99,8 +102,11 @@ fun settingGroups(
     miBandValue: String = "",
     assistantValue: String = "",
     aboutValue: String = "",
+    wechatValue: String = "",
     /** 用户管理仅管理员可见（对齐 Web 端 auth.isAdmin 标签门控） */
     showUsers: Boolean = false,
+    /** 微信通知是系统级配置，仅管理员可见（Web 端同样按 auth.isAdmin 门控） */
+    showWechat: Boolean = false,
 ): List<SettingGroup> = listOf(
     SettingGroup("账号与设备", listOf(
         SettingEntry(
@@ -159,25 +165,43 @@ fun settingGroups(
             glyph = GlyphMiBand, keywords = "小米手环 手环 蓝牙 配对连接 auth key",
         ),
     )),
-    SettingGroup("应用", listOf(
-        SettingEntry(
-            SettingIds.AUTO_FINANCE, "自动记账", value = autoValue,
-            glyph = GlyphAuto, keywords = "支付通知 微信 支付宝 记账",
-        ),
-        SettingEntry(
-            SettingIds.NOTIFY, "通知与提醒", sub = "提醒类型 · 免打扰 · 铃声",
-            value = notifyValue, glyph = GlyphNotify, keywords = "通知 免打扰 铃声 提醒 权限",
-        ),
-        SettingEntry(
-            SettingIds.ASSISTANT, "助手与 TTS", sub = "智能体 · 朗读 · 助手形象",
-            value = assistantValue, glyph = GlyphAssistant,
-            keywords = "assistant agent 智能体 tts 语音 朗读 音色 头像",
-        ),
-        SettingEntry(
-            SettingIds.ABOUT, "关于", value = aboutValue,
-            glyph = GlyphAbout, keywords = "版本 包名 关于 更新",
-        ),
-    )),
+    SettingGroup("应用", buildList {
+        add(
+            SettingEntry(
+                SettingIds.AUTO_FINANCE, "自动记账", value = autoValue,
+                glyph = GlyphAuto, keywords = "支付通知 微信 支付宝 记账",
+            ),
+        )
+        add(
+            SettingEntry(
+                SettingIds.NOTIFY, "通知与提醒", sub = "提醒类型 · 免打扰 · 铃声",
+                value = notifyValue, glyph = GlyphNotify, keywords = "通知 免打扰 铃声 提醒 权限",
+            ),
+        )
+        // 微信测试号模板消息推送：系统级配置，仅管理员可见
+        if (showWechat) {
+            add(
+                SettingEntry(
+                    SettingIds.WECHAT_PUSH, "微信通知", sub = "测试号模板消息 · 告警推送",
+                    value = wechatValue, glyph = GlyphWechat,
+                    keywords = "微信 推送 模板消息 wechat push 测试号 公众号",
+                ),
+            )
+        }
+        add(
+            SettingEntry(
+                SettingIds.ASSISTANT, "助手与 TTS", sub = "智能体 · 朗读 · 助手形象",
+                value = assistantValue, glyph = GlyphAssistant,
+                keywords = "assistant agent 智能体 tts 语音 朗读 音色 头像",
+            ),
+        )
+        add(
+            SettingEntry(
+                SettingIds.ABOUT, "关于", value = aboutValue,
+                glyph = GlyphAbout, keywords = "版本 包名 关于 更新",
+            ),
+        )
+    }),
 )
 
 /**
@@ -212,6 +236,7 @@ fun sectionTitle(id: String): String = when (id) {
     SettingIds.MI_BAND -> "小米手环直连"
     SettingIds.AUTO_FINANCE -> "自动记账"
     SettingIds.NOTIFY -> "通知与提醒"
+    SettingIds.WECHAT_PUSH -> "微信通知"
     SettingIds.ASSISTANT -> "助手与 TTS"
     SettingIds.ABOUT -> "关于"
     else -> "设置"

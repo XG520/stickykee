@@ -539,6 +539,148 @@
         </p>
       </div>
     </section>
+
+    <!-- 微信通知：微信测试号模板消息（系统级配置，积存金监控告警可同步推送） -->
+    <section v-if="auth.isAdmin" id="sec-wechat" class="hc-set-card rounded-2xl p-4 sm:p-6 scroll-mt-36 lg:scroll-mt-24">
+      <div class="flex items-center gap-2.5 mb-3">
+        <div class="w-8 h-8 rounded-xl bg-success/20 flex items-center justify-center">
+          <span class="material-symbols-outlined text-success text-lg">forum</span>
+        </div>
+        <div class="min-w-0">
+          <h2 class="font-headline text-on-background text-base font-semibold">微信通知</h2>
+          <p class="text-muted text-xs mt-0.5">微信测试号模板消息 · 监控告警同步提醒</p>
+        </div>
+        <span class="ml-auto flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium"
+          :class="wechat.configured ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+          {{ wechat.configured ? '已配置' : '未配置' }}
+        </span>
+      </div>
+
+      <p class="text-muted text-xs mb-3 leading-relaxed">
+        在微信公众平台「测试号」页面获取 appid 与 appsecret，新增一个模板后填入模板 ID（正文需包含
+        <span class="font-mono" v-pre>{{title.DATA}}</span> 与 <span class="font-mono" v-pre>{{content.DATA}}</span>）；
+        接收者需先扫码关注该测试号。Secret 与推送密钥加密保存在服务端，不回传浏览器。
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="min-w-0">
+          <span class="text-on-surface text-sm font-medium mb-2 block">AppID</span>
+          <input v-model="wechat.appid" spellcheck="false" autocomplete="off"
+            class="w-full bg-background border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="测试号 appid">
+        </label>
+        <label class="min-w-0">
+          <span class="text-on-surface text-sm font-medium mb-2 block">AppSecret</span>
+          <input v-model="wechat.secret" type="password" autocomplete="new-password" spellcheck="false"
+            class="w-full bg-background border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="wechat.has_secret ? '已配置，留空表示不修改' : '测试号 appsecret'">
+          <span v-if="wechat.has_secret" class="flex items-center gap-1.5 text-xs text-muted mt-1.5">
+            <input v-model="wechat.clear_secret" type="checkbox" class="accent-primary" />
+            清除已保存的 Secret
+          </span>
+        </label>
+        <label class="min-w-0 sm:col-span-2">
+          <span class="text-on-surface text-sm font-medium mb-2 block">模板 ID</span>
+          <input v-model="wechat.template_id" spellcheck="false" autocomplete="off"
+            class="w-full bg-background border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="模板消息 template_id">
+        </label>
+
+        <div class="min-w-0 sm:col-span-2">
+          <span class="text-on-surface text-sm font-medium mb-2 block">接收者 OpenID</span>
+          <div class="flex gap-2">
+            <input v-model="wechatReceiverDraft" spellcheck="false" autocomplete="off"
+              class="flex-1 min-w-0 bg-background border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+              placeholder="测试号「用户列表」里的 OpenID，可逗号分隔多个"
+              @keydown.enter.prevent="addWechatReceivers">
+            <button type="button" @click="addWechatReceivers"
+              class="flex-shrink-0 px-3 py-2 rounded-xl bg-surface border border-border text-on-surface text-sm font-medium hover:bg-surface-hover transition-colors">
+              添加
+            </button>
+          </div>
+          <div v-if="wechat.receivers.length" class="flex flex-wrap gap-1.5 mt-2">
+            <span v-for="(oid, i) in wechat.receivers" :key="oid"
+              class="inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg bg-surface border border-border text-on-surface text-[11px] font-mono">
+              {{ oid }}
+              <button type="button" @click="wechat.receivers.splice(i, 1)"
+                class="text-muted hover:text-error transition-colors" aria-label="移除">
+                <span class="material-symbols-outlined text-sm leading-none">close</span>
+              </button>
+            </span>
+          </div>
+          <p class="text-muted text-xs mt-1">已添加 {{ wechat.receivers.length }} 个 · 最多 100 个；只有已关注测试号的微信号能收到消息。</p>
+        </div>
+
+        <label class="min-w-0">
+          <span class="text-on-surface text-sm font-medium mb-2 block">详情页 Base URL（可选）</span>
+          <input v-model="wechat.base_url" spellcheck="false" autocomplete="off"
+            class="w-full bg-background border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="https://你的域名">
+          <p class="text-muted text-xs mt-1">消息点击后跳到 <span class="font-mono">/detail?id=…</span>；公网必须 https，内网可用 http。</p>
+        </label>
+        <label class="min-w-0">
+          <span class="text-on-surface text-sm font-medium mb-2 block">推送密钥（可选）</span>
+          <input v-model="wechat.push_key" type="password" autocomplete="new-password" spellcheck="false"
+            class="w-full bg-background border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="wechat.has_push_key ? '已配置，留空表示不修改' : '至少 8 位，供外部脚本调用'">
+          <span v-if="wechat.has_push_key" class="flex items-center gap-1.5 text-xs text-muted mt-1.5">
+            <input v-model="wechat.clear_push_key" type="checkbox" class="accent-primary" />
+            清除推送密钥
+          </span>
+          <p class="text-muted text-xs mt-1">外部脚本调 <span class="font-mono">/wxsend</span> 时放在 <span class="font-mono">X-Push-Key</span> 请求头。</p>
+        </label>
+      </div>
+
+      <div class="mt-3 flex items-start justify-between gap-3 rounded-xl bg-background border border-border px-3 py-2.5">
+        <div class="min-w-0">
+          <p class="text-on-surface text-sm font-medium">监控告警同步推送到微信</p>
+          <p class="text-muted text-xs mt-0.5 leading-relaxed">开启后积存金监控触发提醒时额外发一条模板消息；关闭只影响微信，不影响 App 与手环提醒。</p>
+        </div>
+        <ToggleSwitch v-model="wechat.notify_monitor" />
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mt-3">
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium transition-all active:scale-95 disabled:opacity-50"
+          :disabled="wechatBusy"
+          @click="saveWechat"
+        >
+          <span class="material-symbols-outlined text-base">{{ wechatBusy ? 'progress_activity' : 'save' }}</span>{{ wechatBusy ? '处理中…' : '保存配置' }}
+        </button>
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-border text-on-surface text-sm font-medium hover:bg-surface-hover transition-colors disabled:opacity-50"
+          :disabled="wechatBusy || !wechat.configured"
+          @click="testWechat"
+        >
+          <span class="material-symbols-outlined text-base">{{ wechatBusy ? 'progress_activity' : 'send' }}</span>发送测试消息
+        </button>
+        <button type="button" @click="wechatManualOpen = !wechatManualOpen"
+          class="inline-flex items-center gap-1 px-1 py-2 text-accent text-sm font-medium hover:underline">
+          手动发送一条
+          <span class="material-symbols-outlined text-base transition-transform" :class="{ 'rotate-180': wechatManualOpen }">expand_more</span>
+        </button>
+        <span v-if="wechatMsg" class="text-xs" :class="wechatMsgErr ? 'text-error' : 'text-success'">{{ wechatMsg }}</span>
+      </div>
+
+      <div v-if="wechatManualOpen" class="mt-3 rounded-xl bg-background border border-border p-3 space-y-2">
+        <input v-model="wechatManual.title"
+          class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+          placeholder="标题（最多 200 字）">
+        <textarea v-model="wechatManual.content" rows="3"
+          class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors resize-y"
+          placeholder="正文（最多 4000 字）"></textarea>
+        <div class="flex items-center gap-2">
+          <button
+            class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium transition-all active:scale-95 disabled:opacity-50"
+            :disabled="wechatBusy"
+            @click="sendWechatManual"
+          >
+            <span class="material-symbols-outlined text-base">{{ wechatBusy ? 'progress_activity' : 'send' }}</span>发送
+          </button>
+          <span class="text-muted text-xs">发送给上面配置的全部接收者</span>
+        </div>
+      </div>
+    </section>
     </div>
 
     <!-- ===== 连接与设备 ===== -->
@@ -2116,6 +2258,114 @@ async function clearJd() {
   }
 }
 
+// ---- 微信通知（管理员）：微信测试号模板消息，配置存全局 prefs，secret / 推送密钥加密落库 ----
+const wechat = reactive({
+  appid: '', template_id: '', base_url: '', notify_monitor: false,
+  secret: '', push_key: '', clear_secret: false, clear_push_key: false,
+  receivers: [], has_secret: false, has_push_key: false, configured: false,
+})
+const wechatReceiverDraft = ref('')
+const wechatBusy = ref(false)
+const wechatMsg = ref('')
+const wechatMsgErr = ref(false)
+const wechatManualOpen = ref(false)
+const wechatManual = reactive({ title: '', content: '' })
+let wechatMsgTimer = 0
+function wechatFlash(text, err = false) {
+  wechatMsg.value = text
+  wechatMsgErr.value = err
+  clearTimeout(wechatMsgTimer)
+  wechatMsgTimer = setTimeout(() => { wechatMsg.value = '' }, 6000)
+}
+// 服务端只回传凭据「是否已配置」，明文永远不回传，因此每次都用空串重置输入框
+function applyWechatConfig(data) {
+  if (!data) return
+  wechat.appid = data.appid || ''
+  wechat.template_id = data.template_id || ''
+  wechat.base_url = data.base_url || ''
+  wechat.notify_monitor = !!data.notify_monitor
+  wechat.receivers = Array.isArray(data.receivers) ? [...data.receivers] : []
+  wechat.has_secret = !!data.has_secret
+  wechat.has_push_key = !!data.has_push_key
+  wechat.configured = !!data.configured
+  wechat.secret = ''
+  wechat.push_key = ''
+  wechat.clear_secret = false
+  wechat.clear_push_key = false
+}
+async function loadWechatConfig() {
+  try {
+    const { data } = await api.wechatConfig()
+    applyWechatConfig(data)
+  } catch { /* 后端离线时静默 */ }
+}
+// 输入框支持逗号 / 中文逗号 / 分号 / 空白分隔，回车即添加；去重并最多 100 个
+function addWechatReceivers() {
+  const list = wechatReceiverDraft.value.split(/[,，;；\s]+/).filter(Boolean)
+  for (const id of list) {
+    if (!wechat.receivers.includes(id)) wechat.receivers.push(id)
+  }
+  wechatReceiverDraft.value = ''
+  if (wechat.receivers.length > 100) {
+    wechat.receivers.splice(100)
+    wechatFlash('接收者最多 100 个', true)
+  }
+}
+async function saveWechat() {
+  addWechatReceivers()
+  wechatBusy.value = true
+  try {
+    const body = {
+      appid: wechat.appid.trim(),
+      template_id: wechat.template_id.trim(),
+      receivers: wechat.receivers,
+      base_url: wechat.base_url.trim(),
+      notify_monitor: wechat.notify_monitor,
+    }
+    // 留空表示保留原值；勾选清除才显式清空（后端约定）
+    if (wechat.clear_secret) body.clear_secret = true
+    else if (wechat.secret.trim()) body.secret = wechat.secret.trim()
+    if (wechat.clear_push_key) body.clear_push_key = true
+    else if (wechat.push_key.trim()) body.push_key = wechat.push_key.trim()
+    const { data } = await api.wechatSaveConfig(body)
+    applyWechatConfig(data)
+    wechatFlash(wechat.configured ? '配置已保存' : '已保存，但配置仍不完整（需 appid、secret、模板 ID 与接收者）', !wechat.configured)
+  } catch (e) {
+    wechatFlash(e?.message || '保存失败，请稍后重试', true)
+  } finally {
+    wechatBusy.value = false
+  }
+}
+async function testWechat() {
+  wechatBusy.value = true
+  try {
+    const { data } = await api.wechatTest()
+    wechatFlash(`测试消息已发送 · ${data?.sent ?? 0}/${data?.total ?? 0} 成功`)
+  } catch (e) {
+    wechatFlash(e?.message || '发送失败，请稍后重试', true)
+  } finally {
+    wechatBusy.value = false
+  }
+}
+async function sendWechatManual() {
+  const title = wechatManual.title.trim()
+  const content = wechatManual.content.trim()
+  if (!title || !content) {
+    wechatFlash('标题和内容都不能为空', true)
+    return
+  }
+  wechatBusy.value = true
+  try {
+    const { data } = await api.wechatSend({ title, content })
+    const failed = Array.isArray(data?.failed) ? data.failed.length : 0
+    wechatFlash(`已发送 · ${data?.sent ?? 0}/${data?.total ?? 0} 成功${failed ? `，${failed} 个失败` : ''}`)
+  } catch (e) {
+    wechatFlash(e?.message || '发送失败，请稍后重试', true)
+  } finally {
+    wechatBusy.value = false
+  }
+}
+
 // ---- AI 设置：本人配置 + 管理员全局默认（本人有 Key 时优先） ----
 const aiScope = ref(auth.isAdmin ? 'global' : 'user')
 const aiOwn = reactive({ base_url: '', model: '', api_key: '', has_key: false, clear_key: false })
@@ -2868,6 +3118,7 @@ const anchors = {
     { id: 'sec-barcode', label: '扫码 Key' },
     { id: 'sec-ai', label: 'AI 接口' },
     { id: 'sec-jd', label: '京东金融' },
+    { id: 'sec-wechat', label: '微信通知' },
   ],
   personal: [
     { id: 'sec-theme', label: '主题' },
@@ -3793,6 +4044,7 @@ onMounted(() => {
   loadAppInfo()
   loadPrefs(); loadDevices(); loadSensors(); loadUsers()
   loadJdStatus() // 京东金融：只需「是否已配置」，已配置时静默拉一次账户数据
+  if (auth.isAdmin) loadWechatConfig() // 微信通知：管理员系统级配置
   if (canPickRing) { loadRingNames(); window.addEventListener('stickykee-ring', onRingPicked) }
   if (isApk) window.addEventListener('stickykee-apk', onApkEvent) // 应用内更新进度
   if (canInAppUpdate) { refreshNotif(); document.addEventListener('visibilitychange', onVisNotif) } // 通知权限状态（从详情页回来刷新）

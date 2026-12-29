@@ -229,6 +229,11 @@ export const api = {
   jdSaveConfig: (cookie) => api.put('/jd/config', { cookie }),
   jdVerify: () => api.post('/jd/verify'),
   jdClearConfig: () => api.del('/jd/config'),
+  // 微信通知（管理员）：微信测试号模板消息。secret / 推送密钥加密落库，接口只回传「是否已配置」
+  wechatConfig: () => api.get('/wechat/config'),
+  wechatSaveConfig: (body) => api.put('/wechat/config', body),
+  wechatTest: () => api.post('/wechat/test'),
+  wechatSend: (body) => api.post('/wechat/send', body),
   // AI：OpenAI 兼容转发（key 由后端从用户 ai_config / 管理员全局配置注入）
   aiChat: (messages) => api.post('/ai/chat', { messages }),
   aiTest: () => api.post('/ai/test'),

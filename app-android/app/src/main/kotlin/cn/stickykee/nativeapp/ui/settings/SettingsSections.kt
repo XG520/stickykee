@@ -126,9 +126,11 @@ import cn.stickykee.nativeapp.ui.theme.DesignTokens
 import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -160,6 +162,7 @@ fun SettingsSectionScreen(
         SettingIds.ABOUT -> AboutSection(ctx, onBack)
         SettingIds.AUTO_FINANCE -> AutoFinanceSection(ctx, onBack)
         SettingIds.NOTIFY -> NotifySection(ctx, onBack)
+        SettingIds.WECHAT_PUSH -> WechatPushSection(ctx, onBack)
         SettingIds.ASSISTANT -> AssistantSection(ctx, onBack)
         // 主题商店是既有的独立详情页，由 ShellScreen 的 onOpenSection 直接路由到
         // Detail.ThemeStore；SettingsSectionScreen 拿不到 bus，故此处不重复实现。
@@ -1678,6 +1681,178 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
                 FieldRow("ApiZero Key", apizeroKey, { apizeroKey = it }, "留空则使用匿名额度（约 5 次/天）")
                 StatusLine(barcodeMsg, barcodeErr)
                 SkButton(style = SkButtonStyle.Secondary, text = "保存", onClick = { saveBarcode() })
+            }
+        }
+    }
+}
+
+/**
+ * 微信通知（管理员）：微信测试号模板消息配置。
+ * 与 Web 端「设置 → 接口与密钥 → 微信通知」同源（/api/v1/wechat/config）：
+ * secret / 推送密钥只回传「是否已配置」，输入框留空即保留原值。
+ */
+@Composable
+private fun WechatPushSection(ctx: SettingsContext, onBack: () -> Unit) {
+    val t = DesignTokens
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+
+    var loaded by remember { mutableStateOf(false) }
+    var loadErr by remember { mutableStateOf("") }
+
+    var appId by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var templateId by remember { mutableStateOf("") }
+    var receiversDraft by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("") }
+    var pushKey by remember { mutableStateOf("") }
+    var hasSecret by remember { mutableStateOf(false) }
+    var hasPushKey by remember { mutableStateOf(false) }
+    var configured by remember { mutableStateOf(false) }
+    var notifyMonitor by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var isErr by remember { mutableStateOf(false) }
+
+    fun apply(el: JsonObject) {
+        appId = el.str("appid").orEmpty()
+        templateId = el.str("template_id").orEmpty()
+        baseUrl = el.str("base_url").orEmpty()
+        notifyMonitor = el.bool("notify_monitor")
+        hasSecret = el.bool("has_secret")
+        hasPushKey = el.bool("has_push_key")
+        configured = el.bool("configured")
+        val list = (el["receivers"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            .orEmpty()
+        receiversDraft = list.joinToString(", ")
+        secret = ""
+        pushKey = ""
+    }
+
+    // 逗号 / 中文逗号 / 分号 / 空白都算分隔符，去重后最多 100 个
+    fun parseReceivers(raw: String): List<String> =
+        raw.split(',', '，', ';', '；', ' ', '\n', '\t')
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    LaunchedEffect(ctx.apiClient) {
+        runCatching { ctx.apiClient.getJson("wechat/config") }
+            .onSuccess { el -> (el as? JsonObject)?.let { apply(it) } }
+            .onFailure { loadErr = errText(it) }
+        loaded = true
+    }
+
+    fun saveConfig() = scope.launch {
+        busy = true; msg = ""; isErr = false
+        val receivers = parseReceivers(receiversDraft).take(100)
+        val body = buildJsonObject {
+            put("appid", appId.trim())
+            put("template_id", templateId.trim())
+            put("receivers", buildJsonArray { receivers.forEach { add(JsonPrimitive(it)) } })
+            put("base_url", baseUrl.trim())
+            put("notify_monitor", notifyMonitor)
+            // 留空表示保留原值，避免误把已保存的凭据清空
+            if (secret.trim().isNotEmpty()) put("secret", secret.trim())
+            if (pushKey.trim().isNotEmpty()) put("push_key", pushKey.trim())
+        }
+        runCatching { ctx.apiClient.putJson("wechat/config", body) }
+            .onSuccess { el ->
+                (el as? JsonObject)?.let { apply(it) }
+                msg = if (configured) "配置已保存" else "已保存，但配置仍不完整（需 appid、secret、模板 ID 与接收者）"
+                isErr = !configured
+            }
+            .onFailure { msg = errText(it); isErr = true }
+        busy = false
+    }
+
+    fun sendTest() = scope.launch {
+        busy = true; msg = ""; isErr = false
+        runCatching { ctx.apiClient.postJson("wechat/test") }
+            .onSuccess { el ->
+                val obj = el as? JsonObject
+                val sent = obj?.str("sent").orEmpty()
+                val total = obj?.str("total").orEmpty()
+                msg = "测试消息已发送：$sent/$total 成功"
+            }
+            .onFailure { msg = errText(it); isErr = true }
+        busy = false
+    }
+
+    SectionScaffold(sectionTitle(SettingIds.WECHAT_PUSH), onBack) {
+        if (!loaded) {
+            Section("读取配置") {
+                Text(
+                    if (loadErr.isBlank()) "正在从服务器读取…" else "读取失败",
+                    style = t.fontSM.copy(color = p.textLow),
+                )
+                if (loadErr.isNotBlank()) StatusLine(loadErr, true)
+            }
+            return@SectionScaffold
+        }
+
+        Section("状态") {
+            LabeledValue("配置", if (configured) "已配置" else "未配置（需 appid / secret / 模板 ID / 接收者）")
+            Text(
+                "在微信公众平台「测试号」页面获取 appid 与 appsecret；模板正文需含 {{title.DATA}} 与 " +
+                    "{{content.DATA}}，接收者须先扫码关注该测试号。Secret 与推送密钥加密保存在服务端，不会回传手机。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+        }
+
+        Section("测试号凭据") {
+            FieldRow("AppID", appId, { appId = it }, "测试号 appid")
+            FieldRow(
+                "AppSecret", secret, { secret = it },
+                if (hasSecret) "已配置，留空表示不修改" else "测试号 appsecret",
+                secret = true,
+            )
+            FieldRow("模板 ID", templateId, { templateId = it }, "模板消息 template_id")
+        }
+
+        Section("接收者与跳转") {
+            FieldRow(
+                "接收者 OpenID", receiversDraft, { receiversDraft = it },
+                "多个用逗号分隔，最多 100 个",
+                hint = "已添加 ${parseReceivers(receiversDraft).size} 个；只有已关注测试号的微信号能收到消息",
+            )
+            FieldRow(
+                "详情页 Base URL", baseUrl, { baseUrl = it }, "https://你的域名（可选）",
+                hint = "点消息跳到 /detail?id=…；公网必须 https，内网可用 http",
+            )
+            FieldRow(
+                "推送密钥", pushKey, { pushKey = it },
+                if (hasPushKey) "已配置，留空表示不修改" else "可选，至少 8 位",
+                secret = true,
+                hint = "外部脚本调 /wxsend 时放在 X-Push-Key 请求头",
+            )
+        }
+
+        Section("提醒") {
+            ToggleRow(
+                title = "监控告警同步推送",
+                sub = "积存金监控触发提醒时额外发一条微信",
+                checked = notifyMonitor,
+                onChange = { notifyMonitor = it },
+            )
+            Text(
+                "保存配置后生效；关闭只影响微信，不影响 App 与手环提醒。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+        }
+
+        Section("操作") {
+            StatusLine(msg, isErr)
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SkButton(
+                    style = SkButtonStyle.Primary,
+                    text = if (busy) "处理中…" else "保存配置",
+                    onClick = { if (!busy) saveConfig() },
+                )
+                SkButton(
+                    style = SkButtonStyle.Secondary,
+                    text = "发送测试",
+                    onClick = { if (!busy && configured) sendTest() },
+                )
             }
         }
     }
