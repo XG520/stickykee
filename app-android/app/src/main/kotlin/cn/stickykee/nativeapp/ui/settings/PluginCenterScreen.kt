@@ -1122,6 +1122,7 @@ private fun PluginImportSheet(
             InfoRow("内容", buildString {
                 append(if (preview.hasTheme) "主题" else "无主题")
                 append(" · 卡片 ${preview.cardCount} 张 · 动作 ${manifest.actions.size} 个")
+                if (preview.jobCount > 0) append(" · 定时任务 ${preview.jobCount} 个")
             })
             if (manifest.description.isNotBlank()) {
                 InfoRow("说明", manifest.description)

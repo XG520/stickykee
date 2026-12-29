@@ -178,7 +178,7 @@ type Manifest struct {
 type Record struct {
 	Manifest
 	Enabled     bool              `json:"enabled"`
-	Owner       string            `json:"owner,omitempty"`
+	Owner       string            `json:"owner,omitempty"` // 安装者：后台定时任务以其身份访问 HA
 	InstalledAt string            `json:"installedAt"`
 	SizeBytes   int64             `json:"sizeBytes"`
 	Files       []string          `json:"files,omitempty"`
