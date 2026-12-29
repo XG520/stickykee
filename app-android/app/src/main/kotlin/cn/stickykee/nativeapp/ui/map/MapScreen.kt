@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,6 +56,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,9 +70,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.stickykee.nativeapp.common.api.ApiClient
@@ -179,6 +187,8 @@ fun MapScreen(
     // 待地图加载完成后应用的初始镜头落点（GCJ-02）；进页面时地图尚未布局，
     // 直接 moveCamera 会被忽略，需等 onMapLoaded 回调再归位。
     var focusTarget by remember { mutableStateOf<LatLng?>(null) }
+    // 镜头版本号：每次镜头停稳自增，触发人员信息浮层按最新投影重新贴到标记上（缩放/平移后不跑偏）。
+    var mapFrame by remember { mutableIntStateOf(0) }
 
     // 复用外部持有的 MapView（跨页面保活）；未传入时本页自建，退出即销毁。
     // 保活实例保留已加载瓦片与镜头位置，避免每次进地图重建、重拉瓦片卡顿。
@@ -208,6 +218,7 @@ fun MapScreen(
                 override fun onCameraChange(position: CameraPosition) {}
                 override fun onCameraChangeFinish(position: CameraPosition) {
                     runCatching { MapCameraPrefs.save(context, position) }
+                    mapFrame++
                 }
             })
             myLocationStyle = MyLocationStyle().apply {
@@ -631,8 +642,9 @@ fun MapScreen(
         }
     }
 
-    // 点击标记展示人员/区域信息；人员点击返回 true 消费事件，由底部玻璃卡片承接信息，
-    // 不再叠一层高德老式白色 InfoWindow；区域/家标记返回 false 继续走系统气泡显示范围
+    // 点击标记展示人员/区域信息：人员点击消费事件（return true），由锚定在标记位置的
+    // 信息浮层承接，不再叠一层高德老式白色 InfoWindow；切换点击其他人员自动更新浮层内容。
+    // 点到家/区域等非人员标记时收起浮层并返回 false，继续走系统气泡显示范围。
     DisposableEffect(persons) {
         amap.setOnMarkerClickListener { m ->
             val tag = m.getObject() as? String
@@ -640,6 +652,7 @@ fun MapScreen(
                 selectedPerson = persons.firstOrNull { tag == "person:" + it.entityId }
                 true
             } else {
+                selectedPerson = null
                 false
             }
         }
@@ -692,10 +705,11 @@ fun MapScreen(
         }
     }
 
-    // 地图选点（选点模式下点击地图设终点并自动规划）
+    // 点击地图空白处：收起人员信息浮层（点卡片外任意地图区域即关闭）；选点模式下同时把该点设为终点并自动规划
     DisposableEffect(pickEnd) {
-        if (pickEnd) {
-            amap.setOnMapClickListener { ll ->
+        amap.setOnMapClickListener { ll ->
+            selectedPerson = null
+            if (pickEnd) {
                 endPt = ll
                 endName = "地图选点"
                 runCatching { endMarker?.remove() }
@@ -1127,33 +1141,128 @@ fun MapScreen(
             }
         }
 
-        // 点击人员标记后的信息卡（面板打开时让位给面板）
-        val picked = selectedPerson
+        // 点击人员标记后的信息浮层：贴着标记位置自适应弹出（优先上方，空间不足改到下方），
+        // 横向按屏幕宽度夹紧不漏出边界；点地图空白处 / 其他标记 / 关闭按钮即收起。
+        // 选中态按 entityId 回查当前实体表，保证卡片内容与标记绑定的是同一份实时数据。
+        val picked = selectedPerson?.let { sel -> persons.firstOrNull { it.entityId == sel.entityId } }
+        LaunchedEffect(selectedPerson, persons) {
+            if (selectedPerson != null && picked == null) selectedPerson = null
+        }
         if (picked != null && !routePanelOpen && !layerPanelOpen) {
-            SkGlassCard(modifier = panelCardModifier) {
-                SkPanelTitle(picked.name)
-                Text(text = personSnippet(picked), style = t.fontSM.copy(color = p.textMid))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                    SkButton(
-                        text = "定位到 TA",
-                        onClick = {
-                            runCatching {
-                                amap.animateCamera(
-                                    CameraUpdateFactory.newLatLngZoom(toGcj(picked.lat, picked.lng), 16f),
-                                )
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val frameTick = mapFrame
+                val anchor = remember(picked.entityId, picked.lat, picked.lng, frameTick) {
+                    runCatching { amap.projection.toScreenLocation(toGcj(picked.lat, picked.lng)) }.getOrNull()
+                }
+                var popupSize by remember { mutableStateOf(IntSize.Zero) }
+                if (anchor != null) {
+                    val margin = with(LocalDensity.current) { 12.dp.roundToPx() }
+                    val markerHalf = with(LocalDensity.current) { 22.dp.roundToPx() } // 标记图标半径
+                    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+                    // 测量出浮层尺寸后再算位置：首次为 0 时按上方落位，布局完成后自动回正
+                    val above = anchor.y - markerHalf - gap - popupSize.height
+                    val below = anchor.y + markerHalf + gap
+                    val preferBelow = above < margin && below + popupSize.height <= constraints.maxHeight - margin
+                    val rawY = if (preferBelow) below else above
+                    val y = rawY.coerceIn(
+                        margin,
+                        (constraints.maxHeight - popupSize.height - margin).coerceAtLeast(margin),
                     )
-                    SkButton(
-                        text = "关闭",
-                        style = SkButtonStyle.Secondary,
-                        onClick = { selectedPerson = null },
-                        modifier = Modifier.weight(1f),
+                    val rawX = anchor.x - popupSize.width / 2f
+                    val x = rawX.toInt().coerceIn(
+                        margin,
+                        (constraints.maxWidth - popupSize.width - margin).coerceAtLeast(margin),
                     )
+                    SkGlassCard(
+                        modifier = Modifier
+                            .offset { IntOffset(x, y) }
+                            .widthIn(min = 216.dp, max = 248.dp)
+                            .onSizeChanged { popupSize = it },
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(t.space2),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (picked.home) Color(0xFF22C55E) else Color(0xFF94A3B8)),
+                            )
+                            Text(
+                                text = picked.name,
+                                style = t.fontMD.copy(fontWeight = FontWeight.Bold, color = p.textHi),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        PersonInfoRow(label = "当前状态", value = personSnippet(picked))
+                        PersonInfoRow(label = "最后更新", value = personUpdatedText(picked.lastUpdated))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+                            SkButton(
+                                text = "定位到 TA",
+                                onClick = {
+                                    runCatching {
+                                        amap.animateCamera(
+                                            CameraUpdateFactory.newLatLngZoom(toGcj(picked.lat, picked.lng), 16f),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            SkButton(
+                                text = "关闭",
+                                style = SkButtonStyle.Secondary,
+                                onClick = { selectedPerson = null },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** 人员浮层信息行：左侧字段名、右侧字段值，长文本最多两行省略。 */
+@Composable
+private fun PersonInfoRow(label: String, value: String) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
+        Text(label, style = t.fontXS.copy(color = p.textLow), maxLines = 1, modifier = Modifier.width(56.dp))
+        Text(
+            value,
+            style = t.fontXS.copy(color = p.textMid),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** 最后更新时间：HA RFC3339 字符串 → 刚刚 / N分钟前 / N小时前 / 昨天 / N天前 / MM-dd HH:mm，解析失败原样展示。 */
+private fun personUpdatedText(raw: String): String {
+    val s = raw.trim()
+    if (s.isEmpty()) return "—"
+    val ts = runCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }
+        .recoverCatching { java.time.Instant.parse(s).toEpochMilli() }
+        .recoverCatching {
+            java.time.LocalDateTime.parse(s.take(19))
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+        .getOrNull() ?: return s
+    val diff = System.currentTimeMillis() - ts
+    if (diff < 60_000L) return "刚刚"
+    val minutes = diff / 60_000L
+    return when {
+        minutes < 60L -> "${minutes}分钟前"
+        minutes < 24L * 60L -> "${minutes / 60L}小时前"
+        minutes < 48L * 60L -> "昨天"
+        minutes < 7L * 24L * 60L -> "${minutes / (24L * 60L)}天前"
+        else -> java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts))
     }
 }
 

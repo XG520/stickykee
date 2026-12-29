@@ -629,6 +629,11 @@ func (h *Prefs) Put(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		default:
+			// 微信推送配置含加密凭据，禁止经通用 /prefs 通道覆盖，必须走专用配置接口。
+			if k == wechatPushConfigKey {
+				WriteErr(w, 403, "forbidden", "微信推送配置需通过专用配置接口修改")
+				return
+			}
 			// site_name / site_name_en / site_icon / site_icon_img 仅允许经专用接口由管理员修改，普通用户禁止走通用通道。
 			if k == siteNameKey || k == siteNameEnKey || k == siteIconKey || k == siteIconImgKey {
 				WriteErr(w, 403, "forbidden", "系统名称与图标仅管理员可修改")

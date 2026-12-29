@@ -136,6 +136,7 @@ func withSPA(api http.Handler, dir string) http.Handler {
 			r.URL.Path = p
 		}
 		if strings.HasPrefix(p, "/api/") || p == "/api" || p == "/healthz" || p == "/readyz" ||
+			p == "/wxsend" || p == "/detail" ||
 			r.Method != http.MethodGet && r.Method != http.MethodHead {
 			api.ServeHTTP(w, r)
 			return

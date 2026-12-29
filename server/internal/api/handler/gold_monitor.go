@@ -168,8 +168,9 @@ type GoldMonitor struct {
 	users     *store.UserRepo
 	userPrefs *store.UserPrefs
 	log       *slog.Logger
-	jd        *JDFinance // 京东金融实盘数据源（可为 nil：不接入该维度）
-	hb        *hub.Hub   // 可选：把提醒同步广播给 App 在线端（再推手环）
+	jd        *JDFinance  // 京东金融实盘数据源（可为 nil：不接入该维度）
+	hb        *hub.Hub    // 可选：把提醒同步广播给 App 在线端（再推手环）
+	wechat    *WeChatPush // 可选：告警同步推送微信模板消息（配置 notify_monitor 开启）
 
 	wake chan struct{}
 	mu   sync.Mutex
@@ -839,6 +840,9 @@ func (m *GoldMonitor) SetJDSource(jd *JDFinance) { m.jd = jd }
 // SetHub 注入全局广播中心：提醒经 HA 发出后同步给 App 在线端，App 再推到手机通知/手环。
 func (m *GoldMonitor) SetHub(hb *hub.Hub) { m.hb = hb }
 
+// SetWeChatPush 注入微信模板消息推送服务（可选；配置未开启 notify_monitor 时不推送）。
+func (m *GoldMonitor) SetWeChatPush(p *WeChatPush) { m.wechat = p }
+
 // SetLastInput 记录 App 最近一次上报的量化输入。
 // 定时分析复用它，才能在后台也用「用户真实持仓/成本」算仓位建议；
 // 只保留当前监控实体对应、且未过期的输入，避免换实体后拿旧数据算。
@@ -1260,6 +1264,14 @@ func (m *GoldMonitor) sendHANotify(ctx context.Context, rest *client.Rest, insta
 	// 同步广播给 App 在线端：App 收到 type=notify_apk 后弹本机通知并直接推送到手环，
 	// 不依赖 HA Companion 通知或系统通知白名单（HA 的 mobile_app.notify 事件若也到达，App 会去重）。
 	m.broadcastNotifyAPK(title, message, kind)
+	// 可选：同步推送微信模板消息（配置启用 notify_monitor 且凭据齐全时才发送）。
+	if m.wechat != nil {
+		if ok, werr := m.wechat.PushAlert(ctx, title, message); werr != nil {
+			errs = append(errs, "wechat_push: "+werr.Error())
+		} else if ok {
+			channels = append(channels, "wechat_push")
+		}
+	}
 	return channels, errs
 }
 

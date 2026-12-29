@@ -35,7 +35,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	r.Use(middleware.RealIP)
 	// 日志格式化器做了 token 脱敏：WebSocket 无法带 Header，会话 token 只能走 query，
 	// chi 默认 Logger 会把完整 RequestURI（含 ?token=...）写进日志，等于把登录令牌
-	// 落到容器 stdout 与反向代理访问日志里。这里只对 token 参数打码，其余格式不变。
+	// 落到容器 stdout 与反向代理访问日志里。这里对 token / secret / key 等敏感参数打码，其余格式不变。
 	r.Use(middleware.RequestLogger(redactingLogFormatter{
 		inner: &middleware.DefaultLogFormatter{Logger: log.New(os.Stdout, "", log.LstdFlags)},
 	}))
@@ -98,6 +98,13 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	prefs.SetVault(vault)
 	userPrefs.SetVault(vault) // ha_token 等凭据类偏好键在 Get/Set 内部透明加解密
 	ai := handler.NewAI(userPrefs, repo, vault)
+	// 微信测试号模板消息推送：配置存全局 prefs（secret / 推送密钥加密落库）。
+	// 对外 /wxsend 兼容外部脚本直接调用（直接带 appid/secret 或使用服务端配置 + 密钥/管理员令牌），
+	// /detail 为消息详情页（公开：微信内打开链接不带登录态，消息 ID 为随机串不可枚举）。
+	wxPush := handler.NewWeChatPush(repo, vault, authOpt)
+	r.Get("/wxsend", wxPush.WXSend)
+	r.Post("/wxsend", wxPush.WXSend)
+	r.Get("/detail", wxPush.Detail)
 	// 挂单报告后端持久化目录：优先 SN_CACHE_DIR，否则跟随数据目录（uploadDir 的上一级/cache）。
 	// 上传目录通常就是 <dataDir>/uploads；为空（未配置数据目录）时退回内存缓存不落盘。
 	obCacheDir := strings.TrimSpace(os.Getenv("SN_CACHE_DIR"))
@@ -110,6 +117,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	marketHandler := handler.NewMarketHandler(marketSvc, ai)
 	// 积存金后端智能监控：复用同一套量化决策，全局轮询 HA 实体并在关键节点经 HA 通知提醒。
 	goldMonitor := handler.NewGoldMonitor(marketSvc, manager, repo, userRepo, userPrefs)
+	goldMonitor.SetWeChatPush(wxPush) // 可选：告警同步推送微信模板消息（配置 notify_monitor 开启）
 	// AI 诊断：默认关闭；开启后收集日志，到期后台自动生成报告。
 	diagnostics := handler.NewDiagnostics(diag.Default(), ai, userRepo)
 	diagnostics.StartTicker(context.Background())
@@ -254,6 +262,13 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			r.Put("/prefs", prefs.Put)
 			r.Post("/ai/chat", ai.Chat)
 			r.Post("/ai/test", ai.Test)
+			// 微信测试号模板消息推送：配置（凭据只回传是否已配置）与管理员发送/测试
+			r.Route("/wechat", func(r chi.Router) {
+				r.Get("/config", wxPush.Config)
+				r.Put("/config", wxPush.UpdateConfig)
+				r.Post("/send", wxPush.SendAPI)
+				r.Post("/test", wxPush.TestAPI)
+			})
 			// 看盘数据与分析（只做行情分析与提醒，不含任何交易执行）
 			r.Route("/market", func(r chi.Router) {
 				r.Get("/symbols", marketHandler.Symbols)
@@ -489,12 +504,13 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 // wsPath 前端实时通道路径。
 const wsPath = "/api/v1/ws"
 
-// redactingLogFormatter 包装 chi 默认日志格式化器，把 URL 查询串里的会话 token 打码。
-// 仅在确实含 token 参数时克隆请求，其余请求走原路径，格式与默认日志完全一致。
+// redactingLogFormatter 包装 chi 默认日志格式化器，把 URL 查询串里的敏感参数打码。
+// 仅在确实含敏感参数时克隆请求，其余请求走原路径，格式与默认日志完全一致。
 type redactingLogFormatter struct{ inner middleware.LogFormatter }
 
 func (f redactingLogFormatter) NewLogEntry(r *http.Request) middleware.LogEntry {
-	if !strings.Contains(r.RequestURI, "token=") {
+	uri := r.RequestURI
+	if !strings.Contains(uri, "token=") && !strings.Contains(uri, "secret=") && !strings.Contains(uri, "key=") {
 		return f.inner.NewLogEntry(r)
 	}
 	rr := r.Clone(r.Context())
@@ -507,7 +523,8 @@ func (f redactingLogFormatter) NewLogEntry(r *http.Request) middleware.LogEntry 
 	return f.inner.NewLogEntry(rr)
 }
 
-// redactTokenQuery 把查询串中的 token 值替换为 redacted；解析失败时整串丢弃（宁可不记录）。
+// redactTokenQuery 把查询串中的 token / secret / key 等敏感参数值替换为 redacted；
+// 解析失败时整串丢弃（宁可不记录）。
 func redactTokenQuery(rawQuery string) string {
 	if rawQuery == "" {
 		return ""
@@ -516,8 +533,9 @@ func redactTokenQuery(rawQuery string) string {
 	if err != nil {
 		return ""
 	}
-	for _, k := range []string{"token", "access_token"} {
-		if q.Has(k) {
+	for k := range q {
+		switch strings.ToLower(k) {
+		case "token", "access_token", "secret", "key", "push_key":
 			q.Set(k, "redacted")
 		}
 	}

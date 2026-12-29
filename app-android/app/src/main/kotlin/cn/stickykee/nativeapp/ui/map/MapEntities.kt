@@ -38,6 +38,8 @@ data class PersonMark(
     val source: String = "",
     /** GPS 精度（米），无则 null。 */
     val accuracy: Double?,
+    /** 实体最后更新时间（HA RFC3339 字符串），用于信息卡片展示。 */
+    val lastUpdated: String = "",
 )
 
 data class ZoneMark(
@@ -103,6 +105,7 @@ object MapEntities {
                 .ifBlank { e.state },
             source = str(a, "source"),
             accuracy = num(a, "gps_accuracy") ?: num(a, "accuracy"),
+            lastUpdated = e.lastUpdated,
         )
     }.sortedBy { it.name.lowercase() }
 
