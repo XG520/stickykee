@@ -36,6 +36,7 @@ import cn.stickykee.nativeapp.ui.design.SkSearchField
 import cn.stickykee.nativeapp.ui.design.SkSectionLabel
 import cn.stickykee.nativeapp.ui.design.SkSurface
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -82,6 +83,18 @@ fun SettingsScreen(
             .onFailure { wechatValue = "不可用" }
     }
 
+    // 通知渠道摘要：已启用的渠道数量（仅管理员可见的那一行）
+    var notifyChannelsValue by remember { mutableStateOf("") }
+    LaunchedEffect(ctx.apiClient, ctx.session.isAdmin) {
+        if (!ctx.session.isAdmin) return@LaunchedEffect
+        runCatching { ctx.apiClient.getJson("notify/config") }
+            .onSuccess { el ->
+                val n = ((el as? JsonObject)?.get("enabled_channels") as? JsonArray)?.size ?: 0
+                notifyChannelsValue = if (n > 0) "已启用 $n 个" else "未启用"
+            }
+            .onFailure { notifyChannelsValue = "不可用" }
+    }
+
     val groups = settingGroups(
         accountValue = ctx.session.username,
         devicesValue = "${ctx.instances.size} 个实例",
@@ -101,8 +114,10 @@ fun SettingsScreen(
         assistantValue = friendlyAgentName(agentPref),
         aboutValue = cn.stickykee.nativeapp.service.UpdateChecker.appVersion(LocalContext.current),
         wechatValue = wechatValue,
+        notifyChannelsValue = notifyChannelsValue,
         showUsers = ctx.session.isAdmin,
         showWechat = ctx.session.isAdmin,
+        showNotifyChannels = ctx.session.isAdmin,
     ).let { filterGroups(it, query) }
 
     Scaffold(containerColor = Color.Transparent) { padding ->

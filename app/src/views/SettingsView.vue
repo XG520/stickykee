@@ -681,6 +681,242 @@
         </div>
       </div>
     </section>
+
+    <!-- 通知渠道：HA 通知转发到微信 / 企业微信 / 钉钉 / QQ / 邮件，每个渠道独立开关 -->
+    <section v-if="auth.isAdmin" id="sec-notify" class="hc-set-card rounded-2xl p-4 sm:p-6 scroll-mt-36 lg:scroll-mt-24">
+      <div class="flex items-center gap-2.5 mb-3">
+        <div class="w-8 h-8 rounded-xl bg-accent/20 flex items-center justify-center">
+          <span class="material-symbols-outlined text-accent text-lg">notifications_active</span>
+        </div>
+        <div class="min-w-0">
+          <h2 class="font-headline text-on-background text-base font-semibold">通知渠道</h2>
+          <p class="text-muted text-xs mt-0.5">HA 通知自动转发 · 每个渠道独立开关</p>
+        </div>
+        <span class="ml-auto flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium"
+          :class="notify.enabled_channels.length ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+          已启用 {{ notify.enabled_channels.length }} 个
+        </span>
+      </div>
+
+      <p class="text-muted text-xs mb-3 leading-relaxed">
+        Home Assistant 里新产生的通知（persistent_notification）会按下面已启用的渠道转发；
+        积存金监控等系统自建通知不会重复转发。凭据（Webhook / 密钥 / 密码）加密保存在服务端，不回传浏览器。
+      </p>
+
+      <div class="flex items-start justify-between gap-3 rounded-xl bg-background border border-border px-3 py-2.5 mb-3">
+        <div class="min-w-0">
+          <p class="text-on-surface text-sm font-medium">转发 HA 通知</p>
+          <p class="text-muted text-xs mt-0.5 leading-relaxed">关闭后仅保留各渠道配置，不自动转发 HA 通知（手动发送与测试不受影响）。</p>
+        </div>
+        <ToggleSwitch v-model="notify.ha_forward_enabled" />
+      </div>
+
+      <!-- 微信 -->
+      <div class="rounded-xl bg-background border border-border px-3 py-2.5 mb-2">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-on-surface text-sm font-medium flex items-center gap-2">
+              微信
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-medium"
+                :class="notify.wechat_configured ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+                {{ notify.wechat_configured ? '已配置' : '未配置' }}
+              </span>
+            </p>
+            <p class="text-muted text-xs mt-0.5 leading-relaxed">复用上方「微信通知」卡片里的测试号模板消息配置。</p>
+          </div>
+          <ToggleSwitch v-model="notify.wechat_enabled" />
+        </div>
+      </div>
+
+      <!-- 企业微信 -->
+      <div class="rounded-xl bg-background border border-border px-3 py-2.5 mb-2">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-on-surface text-sm font-medium flex items-center gap-2">
+              企业微信
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-medium"
+                :class="notify.wecom_configured ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+                {{ notify.wecom_configured ? '已配置' : '未配置' }}
+              </span>
+            </p>
+            <p class="text-muted text-xs mt-0.5 leading-relaxed">群机器人 Webhook（群设置 → 群机器人 → 添加机器人）。</p>
+          </div>
+          <ToggleSwitch v-model="notify.wecom_enabled" />
+        </div>
+        <div v-if="notify.wecom_enabled" class="mt-2.5">
+          <input v-model="notify.wecom_webhook" spellcheck="false" autocomplete="off"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="notify.has_wecom_webhook ? '已配置，留空表示不修改' : 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…'">
+          <label v-if="notify.has_wecom_webhook" class="flex items-center gap-1.5 text-xs text-muted mt-1.5">
+            <input v-model="notify.clear_wecom_webhook" type="checkbox" class="accent-primary" />
+            清除已保存的 Webhook
+          </label>
+          <button type="button" class="mt-2 text-xs text-accent font-medium hover:underline disabled:opacity-50"
+            :disabled="notifyBusy || !notify.wecom_configured" @click="testNotifyChannel('wecom')">发送测试消息</button>
+        </div>
+      </div>
+
+      <!-- 钉钉 -->
+      <div class="rounded-xl bg-background border border-border px-3 py-2.5 mb-2">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-on-surface text-sm font-medium flex items-center gap-2">
+              钉钉
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-medium"
+                :class="notify.dingtalk_configured ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+                {{ notify.dingtalk_configured ? '已配置' : '未配置' }}
+              </span>
+            </p>
+            <p class="text-muted text-xs mt-0.5 leading-relaxed">群机器人 Webhook；机器人开启「加签」时填加签密钥。</p>
+          </div>
+          <ToggleSwitch v-model="notify.dingtalk_enabled" />
+        </div>
+        <div v-if="notify.dingtalk_enabled" class="mt-2.5 grid grid-cols-1 gap-2">
+          <input v-model="notify.dingtalk_webhook" spellcheck="false" autocomplete="off"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="notify.has_dingtalk_webhook ? '已配置，留空表示不修改' : 'https://oapi.dingtalk.com/robot/send?access_token=…'">
+          <label v-if="notify.has_dingtalk_webhook" class="flex items-center gap-1.5 text-xs text-muted">
+            <input v-model="notify.clear_dingtalk_webhook" type="checkbox" class="accent-primary" />
+            清除已保存的 Webhook
+          </label>
+          <input v-model="notify.dingtalk_secret" type="password" autocomplete="new-password" spellcheck="false"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="notify.has_dingtalk_secret ? '加签密钥已配置，留空表示不修改' : '加签密钥（SEC 开头，可选）'">
+          <label v-if="notify.has_dingtalk_secret" class="flex items-center gap-1.5 text-xs text-muted">
+            <input v-model="notify.clear_dingtalk_secret" type="checkbox" class="accent-primary" />
+            清除已保存的加签密钥
+          </label>
+          <button type="button" class="text-xs text-accent font-medium hover:underline disabled:opacity-50 text-left"
+            :disabled="notifyBusy || !notify.dingtalk_configured" @click="testNotifyChannel('dingtalk')">发送测试消息</button>
+        </div>
+      </div>
+
+      <!-- QQ -->
+      <div class="rounded-xl bg-background border border-border px-3 py-2.5 mb-2">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-on-surface text-sm font-medium flex items-center gap-2">
+              QQ
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-medium"
+                :class="notify.qq_configured ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+                {{ notify.qq_configured ? '已配置' : '未配置' }}
+              </span>
+            </p>
+            <p class="text-muted text-xs mt-0.5 leading-relaxed">官方 QQ 机器人（群 / 频道）；主动推送受官方配额限制，失败时请查看错误信息。</p>
+          </div>
+          <ToggleSwitch v-model="notify.qq_enabled" />
+        </div>
+        <div v-if="notify.qq_enabled" class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input v-model="notify.qq_app_id" spellcheck="false" autocomplete="off"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="机器人 AppID">
+          <input v-model="notify.qq_app_secret" type="password" autocomplete="new-password" spellcheck="false"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="notify.has_qq_secret ? 'AppSecret 已配置，留空表示不修改' : '机器人 AppSecret'">
+          <label v-if="notify.has_qq_secret" class="flex items-center gap-1.5 text-xs text-muted sm:col-span-2">
+            <input v-model="notify.clear_qq_secret" type="checkbox" class="accent-primary" />
+            清除已保存的 AppSecret
+          </label>
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-muted text-xs flex-shrink-0">目标</span>
+            <UiSelect v-model="notify.qq_target_type" class="flex-1 min-w-0" :options="qqTargetOptions" />
+          </div>
+          <input v-model="notify.qq_target_id" spellcheck="false" autocomplete="off"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="notify.qq_target_type === 'channel' ? '频道 ID' : '群 OpenID（group_openid）'">
+          <button type="button" class="text-xs text-accent font-medium hover:underline disabled:opacity-50 text-left sm:col-span-2"
+            :disabled="notifyBusy || !notify.qq_configured" @click="testNotifyChannel('qq')">发送测试消息</button>
+        </div>
+      </div>
+
+      <!-- 邮件 -->
+      <div class="rounded-xl bg-background border border-border px-3 py-2.5 mb-2">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-on-surface text-sm font-medium flex items-center gap-2">
+              邮件
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-medium"
+                :class="notify.email_configured ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+                {{ notify.email_configured ? '已配置' : '未配置' }}
+              </span>
+            </p>
+            <p class="text-muted text-xs mt-0.5 leading-relaxed">SMTP 直发（QQ 邮箱 / 163 / Gmail 等），支持 STARTTLS 与 SSL。</p>
+          </div>
+          <ToggleSwitch v-model="notify.email_enabled" />
+        </div>
+        <div v-if="notify.email_enabled" class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input v-model="notify.email_host" spellcheck="false" autocomplete="off"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="SMTP 服务器，如 smtp.qq.com">
+          <div class="flex items-center gap-2 min-w-0">
+            <input v-model.number="notify.email_port" type="number" min="1" max="65535"
+              class="w-24 flex-shrink-0 bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+              placeholder="端口">
+            <UiSelect v-model="notify.email_tls" class="flex-1 min-w-0" :options="emailTLSOptions" />
+          </div>
+          <input v-model="notify.email_username" spellcheck="false" autocomplete="off"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="登录用户名（通常是邮箱地址）">
+          <input v-model="notify.email_password" type="password" autocomplete="new-password" spellcheck="false"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            :placeholder="notify.has_email_password ? '密码 / 授权码已配置，留空表示不修改' : '密码或授权码'">
+          <label v-if="notify.has_email_password" class="flex items-center gap-1.5 text-xs text-muted sm:col-span-2">
+            <input v-model="notify.clear_email_password" type="checkbox" class="accent-primary" />
+            清除已保存的密码
+          </label>
+          <input v-model="notify.email_from" spellcheck="false" autocomplete="off"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="发件人地址">
+          <input v-model="notify.emailToDraft" spellcheck="false" autocomplete="off"
+            class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="收件人，逗号分隔多个">
+          <button type="button" class="text-xs text-accent font-medium hover:underline disabled:opacity-50 text-left sm:col-span-2"
+            :disabled="notifyBusy || !notify.email_configured" @click="testNotifyChannel('email')">发送测试消息</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mt-3">
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium transition-all active:scale-95 disabled:opacity-50"
+          :disabled="notifyBusy"
+          @click="saveNotifyConfig"
+        >
+          <span class="material-symbols-outlined text-base">{{ notifyBusy ? 'progress_activity' : 'save' }}</span>{{ notifyBusy ? '处理中…' : '保存渠道配置' }}
+        </button>
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-border text-on-surface text-sm font-medium hover:bg-surface-hover transition-colors disabled:opacity-50"
+          :disabled="notifyBusy || !notify.enabled_channels.length"
+          @click="testNotifyChannel('')"
+        >
+          <span class="material-symbols-outlined text-base">{{ notifyBusy ? 'progress_activity' : 'send' }}</span>测试已启用渠道
+        </button>
+        <button type="button" @click="notifyManualOpen = !notifyManualOpen"
+          class="inline-flex items-center gap-1 px-1 py-2 text-accent text-sm font-medium hover:underline">
+          手动发送一条
+          <span class="material-symbols-outlined text-base transition-transform" :class="{ 'rotate-180': notifyManualOpen }">expand_more</span>
+        </button>
+        <span v-if="notifyMsg" class="text-xs" :class="notifyMsgErr ? 'text-error' : 'text-success'">{{ notifyMsg }}</span>
+      </div>
+
+      <div v-if="notifyManualOpen" class="mt-3 rounded-xl bg-background border border-border p-3 space-y-2">
+        <input v-model="notifyManual.title"
+          class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+          placeholder="标题（最多 200 字）">
+        <textarea v-model="notifyManual.content" rows="3"
+          class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors resize-y"
+          placeholder="正文（最多 4000 字）"></textarea>
+        <div class="flex items-center gap-2">
+          <button
+            class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium transition-all active:scale-95 disabled:opacity-50"
+            :disabled="notifyBusy"
+            @click="sendNotifyManual"
+          >
+            <span class="material-symbols-outlined text-base">{{ notifyBusy ? 'progress_activity' : 'send' }}</span>发送
+          </button>
+          <span class="text-muted text-xs">发送到全部已启用渠道</span>
+        </div>
+      </div>
+    </section>
     </div>
 
     <!-- ===== 连接与设备 ===== -->
@@ -2366,6 +2602,163 @@ async function sendWechatManual() {
   }
 }
 
+// ---- 通知渠道（管理员）：HA 通知转发开关 + 微信/企业微信/钉钉/QQ/邮件 独立开关 ----
+// 凭据类字段（webhook / 密钥 / 密码）保存后只回传「是否已配置」，输入框始终用空串重置。
+const notify = reactive({
+  ha_forward_enabled: false,
+  wechat_enabled: false, wechat_configured: false,
+  wecom_enabled: false, wecom_webhook: '', has_wecom_webhook: false, wecom_configured: false, clear_wecom_webhook: false,
+  dingtalk_enabled: false, dingtalk_webhook: '', dingtalk_secret: '', has_dingtalk_webhook: false, has_dingtalk_secret: false,
+  dingtalk_configured: false, clear_dingtalk_webhook: false, clear_dingtalk_secret: false,
+  qq_enabled: false, qq_app_id: '', qq_app_secret: '', qq_target_type: 'group', qq_target_id: '',
+  has_qq_secret: false, qq_configured: false, clear_qq_secret: false,
+  email_enabled: false, email_host: '', email_port: 587, email_username: '', email_password: '', email_from: '',
+  email_tls: 'starttls', has_email_password: false, email_configured: false, clear_email_password: false,
+  emailToDraft: '',
+  enabled_channels: [],
+})
+const notifyBusy = ref(false)
+const notifyMsg = ref('')
+const notifyMsgErr = ref(false)
+const notifyManualOpen = ref(false)
+const notifyManual = reactive({ title: '', content: '' })
+const qqTargetOptions = [{ label: 'QQ 群', value: 'group' }, { label: 'QQ 频道', value: 'channel' }]
+const emailTLSOptions = [{ label: 'STARTTLS', value: 'starttls' }, { label: 'SSL', value: 'ssl' }, { label: '不加密', value: 'none' }]
+let notifyMsgTimer = 0
+function notifyFlash(text, err = false) {
+  notifyMsg.value = text
+  notifyMsgErr.value = err
+  clearTimeout(notifyMsgTimer)
+  notifyMsgTimer = setTimeout(() => { notifyMsg.value = '' }, 6000)
+}
+function applyNotifyConfig(data) {
+  if (!data) return
+  notify.ha_forward_enabled = !!data.ha_forward?.enabled
+  notify.wechat_enabled = !!data.wechat?.enabled
+  notify.wechat_configured = !!data.wechat?.configured
+  notify.wecom_enabled = !!data.wecom?.enabled
+  notify.has_wecom_webhook = !!data.wecom?.has_webhook
+  notify.wecom_configured = !!data.wecom?.configured
+  notify.dingtalk_enabled = !!data.dingtalk?.enabled
+  notify.has_dingtalk_webhook = !!data.dingtalk?.has_webhook
+  notify.has_dingtalk_secret = !!data.dingtalk?.has_secret
+  notify.dingtalk_configured = !!data.dingtalk?.configured
+  notify.qq_enabled = !!data.qq?.enabled
+  notify.qq_app_id = data.qq?.app_id || ''
+  notify.qq_target_type = data.qq?.target_type || 'group'
+  notify.qq_target_id = data.qq?.target_id || ''
+  notify.has_qq_secret = !!data.qq?.has_secret
+  notify.qq_configured = !!data.qq?.configured
+  notify.email_enabled = !!data.email?.enabled
+  notify.email_host = data.email?.host || ''
+  notify.email_port = data.email?.port || 587
+  notify.email_username = data.email?.username || ''
+  notify.email_from = data.email?.from || ''
+  notify.email_tls = data.email?.tls || 'starttls'
+  notify.has_email_password = !!data.email?.has_password
+  notify.email_configured = !!data.email?.configured
+  notify.emailToDraft = Array.isArray(data.email?.to) ? data.email.to.join(', ') : ''
+  notify.enabled_channels = Array.isArray(data.enabled_channels) ? [...data.enabled_channels] : []
+  // 凭据不回传：清空输入与清除勾选
+  notify.wecom_webhook = ''
+  notify.dingtalk_webhook = ''
+  notify.dingtalk_secret = ''
+  notify.qq_app_secret = ''
+  notify.email_password = ''
+  notify.clear_wecom_webhook = false
+  notify.clear_dingtalk_webhook = false
+  notify.clear_dingtalk_secret = false
+  notify.clear_qq_secret = false
+  notify.clear_email_password = false
+}
+async function loadNotifyConfig() {
+  try {
+    const { data } = await api.notifyConfig()
+    applyNotifyConfig(data)
+  } catch { /* 后端离线时静默 */ }
+}
+const notifyChannelLabels = { wechat: '微信', wecom: '企业微信', dingtalk: '钉钉', qq: 'QQ', email: '邮件' }
+function notifyResultText(data) {
+  const sent = Array.isArray(data?.sent) ? data.sent.map((c) => notifyChannelLabels[c] || c) : []
+  const failed = Array.isArray(data?.channels)
+    ? data.channels.filter((c) => !c.ok).map((c) => `${notifyChannelLabels[c.channel] || c.channel}：${c.error || '失败'}`)
+    : []
+  let text = sent.length ? `已发送：${sent.join('、')}` : '没有渠道发送成功'
+  if (failed.length) text += `；失败 ${failed.length} 个（${failed.join('；')}）`
+  return { text, ok: sent.length > 0 && failed.length === 0 }
+}
+async function saveNotifyConfig() {
+  const to = notify.emailToDraft.split(/[,，;；\s]+/).filter(Boolean)
+  const body = {
+    ha_forward_enabled: notify.ha_forward_enabled,
+    wechat_enabled: notify.wechat_enabled,
+    wecom_enabled: notify.wecom_enabled,
+    dingtalk_enabled: notify.dingtalk_enabled,
+    qq_enabled: notify.qq_enabled,
+    qq_app_id: notify.qq_app_id.trim(),
+    qq_target_type: notify.qq_target_type,
+    qq_target_id: notify.qq_target_id.trim(),
+    email_enabled: notify.email_enabled,
+    email_host: notify.email_host.trim(),
+    email_port: Number(notify.email_port) || 0,
+    email_username: notify.email_username.trim(),
+    email_from: notify.email_from.trim(),
+    email_to: to,
+    email_tls: notify.email_tls,
+  }
+  // 留空表示保留原值；勾选清除才显式清空（后端约定）
+  if (notify.clear_wecom_webhook) body.clear_wecom_webhook = true
+  else if (notify.wecom_webhook.trim()) body.wecom_webhook = notify.wecom_webhook.trim()
+  if (notify.clear_dingtalk_webhook) body.clear_dingtalk_webhook = true
+  else if (notify.dingtalk_webhook.trim()) body.dingtalk_webhook = notify.dingtalk_webhook.trim()
+  if (notify.clear_dingtalk_secret) body.clear_dingtalk_secret = true
+  else if (notify.dingtalk_secret.trim()) body.dingtalk_secret = notify.dingtalk_secret.trim()
+  if (notify.clear_qq_secret) body.clear_qq_secret = true
+  else if (notify.qq_app_secret.trim()) body.qq_app_secret = notify.qq_app_secret.trim()
+  if (notify.clear_email_password) body.clear_email_password = true
+  else if (notify.email_password.trim()) body.email_password = notify.email_password.trim()
+  notifyBusy.value = true
+  try {
+    const { data } = await api.notifySaveConfig(body)
+    applyNotifyConfig(data)
+    notifyFlash('渠道配置已保存')
+  } catch (e) {
+    notifyFlash(e?.message || '保存失败，请稍后重试', true)
+  } finally {
+    notifyBusy.value = false
+  }
+}
+async function testNotifyChannel(channel) {
+  notifyBusy.value = true
+  try {
+    const { data } = await api.notifyTest(channel)
+    const r = notifyResultText(data)
+    notifyFlash(r.text, !r.ok)
+  } catch (e) {
+    notifyFlash(e?.message || '发送失败，请稍后重试', true)
+  } finally {
+    notifyBusy.value = false
+  }
+}
+async function sendNotifyManual() {
+  const title = notifyManual.title.trim()
+  const content = notifyManual.content.trim()
+  if (!title || !content) {
+    notifyFlash('标题和内容都不能为空', true)
+    return
+  }
+  notifyBusy.value = true
+  try {
+    const { data } = await api.notifySend({ title, content })
+    const r = notifyResultText(data)
+    notifyFlash(r.text, !r.ok)
+  } catch (e) {
+    notifyFlash(e?.message || '发送失败，请稍后重试', true)
+  } finally {
+    notifyBusy.value = false
+  }
+}
+
 // ---- AI 设置：本人配置 + 管理员全局默认（本人有 Key 时优先） ----
 const aiScope = ref(auth.isAdmin ? 'global' : 'user')
 const aiOwn = reactive({ base_url: '', model: '', api_key: '', has_key: false, clear_key: false })
@@ -3119,6 +3512,7 @@ const anchors = {
     { id: 'sec-ai', label: 'AI 接口' },
     { id: 'sec-jd', label: '京东金融' },
     { id: 'sec-wechat', label: '微信通知' },
+    { id: 'sec-notify', label: '通知渠道' },
   ],
   personal: [
     { id: 'sec-theme', label: '主题' },
@@ -4045,6 +4439,7 @@ onMounted(() => {
   loadPrefs(); loadDevices(); loadSensors(); loadUsers()
   loadJdStatus() // 京东金融：只需「是否已配置」，已配置时静默拉一次账户数据
   if (auth.isAdmin) loadWechatConfig() // 微信通知：管理员系统级配置
+  if (auth.isAdmin) loadNotifyConfig() // 通知渠道：管理员系统级配置
   if (canPickRing) { loadRingNames(); window.addEventListener('stickykee-ring', onRingPicked) }
   if (isApk) window.addEventListener('stickykee-apk', onApkEvent) // 应用内更新进度
   if (canInAppUpdate) { refreshNotif(); document.addEventListener('visibilitychange', onVisNotif) } // 通知权限状态（从详情页回来刷新）

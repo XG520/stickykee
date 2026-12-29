@@ -168,9 +168,10 @@ type GoldMonitor struct {
 	users     *store.UserRepo
 	userPrefs *store.UserPrefs
 	log       *slog.Logger
-	jd        *JDFinance  // 京东金融实盘数据源（可为 nil：不接入该维度）
-	hb        *hub.Hub    // 可选：把提醒同步广播给 App 在线端（再推手环）
-	wechat    *WeChatPush // 可选：告警同步推送微信模板消息（配置 notify_monitor 开启）
+	jd        *JDFinance     // 京东金融实盘数据源（可为 nil：不接入该维度）
+	hb        *hub.Hub       // 可选：把提醒同步广播给 App 在线端（再推手环）
+	wechat    *WeChatPush    // 可选：告警同步推送微信模板消息（配置 notify_monitor 开启）
+	notify    *NotifyService // 可选：告警推送到企业微信 / 钉钉 / QQ / 邮件等其它渠道
 
 	wake chan struct{}
 	mu   sync.Mutex
@@ -843,6 +844,9 @@ func (m *GoldMonitor) SetHub(hb *hub.Hub) { m.hb = hb }
 // SetWeChatPush 注入微信模板消息推送服务（可选；配置未开启 notify_monitor 时不推送）。
 func (m *GoldMonitor) SetWeChatPush(p *WeChatPush) { m.wechat = p }
 
+// SetNotify 注入统一通知服务（可选；已启用的其它渠道随告警一起发送）。
+func (m *GoldMonitor) SetNotify(n *NotifyService) { m.notify = n }
+
 // SetLastInput 记录 App 最近一次上报的量化输入。
 // 定时分析复用它，才能在后台也用「用户真实持仓/成本」算仓位建议；
 // 只保留当前监控实体对应、且未过期的输入，避免换实体后拿旧数据算。
@@ -1270,6 +1274,21 @@ func (m *GoldMonitor) sendHANotify(ctx context.Context, rest *client.Rest, insta
 			errs = append(errs, "wechat_push: "+werr.Error())
 		} else if ok {
 			channels = append(channels, "wechat_push")
+		}
+	}
+	// 统一通知渠道：企业微信 / 钉钉 / QQ / 邮件（微信已在上面的 notify_monitor 开关里处理，跳过避免重复）。
+	if m.notify != nil {
+		if res, nerr := m.notify.Send(ctx, title, message, map[string]bool{"wechat": true}); nerr != nil {
+			errs = append(errs, "notify_channels: "+nerr.Error())
+		} else {
+			for _, ch := range res.Sent {
+				channels = append(channels, "notify_"+ch)
+			}
+			for _, c := range res.Channels {
+				if !c.OK && c.Error != "" {
+					errs = append(errs, "notify_"+c.Channel+": "+c.Error)
+				}
+			}
 		}
 	}
 	return channels, errs

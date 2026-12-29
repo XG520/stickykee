@@ -29,6 +29,18 @@ type connKey struct {
 	user     string
 }
 
+// HANotification 一条来自 HA 的通知事件（目前为 persistent_notification 新增）。
+type HANotification struct {
+	InstanceID     int64
+	User           string
+	NotificationID string
+	Title          string
+	Message        string
+}
+
+// HANotificationHook 通知事件回调（由上层注入，用于转发到微信/企业微信等外部渠道）。
+type HANotificationHook func(HANotification)
+
 // Manager 管理多条按用户隔离的 HA 连接：active 解析、REST 缓存、实时连接与扇出。
 type Manager struct {
 	repo        *store.InstanceRepo
@@ -41,6 +53,9 @@ type Manager struct {
 	runtimes    map[connKey]*runtime
 	seedRT      map[connKey]bool         // 已注册 store.onChange 标记（幂等）
 	batchers    map[connKey]*liveBatcher // 增量合并器（惰性创建，随 runtime 一起停止）
+
+	hookMu     sync.RWMutex
+	notifyHook HANotificationHook
 }
 
 // NewManager 构造管理器。
@@ -56,6 +71,23 @@ func NewManager(repo *store.InstanceRepo, userPrefs *store.UserPrefs, h *hub.Hub
 		runtimes:    map[connKey]*runtime{},
 		seedRT:      map[connKey]bool{},
 		batchers:    map[connKey]*liveBatcher{},
+	}
+}
+
+// SetNotificationHook 注入 HA 通知事件回调（统一通知渠道转发）。
+func (m *Manager) SetNotificationHook(fn HANotificationHook) {
+	m.hookMu.Lock()
+	defer m.hookMu.Unlock()
+	m.notifyHook = fn
+}
+
+// dispatchNotification 把收到的一条 HA 通知交给上层回调，附带实例与用户信息。
+func (m *Manager) dispatchNotification(n HANotification) {
+	m.hookMu.RLock()
+	fn := m.notifyHook
+	m.hookMu.RUnlock()
+	if fn != nil {
+		fn(n)
 	}
 }
 
@@ -196,6 +228,18 @@ func (m *Manager) Live(ctx context.Context, id int64) (*StateStore, error) {
 		} else {
 			m.hub.Broadcast(scope, payload)
 		}
+	})
+	// HA persistent_notification 新增：交给上层统一通知服务，按渠道开关转发到
+	// 微信 / 企业微信 / 钉钉 / QQ / 邮件。同一条通知可能在多个用户的连接上重复到达，
+	// 由上层按「实例 + 通知 ID」去重。
+	rt.OnPersistentNotification(func(notificationID, title, message string) {
+		m.dispatchNotification(HANotification{
+			InstanceID:     kk.instance,
+			User:           user,
+			NotificationID: notificationID,
+			Title:          title,
+			Message:        message,
+		})
 	})
 	if !m.seedRT[key] {
 		store.SetOnChange(func(entityID string) {

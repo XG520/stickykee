@@ -127,6 +127,7 @@ import cn.stickykee.nativeapp.ui.theme.HyperStyle
 import cn.stickykee.nativeapp.ui.theme.LocalPalette
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -163,6 +164,7 @@ fun SettingsSectionScreen(
         SettingIds.AUTO_FINANCE -> AutoFinanceSection(ctx, onBack)
         SettingIds.NOTIFY -> NotifySection(ctx, onBack)
         SettingIds.WECHAT_PUSH -> WechatPushSection(ctx, onBack)
+        SettingIds.NOTIFY_CHANNELS -> NotifyChannelsSection(ctx, onBack)
         SettingIds.ASSISTANT -> AssistantSection(ctx, onBack)
         // 主题商店是既有的独立详情页，由 ShellScreen 的 onOpenSection 直接路由到
         // Detail.ThemeStore；SettingsSectionScreen 拿不到 bus，故此处不重复实现。
@@ -1856,6 +1858,366 @@ private fun WechatPushSection(ctx: SettingsContext, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * 通知渠道（管理员）：HA 通知转发开关 + 微信 / 企业微信 / 钉钉 / QQ / 邮件 独立开关。
+ * 与 Web 端「设置 → 接口与密钥 → 通知渠道」同源（/api/v1/notify/config）：
+ * webhook / 密钥 / 密码只回传「是否已配置」，输入框留空即保留原值（清空请到 Web 端操作）。
+ */
+@Composable
+private fun NotifyChannelsSection(ctx: SettingsContext, onBack: () -> Unit) {
+    val t = DesignTokens
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+
+    var loaded by remember { mutableStateOf(false) }
+    var loadErr by remember { mutableStateOf("") }
+
+    var haForward by remember { mutableStateOf(false) }
+    var wechatEnabled by remember { mutableStateOf(false) }
+    var wechatConfigured by remember { mutableStateOf(false) }
+
+    var wecomEnabled by remember { mutableStateOf(false) }
+    var wecomWebhook by remember { mutableStateOf("") }
+    var hasWecomWebhook by remember { mutableStateOf(false) }
+    var wecomConfigured by remember { mutableStateOf(false) }
+
+    var dingtalkEnabled by remember { mutableStateOf(false) }
+    var dingtalkWebhook by remember { mutableStateOf("") }
+    var dingtalkSecret by remember { mutableStateOf("") }
+    var hasDingtalkWebhook by remember { mutableStateOf(false) }
+    var hasDingtalkSecret by remember { mutableStateOf(false) }
+    var dingtalkConfigured by remember { mutableStateOf(false) }
+
+    var qqEnabled by remember { mutableStateOf(false) }
+    var qqAppId by remember { mutableStateOf("") }
+    var qqAppSecret by remember { mutableStateOf("") }
+    var qqTargetType by remember { mutableStateOf("group") }
+    var qqTargetId by remember { mutableStateOf("") }
+    var hasQqSecret by remember { mutableStateOf(false) }
+    var qqConfigured by remember { mutableStateOf(false) }
+
+    var emailEnabled by remember { mutableStateOf(false) }
+    var emailHost by remember { mutableStateOf("") }
+    var emailPort by remember { mutableStateOf("587") }
+    var emailUsername by remember { mutableStateOf("") }
+    var emailPassword by remember { mutableStateOf("") }
+    var emailFrom by remember { mutableStateOf("") }
+    var emailTo by remember { mutableStateOf("") }
+    var emailTls by remember { mutableStateOf("starttls") }
+    var hasEmailPassword by remember { mutableStateOf(false) }
+    var emailConfigured by remember { mutableStateOf(false) }
+
+    var enabledCount by remember { mutableStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var isErr by remember { mutableStateOf(false) }
+
+    fun apply(el: JsonObject) {
+        fun obj(k: String): JsonObject? = el[k] as? JsonObject
+        val wx = obj("wechat")
+        wechatEnabled = wx?.bool("enabled") ?: false
+        wechatConfigured = wx?.bool("configured") ?: false
+        haForward = obj("ha_forward")?.bool("enabled") ?: false
+        val wc = obj("wecom")
+        wecomEnabled = wc?.bool("enabled") ?: false
+        hasWecomWebhook = wc?.bool("has_webhook") ?: false
+        wecomConfigured = wc?.bool("configured") ?: false
+        val dt = obj("dingtalk")
+        dingtalkEnabled = dt?.bool("enabled") ?: false
+        hasDingtalkWebhook = dt?.bool("has_webhook") ?: false
+        hasDingtalkSecret = dt?.bool("has_secret") ?: false
+        dingtalkConfigured = dt?.bool("configured") ?: false
+        val qq = obj("qq")
+        qqEnabled = qq?.bool("enabled") ?: false
+        qqAppId = qq?.str("app_id").orEmpty()
+        qqTargetType = qq?.str("target_type").takeUnless { it.isNullOrBlank() } ?: "group"
+        qqTargetId = qq?.str("target_id").orEmpty()
+        hasQqSecret = qq?.bool("has_secret") ?: false
+        qqConfigured = qq?.bool("configured") ?: false
+        val em = obj("email")
+        emailEnabled = em?.bool("enabled") ?: false
+        emailHost = em?.str("host").orEmpty()
+        val port = em?.str("port").orEmpty()
+        emailPort = port.ifBlank { "587" }
+        emailUsername = em?.str("username").orEmpty()
+        emailFrom = em?.str("from").orEmpty()
+        emailTls = em?.str("tls").takeUnless { it.isNullOrBlank() } ?: "starttls"
+        hasEmailPassword = em?.bool("has_password") ?: false
+        emailConfigured = em?.bool("configured") ?: false
+        emailTo = (em?.get("to") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?.joinToString(", ").orEmpty()
+        enabledCount = (el["enabled_channels"] as? JsonArray)?.size ?: 0
+        // 凭据不回传：清空输入，避免把旧值当新值再提交
+        wecomWebhook = ""
+        dingtalkWebhook = ""
+        dingtalkSecret = ""
+        qqAppSecret = ""
+        emailPassword = ""
+    }
+
+    fun parseReceivers(raw: String): List<String> =
+        raw.split(',', '，', ';', '；', ' ', '\n', '\t')
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    LaunchedEffect(ctx.apiClient) {
+        runCatching { ctx.apiClient.getJson("notify/config") }
+            .onSuccess { el -> (el as? JsonObject)?.let { apply(it) } }
+            .onFailure { loadErr = errText(it) }
+        loaded = true
+    }
+
+    fun saveConfig() = scope.launch {
+        busy = true; msg = ""; isErr = false
+        val body = buildJsonObject {
+            put("ha_forward_enabled", haForward)
+            put("wechat_enabled", wechatEnabled)
+            put("wecom_enabled", wecomEnabled)
+            put("dingtalk_enabled", dingtalkEnabled)
+            put("qq_enabled", qqEnabled)
+            put("qq_app_id", qqAppId.trim())
+            put("qq_target_type", qqTargetType)
+            put("qq_target_id", qqTargetId.trim())
+            put("email_enabled", emailEnabled)
+            put("email_host", emailHost.trim())
+            put("email_port", emailPort.toIntOrNull() ?: 0)
+            put("email_username", emailUsername.trim())
+            put("email_from", emailFrom.trim())
+            put("email_tls", emailTls)
+            put("email_to", buildJsonArray { parseReceivers(emailTo).forEach { add(JsonPrimitive(it)) } })
+            // 留空表示保留原值，避免误把已保存的凭据清空
+            if (wecomWebhook.trim().isNotEmpty()) put("wecom_webhook", wecomWebhook.trim())
+            if (dingtalkWebhook.trim().isNotEmpty()) put("dingtalk_webhook", dingtalkWebhook.trim())
+            if (dingtalkSecret.trim().isNotEmpty()) put("dingtalk_secret", dingtalkSecret.trim())
+            if (qqAppSecret.trim().isNotEmpty()) put("qq_app_secret", qqAppSecret.trim())
+            if (emailPassword.trim().isNotEmpty()) put("email_password", emailPassword.trim())
+        }
+        runCatching { ctx.apiClient.putJson("notify/config", body) }
+            .onSuccess { el ->
+                (el as? JsonObject)?.let { apply(it) }
+                msg = "渠道配置已保存"
+                isErr = false
+            }
+            .onFailure { msg = errText(it); isErr = true }
+        busy = false
+    }
+
+    fun testChannel(channel: String) = scope.launch {
+        busy = true; msg = ""; isErr = false
+        runCatching {
+            ctx.apiClient.postJson("notify/test", buildJsonObject { put("channel", channel) })
+        }
+            .onSuccess { el ->
+                msg = notifyResultText(el)
+                isErr = msg.startsWith("没有渠道发送成功") || msg.contains("失败")
+            }
+            .onFailure { msg = errText(it); isErr = true }
+        busy = false
+    }
+
+    SectionScaffold(sectionTitle(SettingIds.NOTIFY_CHANNELS), onBack) {
+        if (!loaded) {
+            Section("读取配置") {
+                Text(
+                    if (loadErr.isBlank()) "正在从服务器读取…" else "读取失败",
+                    style = t.fontSM.copy(color = p.textLow),
+                )
+                if (loadErr.isNotBlank()) StatusLine(loadErr, true)
+            }
+            return@SectionScaffold
+        }
+
+        Section("HA 通知转发") {
+            ToggleRow(
+                title = "转发 HA 通知",
+                sub = "HA 新通知按已启用渠道发送；积存金等系统通知不重复转发",
+                checked = haForward,
+                onChange = { haForward = it },
+            )
+            Text(
+                "已启用 $enabledCount 个渠道。保存后生效，手动测试不受此开关影响。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+        }
+
+        Section("微信") {
+            ToggleRow(
+                title = "发送到微信",
+                sub = if (wechatConfigured) "已配置（复用微信通知卡片）" else "未配置，请先在「微信通知」里填写",
+                checked = wechatEnabled,
+                onChange = { wechatEnabled = it },
+            )
+        }
+
+        Section("企业微信") {
+            ToggleRow(
+                title = "发送到企业微信",
+                sub = "群机器人 Webhook",
+                checked = wecomEnabled,
+                onChange = { wecomEnabled = it },
+            )
+            if (wecomEnabled) {
+                FieldRow(
+                    "Webhook", wecomWebhook, { wecomWebhook = it },
+                    if (hasWecomWebhook) "已配置，留空表示不修改" else "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…",
+                    secret = true,
+                )
+            }
+        }
+
+        Section("钉钉") {
+            ToggleRow(
+                title = "发送到钉钉",
+                sub = "群机器人 Webhook，可选加签密钥",
+                checked = dingtalkEnabled,
+                onChange = { dingtalkEnabled = it },
+            )
+            if (dingtalkEnabled) {
+                FieldRow(
+                    "Webhook", dingtalkWebhook, { dingtalkWebhook = it },
+                    if (hasDingtalkWebhook) "已配置，留空表示不修改" else "https://oapi.dingtalk.com/robot/send?access_token=…",
+                    secret = true,
+                )
+                FieldRow(
+                    "加签密钥", dingtalkSecret, { dingtalkSecret = it },
+                    if (hasDingtalkSecret) "已配置，留空表示不修改" else "SEC 开头，可选",
+                    secret = true,
+                )
+            }
+        }
+
+        Section("QQ") {
+            ToggleRow(
+                title = "发送到 QQ",
+                sub = "官方 QQ 机器人（群 / 频道），主动消息受官方配额限制",
+                checked = qqEnabled,
+                onChange = { qqEnabled = it },
+            )
+            if (qqEnabled) {
+                FieldRow("AppID", qqAppId, { qqAppId = it }, "机器人 AppID")
+                FieldRow(
+                    "AppSecret", qqAppSecret, { qqAppSecret = it },
+                    if (hasQqSecret) "已配置，留空表示不修改" else "机器人 AppSecret",
+                    secret = true,
+                )
+                Text("推送目标", style = t.fontXS.copy(color = p.textLow))
+                SkSegmented(
+                    options = listOf("QQ 群", "QQ 频道"),
+                    selectedIndex = if (qqTargetType == "channel") 1 else 0,
+                    onSelect = { qqTargetType = if (it == 1) "channel" else "group" },
+                )
+                FieldRow(
+                    if (qqTargetType == "channel") "频道 ID" else "群 OpenID",
+                    qqTargetId, { qqTargetId = it },
+                    if (qqTargetType == "channel") "频道 ID" else "group_openid",
+                )
+            }
+        }
+
+        Section("邮件") {
+            ToggleRow(
+                title = "发送到邮件",
+                sub = "SMTP 直发，支持 STARTTLS / SSL",
+                checked = emailEnabled,
+                onChange = { emailEnabled = it },
+            )
+            if (emailEnabled) {
+                FieldRow("SMTP 服务器", emailHost, { emailHost = it }, "如 smtp.qq.com")
+                FieldRow("端口", emailPort, { emailPort = it }, "默认 587 / SSL 用 465", hint = "留空自动按加密方式选择端口")
+                Text("加密方式", style = t.fontXS.copy(color = p.textLow))
+                SkSegmented(
+                    options = listOf("STARTTLS", "SSL", "不加密"),
+                    selectedIndex = when (emailTls) {
+                        "ssl" -> 1
+                        "none" -> 2
+                        else -> 0
+                    },
+                    onSelect = { emailTls = listOf("starttls", "ssl", "none")[it] },
+                )
+                FieldRow("登录用户名", emailUsername, { emailUsername = it }, "通常是邮箱地址")
+                FieldRow(
+                    "密码 / 授权码", emailPassword, { emailPassword = it },
+                    if (hasEmailPassword) "已配置，留空表示不修改" else "SMTP 密码或授权码",
+                    secret = true,
+                )
+                FieldRow("发件人", emailFrom, { emailFrom = it }, "发件人邮箱地址")
+                FieldRow(
+                    "收件人", emailTo, { emailTo = it }, "多个用逗号分隔",
+                    hint = "已添加 ${parseReceivers(emailTo).size} 个",
+                )
+            }
+        }
+
+        Section("保存与测试") {
+            StatusLine(msg, isErr)
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SkButton(
+                    style = SkButtonStyle.Primary,
+                    text = if (busy) "处理中…" else "保存配置",
+                    onClick = { if (!busy) saveConfig() },
+                )
+                SkButton(
+                    style = SkButtonStyle.Secondary,
+                    text = "测试已启用渠道",
+                    onClick = { if (!busy && enabledCount > 0) testChannel("") },
+                )
+            }
+            Text(
+                "也可以单独测试：" +
+                    buildList {
+                        if (wechatConfigured) add("微信")
+                        if (wecomConfigured) add("企业微信")
+                        if (dingtalkConfigured) add("钉钉")
+                        if (qqConfigured) add("QQ")
+                        if (emailConfigured) add("邮件")
+                    }.joinToString(" / ").ifBlank { "暂无已配置渠道" },
+                style = t.fontXS.copy(color = p.textLow),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                if (wecomConfigured) {
+                    SkButton(text = "测试企业微信", onClick = { if (!busy) testChannel("wecom") }, style = SkButtonStyle.Secondary, fillWidth = false)
+                }
+                if (dingtalkConfigured) {
+                    SkButton(text = "测试钉钉", onClick = { if (!busy) testChannel("dingtalk") }, style = SkButtonStyle.Secondary, fillWidth = false)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                if (qqConfigured) {
+                    SkButton(text = "测试 QQ", onClick = { if (!busy) testChannel("qq") }, style = SkButtonStyle.Secondary, fillWidth = false)
+                }
+                if (emailConfigured) {
+                    SkButton(text = "测试邮件", onClick = { if (!busy) testChannel("email") }, style = SkButtonStyle.Secondary, fillWidth = false)
+                }
+            }
+            Text(
+                "凭据只在服务端加密保存；需要清除已保存的 Webhook / 密钥时请到 Web 端「通知渠道」勾选清除。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+        }
+    }
+}
+
+/** 通知渠道测试结果：汇总成功渠道与失败原因（失败信息来自服务端脱敏后的错误）。 */
+private fun notifyResultText(el: JsonElement): String {
+    val o = el as? JsonObject ?: return "已发送"
+    fun strOf(v: JsonElement?): String? = (v as? JsonPrimitive)?.contentOrNull
+    val labels = mapOf(
+        "wechat" to "微信", "wecom" to "企业微信", "dingtalk" to "钉钉",
+        "qq" to "QQ", "email" to "邮件",
+    )
+    val sent = (o["sent"] as? JsonArray)?.mapNotNull { strOf(it) }
+        ?.map { labels[it] ?: it }.orEmpty()
+    val failed = (o["channels"] as? JsonArray)?.mapNotNull { it as? JsonObject }
+        ?.filterNot { it.bool("ok") }
+        ?.map {
+            val ch = it.str("channel").orEmpty()
+            "${labels[ch] ?: ch}：${it.str("error").orEmpty()}"
+        }.orEmpty()
+    var text = if (sent.isNotEmpty()) "已发送：${sent.joinToString("、")}" else "没有渠道发送成功"
+    if (failed.isNotEmpty()) text += "；失败：${failed.joinToString("；")}"
+    return text
 }
 
 /** 宽松 JSON 解析：坏配置返回空对象不抛错（与 Web 端容错口径一致）。 */

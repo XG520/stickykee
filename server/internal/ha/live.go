@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -45,7 +46,14 @@ type Realtime struct {
 	cmdMu     sync.Mutex
 	onCommand CommandHandler // Browser_mod 风格命令回调（由 Manager 注入，路由到前端）
 	onNotify  NotifyHandler  // mobile_app 通知回调（由 Manager 注入，按 webhook_id 路由到 APK）
+
+	persistMu    sync.Mutex
+	onPersistent PersistentNotificationHandler // persistent_notification 新增回调（统一通知渠道转发）
 }
+
+// PersistentNotificationHandler 处理 HA persistent_notification 新增事件。
+// 仅「新增」触发（订阅时的 current 全量与后续 updated 不转发），避免启动刷屏与重复。
+type PersistentNotificationHandler func(notificationID, title, message string)
 
 // CommandHandler 处理从 HA 事件总线收到的浏览器定向命令。
 // deviceID 为空或 "all" 表示广播到全部设备；payload 为已序列化的前端命令消息。
@@ -101,6 +109,14 @@ func (r *Realtime) OnNotify(fn NotifyHandler) {
 	r.cmdMu.Lock()
 	defer r.cmdMu.Unlock()
 	r.onNotify = fn
+}
+
+// OnPersistentNotification 注入 persistent_notification 新增回调。
+// Manager 注入后按「实例 + 通知 ID」去重并转发到配置的通知渠道。
+func (r *Realtime) OnPersistentNotification(fn PersistentNotificationHandler) {
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
+	r.onPersistent = fn
 }
 
 // Start 阻塞式启动连接循环，直到 ctx 取消。
@@ -406,6 +422,31 @@ func (r *Realtime) handleEvent(ev map[string]any) {
 	// 故按事件类型分派：current 全量替换、added/updated 合并、removed 按 id 摘除；
 	// 若一律按全量替换，删一条会把其余通知整片冲掉、被删的条目反而常驻。
 	if notifs, ok := ev["notifications"].(map[string]any); ok {
+		// 只有「新增」才对外转发（current 是订阅瞬间的全量、updated 是编辑、removed 是删除），
+		// 避免服务重启后把历史通知重新推一遍。
+		if typ, _ := ev["type"].(string); typ == "added" {
+			r.persistMu.Lock()
+			onAdded := r.onPersistent
+			r.persistMu.Unlock()
+			if onAdded != nil {
+				for nid, item := range notifs {
+					obj, _ := item.(map[string]any)
+					if obj == nil {
+						continue
+					}
+					id, _ := obj["notification_id"].(string)
+					if strings.TrimSpace(id) == "" {
+						id = nid
+					}
+					title, _ := obj["title"].(string)
+					message, _ := obj["message"].(string)
+					if strings.TrimSpace(title) == "" && strings.TrimSpace(message) == "" {
+						continue
+					}
+					onAdded(id, title, message)
+				}
+			}
+		}
 		if raw, err := json.Marshal(notifs); err == nil {
 			switch typ, _ := ev["type"].(string); typ {
 			case "current":

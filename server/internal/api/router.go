@@ -102,6 +102,12 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 对外 /wxsend 兼容外部脚本直接调用（直接带 appid/secret 或使用服务端配置 + 密钥/管理员令牌），
 	// /detail 为消息详情页（公开：微信内打开链接不带登录态，消息 ID 为随机串不可枚举）。
 	wxPush := handler.NewWeChatPush(repo, vault, authOpt)
+	// 统一通知渠道：微信（复用 wxPush 配置）/ 企业微信 / 钉钉 / QQ / 邮件，
+	// 同时承担 HA persistent_notification 新增事件的转发（渠道开关在设置页控制）。
+	notifySvc := handler.NewNotifyService(repo, vault, wxPush)
+	if manager != nil {
+		manager.SetNotificationHook(notifySvc.ForwardHA)
+	}
 	r.Get("/wxsend", wxPush.WXSend)
 	r.Post("/wxsend", wxPush.WXSend)
 	r.Get("/detail", wxPush.Detail)
@@ -118,6 +124,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 积存金后端智能监控：复用同一套量化决策，全局轮询 HA 实体并在关键节点经 HA 通知提醒。
 	goldMonitor := handler.NewGoldMonitor(marketSvc, manager, repo, userRepo, userPrefs)
 	goldMonitor.SetWeChatPush(wxPush) // 可选：告警同步推送微信模板消息（配置 notify_monitor 开启）
+	goldMonitor.SetNotify(notifySvc)  // 可选：告警同步推送到其它已启用通知渠道
 	// AI 诊断：默认关闭；开启后收集日志，到期后台自动生成报告。
 	diagnostics := handler.NewDiagnostics(diag.Default(), ai, userRepo)
 	diagnostics.StartTicker(context.Background())
@@ -268,6 +275,13 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Put("/config", wxPush.UpdateConfig)
 				r.Post("/send", wxPush.SendAPI)
 				r.Post("/test", wxPush.TestAPI)
+			})
+			// 统一通知渠道：微信/企业微信/钉钉/QQ/邮件 开关与配置、测试、手动发送
+			r.Route("/notify", func(r chi.Router) {
+				r.Get("/config", notifySvc.Config)
+				r.Put("/config", notifySvc.UpdateConfig)
+				r.Post("/send", notifySvc.SendAPI)
+				r.Post("/test", notifySvc.TestAPI)
 			})
 			// 看盘数据与分析（只做行情分析与提醒，不含任何交易执行）
 			r.Route("/market", func(r chi.Router) {

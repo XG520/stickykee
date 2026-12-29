@@ -234,6 +234,11 @@ export const api = {
   wechatSaveConfig: (body) => api.put('/wechat/config', body),
   wechatTest: () => api.post('/wechat/test'),
   wechatSend: (body) => api.post('/wechat/send', body),
+  // 通知渠道（管理员）：微信 / 企业微信 / 钉钉 / QQ / 邮件 开关与配置，HA 通知自动转发
+  notifyConfig: () => api.get('/notify/config'),
+  notifySaveConfig: (body) => api.put('/notify/config', body),
+  notifyTest: (channel) => api.post('/notify/test', { channel }),
+  notifySend: (body) => api.post('/notify/send', body),
   // AI：OpenAI 兼容转发（key 由后端从用户 ai_config / 管理员全局配置注入）
   aiChat: (messages) => api.post('/ai/chat', { messages }),
   aiTest: () => api.post('/ai/test'),

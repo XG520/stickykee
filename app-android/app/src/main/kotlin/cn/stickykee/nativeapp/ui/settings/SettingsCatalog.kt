@@ -41,6 +41,7 @@ object SettingIds {
     const val AUTO_FINANCE = "auto_finance"
     const val NOTIFY = "notify"
     const val WECHAT_PUSH = "wechat_push"
+    const val NOTIFY_CHANNELS = "notify_channels"
     const val ASSISTANT = "assistant"
     const val ABOUT = "about"
 }
@@ -79,6 +80,7 @@ private val GlyphMiBand = SettingGlyph(Color(0xFF3FA37A), Icons.Filled.Watch)
 private val GlyphAuto = SettingGlyph(Color(0xFFE07A50), Icons.Filled.ReceiptLong)
 private val GlyphNotify = SettingGlyph(Color(0xFFE05C5C), Icons.Filled.Notifications)
 private val GlyphWechat = SettingGlyph(Color(0xFF3DBE7B), Icons.Filled.Chat)
+private val GlyphNotifyChannels = SettingGlyph(Color(0xFFE05C8A), Icons.Filled.Notifications)
 private val GlyphAssistant = SettingGlyph(Color(0xFF7C83F6), Icons.Filled.SmartToy)
 private val GlyphAbout = SettingGlyph(Color(0xFF78899E), Icons.Filled.Info)
 
@@ -103,10 +105,14 @@ fun settingGroups(
     assistantValue: String = "",
     aboutValue: String = "",
     wechatValue: String = "",
+    /** 通知渠道摘要（已启用数量） */
+    notifyChannelsValue: String = "",
     /** 用户管理仅管理员可见（对齐 Web 端 auth.isAdmin 标签门控） */
     showUsers: Boolean = false,
     /** 微信通知是系统级配置，仅管理员可见（Web 端同样按 auth.isAdmin 门控） */
     showWechat: Boolean = false,
+    /** 通知渠道同为系统级配置，仅管理员可见 */
+    showNotifyChannels: Boolean = false,
 ): List<SettingGroup> = listOf(
     SettingGroup("账号与设备", listOf(
         SettingEntry(
@@ -188,6 +194,16 @@ fun settingGroups(
                 ),
             )
         }
+        // 统一通知渠道：HA 通知转发到微信/企业微信/钉钉/QQ/邮件，系统级配置仅管理员可见
+        if (showNotifyChannels) {
+            add(
+                SettingEntry(
+                    SettingIds.NOTIFY_CHANNELS, "通知渠道", sub = "HA 通知转发 · 渠道开关 · 测试",
+                    value = notifyChannelsValue, glyph = GlyphNotifyChannels,
+                    keywords = "通知 渠道 企业微信 钉钉 QQ 邮件 微信 HA 转发 notify",
+                ),
+            )
+        }
         add(
             SettingEntry(
                 SettingIds.ASSISTANT, "助手与 TTS", sub = "智能体 · 朗读 · 助手形象",
@@ -237,6 +253,7 @@ fun sectionTitle(id: String): String = when (id) {
     SettingIds.AUTO_FINANCE -> "自动记账"
     SettingIds.NOTIFY -> "通知与提醒"
     SettingIds.WECHAT_PUSH -> "微信通知"
+    SettingIds.NOTIFY_CHANNELS -> "通知渠道"
     SettingIds.ASSISTANT -> "助手与 TTS"
     SettingIds.ABOUT -> "关于"
     else -> "设置"
