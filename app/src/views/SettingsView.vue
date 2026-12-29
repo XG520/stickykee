@@ -634,7 +634,7 @@
       <div class="mt-3 flex items-start justify-between gap-3 rounded-xl bg-background border border-border px-3 py-2.5">
         <div class="min-w-0">
           <p class="text-on-surface text-sm font-medium">监控告警同步推送到微信</p>
-          <p class="text-muted text-xs mt-0.5 leading-relaxed">开启后积存金监控触发提醒时额外发一条模板消息；关闭只影响微信，不影响 App 与手环提醒。</p>
+          <p class="text-muted text-xs mt-0.5 leading-relaxed">开启后积存金监控触发提醒时额外发一条模板消息；也可以打开下方「通知渠道 → 微信」，两个开关任一开启即可，同时开启只发一条、不会重复。关闭只影响微信，不影响 App 与手环提醒。</p>
         </div>
         <ToggleSwitch v-model="wechat.notify_monitor" />
       </div>
@@ -722,7 +722,7 @@
                 {{ notify.wechat_configured ? '已配置' : '未配置' }}
               </span>
             </p>
-            <p class="text-muted text-xs mt-0.5 leading-relaxed">复用上方「微信通知」卡片里的测试号模板消息配置。</p>
+            <p class="text-muted text-xs mt-0.5 leading-relaxed">复用上方「微信通知」卡片里的测试号模板消息配置；开启后 HA 通知与积存金监控告警都会推送到微信。</p>
             <button type="button" class="mt-1 text-xs text-accent font-medium hover:underline"
               @click="scrollToSection('sec-wechat')">去填写微信模板消息配置</button>
           </div>

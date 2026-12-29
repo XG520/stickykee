@@ -1846,16 +1846,23 @@ private fun WechatPushSection(ctx: SettingsContext, onBack: () -> Unit) {
 
         Section("操作") {
             StatusLine(msg, isErr)
-            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(t.space1),
+            ) {
                 SkButton(
                     style = SkButtonStyle.Primary,
                     text = if (busy) "处理中…" else "保存配置",
                     onClick = { if (!busy) saveConfig() },
+                    modifier = Modifier.weight(1f),
+                    fillWidth = false,
                 )
                 SkButton(
                     style = SkButtonStyle.Secondary,
                     text = "发送测试",
                     onClick = { if (!busy && configured) sendTest() },
+                    modifier = Modifier.weight(1f),
+                    fillWidth = false,
                 )
             }
         }
@@ -2146,16 +2153,23 @@ private fun NotifyChannelsSection(ctx: SettingsContext, onBack: () -> Unit) {
 
         Section("保存与测试") {
             StatusLine(msg, isErr)
-            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(t.space1),
+            ) {
                 SkButton(
                     style = SkButtonStyle.Primary,
                     text = if (busy) "处理中…" else "保存配置",
                     onClick = { if (!busy) saveConfig() },
+                    modifier = Modifier.weight(1f),
+                    fillWidth = false,
                 )
                 SkButton(
                     style = SkButtonStyle.Secondary,
                     text = "测试已启用渠道",
                     onClick = { if (!busy && enabledCount > 0) testChannel("") },
+                    modifier = Modifier.weight(1f),
+                    fillWidth = false,
                 )
             }
             Text(

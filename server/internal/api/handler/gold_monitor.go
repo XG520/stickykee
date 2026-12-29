@@ -22,8 +22,8 @@ import (
 )
 
 // GoldMonitor 后端积存金智能监控：
-//   - 每 10 秒轮询一次：优先取京东金融 Go 后端实时买入价与当日分时低点，HA 实体仅作兜底；
-//     到达量化买入区间、触及买入区下沿/日内新低、止盈止损等关键节点时实时提醒，并附带趋势分析；
+//   - 每 10 秒轮询一次：优先取京东金融 Go 后端实时买入价与当日分时高低点，HA 实体仅作兜底；
+//     到达量化买入区间、触及买入区下沿/日内新低、进入高位/卖出区、触及卖出位上沿/日内新高、止盈止损等关键节点时实时提醒，并附带趋势分析；
 //   - 复用 market.Service.QuantGold（与 App 看盘页同一套量化逻辑）计算关键价位，价格异动时即时重算；
 //   - 通知统一走 HA：自动发现 notify.mobile_app_* 推送到手机/手表，并写一条 persistent_notification 记录；
 //   - 状态全局唯一，不按账号隔离；边沿触发状态持久化到 prefs（重启后不会把已提醒过的节点重刷一遍）；
@@ -634,9 +634,9 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		return
 	}
 
-	// 行情价格优先取京东金融 Go 后端实时报价与当日分时低点（不依赖 HA 传感器的更新频率，
-	// 避免 HA 漏掉盘中瞬时低点导致到价/买入区提醒不触发）；JD 未配置或拉取失败时回退 HA 现价。
-	todayLow := 0.0
+	// 行情价格优先取京东金融 Go 后端实时报价与当日分时高低点（不依赖 HA 传感器的更新频率，
+	// 避免 HA 漏掉盘中瞬时高低点导致到价/买卖区提醒不触发）；JD 未配置或拉取失败时回退 HA 现价。
+	todayLow, todayHigh := 0.0, 0.0
 	var monitorQuote *JDMonitorQuote
 	if jq := m.jdMonitorQuote(ctx); jq != nil {
 		monitorQuote = jq
@@ -644,9 +644,15 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		if jq.TodayLow > 0 {
 			todayLow = jq.TodayLow
 		}
+		if jq.TodayHigh > 0 {
+			todayHigh = jq.TodayHigh
+		}
 	}
 	if todayLow <= 0 || todayLow > in.Price {
 		todayLow = in.Price
+	}
+	if todayHigh < in.Price {
+		todayHigh = in.Price
 	}
 
 	m.mu.Lock()
@@ -752,7 +758,7 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 	beforeSignals := copyGoldSignalState(m.signals)
 	wasPosKey := m.posSignals.PositionKey
 	wasPosInit := m.posSignals.Initialized
-	alerts := market.EvaluateGoldSignalsWithContext(&m.signals, decRes.Decision, in.Price, todayLow, nowMs, buildGoldTrendBrief(decRes, monitorQuote, in.Price))
+	alerts := market.EvaluateGoldSignalsWithRange(&m.signals, decRes.Decision, in.Price, todayLow, todayHigh, nowMs, buildGoldTrendBrief(decRes, monitorQuote, in.Price))
 
 	// 基于实盘持仓（克重/成本/可用克重）的个性化止盈止损信号，与通用节点提醒共用 HA 通知通道。
 	posInput := m.jdPosition
@@ -1129,10 +1135,12 @@ func buildGoldTrendBrief(res *market.QuantResult, q *JDMonitorQuote, price float
 
 func goldSignalStateChanged(a, b market.GoldSignalState) bool {
 	if a.InBuyZone != b.InBuyZone || a.BuyLowHit != b.BuyLowHit ||
+		a.InSellZone != b.InSellZone || a.SellHighHit != b.SellHighHit ||
 		a.TP1Hit != b.TP1Hit || a.TP2Hit != b.TP2Hit || a.TP3Hit != b.TP3Hit ||
 		a.StopHit != b.StopHit || a.BreakoutHit != b.BreakoutHit ||
 		a.LastScore != b.LastScore || a.LastAction != b.LastAction ||
-		a.Day != b.Day || a.DayLow != b.DayLow || a.DipAlertLow != b.DipAlertLow {
+		a.Day != b.Day || a.DayLow != b.DayLow || a.DipAlertLow != b.DipAlertLow ||
+		a.DayHigh != b.DayHigh || a.PeakAlertHigh != b.PeakAlertHigh {
 		return true
 	}
 	if len(a.LastAlertAt) != len(b.LastAlertAt) {
@@ -1268,17 +1276,23 @@ func (m *GoldMonitor) sendHANotify(ctx context.Context, rest *client.Rest, insta
 	// 同步广播给 App 在线端：App 收到 type=notify_apk 后弹本机通知并直接推送到手环，
 	// 不依赖 HA Companion 通知或系统通知白名单（HA 的 mobile_app.notify 事件若也到达，App 会去重）。
 	m.broadcastNotifyAPK(title, message, kind)
-	// 可选：同步推送微信模板消息（配置启用 notify_monitor 且凭据齐全时才发送）。
+	// 同步推送微信模板消息：两个入口任一开启都生效，且已由 notify_monitor 发送后不再重复发送。
+	//   1) 微信通知卡片里的「监控告警同步推送到微信」（notify_monitor，独立开关）；
+	//   2) 通知渠道 → 微信（统一通知渠道开关，复用同一套模板消息配置）。
+	// 旧逻辑在统一渠道中固定跳过 wechat，导致只打开「通知渠道 → 微信」时积存金告警收不到微信通知。
+	skipWechat := false
 	if m.wechat != nil {
 		if ok, werr := m.wechat.PushAlert(ctx, title, message); werr != nil {
 			errs = append(errs, "wechat_push: "+werr.Error())
+			skipWechat = true // 已尝试过微信推送，避免统一渠道再次发送造成重复
 		} else if ok {
 			channels = append(channels, "wechat_push")
+			skipWechat = true
 		}
 	}
-	// 统一通知渠道：企业微信 / 钉钉 / QQ / 邮件（微信已在上面的 notify_monitor 开关里处理，跳过避免重复）。
+	// 统一通知渠道：微信（上方未推送时）/ 企业微信 / 钉钉 / QQ / 邮件。
 	if m.notify != nil {
-		if res, nerr := m.notify.Send(ctx, title, message, map[string]bool{"wechat": true}); nerr != nil {
+		if res, nerr := m.notify.Send(ctx, title, message, map[string]bool{"wechat": skipWechat}); nerr != nil {
 			errs = append(errs, "notify_channels: "+nerr.Error())
 		} else {
 			for _, ch := range res.Sent {

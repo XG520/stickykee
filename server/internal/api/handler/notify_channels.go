@@ -711,7 +711,7 @@ func normalizeEmailPort(port int, tlsMode string) int {
 // ---------------------------------------------------------------- 聚合发送
 
 // Send 向所有已启用（且凭据齐全）的渠道发送一条通知。
-// skip 用于调用方按渠道排除（如积存金告警已单独走微信模板消息时跳过 wechat）。
+// skip 用于调用方按渠道排除（如积存金告警已先走独立 notify_monitor 模板消息时跳过 wechat 避免重复）。
 func (s *NotifyService) Send(ctx context.Context, title, content string, skip map[string]bool) (NotifySendResult, error) {
 	title = strings.TrimSpace(title)
 	content = strings.TrimSpace(content)
