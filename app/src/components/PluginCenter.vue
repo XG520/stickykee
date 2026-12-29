@@ -344,6 +344,9 @@
                         </div>
                       </li>
                     </ul>
+                    <p v-if="screenItemTotal(s) > LIST_RENDER_LIMIT" class="text-muted text-[10px] mt-1">
+                      共 {{ screenItemTotal(s) }} 项，仅显示前 {{ LIST_RENDER_LIMIT }} 项
+                    </p>
                   </template>
                 </template>
 
@@ -356,7 +359,7 @@
                 </button>
                 <p v-if="!selected.enabled" class="text-muted text-[10px] mt-1">插件已停用，需启用后才能执行。</p>
                 <p v-if="screenErr[s.id]" class="text-error text-[10px] mt-1 break-words">{{ screenErr[s.id] }}</p>
-                <div v-if="screenResults[s.id] && s.type === 'form'"
+                <div v-if="screenResults[s.id] && s.type !== 'list' && s.type !== 'detail'"
                   class="mt-2 rounded-lg border border-border bg-surface-alt px-2.5 py-2 text-[11px] whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
                   :class="[screenResults[s.id].empty ? 'text-muted' : 'text-on-surface', screenResults[s.id].mono ? 'font-code' : '']">
                   {{ screenResults[s.id].text }}
@@ -511,6 +514,13 @@ async function toggleEnabled(p) {
   try {
     const { data } = p.enabled ? await api.pluginDisable(p.id) : await api.pluginEnable(p.id)
     if (data?.plugin) replacePlugin(data.plugin)
+    // 定时任务随启停立即开始 / 暂停，同步刷新运行状态
+    try {
+      const jobs = await api.pluginJobs()
+      jobStatuses.value = jobs.data?.jobs || []
+    } catch {
+      /* 状态刷新失败不影响启停结果 */
+    }
   } catch (e) {
     error.value = e.message || '操作失败'
   } finally {
@@ -683,6 +693,8 @@ const screenErr = reactive({})
 const screenResults = reactive({})
 // 列表页展开项（按页面 id 记录当前展开下标）
 const expandedItems = reactive({})
+// 页面请求令牌（非响应式即可）：用于丢弃切换插件后返回的过期结果
+const screenTokens = {}
 
 const SCREEN_TYPE_TEXT = { form: '表单', list: '列表', detail: '详情' }
 function screenTypeText(t) {
@@ -753,10 +765,19 @@ function formatResult(result, spec = {}) {
   return { ...base, text: String(raw), empty: false, mono: false }
 }
 
-// 列表页：按 itemsPath 取数组
+// 列表页：按 itemsPath 取数组（限制渲染条数，避免超大列表卡死页面）
+const LIST_RENDER_LIMIT = 300
 function screenItems(s) {
+  return screenItemTotal(s) ? screenRawItems(s).slice(0, LIST_RENDER_LIMIT) : []
+}
+
+function screenRawItems(s) {
   const raw = getPath(screenResults[s.id]?.json, s.itemsPath)
   return Array.isArray(raw) ? raw : []
+}
+
+function screenItemTotal(s) {
+  return screenRawItems(s).length
 }
 
 // 详情页 / 列表项：按路径取展示文本
@@ -786,20 +807,24 @@ function fmtTime(iso) {
 
 async function runScreen(p, s) {
   if (screenBusy[s.id]) return
+  // 请求令牌：切换插件后旧请求返回时不能覆盖当前插件的页面状态
+  const token = (screenTokens[s.id] || 0) + 1
+  screenTokens[s.id] = token
   screenBusy[s.id] = true
   screenErr[s.id] = ''
   delete screenResults[s.id]
   try {
     const { data } = await api.pluginAction(p.id, s.action, buildInput(s))
+    if (screenTokens[s.id] !== token) return
     const result = data?.result || {}
     screenResults[s.id] = formatResult(result, s.result || {})
     if (result.status && result.status >= 400) {
       screenErr[s.id] = `服务端返回 HTTP ${result.status}`
     }
   } catch (e) {
-    screenErr[s.id] = e.message || '执行失败'
+    if (screenTokens[s.id] === token) screenErr[s.id] = e.message || '执行失败'
   } finally {
-    screenBusy[s.id] = false
+    if (screenTokens[s.id] === token) screenBusy[s.id] = false
   }
 }
 

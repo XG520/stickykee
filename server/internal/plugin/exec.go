@@ -89,10 +89,19 @@ func (e *Executor) Run(ctx context.Context, m Manifest, cfg map[string]string, n
 	}
 	switch a.Source {
 	case "notify":
+		if !hasPerm(m, "notify") {
+			return nil, perr("permission_denied", "插件未获得 notify 权限")
+		}
 		return runNotify(ctx, a, typed, input, read, svc)
 	case "ai":
+		if !hasPerm(m, "ai") {
+			return nil, perr("permission_denied", "插件未获得 ai 权限")
+		}
 		return runAI(ctx, a, typed, input, read, svc)
 	case "server":
+		if !hasPerm(m, "data.read") {
+			return nil, perr("permission_denied", "插件未获得 data.read 权限")
+		}
 		return runServer(ctx, a, typed, input, read, svc)
 	}
 	return e.runHTTP(ctx, m, a, name, typed, input, read)
@@ -188,6 +197,10 @@ func runNotify(ctx context.Context, a Action, cfg, input, read map[string]any, s
 		title = "插件通知"
 	}
 	message := renderTemplate(a.Message, cfg, input, read)
+	// 通知中心要求正文非空：只写了标题时用标题兜底。
+	if strings.TrimSpace(message) == "" {
+		message = title
+	}
 	if err := svc.Notify.Send(ctx, title, message); err != nil {
 		return nil, perr("notify_failed", "发送通知失败：%v", err)
 	}

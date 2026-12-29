@@ -213,7 +213,7 @@ var (
 	allowedSource = map[string]bool{"": true, "http": true, "notify": true, "ai": true, "server": true}
 	allowedQuery  = map[string]bool{"entities": true, "entity": true, "instances": true}
 	allowedScreen = map[string]bool{"form": true, "list": true, "detail": true}
-	entityIDRe    = regexp.MustCompile(`^(sensor|binary_sensor)\.[a-z0-9_]{1,60}$`)
+	entityIDRe    = regexp.MustCompile(`^(sensor|binary_sensor)\.[a-z0-9_]{1,100}$`)
 	allowedMethod = map[string]bool{"GET": true, "POST": true, "PUT": true, "DELETE": true}
 	allowedField  = map[string]bool{"text": true, "password": true, "textarea": true, "number": true, "select": true, "switch": true}
 	allowedResult = map[string]bool{"": true, "text": true, "markdown": true, "json": true}

@@ -127,6 +127,20 @@ func (r *JobRunner) sweep(ctx context.Context) {
 }
 
 func (r *JobRunner) runJob(ctx context.Context, rec Record, job Job, env JobEnv, every time.Duration) {
+	// 调度跑在独立 goroutine：任何插件引发的 panic 都不能带崩整个进程。
+	defer func() {
+		if rec2 := recover(); rec2 != nil {
+			r.mu.Lock()
+			key := rec.ID + "/" + job.ID
+			state := r.states[key]
+			if state == nil {
+				state = &JobState{PluginID: rec.ID, JobID: job.ID, Name: job.Name, Every: job.Every}
+				r.states[key] = state
+			}
+			state.LastError = fmt.Sprintf("任务执行异常：%v", rec2)
+			r.mu.Unlock()
+		}
+	}()
 	key := rec.ID + "/" + job.ID
 	jobCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -150,7 +164,7 @@ func (r *JobRunner) runJob(ctx context.Context, rec Record, job Job, env JobEnv,
 	} else if job.Entity != nil {
 		value := jobStateValue(job, res)
 		if value == "" {
-			state.LastError = "动作结果为空，已跳过传感器发布"
+			state.LastError = "动作结果没有可用的 state（对象结果请配置 entity.valuePath）"
 		} else if pubErr := publishJobResult(jobCtx, rec, job, env.Services.Publish, value); pubErr != nil {
 			state.LastError = "发布传感器失败：" + pubErr.Error()
 		} else {
@@ -189,7 +203,9 @@ func publishJobResult(ctx context.Context, rec Record, job Job, pub SensorPublis
 	return pub.Publish(ctx, job.Entity.ID, value, attrs)
 }
 
-// jobStateValue 把动作结果转成传感器 state（优先 entity.valuePath，其次 state 字段/文本）。
+// jobStateValue 把动作结果转成传感器 state：
+// 优先 entity.valuePath；其次结果对象的 state 字段；再其次纯文本 / 字符串原始结果。
+// 对象或数组结果缺少 valuePath 时返回空串，避免把整段 JSON 当作 state 发布。
 func jobStateValue(job Job, res *ActionResult) string {
 	if res == nil {
 		return ""
@@ -199,20 +215,19 @@ func jobStateValue(job Job, res *ActionResult) string {
 			return truncateState(stateString(v))
 		}
 	}
-	if m, ok := res.JSON.(map[string]any); ok {
-		if s, ok := m["state"]; ok {
+	switch v := res.JSON.(type) {
+	case nil:
+		return truncateState(strings.TrimSpace(res.Text))
+	case map[string]any:
+		if s, ok := v["state"]; ok {
 			return truncateState(stateString(s))
 		}
+		return ""
+	case []any:
+		return ""
+	default:
+		return truncateState(stateString(v))
 	}
-	if strings.TrimSpace(res.Text) != "" {
-		return truncateState(strings.TrimSpace(res.Text))
-	}
-	if res.JSON != nil {
-		if b, err := json.Marshal(res.JSON); err == nil {
-			return truncateState(string(b))
-		}
-	}
-	return ""
 }
 
 func stateString(v any) string {

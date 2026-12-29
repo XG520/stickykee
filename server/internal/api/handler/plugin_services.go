@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,10 +30,20 @@ func (n pluginNotifier) Send(ctx context.Context, title, content string) error {
 	if err != nil {
 		return err
 	}
-	if len(res.Sent) == 0 {
+	if len(res.Sent) > 0 {
+		return nil
+	}
+	if len(res.Channels) == 0 {
 		return errors.New("没有已启用的通知渠道，请先在「设置 → 通知渠道」开启至少一个")
 	}
-	return nil
+	// 有渠道但全部失败：把每个渠道的错误一起带回，便于排查。
+	msgs := make([]string, 0, len(res.Channels))
+	for _, c := range res.Channels {
+		if !c.OK {
+			msgs = append(msgs, c.Channel+"："+c.Error)
+		}
+	}
+	return errors.New("通知发送失败（" + strings.Join(msgs, "；") + "）")
 }
 
 // pluginAI 复用服务端 AI 转发（按用户名解析配置，密钥不出服务端）。
@@ -70,6 +81,10 @@ func (d pluginData) Entities(ctx context.Context) ([]map[string]any, error) {
 	for _, st := range states {
 		out = append(out, pluginEntityState(st))
 	}
+	// 固定按 entity_id 排序：REST 返回顺序不保证稳定，列表页需要确定性顺序
+	sort.Slice(out, func(i, j int) bool {
+		return out[i]["entity_id"].(string) < out[j]["entity_id"].(string)
+	})
 	return out, nil
 }
 

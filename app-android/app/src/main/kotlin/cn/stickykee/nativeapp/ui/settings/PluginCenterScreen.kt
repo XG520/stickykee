@@ -625,7 +625,7 @@ private fun PluginDetailSheet(
                         if (st == null) {
                             append(" · 尚未执行")
                         } else {
-                            if (st.lastRun.isNotBlank()) append(" · 最近 ${st.lastRun}")
+                            if (st.lastRun.isNotBlank()) append(" · 最近 ${shortTime(st.lastRun)}")
                             if (st.lastState.isNotBlank()) append(" · 值 ${st.lastState}")
                             if (st.lastError.isNotBlank()) append(" · 失败：${st.lastError}")
                         }
@@ -922,7 +922,8 @@ private fun PluginScreenSheet(
 
         when (screen.type) {
             "list" -> {
-                val items = screenItems(screen, result)
+                val all = screenItems(screen, result)
+                val items = if (all.size > LIST_RENDER_LIMIT) all.take(LIST_RENDER_LIMIT) else all
                 if (items.isEmpty()) {
                     Text(
                         if (running) "正在加载…" else "没有可展示的数据。",
@@ -943,11 +944,18 @@ private fun PluginScreenSheet(
                             onClick = if (hasDetail) {
                                 { expanded = if (expanded == index) -1 else index }
                             } else null,
-                            showChevron = hasDetail && expanded == index,
+                            showChevron = hasDetail,
                         )
                         if (hasDetail && expanded == index) {
                             PluginDetailFields(screen.detailFields, item)
                         }
+                    }
+                    if (all.size > LIST_RENDER_LIMIT) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "共 ${all.size} 项，仅显示前 $LIST_RENDER_LIMIT 项",
+                            style = SkType.sub, color = p.textLow,
+                        )
                     }
                 }
             }
@@ -1246,6 +1254,9 @@ private suspend fun importCards(record: PluginRecord, api: PluginApi): List<Stri
 
 private val prettyJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
+/** 列表页最多渲染的行数：插件可能一次返回上千条实体，超出会拖慢滚动 */
+private const val LIST_RENDER_LIMIT = 300
+
 /** 按 result.path（a.b.0.c）点路径取值；与 Service 端 RenderResult 口径一致 */
 private fun renderResult(result: PluginActionResult, spec: PluginResultSpec): String {
     val json = result.json
@@ -1280,6 +1291,13 @@ private fun screenTypeLabel(type: String): String = when (type) {
     "list" -> "列表"
     "detail" -> "详情"
     else -> "表单"
+}
+
+/** RFC3339 → MM-dd HH:mm（定时任务状态展示用；解析不了就原样返回） */
+private fun shortTime(iso: String): String {
+    val m = Regex("""^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})""").find(iso) ?: return iso
+    val g = m.groupValues
+    return "${g[2]}-${g[3]} ${g[4]}:${g[5]}"
 }
 
 private fun pluginTypeLabel(type: String): String = when (type) {
