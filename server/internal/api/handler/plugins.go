@@ -2,7 +2,8 @@ package handler
 
 // 插件中心：主题 / 卡片 / 功能 三类插件的统一安装与管理接口。
 //
-//	GET    /api/v1/plugins                    已安装插件（含清单、页面、主题、卡片）
+//	GET    /api/v1/plugins                    已安装插件（含清单、页面、主题、卡片、任务状态）
+//	GET    /api/v1/plugins/jobs               定时任务运行状态
 //	POST   /api/v1/plugins/validate           上传 zip 干跑解析（清单 + 权限 + 校验结果）
 //	POST   /api/v1/plugins/install            安装 / 升级（表单字段 file、permissions）
 //	GET    /api/v1/plugins/asset?id&path      包内素材
@@ -13,9 +14,11 @@ package handler
 //	POST   /api/v1/plugins/{id}/action/{name} 执行声明的动作
 //
 // 安全边界：安装 / 启停 / 卸载 / 写配置仅管理员；插件不执行任意代码，
-// 动作由服务端代为发起 HTTPS 请求，域名受清单 httpHosts 限制。
+// 动作由服务端代为执行：http 请求域名受清单 httpHosts 限制；通知 / AI / 只读数据
+// 走服务端既有能力（按调用者或安装者身份），逐项能力都需清单声明 + 用户授权。
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -29,15 +32,22 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"stickykee/server/internal/auth"
+	"stickykee/server/internal/ha"
 	"stickykee/server/internal/plugin"
 	"stickykee/server/internal/secure"
+	"stickykee/server/internal/store"
 )
 
 // Plugins 插件中心 handler。
 type Plugins struct {
-	store *plugin.Store
-	exec  *plugin.Executor
-	vault *secure.Keyring
+	store  *plugin.Store
+	exec   *plugin.Executor
+	vault  *secure.Keyring
+	notify *NotifyService
+	ai     *AI
+	ha     *ha.Manager
+	repo   *store.InstanceRepo
+	jobs   *plugin.JobRunner
 }
 
 // NewPlugins 构造插件中心；root 默认 data/plugins，vault 不可用时不接受敏感配置。
@@ -45,9 +55,70 @@ func NewPlugins(root string, vault *secure.Keyring) *Plugins {
 	return &Plugins{store: plugin.NewStore(root), exec: plugin.NewExecutor(), vault: vault}
 }
 
+// SetNotify 注入通知中心（notify 动作使用）。
+func (p *Plugins) SetNotify(n *NotifyService) { p.notify = n }
+
+// SetAI 注入 AI 转发（ai 动作使用）。
+func (p *Plugins) SetAI(a *AI) { p.ai = a }
+
+// SetHA 注入 HA 管理器与实例仓储（只读数据 / 传感器发布使用）。
+func (p *Plugins) SetHA(m *ha.Manager, repo *store.InstanceRepo) {
+	p.ha = m
+	p.repo = repo
+}
+
+// StartJobs 启动插件定时任务调度（停用的插件不执行）。
+func (p *Plugins) StartJobs(ctx context.Context) {
+	if p.jobs != nil {
+		return
+	}
+	p.jobs = plugin.NewJobRunner(p.store, p.exec, func(rec plugin.Record) plugin.JobEnv {
+		return plugin.JobEnv{Config: p.decryptedConfig(rec), Services: p.servicesFor(rec.Owner)}
+	})
+	p.jobs.Start(ctx)
+}
+
+// servicesFor 按调用者身份构造插件可用能力。
+func (p *Plugins) servicesFor(user string) plugin.Services {
+	return plugin.Services{
+		Notify:  pluginNotifier{svc: p.notify},
+		AI:      pluginAI{ai: p.ai},
+		Data:    pluginData{manager: p.ha, repo: p.repo, user: user},
+		Publish: pluginPublisher{manager: p.ha, user: user},
+		User:    user,
+	}
+}
+
+// decryptedConfig 读取插件配置并解密敏感项（只在服务端内部使用）。
+func (p *Plugins) decryptedConfig(rec plugin.Record) map[string]string {
+	stored, _ := p.store.LoadConfig(rec.ID)
+	cfg := map[string]string{}
+	for _, f := range rec.Config {
+		if f.Secret {
+			cfg[f.Key] = openSecret(p.vault, stored[f.Key])
+		} else {
+			cfg[f.Key] = stored[f.Key]
+		}
+	}
+	return cfg
+}
+
 // List GET /api/v1/plugins
 func (p *Plugins) List(w http.ResponseWriter, r *http.Request) {
-	WriteJSON(w, http.StatusOK, map[string]any{"plugins": p.store.List()})
+	resp := map[string]any{"plugins": p.store.List(), "jobs": []plugin.JobState{}}
+	if p.jobs != nil {
+		resp["jobs"] = p.jobs.Status()
+	}
+	WriteJSON(w, http.StatusOK, resp)
+}
+
+// JobStatus GET /api/v1/plugins/jobs —— 定时任务运行状态（最近执行 / 下次执行 / 错误）。
+func (p *Plugins) JobStatus(w http.ResponseWriter, r *http.Request) {
+	out := []plugin.JobState{}
+	if p.jobs != nil {
+		out = p.jobs.Status()
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"jobs": out})
 }
 
 // Validate POST /api/v1/plugins/validate —— 只解析不落盘。
@@ -78,7 +149,13 @@ func (p *Plugins) Validate(w http.ResponseWriter, r *http.Request) {
 		{"key": "manifest", "label": "plugin.json 字段完整", "ok": true},
 		{"key": "structure", "label": "包结构与路径安全", "ok": true},
 		{"key": "permissions", "label": "权限声明合法", "ok": true},
-		{"key": "actions", "label": "动作域名在 httpHosts 内", "ok": true},
+		{"key": "actions", "label": "动作声明合法（http / 通知 / AI / 只读）", "ok": true},
+		{"key": "screens", "label": "页面声明合法（表单 / 列表 / 详情）", "ok": true},
+	}
+	jobCount := 0
+	if len(b.Manifest.Jobs) > 0 {
+		jobCount = len(b.Manifest.Jobs)
+		checks = append(checks, map[string]any{"key": "jobs", "label": "定时任务周期与传感器映射合法", "ok": true})
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{
 		"manifest":    b.Manifest,
@@ -87,6 +164,7 @@ func (p *Plugins) Validate(w http.ResponseWriter, r *http.Request) {
 		"files":       files,
 		"hasTheme":    b.Theme != nil,
 		"cardCount":   len(b.Cards),
+		"jobCount":    jobCount,
 		"permissions": b.Manifest.Permissions,
 		"risky":       risky,
 		"checks":      checks,
@@ -116,7 +194,7 @@ func (p *Plugins) Install(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, http.StatusBadRequest, "permission_required", "未确认授权："+strings.Join(missing, "、"))
 		return
 	}
-	rec, err := p.store.Install(b)
+	rec, err := p.store.Install(b, rUsername(r))
 	if err != nil {
 		p.writeParseErr(w, err)
 		return
@@ -263,22 +341,17 @@ func (p *Plugins) Action(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, http.StatusBadRequest, "invalid_body", "请求体不是合法 JSON")
 		return
 	}
-	stored, _ := p.store.LoadConfig(id)
-	cfg := map[string]string{}
-	for _, f := range rec.Config {
-		if f.Secret {
-			cfg[f.Key] = openSecret(p.vault, stored[f.Key])
-		} else {
-			cfg[f.Key] = stored[f.Key]
-		}
-	}
-	res, err := p.exec.Run(r.Context(), rec.Manifest, cfg, name, body.Input)
+	cfg := p.decryptedConfig(rec)
+	res, err := p.exec.Run(r.Context(), rec.Manifest, cfg, name, body.Input, p.servicesFor(rUsername(r)))
 	if err != nil {
 		var pe *plugin.ParseError
 		if errors.As(err, &pe) {
 			status := http.StatusBadGateway
-			if pe.Code == "permission_denied" || pe.Code == "action_not_found" {
+			switch pe.Code {
+			case "permission_denied", "action_not_found":
 				status = http.StatusForbidden
+			case "service_unavailable":
+				status = http.StatusServiceUnavailable
 			}
 			WriteErr(w, status, pe.Code, pe.Msg)
 			return

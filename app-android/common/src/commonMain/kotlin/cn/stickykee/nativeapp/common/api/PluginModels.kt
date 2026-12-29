@@ -26,14 +26,29 @@ data class PluginConfigField(
     val secret: Boolean = false,
 )
 
-/** 服务端代为执行的 HTTP 动作（url/body 支持 {{config.key}} / {{input.key}} 占位）。 */
+/**
+ * 服务端代为执行的动作。
+ *
+ * source：http（默认，url/body 支持 {{config.key}} / {{input.key}}）/
+ * notify（title+message 模板发通知）/ ai（system+prompt 模板调用 AI）/
+ * server（读取服务端只读数据）。
+ * read 把只读数据注入模板变量 {{read.键}}：entity:<id> / entities / instances / config.<键>。
+ */
 @Serializable
 data class PluginActionSpec(
+    val source: String = "http",
     val method: String = "GET",
     val url: String = "",
     val headers: Map<String, String> = emptyMap(),
     val body: JsonElement? = null,
     val timeout: Int = 0,
+    val title: String = "",
+    val message: String = "",
+    val prompt: String = "",
+    val system: String = "",
+    val query: String = "",
+    val entity: String = "",
+    val read: Map<String, String> = emptyMap(),
 )
 
 /** 声明式表单页里的字段。 */
@@ -57,7 +72,22 @@ data class PluginResultSpec(
     val empty: String = "",
 )
 
-/** 清单声明的页面（v1 只支持表单页）。 */
+/** 列表页里「一行」的取值路径。 */
+@Serializable
+data class PluginScreenItem(
+    val titlePath: String = "",
+    val subtitlePath: String = "",
+    val badgePath: String = "",
+)
+
+/** 详情页（或列表展开项）的标签 + 取值路径。 */
+@Serializable
+data class PluginScreenDetailField(
+    val label: String = "",
+    val path: String = "",
+)
+
+/** 清单声明的页面：form（表单）/ list（列表）/ detail（详情）。 */
 @Serializable
 data class PluginScreen(
     val id: String = "",
@@ -68,6 +98,45 @@ data class PluginScreen(
     val action: String = "",
     val submitLabel: String = "",
     val result: PluginResultSpec = PluginResultSpec(),
+    val itemsPath: String = "",
+    val item: PluginScreenItem = PluginScreenItem(),
+    val detailFields: List<PluginScreenDetailField> = emptyList(),
+)
+
+/** 定时任务结果发布为 HA 传感器的配置（id 留空时服务端自动生成 sensor.sdp_<插件>_<任务>）。 */
+@Serializable
+data class PluginJobEntity(
+    val id: String = "",
+    val name: String = "",
+    val unit: String = "",
+    val deviceClass: String = "",
+    val icon: String = "",
+    val valuePath: String = "",
+)
+
+/** 定时任务：按 every 周期执行动作（最短 1m），可选发布传感器。 */
+@Serializable
+data class PluginJob(
+    val id: String = "",
+    val name: String = "",
+    val every: String = "",
+    val action: String = "",
+    val entity: PluginJobEntity? = null,
+)
+
+/** 定时任务运行状态（服务端内存状态，随列表一起返回）。 */
+@Serializable
+data class PluginJobState(
+    val pluginId: String = "",
+    val jobId: String = "",
+    val name: String = "",
+    val every: String = "",
+    val entity: String = "",
+    val lastRun: String = "",
+    val nextRun: String = "",
+    val lastError: String = "",
+    val lastState: String = "",
+    val runs: Int = 0,
 )
 
 /** 插件在设置页/首页暴露的入口。 */
@@ -96,6 +165,7 @@ data class PluginManifest(
     val actions: Map<String, PluginActionSpec> = emptyMap(),
     val screens: List<PluginScreen> = emptyList(),
     val entries: List<PluginEntry> = emptyList(),
+    val jobs: List<PluginJob> = emptyList(),
 ) {
     companion object {
         const val TYPE_THEME = "theme"
@@ -126,7 +196,9 @@ data class PluginRecord(
     val actions: Map<String, PluginActionSpec> = emptyMap(),
     val screens: List<PluginScreen> = emptyList(),
     val entries: List<PluginEntry> = emptyList(),
+    val jobs: List<PluginJob> = emptyList(),
     val enabled: Boolean = false,
+    val owner: String = "",
     val installedAt: String = "",
     val sizeBytes: Long = 0L,
     val theme: JsonElement? = null,
@@ -151,6 +223,7 @@ data class PluginValidateResult(
     val files: List<String> = emptyList(),
     val hasTheme: Boolean = false,
     val cardCount: Int = 0,
+    val jobCount: Int = 0,
     val permissions: List<String> = emptyList(),
     /** 需要用户逐项勾选确认的权限（assets / prefs 已自动授予，不在此列） */
     val risky: List<String> = emptyList(),
@@ -185,6 +258,12 @@ data class PluginActionResult(
 @Serializable
 internal data class PluginListData(
     val plugins: List<PluginRecord> = emptyList(),
+    val jobs: List<PluginJobState> = emptyList(),
+)
+
+@Serializable
+internal data class PluginJobsData(
+    val jobs: List<PluginJobState> = emptyList(),
 )
 
 @Serializable

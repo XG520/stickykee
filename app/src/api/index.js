@@ -388,6 +388,8 @@ export const api = {
   // 插件中心：主题 / 卡片 / 功能三类插件统一以 zip 安装，清单内联在返回记录里。
   // 安装 / 启停 / 卸载 / 写配置仅管理员可用（非管理员返回 403，由页面展示 error.message）。
   plugins: () => api.get('/plugins/'),
+  // 插件定时任务运行状态（最近执行 / 下次执行 / 错误）
+  pluginJobs: () => api.get('/plugins/jobs'),
   // 干跑解析：只读上传包，返回清单 + 校验项 + 需要逐项确认的危险权限
   pluginValidate: (file) => {
     const form = new FormData()

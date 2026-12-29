@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,14 +51,29 @@ type ConfigField struct {
 	Secret      bool     `json:"secret,omitempty"`
 }
 
-// Action 服务端代为执行的 HTTP 动作；url/headers/body 支持
-// {{config.key}} 与 {{input.key}} 模板占位。
+// Action 服务端代为执行的动作。source 决定动作类型：
+//
+//	http（默认）：代发 HTTPS 请求，url/headers/body 支持 {{config.key}} / {{input.key}}；
+//	notify：按 title/message 模板发通知（需 notify 权限）；
+//	ai：按 system/prompt 模板调用已配置的 AI（需 ai 权限）；
+//	server：读取服务端内置的只读数据（需 data.read 权限）。
+//
+// read 把服务端只读数据注入模板变量 {{read.键}}，取值：
+//	entity:<entity_id> / entities / instances / config.<配置项 key>
 type Action struct {
-	Method  string            `json:"method"`
-	URL     string            `json:"url"`
+	Source  string            `json:"source,omitempty"`
+	Method  string            `json:"method,omitempty"`
+	URL     string            `json:"url,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
 	Body    json.RawMessage   `json:"body,omitempty"`
 	Timeout int               `json:"timeout,omitempty"`
+	Title   string            `json:"title,omitempty"`
+	Message string            `json:"message,omitempty"`
+	Prompt  string            `json:"prompt,omitempty"`
+	System  string            `json:"system,omitempty"`
+	Query   string            `json:"query,omitempty"`
+	Entity  string            `json:"entity,omitempty"`
+	Read    map[string]string `json:"read,omitempty"`
 }
 
 // ScreenField 声明式页面里的表单字段。
@@ -80,16 +96,33 @@ type ResultSpec struct {
 	Empty string `json:"empty,omitempty"`
 }
 
-// Screen 一个由清单声明的页面（v1 只支持表单页）。
+// ScreenItem list 页里「一行」的取值路径。
+type ScreenItem struct {
+	TitlePath    string `json:"titlePath"`
+	SubtitlePath string `json:"subtitlePath,omitempty"`
+	BadgePath    string `json:"badgePath,omitempty"`
+}
+
+// ScreenDetailField detail 页（或 list 页展开项）的标签 + 取值路径。
+type ScreenDetailField struct {
+	Label string `json:"label"`
+	Path  string `json:"path"`
+}
+
+// Screen 一个由清单声明的页面。
+// type：form（表单，提交动作）/ list（列表，动作返回数组）/ detail（详情，动作返回对象）。
 type Screen struct {
-	ID          string        `json:"id"`
-	Title       string        `json:"title"`
-	Type        string        `json:"type"`
-	Description string        `json:"description,omitempty"`
-	Fields      []ScreenField `json:"fields,omitempty"`
-	Action      string        `json:"action"`
-	SubmitLabel string        `json:"submitLabel,omitempty"`
-	Result      ResultSpec    `json:"result,omitempty"`
+	ID           string              `json:"id"`
+	Title        string              `json:"title"`
+	Type         string              `json:"type"`
+	Description  string              `json:"description,omitempty"`
+	Fields       []ScreenField       `json:"fields,omitempty"`
+	Action       string              `json:"action"`
+	SubmitLabel  string              `json:"submitLabel,omitempty"`
+	Result       ResultSpec          `json:"result,omitempty"`
+	ItemsPath    string              `json:"itemsPath,omitempty"`
+	Item         ScreenItem          `json:"item,omitempty"`
+	DetailFields []ScreenDetailField `json:"detailFields,omitempty"`
 }
 
 // Entry 插件在设置页/首页暴露的入口。
@@ -97,6 +130,27 @@ type Entry struct {
 	Label  string `json:"label"`
 	Screen string `json:"screen"`
 	Icon   string `json:"icon,omitempty"`
+}
+
+// JobEntity 定时任务结果发布为 HA 传感器的配置。
+// id 留空时自动生成 sensor.sdp_<插件id>_<任务id>；valuePath 为动作结果里的取值路径。
+type JobEntity struct {
+	ID          string `json:"id,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Unit        string `json:"unit,omitempty"`
+	DeviceClass string `json:"deviceClass,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	ValuePath   string `json:"valuePath,omitempty"`
+}
+
+// Job 定时任务：按 every 周期执行动作，可选把结果发布为 HA 传感器。
+type Job struct {
+	ID     string         `json:"id"`
+	Name   string         `json:"name,omitempty"`
+	Every  string         `json:"every"`
+	Action string         `json:"action"`
+	Input  map[string]any `json:"input,omitempty"`
+	Entity *JobEntity     `json:"entity,omitempty"`
 }
 
 // Manifest 统一插件清单（plugin.json）。
@@ -116,12 +170,15 @@ type Manifest struct {
 	Actions     map[string]Action `json:"actions,omitempty"`
 	Screens     []Screen          `json:"screens,omitempty"`
 	Entries     []Entry           `json:"entries,omitempty"`
+	Jobs        []Job             `json:"jobs,omitempty"`
 }
 
 // Record 已安装插件的索引记录（对外 JSON 即插件列表项）。
+// Owner 为安装者用户名：后台定时任务以其身份访问 HA（读取实体 / 发布传感器）。
 type Record struct {
 	Manifest
 	Enabled     bool              `json:"enabled"`
+	Owner       string            `json:"owner,omitempty"`
 	InstalledAt string            `json:"installedAt"`
 	SizeBytes   int64             `json:"sizeBytes"`
 	Files       []string          `json:"files,omitempty"`
@@ -150,8 +207,13 @@ var (
 	allowedPm = map[string]bool{
 		"http": true, "notify": true, "ai": true,
 		"ha.service": true, "entities.publish": true,
-		"assets": true, "prefs": true,
+		"data.read": true,
+		"assets":    true, "prefs": true,
 	}
+	allowedSource = map[string]bool{"": true, "http": true, "notify": true, "ai": true, "server": true}
+	allowedQuery  = map[string]bool{"entities": true, "entity": true, "instances": true}
+	allowedScreen = map[string]bool{"form": true, "list": true, "detail": true}
+	entityIDRe    = regexp.MustCompile(`^(sensor|binary_sensor)\.[a-z0-9_]{1,60}$`)
 	allowedMethod = map[string]bool{"GET": true, "POST": true, "PUT": true, "DELETE": true}
 	allowedField  = map[string]bool{"text": true, "password": true, "textarea": true, "number": true, "select": true, "switch": true}
 	allowedResult = map[string]bool{"": true, "text": true, "markdown": true, "json": true}
@@ -371,45 +433,92 @@ func validateManifest(m *Manifest) error {
 			return perr("invalid_host", "httpHosts 不合法：%s", h)
 		}
 	}
-	if len(m.Actions) > 0 {
-		hasHTTP := false
-		for _, p := range m.Permissions {
-			if p == "http" {
-				hasHTTP = true
-			}
-		}
-		if !hasHTTP {
-			return perr("missing_permission", "声明了 actions 但没有申请 http 权限")
-		}
-		if len(m.HTTPHosts) == 0 {
-			return perr("missing_hosts", "声明了 actions 但 httpHosts 为空")
-		}
-	}
 	if len(m.Actions) > 20 {
 		return perr("too_many_actions", "动作不能超过 20 个")
 	}
+	needHTTP := false
 	for name, a := range m.Actions {
 		if !keyRe.MatchString(name) {
 			return perr("invalid_action", "动作名不合法：%s", name)
 		}
-		a.Method = strings.ToUpper(strings.TrimSpace(a.Method))
-		if a.Method == "" {
-			a.Method = "GET"
+		a.Source = strings.ToLower(strings.TrimSpace(a.Source))
+		if !allowedSource[a.Source] {
+			return perr("invalid_source", "动作 %s 的 source 不支持：%s", name, a.Source)
 		}
-		if !allowedMethod[a.Method] {
-			return perr("invalid_method", "动作 %s 的方法不支持：%s", name, a.Method)
+		if a.Source == "" {
+			a.Source = "http"
 		}
-		u, err := url.Parse(strings.TrimSpace(a.URL))
-		if err != nil || u.Scheme != "https" || u.Host == "" {
-			return perr("invalid_url", "动作 %s 的 url 必须是 https 绝对地址", name)
+		switch a.Source {
+		case "http":
+			needHTTP = true
+			a.Method = strings.ToUpper(strings.TrimSpace(a.Method))
+			if a.Method == "" {
+				a.Method = "GET"
+			}
+			if !allowedMethod[a.Method] {
+				return perr("invalid_method", "动作 %s 的方法不支持：%s", name, a.Method)
+			}
+			u, err := url.Parse(strings.TrimSpace(a.URL))
+			if err != nil || u.Scheme != "https" || u.Host == "" {
+				return perr("invalid_url", "动作 %s 的 url 必须是 https 绝对地址", name)
+			}
+			if !hostAllowed(u.Host, m.HTTPHosts) {
+				return perr("host_not_allowed", "动作 %s 的域名 %s 未在 httpHosts 声明", name, u.Host)
+			}
+			if len(a.Body) > 64<<10 {
+				return perr("body_too_large", "动作 %s 的 body 不能超过 64 KB", name)
+			}
+		case "notify":
+			if !hasPerm(*m, "notify") {
+				return perr("missing_permission", "动作 %s 是通知动作，但没有申请 notify 权限", name)
+			}
+			if strings.TrimSpace(a.Title) == "" {
+				return perr("invalid_action", "动作 %s 缺少 title（通知标题）", name)
+			}
+			if len(a.Message) > 8<<10 {
+				return perr("body_too_large", "动作 %s 的通知正文不能超过 8 KB", name)
+			}
+		case "ai":
+			if !hasPerm(*m, "ai") {
+				return perr("missing_permission", "动作 %s 是 AI 动作，但没有申请 ai 权限", name)
+			}
+			if strings.TrimSpace(a.Prompt) == "" {
+				return perr("invalid_action", "动作 %s 缺少 prompt", name)
+			}
+		case "server":
+			if !hasPerm(*m, "data.read") {
+				return perr("missing_permission", "动作 %s 读取服务端数据，但没有申请 data.read 权限", name)
+			}
+			a.Query = strings.ToLower(strings.TrimSpace(a.Query))
+			if !allowedQuery[a.Query] {
+				return perr("invalid_query", "动作 %s 的 query 不支持：%s（entities / entity / instances）", name, a.Query)
+			}
+			if a.Query == "entity" && strings.TrimSpace(a.Entity) == "" {
+				return perr("invalid_query", "动作 %s 读取单个实体但没有声明 entity", name)
+			}
 		}
-		if !hostAllowed(u.Host, m.HTTPHosts) {
-			return perr("host_not_allowed", "动作 %s 的域名 %s 未在 httpHosts 声明", name, u.Host)
-		}
-		if len(a.Body) > 64<<10 {
-			return perr("body_too_large", "动作 %s 的 body 不能超过 64 KB", name)
+		if len(a.Read) > 0 {
+			if !hasPerm(*m, "data.read") {
+				return perr("missing_permission", "动作 %s 声明了 read，但没有申请 data.read 权限", name)
+			}
+			for k, ref := range a.Read {
+				if !keyRe.MatchString(k) {
+					return perr("invalid_read", "动作 %s 的 read 键不合法：%s", name, k)
+				}
+				if err := validateReadRef(m, ref); err != nil {
+					return perr("invalid_read", "动作 %s 的 read.%s 不合法：%v", name, k, err)
+				}
+			}
 		}
 		m.Actions[name] = a
+	}
+	if needHTTP {
+		if !hasPerm(*m, "http") {
+			return perr("missing_permission", "声明了 http 动作但没有申请 http 权限")
+		}
+		if len(m.HTTPHosts) == 0 {
+			return perr("missing_hosts", "声明了 http 动作但 httpHosts 为空")
+		}
 	}
 	for _, f := range m.Config {
 		if !keyRe.MatchString(f.Key) {
@@ -433,8 +542,8 @@ func validateManifest(m *Manifest) error {
 		if s.Type == "" {
 			s.Type = "form"
 		}
-		if s.Type != "form" {
-			return perr("invalid_screen_type", "页面 %s 的类型暂不支持：%s", s.ID, s.Type)
+		if !allowedScreen[s.Type] {
+			return perr("invalid_screen_type", "页面 %s 的类型不支持：%s（form / list / detail）", s.ID, s.Type)
 		}
 		if s.Title == "" {
 			s.Title = m.Name
@@ -444,6 +553,27 @@ func validateManifest(m *Manifest) error {
 		}
 		if !allowedResult[s.Result.Type] {
 			return perr("invalid_result", "页面 %s 的结果类型不支持：%s", s.ID, s.Result.Type)
+		}
+		switch s.Type {
+		case "list":
+			if strings.TrimSpace(s.ItemsPath) == "" {
+				return perr("invalid_screen", "列表页 %s 需要声明 itemsPath（结果里数组的路径）", s.ID)
+			}
+			if strings.TrimSpace(s.Item.TitlePath) == "" {
+				return perr("invalid_screen", "列表页 %s 需要声明 item.titlePath", s.ID)
+			}
+		case "detail":
+			if len(s.DetailFields) == 0 {
+				return perr("invalid_screen", "详情页 %s 需要声明 detailFields", s.ID)
+			}
+		}
+		if len(s.DetailFields) > 40 {
+			return perr("too_many_fields", "页面 %s 的详情字段不能超过 40 个", s.ID)
+		}
+		for _, f := range s.DetailFields {
+			if strings.TrimSpace(f.Label) == "" || strings.TrimSpace(f.Path) == "" {
+				return perr("invalid_screen", "页面 %s 的 detailFields 需要同时声明 label 与 path", s.ID)
+			}
 		}
 		if len(s.Fields) > 30 {
 			return perr("too_many_fields", "页面 %s 的字段不能超过 30 个", s.ID)
@@ -458,6 +588,38 @@ func validateManifest(m *Manifest) error {
 			if f.Type == "select" && len(f.Options) == 0 {
 				return perr("invalid_field_options", "字段 %s 是 select 但没有 options", f.Key)
 			}
+		}
+	}
+	if len(m.Jobs) > 20 {
+		return perr("too_many_jobs", "定时任务不能超过 20 个")
+	}
+	for i := range m.Jobs {
+		j := &m.Jobs[i]
+		if !keyRe.MatchString(j.ID) {
+			return perr("invalid_job", "定时任务 id 不合法：%s", j.ID)
+		}
+		if _, err := parseEvery(j.Every); err != nil {
+			return perr("invalid_job", "定时任务 %s 的执行周期不合法：%s（示例 5m / 1h，最短 1m）", j.ID, err)
+		}
+		if _, ok := m.Actions[j.Action]; !ok {
+			return perr("missing_action", "定时任务 %s 引用了不存在的动作：%s", j.ID, j.Action)
+		}
+		if j.Entity == nil {
+			continue
+		}
+		if !hasPerm(*m, "entities.publish") {
+			return perr("missing_permission", "定时任务 %s 要发布传感器，但没有申请 entities.publish 权限", j.ID)
+		}
+		id := strings.TrimSpace(j.Entity.ID)
+		if id == "" {
+			id = DefaultSensorID(m.ID, j.ID)
+		}
+		if !entityIDRe.MatchString(id) {
+			return perr("invalid_job", "定时任务 %s 的传感器 id 不合法：%s（sensor.xxx）", j.ID, id)
+		}
+		j.Entity.ID = id
+		if strings.TrimSpace(j.Entity.Name) == "" {
+			j.Entity.Name = m.Name + " · " + j.ID
 		}
 	}
 	for _, e := range m.Entries {
@@ -475,6 +637,92 @@ func validateManifest(m *Manifest) error {
 		}
 	}
 	return nil
+}
+
+var (
+	everyRe   = regexp.MustCompile(`^([0-9]{1,6})(s|m|h|d)$`)
+	entityRef = regexp.MustCompile(`^[a-z_]+\.[a-z0-9_]+$`)
+)
+
+// parseEvery 解析定时任务周期（如 90s / 10m / 2h / 1d），最短 1 分钟。
+func parseEvery(s string) (time.Duration, error) {
+	m := everyRe.FindStringSubmatch(strings.ToLower(strings.TrimSpace(s)))
+	if len(m) != 3 {
+		return 0, fmt.Errorf("格式应为 90s / 10m / 2h / 1d")
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("数值不合法")
+	}
+	var unit time.Duration
+	switch m[2] {
+	case "s":
+		unit = time.Second
+	case "m":
+		unit = time.Minute
+	case "h":
+		unit = time.Hour
+	default:
+		unit = 24 * time.Hour
+	}
+	d := time.Duration(n) * unit
+	if d < time.Minute {
+		return 0, fmt.Errorf("最短 1 分钟")
+	}
+	if d > 7*24*time.Hour {
+		return 0, fmt.Errorf("最长 7 天")
+	}
+	return d, nil
+}
+
+// DefaultSensorID 生成插件定时任务的默认传感器实体 id。
+func DefaultSensorID(pluginID, jobID string) string {
+	return "sensor.sdp_" + sensorSlug(pluginID) + "_" + sensorSlug(jobID)
+}
+
+func sensorSlug(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('_')
+		}
+	}
+	out := strings.Trim(b.String(), "_")
+	if out == "" {
+		out = "x"
+	}
+	if len(out) > 40 {
+		out = out[:40]
+	}
+	return out
+}
+
+// validateReadRef 校验 read 映射右侧的只读数据来源。
+func validateReadRef(m *Manifest, ref string) error {
+	ref = strings.TrimSpace(ref)
+	switch {
+	case ref == "entities" || ref == "instances":
+		return nil
+	case strings.HasPrefix(ref, "entity:"):
+		id := strings.TrimSpace(strings.TrimPrefix(ref, "entity:"))
+		if !entityRef.MatchString(id) {
+			return fmt.Errorf("实体 id 不合法（entity:sensor.xxx）")
+		}
+		return nil
+	case strings.HasPrefix(ref, "config."):
+		key := strings.TrimSpace(strings.TrimPrefix(ref, "config."))
+		for _, f := range m.Config {
+			if f.Key == key {
+				return nil
+			}
+		}
+		return fmt.Errorf("配置项 %s 未在 config 中声明", key)
+	default:
+		return fmt.Errorf("只支持 entity:<实体id> / entities / instances / config.<键>")
+	}
 }
 
 func packageRoot(names []string) (string, bool) {
@@ -651,7 +899,8 @@ func (s *Store) Get(id string) (Record, bool) {
 }
 
 // Install 安装（或升级）解析后的插件包；同 id 会保留配置并覆盖文件。
-func (s *Store) Install(b *Bundle) (Record, error) {
+// owner 为安装者用户名，后台定时任务将以该身份访问 HA。
+func (s *Store) Install(b *Bundle, owner string) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -700,6 +949,7 @@ func (s *Store) Install(b *Bundle) (Record, error) {
 	rec := Record{
 		Manifest:    b.Manifest,
 		Enabled:     true,
+		Owner:       strings.TrimSpace(owner),
 		InstalledAt: time.Now().Format(time.RFC3339),
 		SizeBytes:   b.SizeBytes,
 		Files:       files,
@@ -710,6 +960,10 @@ func (s *Store) Install(b *Bundle) (Record, error) {
 	replaced := false
 	for i := range s.records {
 		if s.records[i].ID == rec.ID {
+			// 升级时保留原安装者（老版本记录可能没有 owner）。
+			if rec.Owner == "" {
+				rec.Owner = s.records[i].Owner
+			}
 			s.records[i] = rec
 			replaced = true
 			break

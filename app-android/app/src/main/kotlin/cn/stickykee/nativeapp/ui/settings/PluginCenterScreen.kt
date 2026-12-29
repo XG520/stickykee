@@ -62,7 +62,9 @@ import cn.stickykee.nativeapp.common.api.PluginManifest
 import cn.stickykee.nativeapp.common.api.PluginRecord
 import cn.stickykee.nativeapp.common.api.PluginResultSpec
 import cn.stickykee.nativeapp.common.api.PluginScreen
+import cn.stickykee.nativeapp.common.api.PluginScreenDetailField
 import cn.stickykee.nativeapp.common.api.PluginScreenField
+import cn.stickykee.nativeapp.common.api.PluginJobState
 import cn.stickykee.nativeapp.common.api.PluginValidateResult
 import cn.stickykee.nativeapp.common.card.CardPackageException
 import cn.stickykee.nativeapp.common.card.CardPackageParser
@@ -463,8 +465,16 @@ private fun PluginDetailSheet(
     // 弹层打开时底部 Snackbar 会被遮住，操作结果就地显示
     var notice by remember(record.id) { mutableStateOf<String?>(null) }
     var noticeFailed by remember(record.id) { mutableStateOf(false) }
+    // 定时任务运行状态（服务端内存状态，失败时保持空列表，不阻塞详情页）
+    var jobStates by remember(record.id) { mutableStateOf<List<PluginJobState>>(emptyList()) }
     val report: (Boolean, String) -> Unit = { ok, msg -> noticeFailed = !ok; notice = msg }
     val reportOk: (String) -> Unit = { msg -> report(true, msg) }
+
+    LaunchedEffect(record.id) {
+        if (record.jobs.isNotEmpty()) {
+            runCatching { api.jobs() }.onSuccess { jobStates = it }
+        }
+    }
 
     SkSheet(
         title = record.name.ifBlank { record.id },
@@ -592,11 +602,39 @@ private fun PluginDetailSheet(
                 record.screens.forEach { screen ->
                     SkRow(
                         title = screen.title.ifBlank { screen.id },
-                        sub = screen.description.ifBlank { "表单页 · 动作 ${screen.action}" },
+                        sub = screen.description.ifBlank { "${screenTypeLabel(screen.type)}页 · 动作 ${screen.action}" },
                         icon = pluginIcon(PluginManifest.TYPE_FEATURE),
                         tone = pluginTone(PluginManifest.TYPE_FEATURE, p),
                         onClick = { onOpenScreen(screen) },
                         showChevron = true,
+                    )
+                }
+            }
+        }
+
+        // ---- 定时任务（清单声明 + 最近执行状态）----
+        if (record.jobs.isNotEmpty()) {
+            SkSectionLabel("定时任务")
+            SkSurface(modifier = Modifier.fillMaxWidth()) {
+                record.jobs.forEach { job ->
+                    val st = jobStates.firstOrNull { it.pluginId == record.id && it.jobId == job.id }
+                    val sub = buildString {
+                        append("每 ${job.every}")
+                        if (!record.enabled) append(" · 已暂停")
+                        job.entity?.id?.takeIf { it.isNotBlank() }?.let { append(" · 发布 $it") }
+                        if (st == null) {
+                            append(" · 尚未执行")
+                        } else {
+                            if (st.lastRun.isNotBlank()) append(" · 最近 ${st.lastRun}")
+                            if (st.lastState.isNotBlank()) append(" · 值 ${st.lastState}")
+                            if (st.lastError.isNotBlank()) append(" · 失败：${st.lastError}")
+                        }
+                    }
+                    SkRow(
+                        title = job.name.ifBlank { job.id },
+                        sub = sub,
+                        icon = pluginIcon(PluginManifest.TYPE_FEATURE),
+                        tone = pluginTone(PluginManifest.TYPE_FEATURE, p),
                     )
                 }
             }
@@ -804,7 +842,7 @@ private fun PluginTextArea(
     }
 }
 
-// ---------------------------------------------------------------- 功能页表单
+// ---------------------------------------------------------------- 功能页（表单 / 列表 / 详情）
 
 @Composable
 private fun PluginScreenSheet(
@@ -815,6 +853,8 @@ private fun PluginScreenSheet(
 ) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
+    // list / detail 页没有输入项：打开即调用动作取数据
+    val isDataPage = screen.type == "list" || screen.type == "detail"
     var values by remember(screen.id) {
         mutableStateOf(screen.fields.associate { it.key to it.default })
     }
@@ -822,32 +862,52 @@ private fun PluginScreenSheet(
     var result by remember(screen.id) { mutableStateOf<PluginActionResult?>(null) }
     var resultText by remember(screen.id) { mutableStateOf("") }
     var failure by remember(screen.id) { mutableStateOf<String?>(null) }
+    // 列表页展开项下标（-1 表示全部收起）
+    var expanded by remember(screen.id) { mutableStateOf(-1) }
+
+    suspend fun runAction() {
+        running = true
+        failure = null
+        runCatching { api.action(record.id, screen.action, values) }
+            .onSuccess {
+                result = it
+                resultText = renderResult(it, screen.result)
+            }
+            .onFailure { failure = it.message ?: "动作执行失败" }
+        running = false
+    }
+
+    LaunchedEffect(screen.id, record.enabled) {
+        if (isDataPage && record.enabled) runAction()
+    }
 
     SkSheet(
         title = screen.title.ifBlank { record.name },
-        subtitle = screen.description.ifBlank { "由插件声明的表单页" },
+        subtitle = screen.description.ifBlank {
+            when (screen.type) {
+                "list" -> "由插件声明的列表页"
+                "detail" -> "由插件声明的详情页"
+                else -> "由插件声明的表单页"
+            }
+        },
         onDismiss = onDismiss,
         footer = {
             SkButton(
-                text = screen.submitLabel.ifBlank { "提交" },
+                text = screen.submitLabel.ifBlank { if (isDataPage) "刷新" else "提交" },
                 loading = running,
                 onClick = {
-                    val missing = screen.fields.filter { it.required && values[it.key].isNullOrBlank() }
-                    if (missing.isNotEmpty()) {
-                        failure = "请填写：${missing.joinToString("、") { it.label.ifBlank { it.key } }}"
+                    if (!record.enabled) {
+                        failure = "插件已停用，需启用后才能执行。"
                         return@SkButton
                     }
-                    scope.launch {
-                        running = true
-                        failure = null
-                        runCatching { api.action(record.id, screen.action, values) }
-                            .onSuccess {
-                                result = it
-                                resultText = renderResult(it, screen.result)
-                            }
-                            .onFailure { failure = it.message ?: "动作执行失败" }
-                        running = false
+                    if (!isDataPage) {
+                        val missing = screen.fields.filter { it.required && values[it.key].isNullOrBlank() }
+                        if (missing.isNotEmpty()) {
+                            failure = "请填写：${missing.joinToString("、") { it.label.ifBlank { it.key } }}"
+                            return@SkButton
+                        }
                     }
+                    scope.launch { runAction() }
                 },
             )
         },
@@ -859,16 +919,63 @@ private fun PluginScreenSheet(
             )
             Spacer(Modifier.height(Sk.gap))
         }
-        if (screen.fields.isEmpty()) {
-            Text("该页面没有输入项，直接提交即可。", style = SkType.sub, color = p.textMid)
-        }
-        screen.fields.forEachIndexed { index, field ->
-            if (index > 0) Spacer(Modifier.height(Sk.gap))
-            PluginScreenFieldRow(
-                field = field,
-                value = values[field.key].orEmpty(),
-                onValueChange = { values = values + (field.key to it) },
-            )
+
+        when (screen.type) {
+            "list" -> {
+                val items = screenItems(screen, result)
+                if (items.isEmpty()) {
+                    Text(
+                        if (running) "正在加载…" else "没有可展示的数据。",
+                        style = SkType.sub, color = p.textMid,
+                    )
+                } else {
+                    items.forEachIndexed { index, item ->
+                        val sub = listOf(
+                            jsonText(item, screen.item.subtitlePath),
+                            jsonText(item, screen.item.badgePath),
+                        ).filter { it.isNotBlank() }.joinToString(" · ")
+                        val hasDetail = screen.detailFields.isNotEmpty()
+                        SkRow(
+                            title = jsonText(item, screen.item.titlePath).ifBlank { "第 ${index + 1} 项" },
+                            sub = sub.takeIf { it.isNotBlank() },
+                            icon = pluginIcon(PluginManifest.TYPE_FEATURE),
+                            tone = pluginTone(PluginManifest.TYPE_FEATURE, p),
+                            onClick = if (hasDetail) {
+                                { expanded = if (expanded == index) -1 else index }
+                            } else null,
+                            showChevron = hasDetail && expanded == index,
+                        )
+                        if (hasDetail && expanded == index) {
+                            PluginDetailFields(screen.detailFields, item)
+                        }
+                    }
+                }
+            }
+
+            "detail" -> {
+                if (result?.json == null) {
+                    Text(
+                        if (running) "正在加载…" else "暂无数据。",
+                        style = SkType.sub, color = p.textMid,
+                    )
+                } else {
+                    PluginDetailFields(screen.detailFields, result?.json)
+                }
+            }
+
+            else -> {
+                if (screen.fields.isEmpty()) {
+                    Text("该页面没有输入项，直接提交即可。", style = SkType.sub, color = p.textMid)
+                }
+                screen.fields.forEachIndexed { index, field ->
+                    if (index > 0) Spacer(Modifier.height(Sk.gap))
+                    PluginScreenFieldRow(
+                        field = field,
+                        value = values[field.key].orEmpty(),
+                        onValueChange = { values = values + (field.key to it) },
+                    )
+                }
+            }
         }
 
         failure?.let {
@@ -876,18 +983,46 @@ private fun PluginScreenSheet(
             Text("执行失败：$it", style = SkType.sub, color = p.err)
         }
 
-        result?.let { res ->
-            Spacer(Modifier.height(Sk.gap))
-            SkSurface(modifier = Modifier.fillMaxWidth(), tint = p.ok) {
-                Text(
-                    "结果 · HTTP ${res.status} · ${res.elapsedMs}ms",
-                    style = SkType.label, color = p.ok,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(resultText, style = SkType.sub, color = p.textHi)
+        // 表单页展示动作结果；列表 / 详情页已按路径渲染，不再重复输出整段 JSON
+        if (!isDataPage) {
+            result?.let { res ->
+                Spacer(Modifier.height(Sk.gap))
+                SkSurface(modifier = Modifier.fillMaxWidth(), tint = p.ok) {
+                    Text(
+                        "结果 · HTTP ${res.status} · ${res.elapsedMs}ms",
+                        style = SkType.label, color = p.ok,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(resultText, style = SkType.sub, color = p.textHi)
+                }
             }
         }
     }
+}
+
+/** 详情字段区块：label + 取值路径渲染（列表展开项与详情页共用）。 */
+@Composable
+private fun PluginDetailFields(fields: List<PluginScreenDetailField>, root: JsonElement?) {
+    if (root == null || fields.isEmpty()) return
+    Column {
+        fields.forEach { f -> InfoRow(f.label.ifBlank { f.path }, jsonText(root, f.path)) }
+    }
+}
+
+/** 列表页取数组：itemsPath 为空或无数据时返回空列表。 */
+private fun screenItems(screen: PluginScreen, result: PluginActionResult?): List<JsonElement> {
+    val root = result?.json ?: return emptyList()
+    if (screen.itemsPath.isBlank()) return emptyList()
+    val hit = lookupPath(root, screen.itemsPath) ?: return emptyList()
+    return if (hit is JsonArray) hit.toList() else emptyList()
+}
+
+/** 点路径取值转展示文本（对象/数组按 JSON 美化输出）。 */
+private fun jsonText(root: JsonElement?, path: String): String {
+    if (root == null || path.isBlank()) return ""
+    val hit = lookupPath(root, path) ?: return ""
+    return if (hit is JsonPrimitive) hit.content
+    else prettyJson.encodeToString(JsonElement.serializer(), hit)
 }
 
 @Composable
@@ -1140,6 +1275,12 @@ private fun lookupPath(root: JsonElement, path: String): JsonElement? {
     return cur
 }
 
+private fun screenTypeLabel(type: String): String = when (type) {
+    "list" -> "列表"
+    "detail" -> "详情"
+    else -> "表单"
+}
+
 private fun pluginTypeLabel(type: String): String = when (type) {
     PluginManifest.TYPE_THEME -> "主题"
     PluginManifest.TYPE_CARD -> "卡片"
@@ -1169,6 +1310,7 @@ private fun permissionLabel(perm: String): String = when (perm) {
     "ai" -> "调用 AI 能力"
     "ha.service" -> "调用 Home Assistant 服务"
     "entities.publish" -> "创建 / 发布实体"
+    "data.read" -> "读取实体数据（只读）"
     "assets" -> "读取包内素材"
     "prefs" -> "读写插件自身配置"
     else -> perm

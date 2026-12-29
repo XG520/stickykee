@@ -22,6 +22,10 @@ class PluginApi(private val api: ApiClient) {
     suspend fun list(): List<PluginRecord> =
         api.get<PluginListData>("plugins/").plugins
 
+    /** GET /plugins/jobs —— 插件定时任务运行状态（最近执行 / 下次执行 / 错误） */
+    suspend fun jobs(): List<PluginJobState> =
+        api.get<PluginJobsData>("plugins/jobs").jobs
+
     /** POST /plugins/validate —— 干跑解析，返回清单 / 体积 / 文件数 / 危险权限 / 校验项 */
     suspend fun validate(fileName: String, bytes: ByteArray): PluginValidateResult =
         decode(upload("plugins/validate", fileName, bytes, null), PluginValidateResult.serializer())

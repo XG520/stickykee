@@ -80,7 +80,8 @@
             <span v-if="validation.hasTheme">含主题配色</span>
             <span v-if="validation.hasTheme && validation.cardCount"> · </span>
             <span v-if="validation.cardCount">{{ validation.cardCount }} 张卡片</span>
-            <span v-if="!validation.hasTheme && !validation.cardCount">功能插件（无主题 / 卡片）</span>
+            <span v-if="validation.jobCount">{{ validation.jobCount }} 个定时任务</span>
+            <span v-if="!validation.hasTheme && !validation.cardCount && !validation.jobCount">功能插件（无主题 / 卡片 / 任务）</span>
           </dd>
           <dt class="text-muted">外部域名</dt>
           <dd class="text-on-surface break-all">{{ (validation.manifest?.httpHosts || []).join('、') || '无' }}</dd>
@@ -273,42 +274,89 @@
             </div>
           </template>
 
-          <!-- 功能类：声明式页面（按 screens 渲染） -->
+          <!-- 功能类：声明式页面（按 screens 渲染：表单 / 列表 / 详情） -->
           <template v-if="(selected.screens || []).length">
             <p class="text-muted text-[10px] tracking-wider mt-3 mb-1.5">功能页</p>
             <div class="space-y-2.5">
               <div v-for="s in selected.screens" :key="s.id" class="rounded-lg border border-border bg-background p-2.5">
-                <p class="text-on-surface text-xs font-semibold">{{ s.title || s.id }}</p>
+                <p class="text-on-surface text-xs font-semibold flex items-center gap-1.5">
+                  {{ s.title || s.id }}
+                  <span class="text-[9px] px-1 py-0.5 rounded border border-border bg-surface-alt text-muted font-normal">{{ screenTypeText(s.type) }}</span>
+                </p>
                 <p v-if="s.description" class="text-muted text-[10px] mt-0.5 leading-relaxed">{{ s.description }}</p>
-                <div class="space-y-1.5 mt-2">
-                  <div v-for="f in s.fields || []" :key="f.key">
-                    <label class="text-muted text-[10px] block mb-0.5">{{ f.label || f.key }}<span v-if="f.required" class="text-error"> *</span></label>
-                    <select v-if="f.type === 'select'" v-model="screenState(s.id)[f.key]"
-                      class="w-full bg-surface border border-border rounded-lg px-2.5 py-1.5 text-on-surface text-xs focus:border-primary focus:outline-none">
-                      <option value="">未选择</option>
-                      <option v-for="o in f.options || []" :key="o" :value="o">{{ o }}</option>
-                    </select>
-                    <textarea v-else-if="f.type === 'textarea'" v-model="screenState(s.id)[f.key]" :rows="f.maxLines || 3"
-                      class="w-full bg-surface border border-border rounded-lg px-2.5 py-1.5 text-on-surface text-xs focus:border-primary focus:outline-none resize-y"
-                      :placeholder="f.placeholder || ''"></textarea>
-                    <input v-else-if="f.type === 'switch'" type="checkbox" v-model="screenState(s.id)[f.key]"
-                      class="w-4 h-4 accent-primary">
-                    <input v-else v-model="screenState(s.id)[f.key]"
-                      :type="f.type === 'number' ? 'number' : f.type === 'password' ? 'password' : 'text'"
-                      class="w-full bg-surface border border-border rounded-lg px-2.5 py-1.5 text-on-surface text-xs focus:border-primary focus:outline-none"
-                      :placeholder="f.placeholder || ''">
+
+                <!-- 表单页：填写字段 → 提交动作 -->
+                <template v-if="s.type !== 'list' && s.type !== 'detail'">
+                  <div class="space-y-1.5 mt-2">
+                    <div v-for="f in s.fields || []" :key="f.key">
+                      <label class="text-muted text-[10px] block mb-0.5">{{ f.label || f.key }}<span v-if="f.required" class="text-error"> *</span></label>
+                      <select v-if="f.type === 'select'" v-model="screenState(s.id)[f.key]"
+                        class="w-full bg-surface border border-border rounded-lg px-2.5 py-1.5 text-on-surface text-xs focus:border-primary focus:outline-none">
+                        <option value="">未选择</option>
+                        <option v-for="o in f.options || []" :key="o" :value="o">{{ o }}</option>
+                      </select>
+                      <textarea v-else-if="f.type === 'textarea'" v-model="screenState(s.id)[f.key]" :rows="f.maxLines || 3"
+                        class="w-full bg-surface border border-border rounded-lg px-2.5 py-1.5 text-on-surface text-xs focus:border-primary focus:outline-none resize-y"
+                        :placeholder="f.placeholder || ''"></textarea>
+                      <input v-else-if="f.type === 'switch'" type="checkbox" v-model="screenState(s.id)[f.key]"
+                        class="w-4 h-4 accent-primary">
+                      <input v-else v-model="screenState(s.id)[f.key]"
+                        :type="f.type === 'number' ? 'number' : f.type === 'password' ? 'password' : 'text'"
+                        class="w-full bg-surface border border-border rounded-lg px-2.5 py-1.5 text-on-surface text-xs focus:border-primary focus:outline-none"
+                        :placeholder="f.placeholder || ''">
+                    </div>
                   </div>
-                </div>
+                </template>
+
+                <!-- 列表页 / 详情页：动作返回数据 → 按路径渲染 -->
+                <template v-else>
+                  <template v-if="s.type !== 'list'">
+                    <div v-if="screenResults[s.id] && (s.detailFields || []).length" class="mt-2 rounded-lg border border-border bg-surface-alt px-2.5 py-1.5">
+                      <div v-for="d in s.detailFields" :key="d.label + d.path" class="flex items-start gap-2 py-0.5 text-[11px]">
+                        <span class="text-muted flex-shrink-0">{{ d.label }}</span>
+                        <span class="text-on-surface break-words min-w-0">{{ detailText(screenResults[s.id].json, d.path) }}</span>
+                      </div>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <ul v-if="screenItems(s).length" class="mt-2 rounded-lg border border-border bg-surface-alt divide-y divide-border overflow-hidden">
+                      <li v-for="(item, i) in screenItems(s)" :key="i">
+                        <button @click="toggleItem(s.id, i)"
+                          class="w-full flex items-start gap-2 px-2.5 py-1.5 text-left hover:bg-surface-hover transition-colors">
+                          <span class="min-w-0 flex-1">
+                            <span class="text-on-surface text-[11px] block truncate">{{ detailText(item, s.item?.titlePath) || '未命名' }}</span>
+                            <span v-if="s.item?.subtitlePath && detailText(item, s.item.subtitlePath)" class="text-muted text-[10px] block truncate">{{ detailText(item, s.item.subtitlePath) }}</span>
+                          </span>
+                          <span v-if="s.item?.badgePath && detailText(item, s.item.badgePath)"
+                            class="text-[10px] px-1.5 py-0.5 rounded border border-border bg-surface text-muted flex-shrink-0">
+                            {{ detailText(item, s.item.badgePath) }}
+                          </span>
+                          <span v-if="(s.detailFields || []).length" class="material-symbols-outlined text-muted text-sm flex-shrink-0">
+                            {{ expandedItems[s.id] === i ? 'expand_less' : 'expand_more' }}
+                          </span>
+                        </button>
+                        <div v-if="expandedItems[s.id] === i && (s.detailFields || []).length"
+                          class="px-2.5 pb-1.5 bg-surface">
+                          <div v-for="d in s.detailFields" :key="d.label + d.path" class="flex items-start gap-2 py-0.5 text-[11px]">
+                            <span class="text-muted flex-shrink-0">{{ d.label }}</span>
+                            <span class="text-on-surface break-words min-w-0">{{ detailText(item, d.path) }}</span>
+                          </div>
+                        </div>
+                      </li>
+                    </ul>
+                  </template>
+                </template>
+
                 <button @click="runScreen(selected, s)" :disabled="!!screenBusy[s.id] || !selected.enabled"
                   class="mt-2 px-3 py-1.5 rounded-lg bg-surface-alt border border-border text-on-surface text-xs hover:bg-surface-hover transition-colors disabled:opacity-50 flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm" :class="{ 'animate-spin': screenBusy[s.id] }">
                     {{ screenBusy[s.id] ? 'progress_activity' : 'play_arrow' }}
                   </span>
-                  {{ s.submitLabel || '运行' }}
+                  {{ screenActionLabel(s) }}
                 </button>
                 <p v-if="!selected.enabled" class="text-muted text-[10px] mt-1">插件已停用，需启用后才能执行。</p>
                 <p v-if="screenErr[s.id]" class="text-error text-[10px] mt-1 break-words">{{ screenErr[s.id] }}</p>
-                <div v-if="screenResults[s.id]"
+                <div v-if="screenResults[s.id] && s.type === 'form'"
                   class="mt-2 rounded-lg border border-border bg-surface-alt px-2.5 py-2 text-[11px] whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
                   :class="[screenResults[s.id].empty ? 'text-muted' : 'text-on-surface', screenResults[s.id].mono ? 'font-code' : '']">
                   {{ screenResults[s.id].text }}
@@ -317,10 +365,38 @@
             </div>
           </template>
 
+          <!-- 定时任务：清单声明 + 运行状态（最近执行 / 下次执行 / 错误） -->
+          <template v-if="(selected.jobs || []).length">
+            <p class="text-muted text-[10px] tracking-wider mt-3 mb-1.5">定时任务</p>
+            <ul class="space-y-1.5">
+              <li v-for="j in selected.jobs" :key="j.id" class="rounded-lg border border-border bg-background px-2.5 py-1.5">
+                <p class="flex items-center gap-1.5 flex-wrap text-[11px] text-on-surface">
+                  <span class="material-symbols-outlined text-sm text-info">schedule</span>
+                  <span class="font-semibold">{{ j.name || j.id }}</span>
+                  <span class="text-muted">每 {{ j.every }}</span>
+                  <span v-if="!selected.enabled" class="text-[9px] px-1 rounded border border-border text-muted">已暂停</span>
+                </p>
+                <p v-if="j.entity?.id" class="text-muted text-[10px] mt-0.5 break-all">发布 → {{ j.entity.id }}</p>
+                <template v-if="jobState(selected.id, j.id)">
+                  <p class="text-muted text-[10px] mt-0.5">
+                    最近 {{ fmtTime(jobState(selected.id, j.id).lastRun) }}
+                    <template v-if="jobState(selected.id, j.id).nextRun"> · 下次 {{ fmtTime(jobState(selected.id, j.id).nextRun) }}</template>
+                    <template v-if="jobState(selected.id, j.id).lastState"> · 值 {{ jobState(selected.id, j.id).lastState }}</template>
+                  </p>
+                  <p v-if="jobState(selected.id, j.id).lastError" class="text-error text-[10px] mt-0.5 break-words">
+                    {{ jobState(selected.id, j.id).lastError }}
+                  </p>
+                </template>
+                <p v-else class="text-muted text-[10px] mt-0.5">尚未执行（启用后按周期运行）</p>
+              </li>
+            </ul>
+          </template>
+
           <!-- 安装信息 + 卸载 -->
           <p class="text-muted text-[10px] tracking-wider mt-3 mb-1.5">安装信息</p>
           <dl class="grid grid-cols-[64px_1fr] gap-y-1 text-[11px]">
             <dt class="text-muted">入口</dt><dd class="text-on-surface break-words">{{ entryHint(selected) }}</dd>
+            <dt class="text-muted">定时任务</dt><dd class="text-on-surface">{{ (selected.jobs || []).length ? selected.jobs.length + ' 个' : '无' }}</dd>
             <dt class="text-muted">体积</dt><dd class="text-on-surface">{{ fmtSize(selected.sizeBytes) }}</dd>
             <dt class="text-muted">安装于</dt><dd class="text-on-surface">{{ (selected.installedAt || '').slice(0, 10) || '—' }}</dd>
           </dl>
@@ -368,6 +444,7 @@ const PERM_TEXT = {
   ai: '调用已配置的 AI 接口',
   'ha.service': '调用 Home Assistant 服务',
   'entities.publish': '发布 HA 传感器',
+  'data.read': '读取服务器实体数据（只读）',
   assets: '读写自身素材',
   prefs: '读写自身配置',
 }
@@ -376,6 +453,8 @@ function permText(k) {
 }
 
 const plugins = ref([])
+// 定时任务运行状态（GET /plugins 随列表一起返回，避免额外请求）
+const jobStatuses = ref([])
 const loading = ref(false)
 const error = ref('')
 const type = ref('all')
@@ -394,6 +473,7 @@ async function loadPlugins() {
   try {
     const { data } = await api.plugins()
     plugins.value = data?.plugins || []
+    jobStatuses.value = data?.jobs || []
     if (selectedId.value && !plugins.value.some((p) => p.id === selectedId.value)) selectedId.value = ''
   } catch (e) {
     error.value = e.message || '插件列表加载失败'
@@ -546,6 +626,10 @@ watch(selectedId, (id) => {
   const p = plugins.value.find((x) => x.id === id)
   ensureScreens(p)
   if (!p) return
+  // 列表 / 详情页不需要输入项：选中插件时自动加载一次（表单页仍由用户点运行）。
+  for (const s of p.screens || []) {
+    if ((s.type === 'list' || s.type === 'detail') && p.enabled) runScreen(p, s)
+  }
   if ((p.config || []).length) loadConfig(p)
 })
 
@@ -592,15 +676,27 @@ async function saveConfig(p) {
   }
 }
 
-// ---- 功能页（screens）----
+// ---- 功能页（screens：form 表单 / list 列表 / detail 详情）----
 const screenInputs = reactive({})
 const screenBusy = reactive({})
 const screenErr = reactive({})
 const screenResults = reactive({})
+// 列表页展开项（按页面 id 记录当前展开下标）
+const expandedItems = reactive({})
+
+const SCREEN_TYPE_TEXT = { form: '表单', list: '列表', detail: '详情' }
+function screenTypeText(t) {
+  return SCREEN_TYPE_TEXT[t] || '表单'
+}
+
+function screenActionLabel(s) {
+  if (s.submitLabel) return s.submitLabel
+  return s.type === 'list' || s.type === 'detail' ? '刷新' : '运行'
+}
 
 // 按当前插件初始化各页面输入（默认值取自字段声明）
 function ensureScreens(p) {
-  for (const o of [screenInputs, screenBusy, screenErr, screenResults]) {
+  for (const o of [screenInputs, screenBusy, screenErr, screenResults, expandedItems]) {
     for (const k of Object.keys(o)) delete o[k]
   }
   for (const s of p?.screens || []) {
@@ -649,11 +745,43 @@ function getPath(obj, path) {
 
 function formatResult(result, spec = {}) {
   const raw = spec.path ? getPath(result?.json, spec.path) : (result?.text || result?.json)
+  const base = { json: result?.json ?? null }
   if (raw === undefined || raw === null || raw === '' || (typeof raw === 'object' && !Object.keys(raw).length)) {
-    return { text: spec.empty || '动作已完成，但没有返回内容', empty: true, mono: false }
+    return { ...base, text: spec.empty || '动作已完成，但没有返回内容', empty: true, mono: false }
   }
-  if (typeof raw === 'object') return { text: JSON.stringify(raw, null, 2), empty: false, mono: true }
-  return { text: String(raw), empty: false, mono: false }
+  if (typeof raw === 'object') return { ...base, text: JSON.stringify(raw, null, 2), empty: false, mono: true }
+  return { ...base, text: String(raw), empty: false, mono: false }
+}
+
+// 列表页：按 itemsPath 取数组
+function screenItems(s) {
+  const raw = getPath(screenResults[s.id]?.json, s.itemsPath)
+  return Array.isArray(raw) ? raw : []
+}
+
+// 详情页 / 列表项：按路径取展示文本
+function detailText(obj, path) {
+  const v = getPath(obj, path)
+  if (v === undefined || v === null) return ''
+  if (typeof v === 'object') return JSON.stringify(v)
+  return String(v)
+}
+
+function toggleItem(sid, i) {
+  expandedItems[sid] = expandedItems[sid] === i ? -1 : i
+}
+
+// ---- 定时任务状态 ----
+function jobState(pluginId, jobId) {
+  return jobStatuses.value.find((j) => j.pluginId === pluginId && j.jobId === jobId) || null
+}
+
+function fmtTime(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 async function runScreen(p, s) {
