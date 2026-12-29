@@ -1176,7 +1176,7 @@ fun MapScreen(
                     SkGlassCard(
                         modifier = Modifier
                             .offset { IntOffset(x, y) }
-                            .widthIn(min = 216.dp, max = 248.dp)
+                            .widthIn(min = 236.dp, max = 272.dp)
                             .onSizeChanged { popupSize = it },
                     ) {
                         Row(
@@ -1197,32 +1197,72 @@ fun MapScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
+                            // 关闭收成标题行尾的小图标，避免底部再放一颗与主操作等宽的大按钮。
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(p.bgGlass2)
+                                    .skPressable(scaleTo = 0.9f) { selectedPerson = null },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    contentDescription = "关闭",
+                                    tint = p.textMid,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
                         }
-                        PersonInfoRow(label = "当前状态", value = personSnippet(picked))
-                        PersonInfoRow(label = "最后更新", value = personUpdatedText(picked.lastUpdated))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(t.space2)) {
-                            SkButton(
-                                text = "定位到 TA",
-                                onClick = {
-                                    runCatching {
-                                        amap.animateCamera(
-                                            CameraUpdateFactory.newLatLngZoom(toGcj(picked.lat, picked.lng), 16f),
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            SkButton(
-                                text = "关闭",
-                                style = SkButtonStyle.Secondary,
-                                onClick = { selectedPerson = null },
-                                modifier = Modifier.weight(1f),
-                            )
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PersonInfoRow(label = "当前状态", value = personSnippet(picked))
+                            PersonInfoRow(label = "最后更新", value = personUpdatedText(picked.lastUpdated))
                         }
+                        PersonLocateButton(
+                            onClick = {
+                                runCatching {
+                                    amap.animateCamera(
+                                        CameraUpdateFactory.newLatLngZoom(toGcj(picked.lat, picked.lng), 16f),
+                                    )
+                                }
+                            },
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/** 人员浮层底部主操作：紧凑 40dp 圆角条，替代全局 54dp 大胶囊，避免小卡片里按钮喧宾夺主。 */
+@Composable
+private fun PersonLocateButton(onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val t = DesignTokens
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .height(40.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(p.accent)
+            .skPressable(scaleTo = 0.97f, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Outlined.MyLocation,
+            contentDescription = null,
+            tint = p.onAccent,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = "定位到 TA",
+            style = t.fontSM.copy(fontWeight = FontWeight.SemiBold, color = p.onAccent),
+            maxLines = 1,
+        )
     }
 }
 
