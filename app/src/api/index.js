@@ -385,6 +385,31 @@ export const api = {
   // 智家助手：可用的 HA TTS 引擎列表（朗读下拉动态展示，刷新方式与对话代理一致）
   getHaTtsServices: () => api.get('/messages/tts/services'),
 
+  // 插件中心：主题 / 卡片 / 功能三类插件统一以 zip 安装，清单内联在返回记录里。
+  // 安装 / 启停 / 卸载 / 写配置仅管理员可用（非管理员返回 403，由页面展示 error.message）。
+  plugins: () => api.get('/plugins/'),
+  // 干跑解析：只读上传包，返回清单 + 校验项 + 需要逐项确认的危险权限
+  pluginValidate: (file) => {
+    const form = new FormData()
+    form.append('file', file, file.name || 'plugin.zip')
+    return postForm('/plugins/validate', form)
+  },
+  // 安装 / 升级：permissions 为已授权能力的逗号分隔串（assets / prefs 自动授予）
+  pluginInstall: (file, permissions = []) => {
+    const form = new FormData()
+    form.append('file', file, file.name || 'plugin.zip')
+    form.append('permissions', permissions.join(','))
+    return postForm('/plugins/install', form)
+  },
+  pluginEnable: (id) => api.post(`/plugins/${encodeURIComponent(id)}/enable`),
+  pluginDisable: (id) => api.post(`/plugins/${encodeURIComponent(id)}/disable`),
+  pluginDelete: (id) => api.del(`/plugins/${encodeURIComponent(id)}`),
+  pluginConfig: (id) => api.get(`/plugins/${encodeURIComponent(id)}/config`),
+  pluginSaveConfig: (id, values) => api.put(`/plugins/${encodeURIComponent(id)}/config`, { values }),
+  // 动作由服务端代发 HTTPS 请求（域名受清单 httpHosts 限制），返回 {status,json,text,elapsedMs}
+  pluginAction: (id, name, input = {}) =>
+    api.post(`/plugins/${encodeURIComponent(id)}/action/${encodeURIComponent(name)}`, { input }),
+
   // 语音通话信令。join/leave/reject 携带本机 device id：
   // 同账号多端在线时，后端事件回传 device 供其它设备识别"已在其他设备操作"。
   callStart: (members, device) => api.post('/call/start', { members, device }),

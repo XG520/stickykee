@@ -34,6 +34,8 @@ sealed interface Detail {
     data class SettingsSection(val id: String) : Detail
     /** 主题商店：分类 / 热门 / 检索 / 预览 / 一键应用 / 自定义主题 / 主题包导入 */
     data object ThemeStore : Detail
+    /** 插件中心：主题 / 卡片 / 功能三类插件 zip 导入安装、启停、配置与声明式功能页 */
+    data object PluginCenter : Detail
     /** 主题定制：纯原生细粒度美化（字体/字重/图标/单图标字形/动效/背景/形状密度），实时预览 */
     data object ThemeStudio : Detail
     /** 天气主题：7 种天气 × 6 个时段动态主题，可设为全局动态背景 */

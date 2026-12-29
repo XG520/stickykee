@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>插件中心 · 原型（主题 / 卡片 / 功能）</title>
+<style>
+:root{
+  --bg:#0E0F12; --surface:#1A1B1E; --surface2:#212226; --surface3:#282A2F;
+  --border:#2E2F33; --text:#E8E5DD; --muted:#8A8986; --muted2:#6B6A67;
+  --primary:#F5A623; --accent:#5EC4B0; --ok:#5EC4B0; --warn:#E8A84C; --err:#E85D4C; --info:#6BA3D9;
+  --r:14px; --r2:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font:14px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 24px 80px}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:6px}
+h1{font-size:21px;font-weight:650;letter-spacing:.2px}
+.sub{color:var(--muted);font-size:12px;margin-top:4px}
+.badge-proto{font-size:11px;color:var(--warn);border:1px solid rgba(232,168,76,.35);background:rgba(232,168,76,.08);padding:3px 9px;border-radius:999px}
+.layout{display:grid;grid-template-columns:1fr 424px;gap:20px;margin-top:22px;align-items:start}
+@media(max-width:1020px){.layout{grid-template-columns:1fr}}
+
+/* 分段 */
+.seg{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px}
+.seg button{padding:7px 15px;border-radius:999px;font-size:12.5px;color:var(--muted);transition:.15s}
+.seg button.on{background:var(--surface3);color:var(--text)}
+.seg button:hover{color:var(--text)}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:var(--r2);font-size:13px;border:1px solid var(--border);background:var(--surface);transition:.15s}
+.btn:hover{background:var(--surface2)}
+.btn.primary{background:var(--primary);color:#181004;border-color:transparent;font-weight:600}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--text);background:var(--surface2)}
+.btn.danger{color:var(--err);border-color:rgba(232,93,76,.35);background:rgba(232,93,76,.07)}
+.btn.sm{padding:6px 11px;font-size:12px;border-radius:8px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* 卡片列表 */
+.list{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.pcard{display:flex;gap:14px;padding:14px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);cursor:pointer;transition:.15s;position:relative}
+.pcard:hover{border-color:#3B3D43;background:var(--surface2)}
+.pcard.sel{border-color:rgba(245,166,35,.55);box-shadow:0 0 0 1px rgba(245,166,35,.25) inset}
+.pico{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;flex:0 0 46px;font-size:20px;font-weight:700;border:1px solid var(--border)}
+.pico.theme{background:linear-gradient(140deg,#2c4a34,#8fae83);color:#0c1a10}
+.pico.card{background:linear-gradient(140deg,#3a2f5c,#8b7bd8);color:#0d0a17}
+.pico.feature{background:linear-gradient(140deg,#0f3b4a,#4fc4d8);color:#03161b}
+.pmain{flex:1;min-width:0}
+.pname{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.pdesc{color:var(--muted);font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pmeta{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;font-size:11px;color:var(--muted2)}
+.tag{font-size:10.5px;padding:2px 7px;border-radius:6px;border:1px solid var(--border);background:var(--surface2);color:var(--muted)}
+.tag.ok{color:var(--ok);border-color:rgba(94,196,176,.3);background:rgba(94,196,176,.08)}
+.tag.warn{color:var(--warn);border-color:rgba(232,168,76,.3);background:rgba(232,168,76,.08)}
+.tag.type-theme{color:#B4D8A8;border-color:rgba(143,174,131,.3)}
+.tag.type-card{color:#BEB1F0;border-color:rgba(139,123,216,.3)}
+.tag.type-feature{color:#7FD9E8;border-color:rgba(79,196,216,.3)}
+.parrow{align-self:center;color:var(--muted2);font-size:16px}
+
+/* 右侧面板 */
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;position:sticky;top:20px}
+.panel-h{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px}
+.panel-h h2{font-size:13.5px;font-weight:600}
+.panel-b{padding:16px}
+.panel-f{padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.hint{color:var(--muted);font-size:12px;line-height:1.65}
+.kv{display:grid;grid-template-columns:92px 1fr;gap:6px 10px;font-size:12px;margin-top:10px}
+.kv dt{color:var(--muted2)}
+.kv dd{color:var(--text);word-break:break-all}
+.sect{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted2);margin:18px 0 9px;font-weight:600}
+.sect:first-child{margin-top:0}
+
+/* 清单/文件 */
+.filebox{display:flex;align-items:center;gap:12px;padding:12px;border:1px dashed var(--border);border-radius:var(--r2);background:var(--surface2)}
+.filesize{font-size:11px;color:var(--muted2)}
+.tree{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--muted);background:#141519;border:1px solid var(--border);border-radius:8px;padding:10px 12px;line-height:1.75;white-space:pre;overflow:auto}
+.tree b{color:var(--text);font-weight:500}
+
+/* 权限 */
+.perm{display:flex;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface2);align-items:flex-start}
+.perm+.perm{margin-top:7px}
+.perm .ck{width:16px;height:16px;border-radius:4px;background:var(--primary);color:#181004;display:grid;place-items:center;font-size:11px;flex:0 0 16px;margin-top:2px}
+.perm .ck.off{background:transparent;border:1px solid var(--border);color:transparent}
+.perm .t{font-size:12.5px}
+.perm .d{font-size:11px;color:var(--muted);margin-top:2px;word-break:break-all}
+.checklist{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.checklist row{display:flex;gap:8px;align-items:center}
+.ck-ok{color:var(--ok)}
+.ck-bad{color:var(--err)}
+
+/* 表单 */
+.field{margin-bottom:13px}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+.input,select.input{width:100%;padding:9px 11px;background:#141519;border:1px solid var(--border);border-radius:9px;color:var(--text);font-size:13px;outline:none}
+.input:focus{border-color:rgba(245,166,35,.5)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.switch{width:40px;height:23px;border-radius:999px;background:var(--surface3);position:relative;transition:.15s;cursor:pointer;border:1px solid var(--border)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;background:var(--muted);transition:.15s}
+.switch.on{background:rgba(245,166,35,.22);border-color:rgba(245,166,35,.5)}
+.switch.on::after{left:19px;background:var(--primary)}
+.swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0}
+.swrow .l{font-size:12.5px}
+.swrow .s{font-size:11px;color:var(--muted2);margin-top:2px}
+
+/* 功能页预览 */
+.phone{width:100%;max-width:330px;margin:0 auto;background:#0B0C0F;border:1px solid var(--border);border-radius:26px;padding:10px;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.phone-screen{background:var(--bg);border-radius:18px;overflow:hidden;min-height:430px;display:flex;flex-direction:column}
+.ph-bar{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.ph-title{font-size:13px;font-weight:600}
+.ph-body{flex:1;padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:82%;padding:9px 12px;border-radius:12px;font-size:12px;line-height:1.6}
+.msg.me{align-self:flex-end;background:rgba(245,166,35,.16);border:1px solid rgba(245,166,35,.28)}
+.msg.ai{align-self:flex-start;background:var(--surface2);border:1px solid var(--border)}
+.ph-input{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border)}
+.ph-input .fake{flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:999px;padding:8px 12px;color:var(--muted2);font-size:12px}
+
+/* 其他 */
+.note{font-size:11.5px;color:var(--muted2);line-height:1.7;border-left:2px solid var(--border);padding-left:10px}
+.divider{height:1px;background:var(--border);margin:16px 0}
+.status-dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--ok);box-shadow:0 0 0 3px rgba(94,196,176,.13)}
+.status-dot.off{background:var(--muted2);box-shadow:none}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--muted)}
+.tabsline{display:flex;gap:14px;border-bottom:1px solid var(--border);margin:0 0 16px}
+.tabsline button{padding:9px 2px;font-size:12.5px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabsline button.on{color:var(--text);border-bottom-color:var(--primary)}
+.ghosttitle{color:var(--muted2);font-size:11px;margin-bottom:8px}
+.empty{padding:34px 16px;text-align:center;color:var(--muted2);font-size:12px}
+.prototype-note{margin-top:34px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);font-size:12px;color:var(--muted);line-height:1.8}
+.prototype-note b{color:var(--text);font-weight:600}
+kbd{font-family:ui-monospace,Consolas,monospace;font-size:11px;background:var(--surface3);border:1px solid var(--border);border-radius:5px;padding:1px 5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <div>
+      <h1>插件中心</h1>
+      <div class="sub">主题 · 卡片 · 功能，统一以 plugin.json + zip 安装，安装即生效，不重编译、不改源码</div>
+    </div>
+    <span class="badge-proto">交互原型 · 待确认</span>
+  </div>
+
+  <div class="layout">
+
+    <!-- ============ 左：列表 ============ -->
+    <section>
+      <div class="toolbar">
+        <div class="seg" id="seg">
+          <button data-type="all" class="on">全部</button>
+          <button data-type="theme">主题</button>
+          <button data-type="card">卡片</button>
+          <button data-type="feature">功能</button>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn" onclick="openImport()">⬆ 导入插件包</button>
+          <button class="btn primary" onclick="openImport()">＋ 安装</button>
+        </div>
+      </div>
+
+      <div class="list" id="list"></div>
+
+      <div class="prototype-note">
+        <b>安装后两端同时具备能力</b><br>
+        服务端负责解析包、校验清单、保存配置（敏感字段 AES-GCM 加密），并作为功能插件的唯一执行引擎（HTTP / HA 服务 / 通知 / AI / 定时）。<br>
+        网页与 APK 只做两件事：读取清单渲染声明式界面、调用 <span class="mono">/api/v1/plugins/{id}/action/{name}</span>。因此新增功能不需要重新编译 APK，也不需要改网页源码。
+      </div>
+    </section>
+
+    <!-- ============ 右：动态面板 ============ -->
+    <aside class="panel" id="panel"></aside>
+
+  </div>
+
+  <!-- APK 预览 -->
+  <div style="margin-top:36px">
+    <div class="ghosttitle">APK 端同一插件中心（设置 → 主题与卡片 → 插件中心）</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px;align-items:start">
+
+      <div class="phone">
+        <div class="phone-screen">
+          <div class="ph-bar"><span>‹</span><span class="ph-title">插件中心</span><span style="margin-left:auto;color:var(--muted2);font-size:16px">＋</span></div>
+          <div style="padding:12px 14px 0">
+            <div class="seg" style="width:100%;justify-content:space-between">
+              <button class="on" style="flex:1">全部</button><button style="flex:1">主题</button><button style="flex:1">卡片</button><button style="flex:1">功能</button>
+            </div>
+          </div>
+          <div class="ph-body">
+            <div class="pcard" style="padding:11px">
+              <div class="pico feature" style="width:38px;height:38px;flex:0 0 38px;font-size:16px">D</div>
+              <div class="pmain">
+                <div class="pname" style="font-size:12.5px">DeepSeek Harness <span class="tag ok">已启用</span></div>
+                <div class="pdesc" style="font-size:11px">对话 · 用量监控 · 定时任务</div>
+              </div>
+            </div>
+            <div class="pcard" style="padding:11px">
+              <div class="pico theme" style="width:38px;height:38px;flex:0 0 38px;font-size:16px">苔</div>
+              <div class="pmain">
+                <div class="pname" style="font-size:12.5px">苔原静谧 <span class="tag ok">已应用</span></div>
+                <div class="pdesc" style="font-size:11px">纯配色 · 圆形图标 · 柔和动效</div>
+              </div>
+            </div>
+            <div class="pcard" style="padding:11px">
+              <div class="pico card" style="width:38px;height:38px;flex:0 0 38px;font-size:16px">卡</div>
+              <div class="pmain">
+                <div class="pname" style="font-size:12.5px">黄历 Pro <span class="tag">已导入</span></div>
+                <div class="pdesc" style="font-size:11px">1 张卡片 · 可加到桌面</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="note" style="border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--surface)">
+        导入流程两端一致：选择 zip → 服务端解析出<b style="color:var(--text)">清单 + 权限</b> → 用户逐项确认 → 安装落盘 → 列表即时刷新。<br><br>
+        主题：清单里的 theme 直接进入现有主题商店的「我的主题」，可应用 / 卸载。<br>
+        卡片：包内 cards/*.card.json 进入 CardPluginRegistry，桌面「添加卡片 → 集成卡片」即时出现。<br>
+        功能：设置页出现插件入口，页面由清单 screens 渲染；定时任务与实体发布由服务端执行。
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------------- 数据 ---------------- */
+const PLUGINS = [
+  {
+    id:'deepseek-harness', type:'feature', name:'DeepSeek Harness', ver:'1.0.0', author:'社区 · 第三方',
+    desc:'DeepSeek 对话、余额监控与定时摘要', installed:true, enabled:true,
+    perms:['http','prefs','notify','entities.publish'],
+    entry:'设置 → DeepSeek；卡片「今日用量」',
+    actions:[{name:'chat', desc:'POST https://api.deepseek.com/chat/completions'}],
+    jobs:[{name:'余额同步', every:'每 60 分钟', desc:'拉取 /user/balance → sensor.deepseek_balance'}],
+    config:[
+      {key:'apiKey', label:'API Key', type:'password', value:'••••••••••••9f2c', note:'AES-GCM 加密存储，接口只回传是否已配置'},
+      {key:'model', label:'默认模型', type:'select', value:'deepseek-chat', options:['deepseek-chat','deepseek-reasoner']},
+      {key:'temperature', label:'温度', type:'number', value:'0.7'},
+      {key:'notifyDaily', label:'每日摘要推送', type:'switch', value:true, note:'经统一通知渠道（微信/企业微信/钉钉/QQ/邮件）'},
+    ]
+  },
+  {
+    id:'tundra-quiet', type:'theme', name:'苔原静谧', ver:'2.0.0', author:'官方设计',
+    desc:'纯配色·圆形图标·柔和动效，无背景图', installed:true, enabled:true,
+    perms:['assets'], entry:'主题商店 → 我的主题'
+  },
+  {
+    id:'almanac-pro', type:'card', name:'黄历 Pro', ver:'1.2.0', author:'社区 · 第三方',
+    desc:'宜忌 / 节气 / 农历，支持 1×2 与 2×2', installed:true, enabled:true,
+    perms:['assets'], entry:'桌面 → 添加卡片 → 集成卡片'
+  },
+  {
+    id:'gold-signal', type:'feature', name:'积存金信号灯', ver:'0.9.0', author:'社区 · 第三方',
+    desc:'按自定义阈值给自己的金价预警渠道发信号', installed:false, enabled:false,
+    perms:['http','notify'], entry:'设置 → 积存金信号灯'
+  }
+];
+
+const PACKAGE_TREE = `plugin.json          ← 统一清单（id/type/version/permissions）
+theme.json           ← type=theme 或 bundle 时
+cards/almanac.card.json
+feature.json         ← 配置表单 / 动作 / 页面 / 定时 / 实体
+assets/icon.png
+assets/preview.webp`;
+
+const PERM_TEXT = {
+  http:['访问外部 HTTPS 接口','仅清单里声明的域名，安装时逐条展示'],
+  prefs:['读写自身配置','API Key 等敏感字段加密落库，不写日志'],
+  notify:['发送通知','走已启用的通知渠道，可随时在插件里关闭'],
+  'entities.publish':['发布 HA 传感器','只能写入 sdp_<插件id>_ 前缀的实体'],
+  ai:['调用已配置的 AI 接口','复用设置页的模型配置，不额外保存密钥'],
+  assets:['读写自身素材目录','路径锁定 data/plugins/<id>/，防目录穿越']
+};
+
+/* ---------------- 状态 ---------------- */
+const state = { type:'all', view:'list', sel:null, importStep:2 };
+const $list = document.getElementById('list');
+const $panel = document.getElementById('panel');
+
+/* ---------------- 列表 ---------------- */
+function renderList(){
+  const rows = PLUGINS.filter(p => state.type === 'all' || p.type === state.type);
+  $list.innerHTML = rows.map(p => `
+    <div class="pcard ${state.sel===p.id&&state.view==='detail'?'sel':''}" onclick="openDetail('${p.id}')">
+      <div class="pico ${p.type}">${p.name[0]}</div>
+      <div class="pmain">
+        <div class="pname">${p.name}
+          <span class="tag type-${p.type}">${typeName(p.type)}</span>
+          ${p.installed
+            ? `<span class="tag ${p.enabled?'ok':''}">${p.enabled?'已启用':'已停用'}</span>`
+            : `<span class="tag warn">未安装</span>`}
+        </div>
+        <div class="pdesc">${p.desc}</div>
+        <div class="pmeta">
+          <span>v${p.ver}</span><span>·</span><span>${p.author}</span><span>·</span><span>${p.entry}</span>
+        </div>
+      </div>
+      <div class="parrow">›</div>
+    </div>`).join('') || `<div class="empty">该分类下还没有插件</div>`;
+}
+
+function typeName(t){ return {theme:'主题',card:'卡片',feature:'功能'}[t] }
+
+/* ---------------- 面板 ---------------- */
+function renderPanel(){
+  if(state.view === 'import') return renderImport();
+  if(state.view === 'detail') return renderDetail(PLUGINS.find(p=>p.id===state.sel));
+  return renderEmptyPanel();
+}
+
+function renderEmptyPanel(){
+  $panel.innerHTML = `
+    <div class="panel-h"><h2>插件中心</h2></div>
+    <div class="panel-b">
+      <p class="hint">点击左侧任意插件查看详情；或点「导入插件包」从本地 zip 安装。</p>
+      <div class="sect">包格式</div>
+      <div class="tree">${PACKAGE_TREE.replace(/</g,'&lt;')}</div>
+      <div class="sect">三类的落地位置</div>
+      <div class="kv">
+        <dt>主题</dt><dd>主题商店「我的主题」，可应用/卸载</dd>
+        <dt>卡片</dt><dd>桌面「添加卡片 → 集成卡片」</dd>
+        <dt>功能</dt><dd>设置页入口 + 声明式页面 + 服务端动作</dd>
+      </div>
+      <div class="sect">安全边界</div>
+      <p class="note">插件不执行任意代码。功能插件只能调用清单声明的能力（HTTP / HA 服务 / 通知 / AI / 定时），安装时逐项确认；未声明的能力一律拒绝。</p>
+    </div>`;
+}
+
+function renderImport(){
+  const p = PLUGINS[0];
+  $panel.innerHTML = `
+    <div class="panel-h">
+      <h2>导入插件包</h2>
+      <button class="btn ghost sm" onclick="closePanel()">✕</button>
+    </div>
+    <div class="panel-b">
+      <div class="tabsline">
+        <button class="${state.importStep===1?'on':''}" onclick="setStep(1)">1 选择文件</button>
+        <button class="${state.importStep===2?'on':''}" onclick="setStep(2)">2 清单与权限</button>
+        <button class="${state.importStep===3?'on':''}" onclick="setStep(3)">3 完成</button>
+      </div>
+
+      ${state.importStep===1 ? `
+        <div class="filebox">
+          <div style="width:38px;height:44px;border-radius:8px;background:var(--surface3);display:grid;place-items:center;font-size:11px;color:var(--muted)">ZIP</div>
+          <div>
+            <div style="font-size:13px">deepseek-harness-1.0.0.zip</div>
+            <div class="filesize">412 KB · 9 个文件</div>
+          </div>
+        </div>
+        <p class="hint" style="margin-top:12px">也可以直接选择 <span class="mono">.theme.json</span>、<span class="mono">.card.json</span> 旧格式文件，安装器会自动识别并转换为统一清单。</p>
+        <div class="sect">服务端校验</div>
+        <div class="checklist">
+          <row><span class="ck-ok">✓</span> zip 结构合法，无绝对路径 / 目录穿越</row>
+          <row><span class="ck-ok">✓</span> plugin.json 字段完整，schema=1</row>
+          <row><span class="ck-ok">✓</span> 文件 checksum 与清单一致</row>
+          <row><span class="ck-ok">✓</span> 与当前服务端版本兼容（minServer 1.8.0）</row>
+        </div>
+      ` : ''}
+
+      ${state.importStep===2 ? `
+        <div class="filebox" style="margin-bottom:14px">
+          <div class="pico ${p.type}" style="width:40px;height:40px;flex:0 0 40px;font-size:17px">D</div>
+          <div style="min-width:0">
+            <div style="font-size:13px;font-weight:600">${p.name} <span class="tag type-feature">功能</span></div>
+            <div class="filesize">${p.id} · v${p.ver} · ${p.author}</div>
+          </div>
+        </div>
+        <div class="sect">插件清单</div>
+        <dl class="kv">
+          <dt>类型</dt><dd>feature（功能）</dd>
+          <dt>入口</dt><dd>设置页「DeepSeek」+ 卡片「今日用量」</dd>
+          <dt>动作</dt><dd>chat · POST api.deepseek.com</dd>
+          <dt>定时</dt><dd>余额同步 · 每 60 分钟</dd>
+        </dl>
+        <div class="sect">申请权限（逐项确认）</div>
+        ${p.perms.map(k=>`
+          <div class="perm">
+            <div class="ck">✓</div>
+            <div><div class="t">${PERM_TEXT[k][0]}</div><div class="d">${PERM_TEXT[k][1]}</div></div>
+          </div>`).join('')}
+        <p class="note" style="margin-top:12px">未勾选的权限不会授予；插件调用未授权能力时服务端直接拒绝并记入运行日志。</p>
+      ` : ''}
+
+      ${state.importStep===3 ? `
+        <div style="text-align:center;padding:26px 0">
+          <div style="width:52px;height:52px;border-radius:50%;background:rgba(94,196,176,.12);border:1px solid rgba(94,196,176,.35);display:grid;place-items:center;margin:0 auto 14px;font-size:22px;color:var(--ok)">✓</div>
+          <div style="font-size:14px;font-weight:600">安装完成</div>
+          <p class="hint" style="margin-top:6px">保存于 <span class="mono">data/plugins/deepseek-harness/1.0.0</span><br>两端列表已刷新，无需重启或重新编译</p>
+        </div>
+        <div class="checklist">
+          <row><span class="ck-ok">✓</span> 服务端：动作、定时任务已注册</row>
+          <row><span class="ck-ok">✓</span> 网页端：设置页出现「DeepSeek」入口</row>
+          <row><span class="ck-ok">✓</span> APK：下次拉取目录即出现，可立即打开</row>
+        </div>
+      ` : ''}
+    </div>
+    <div class="panel-f">
+      ${state.importStep===1 ? `<button class="btn" onclick="closePanel()">取消</button><button class="btn primary" onclick="setStep(2)">解析清单</button>` : ''}
+      ${state.importStep===2 ? `<button class="btn" onclick="setStep(1)">上一步</button><button class="btn primary" onclick="installNow()">确认安装</button>` : ''}
+      ${state.importStep===3 ? `<button class="btn primary" onclick="finishInstall()">查看插件</button>` : ''}
+    </div>`;
+}
+
+function renderDetail(p){
+  if(!p) return renderEmptyPanel();
+  const isFeature = p.type === 'feature';
+  $panel.innerHTML = `
+    <div class="panel-h">
+      <h2>插件详情</h2>
+      <button class="btn ghost sm" onclick="closePanel()">✕</button>
+    </div>
+    <div class="panel-b">
+      <div style="display:flex;gap:12px;align-items:center">
+        <div class="pico ${p.type}" style="width:48px;height:48px;flex:0 0 48px">${p.name[0]}</div>
+        <div>
+          <div style="font-size:15px;font-weight:650;display:flex;align-items:center;gap:8px">
+            ${p.name} <span class="tag type-${p.type}">${typeName(p.type)}</span>
+          </div>
+          <div class="filesize">${p.id} · v${p.ver} · ${p.author}</div>
+        </div>
+      </div>
+
+      <div class="swrow" style="margin-top:12px;border-top:1px solid var(--border);border-bottom:1px solid var(--border)">
+        <div>
+          <div class="l"><span class="status-dot ${p.enabled?'':'off'}"></span> ${p.enabled?'已启用':'已停用'}</div>
+          <div class="s">停用后入口隐藏、定时任务暂停，配置与数据保留</div>
+        </div>
+        <div class="switch ${p.enabled?'on':''}" onclick="togglePlugin('${p.id}')"></div>
+      </div>
+
+      <div class="sect">权限</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${p.perms.map(k=>`<span class="tag">${PERM_TEXT[k][0]}</span>`).join('')}
+      </div>
+
+      ${isFeature ? `
+        <div class="sect">配置</div>
+        ${(p.config||[]).map(f=>fieldHtml(f)).join('')}
+        <div class="sect">界面（由清单 screens 渲染）</div>
+        <div style="border:1px solid var(--border);border-radius:12px;padding:10px;background:#0B0C0F">
+          <div class="phone" style="border:none;box-shadow:none;max-width:100%;padding:0">
+            <div class="phone-screen" style="min-height:0">
+              <div class="ph-bar"><span>‹</span><span class="ph-title">DeepSeek</span><span style="margin-left:auto;font-size:11px;color:var(--muted2)">deepseek-chat</span></div>
+              <div class="ph-body" style="min-height:170px">
+                <div class="msg me">帮我总结今天家里的传感器异常</div>
+                <div class="msg ai">客厅湿度 3 次越过 70%，其余正常。已汇总到「今日摘要」卡片。</div>
+              </div>
+              <div class="ph-input"><div class="fake">发消息…</div><div style="color:var(--primary)">➤</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="sect">服务端动作</div>
+        <dl class="kv">
+          ${p.actions.map(a=>`<dt>${a.name}</dt><dd class="mono">${a.desc}</dd>`).join('')}
+        </dl>
+        <div class="sect">定时任务</div>
+        ${p.jobs.map(j=>`
+          <div class="perm"><div class="ck">✓</div><div><div class="t">${j.name} · ${j.every}</div><div class="d">${j.desc}</div></div></div>`).join('')}
+      ` : `
+        <div class="sect">安装内容</div>
+        <div class="tree">${p.type==='theme'
+          ? 'theme.json\nassets/preview/cover.webp'
+          : 'cards/almanac.card.json\nassets/bg.webp\nassets/preview.webp'}</div>
+        <div class="sect">生效位置</div>
+        <p class="hint">${p.entry}</p>
+      `}
+
+      <div class="sect">安装信息</div>
+      <dl class="kv">
+        <dt>版本</dt><dd>v${p.ver}</dd>
+        <dt>存储</dt><dd class="mono">data/plugins/${p.id}/${p.ver}</dd>
+        <dt>清单校验</dt><dd>checksum ✓ · schema 1</dd>
+      </dl>
+    </div>
+    <div class="panel-f">
+      <button class="btn danger" onclick="uninstall('${p.id}')">卸载</button>
+      <button class="btn">更新</button>
+      <button class="btn primary" onclick="openImport()">重新导入</button>
+    </div>`;
+}
+
+function fieldHtml(f){
+  if(f.type==='switch'){
+    return `<div class="swrow"><div><div class="l">${f.label}</div>${f.note?`<div class="s">${f.note}</div>`:''}</div>
+      <div class="switch ${f.value?'on':''}" onclick="this.classList.toggle('on')"></div></div>`;
+  }
+  if(f.type==='select'){
+    return `<div class="field"><label>${f.label}</label><select class="input">${f.options.map(o=>`<option>${o}</option>`).join('')}</select></div>`;
+  }
+  return `<div class="field"><label>${f.label}</label>
+    <input class="input" type="${f.type==='password'?'text':f.type}" value="${f.value}">
+    ${f.note?`<div class="filesize" style="margin-top:5px">${f.note}</div>`:''}</div>`;
+}
+
+/* ---------------- 交互 ---------------- */
+function openDetail(id){ state.view='detail'; state.sel=id; renderList(); renderPanel(); }
+function openImport(){ state.view='import'; state.importStep=2; renderList(); renderPanel(); }
+function closePanel(){ state.view='list'; state.sel=null; renderList(); renderPanel(); }
+function setStep(n){ state.importStep=n; renderPanel(); }
+function installNow(){
+  const p = PLUGINS.find(x=>x.id==='deepseek-harness');
+  if(!p.installed){ p.installed=true; p.enabled=true; }
+  setStep(3); renderList();
+}
+function finishInstall(){ openDetail('deepseek-harness'); }
+function togglePlugin(id){
+  const p = PLUGINS.find(x=>x.id===id); p.enabled=!p.enabled;
+  renderDetail(p);
+}
+function uninstall(id){
+  const p = PLUGINS.find(x=>x.id===id);
+  const i = PLUGINS.indexOf(p); PLUGINS.splice(i,1);
+  closePanel(); renderList();
+}
+
+document.getElementById('seg').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  [...e.currentTarget.children].forEach(x=>x.classList.toggle('on', x===b));
+  state.type = b.dataset.type;
+  renderList();
+});
+
+renderList();
+renderPanel();
+</script>
+</body>
+</html>

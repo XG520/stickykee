@@ -1282,6 +1282,20 @@
       </div>
     </section>
 
+    <!-- 插件中心：主题 / 卡片 / 功能 三类插件统一以 zip 导入，安装即生效 -->
+    <section id="sec-plugins" class="hc-set-card rounded-2xl p-4 sm:p-6 scroll-mt-36 lg:scroll-mt-24">
+      <div class="flex items-center gap-2.5 mb-4">
+        <div class="w-8 h-8 rounded-xl bg-primary/20 flex items-center justify-center">
+          <span class="material-symbols-outlined text-primary text-lg">extension</span>
+        </div>
+        <div>
+          <h2 class="font-headline text-on-background text-base font-semibold">插件中心</h2>
+          <p class="text-muted text-xs mt-0.5">主题 · 卡片 · 功能统一以 plugin.json + zip 安装，安装即生效，无需重新编译</p>
+        </div>
+      </div>
+      <PluginCenter @apply-theme="applyPluginTheme" />
+    </section>
+
     <!-- 顶栏品牌显示：中/英文名称与图标各自显隐（个人显示偏好，不改全局名称与图标本身） -->
     <SettingGroup id="sec-brand" icon="branding_watermark" title="顶栏品牌显示"
       desc="只保留一个名称时自动放大并垂直居中拉满；隐藏不修改名称与图标本身"
@@ -2172,6 +2186,7 @@ import ChoiceGrid from '@/components/settings/ChoiceGrid.vue'
 import PermissionChips from '@/components/settings/PermissionChips.vue'
 import SettingsActionBar from '@/components/settings/SettingsActionBar.vue'
 import SiteIcon from '@/components/SiteIcon.vue'
+import PluginCenter from '@/components/PluginCenter.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import api, { getToken } from '@/api'
 import { renderMarkdown } from '@/utils/markdown'
@@ -3389,6 +3404,37 @@ function resetCustomPalette() {
   Object.assign(customColors, DEFAULT_CUSTOM_COLORS)
 }
 
+// 插件主题：把插件 theme 映射到 11 个调色板变量，随后走现有「自定义主题」应用与持久化。
+// 有 web 配色时优先 web，否则按 ThemeSpec 兼容字段映射（primary←accent、background←bgBase、
+// surface←cardBg、onSurface←textHi、muted←textMid、border←divider、accent←accent），其余保持默认。
+function applyPluginTheme(theme) {
+  if (!theme || typeof theme !== 'object') return
+  const w = theme.web || null
+  const c = theme.colors || {}
+  const pairs = w
+    ? [
+        ['primary', w.primary], ['background', w.background], ['surface', w.surface],
+        ['onSurface', w.onSurface], ['muted', w.muted], ['border', w.border],
+        ['accent', w.accent], ['success', w.success], ['warning', w.warning],
+        ['error', w.error], ['info', w.info],
+      ]
+    : [
+        ['primary', c.accent], ['background', c.bgBase], ['surface', c.cardBg],
+        ['onSurface', c.textHi], ['muted', c.textMid], ['border', c.divider],
+        ['accent', c.accent],
+      ]
+  const next = { ...DEFAULT_CUSTOM_COLORS }
+  for (const [key, val] of pairs) {
+    const hex = String(val || '').trim()
+    if (/^#[0-9a-fA-F]{6}$/.test(hex)) next[key] = hex
+  }
+  Object.assign(customColors, next)
+  // 切到自定义主题：主题 watch 即时预览，偏好 watch 自动持久化（prefs.theme 存完整调色板）
+  themeKey.value = 'custom'
+  flash(`已应用插件主题「${theme.name || '未命名'}」`, false)
+  scrollToSection('sec-theme')
+}
+
 // 分组导航：页面太长时收纳为标签页，各组状态保活（v-show）
 const tabs = computed(() => [
   { key: 'connect', icon: 'link', label: '连接与设备' },
@@ -3518,6 +3564,7 @@ const anchors = {
   ],
   personal: [
     { id: 'sec-theme', label: '主题' },
+    { id: 'sec-plugins', label: '插件中心' },
     { id: 'sec-font', label: '字体' },
     { id: 'sec-cols', label: '列数' },
     { id: 'sec-icon-style', label: '图标' },

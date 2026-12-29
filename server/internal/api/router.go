@@ -134,6 +134,9 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	users := handler.NewUsers(userRepo, userPrefs, manager, hb)
 	// 在线主题商店：目录 / 主题包 / 资源（要求③），资源根目录由 SN_THEME_DIR 指定。
 	themes := handler.NewThemes(os.Getenv("SN_THEME_DIR"))
+	// 插件中心：主题 / 卡片 / 功能三类插件的统一安装与管理（本地 zip 上传），
+	// 安装目录由 SN_PLUGIN_DIR 指定；功能插件的动作由服务端代为执行。
+	plugins := handler.NewPlugins(os.Getenv("SN_PLUGIN_DIR"), vault)
 	// 语音通话：内存房间 + 事件推送 + 语音帧 WS 中继（8080 媒体中继，不经 P2P）。
 	// push 回调供房间超时清理时向全员推送 ended 事件（如无人接听自动结束）。
 	callManager := call.NewManager(func(user string, ev map[string]any) {
@@ -342,6 +345,20 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Get("/catalog", themes.Catalog)
 				r.Get("/asset", themes.Asset)
 				r.Get("/{id}/package", themes.Package)
+			})
+			// 插件中心：列表 / 上传解析 / 安装 / 启停 / 卸载 / 配置 / 动作。
+			// 安装类接口在 handler 内部校验管理员，配置写入同样限管理员。
+			r.Route("/plugins", func(r chi.Router) {
+				r.Get("/", plugins.List)
+				r.Post("/validate", plugins.Validate)
+				r.Post("/install", plugins.Install)
+				r.Get("/asset", plugins.Asset)
+				r.Post("/{id}/enable", plugins.Enable)
+				r.Post("/{id}/disable", plugins.Disable)
+				r.Delete("/{id}", plugins.Delete)
+				r.Get("/{id}/config", plugins.GetConfig)
+				r.Put("/{id}/config", plugins.PutConfig)
+				r.Post("/{id}/action/{name}", plugins.Action)
 			})
 			r.Get("/devices", devices.List)
 			r.Post("/devices", devices.Register)

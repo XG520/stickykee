@@ -59,6 +59,7 @@ import cn.stickykee.nativeapp.common.api.InstanceInfo
 import cn.stickykee.nativeapp.common.api.InventoryApi
 import cn.stickykee.nativeapp.common.api.RecurringApi
 import cn.stickykee.nativeapp.common.api.PrefsApi
+import cn.stickykee.nativeapp.common.api.PluginApi
 import cn.stickykee.nativeapp.common.api.SceneApi
 import cn.stickykee.nativeapp.common.api.TrackApi
 import cn.stickykee.nativeapp.common.model.ServerConfig
@@ -114,6 +115,7 @@ import cn.stickykee.nativeapp.ui.settings.SettingsContext
 import cn.stickykee.nativeapp.ui.settings.SettingsSectionScreen
 import cn.stickykee.nativeapp.ui.settings.SettingIds
 import cn.stickykee.nativeapp.ui.settings.ThemeStoreScreen
+import cn.stickykee.nativeapp.ui.settings.PluginCenterScreen
 import cn.stickykee.nativeapp.ui.weather.WeatherThemeScreen
 import cn.stickykee.nativeapp.ui.band.MiBandManageScreen
 import cn.stickykee.nativeapp.ui.band.MiBandScreen
@@ -208,6 +210,8 @@ fun ShellScreen(
     val calendarApi = remember(apiClient, instanceId) { CalendarApi(apiClient, instanceId) }
     val prefsApi = remember(apiClient) { PrefsApi(apiClient) }
     val marketApi = remember(apiClient) { MarketApi(apiClient) }
+    // 插件中心：安装 / 启停 / 配置 / 动作全部走 /api/v1/plugins/*（安装类接口服务端限管理员）
+    val pluginApi = remember(apiClient) { PluginApi(apiClient) }
 
     val wsClient = remember { WsClient(store) }
     val wsStatus by wsClient.status.collectAsState()
@@ -754,6 +758,7 @@ fun ShellScreen(
                 onOpenSection = { id ->
                     when (id) {
                         SettingIds.THEME_STORE -> push(Detail.ThemeStore)
+                        SettingIds.PLUGIN_CENTER -> push(Detail.PluginCenter)
                         SettingIds.WEATHER_THEME -> push(Detail.WeatherTheme)
                         SettingIds.MI_BAND -> push(Detail.MiBand)
                         else -> push(Detail.SettingsSection(id))
@@ -773,6 +778,12 @@ fun ShellScreen(
                 theme = theme,
                 onBack = ::pop,
                 bus = bus,
+            )
+            Detail.PluginCenter -> PluginCenterScreen(
+                api = pluginApi,
+                theme = theme,
+                canManage = session.isAdmin,
+                onBack = ::pop,
             )
             Detail.ThemeStudio -> ThemeStudioScreen(
                 theme = theme,

@@ -3,6 +3,7 @@ package cn.stickykee.nativeapp.ui.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
@@ -36,6 +37,7 @@ object SettingIds {
     const val APPEARANCE = "appearance"
     const val LAYOUT = "layout"
     const val THEME_STORE = "theme_store"
+    const val PLUGIN_CENTER = "plugin_center"
     const val WEATHER_THEME = "weather_theme"
     const val MI_BAND = "mi_band"
     const val AUTO_FINANCE = "auto_finance"
@@ -75,6 +77,7 @@ private val GlyphSync = SettingGlyph(Color(0xFF2FA6AC), Icons.Filled.Sync)
 private val GlyphAppearance = SettingGlyph(Color(0xFFE0739C), Icons.Filled.Palette)
 private val GlyphLayout = SettingGlyph(Color(0xFF5B7FE8), Icons.Filled.GridView)
 private val GlyphThemeStore = SettingGlyph(Color(0xFFB56BC2), Icons.Filled.Storefront)
+private val GlyphPluginCenter = SettingGlyph(Color(0xFF5EC4B0), Icons.Filled.Extension)
 private val GlyphWeatherTheme = SettingGlyph(Color(0xFF4C9FE8), Icons.Filled.WbCloudy)
 private val GlyphMiBand = SettingGlyph(Color(0xFF3FA37A), Icons.Filled.Watch)
 private val GlyphAuto = SettingGlyph(Color(0xFFE07A50), Icons.Filled.ReceiptLong)
@@ -98,6 +101,8 @@ fun settingGroups(
     appearanceValue: String,
     layoutValue: String,
     themeStoreValue: String,
+    /** 插件中心摘要（已安装数量），留空时只显示副标题 */
+    pluginCenterValue: String = "",
     autoValue: String,
     notifyValue: String,
     weatherThemeValue: String = "",
@@ -159,6 +164,11 @@ fun settingGroups(
         SettingEntry(
             SettingIds.THEME_STORE, "主题与卡片", value = themeStoreValue,
             glyph = GlyphThemeStore, keywords = "主题包 卡片包 集成 自定义 导入 商店",
+        ),
+        SettingEntry(
+            SettingIds.PLUGIN_CENTER, "插件中心", sub = "主题 · 卡片 · 功能",
+            value = pluginCenterValue,
+            glyph = GlyphPluginCenter, keywords = "插件 plugin 扩展 zip 导入 安装 主题 卡片 功能 动作",
         ),
         SettingEntry(
             SettingIds.WEATHER_THEME, "天气主题", sub = "16 种天气 · 四季节气",
@@ -248,6 +258,7 @@ fun sectionTitle(id: String): String = when (id) {
     SettingIds.APPEARANCE -> "外观主题"
     SettingIds.LAYOUT -> "桌面排版"
     SettingIds.THEME_STORE -> "主题与卡片"
+    SettingIds.PLUGIN_CENTER -> "插件中心"
     SettingIds.WEATHER_THEME -> "天气主题"
     SettingIds.MI_BAND -> "小米手环直连"
     SettingIds.AUTO_FINANCE -> "自动记账"
