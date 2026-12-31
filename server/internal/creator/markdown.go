@@ -2,260 +2,497 @@ package creator
 
 import (
 	"encoding/json"
-	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
-// 把量化报告 Markdown 转成创作者中心文章正文。
+// 把量化报告 Markdown 转成创作者中心文章正文（elementList）。
 //
-// 正文载体是 elementList：JSON 字符串，元素 {type, content}，type=2 表示
-// HTML 文本块（content 含完整块标签，如 <p>…</p>），与编辑器 getContent 的
-// 输出形态一致（前端抓包实证）。
+// 兼容性契约（2026-12-31 反编译官方编辑器序列化函数 vA + 详情页渲染器 handleHTML 实证）：
+//   - elementList 元素：{type:2, content:HTML 片段} 文本块；{type:8, source, property} 图片；
+//   - 正文按 raw innerHTML 渲染（无净化），故颜色/对齐等原生 HTML 片段可安全通过；
+//   - 官方规范化形态：h1/h2 裸标签；对齐为块级内联样式 text-align；
+//     列表 <ul class=" list-paddingleft-2"><li><p>…</p></li></ul>（嵌套列表在父 li 内）；
+//     引用 <blockquote><p>…</p></blockquote>；代码块 <pre><code>…</code></pre>；
+//     文本节点空白字符 → &nbsp;；表格保留 <table>（渲染器自动包 div.myTableClass 加样式）；
+//   - 颜色：字体 <span style="color: #xxx">，背景 background-color 样式；
+//   - 链接 <a href>；图片独立为 type 8 元素。
 //
-// 支持报告实际用到的 Markdown 子集：
-//   - # / ## / ### 标题（映射 h1~h3）
-//   - - 无序列表（含两级缩进）
-//   - > 引用
-//   - | 表格（转为逐行文本段，保证任意渲染器/编辑器都不丢内容）
-//   - **加粗** 与 `行内代码`
-//
-// 刻意不用 <table>/<img> 等富标签：上游对正文标签的支持面未知，
-// 纯文本降级在任何渲染器下都保真。
+// 支持的 Markdown 子集 + 扩展：
+//   - # ~ #### 标题（h1~h3，#### 降为 h3）
+//   - - / * 无序列表、1. 有序列表（两级缩进嵌套）
+//   - > 引用、``` 围栏代码块、| 表格、--- 分隔线
+//   - **加粗**、*斜体*、`行内代码`、[链接](url)、![图片](url)
+//   - 原生 HTML 片段（整块与行内）原样保留，实现颜色/对齐等富格式
 
 var (
-	reBold  = regexp.MustCompile(`\*\*([^*]+)\*\*`)
-	// 行内代码：成对反引号包裹（用 \x60 显式书写，避免与字符串引号混淆）
-	reCode  = regexp.MustCompile("\x60([^\x60]+)\x60")
-	reTable = regexp.MustCompile(`^\s*\|.*\|\s*$`)
+	reHeading   = regexp.MustCompile(`^(#{1,4})\s+(.*)$`)
+	reBullet    = regexp.MustCompile(`^(\s*)(?:[-*])\s+(.*)$`)
+	reNumbered  = regexp.MustCompile(`^(\s*)(\d+)[.)]\s+(.*)$`)
+	reQuote     = regexp.MustCompile(`^>\s?(.*)$`)
+	reTableLine = regexp.MustCompile(`^\s*\|.*\|\s*$`)
+	reFence     = regexp.MustCompile("^\\s*```")
+	reHR        = regexp.MustCompile(`^\s*(-{3,}|\*{3,}|_{3,})\s*$`)
+	reTableSep  = regexp.MustCompile(`^:?-{3,}:?$`)
+
+	reHTMLTag  = regexp.MustCompile(`</?[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?/?>`)
+	reBold     = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	reItalic   = regexp.MustCompile(`\*([^*]+)\*`)
+	reCodeSpan = regexp.MustCompile("`([^`]+)`")
+	reLink     = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	reImage    = regexp.MustCompile(`!\[([^\]]*)\]\((https?://[^)\s]+)\)`)
+	reSpace    = regexp.MustCompile(`[ \t]`)
+
+	reTagOpen  = regexp.MustCompile(`(?i)<([a-zA-Z][a-zA-Z0-9]*)((?:\s[^<>]*)?)>`)
+	reTagClose = regexp.MustCompile(`(?i)</([a-zA-Z][a-zA-Z0-9]*)[^<>]*>`)
 )
+
+// voidTags 空元素（不产生未闭合标签）。
+var voidTags = map[string]bool{
+	"img": true, "br": true, "hr": true, "input": true, "meta": true,
+	"link": true, "area": true, "base": true, "col": true, "embed": true,
+	"source": true, "track": true, "wbr": true,
+}
 
 // MarkdownToElements 生成 elementList（JSON 字符串）。
 func MarkdownToElements(markdown string) (string, error) {
-	type element struct {
-		Type    int    `json:"type"`
-		Content string `json:"content"`
-	}
 	blocks := markdownToBlocks(markdown)
-	elements := make([]element, 0, len(blocks))
-	for _, b := range blocks {
-		elements = append(elements, element{Type: 2, Content: b})
+	var sb strings.Builder
+	sb.WriteByte('[')
+	for i, b := range blocks {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		switch b.typ {
+		case 8:
+			// 图片元素：{type:8, source, property}（property 官方恒为空串）
+			src, err := json.Marshal(b.source)
+			if err != nil {
+				return "", err
+			}
+			sb.WriteString(`{"type":8,"source":` + string(src) + `,"property":""}`)
+		default:
+			content, err := json.Marshal(b.html)
+			if err != nil {
+				return "", err
+			}
+			sb.WriteString(`{"type":2,"content":` + string(content) + `}`)
+		}
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(elements); err != nil {
-		return "", err
-	}
-	// Encoder 会追加换行，elementList 作为请求体内嵌 JSON 字符串时不应带尾换行。
-	return strings.TrimSuffix(buf.String(), "\n"), nil
+	sb.WriteByte(']')
+	return sb.String(), nil
 }
 
-// markdownToBlocks 逐块解析，返回 HTML 块列表。
-func markdownToBlocks(md string) []string {
+// block 一个正文块：typ=2 文本块（html），typ=8 图片（source）。
+type block struct {
+	typ    int
+	html   string
+	source string
+}
+
+// markdownToBlocks 逐块解析 Markdown，返回正文块序列（下标循环，表格/引用等
+// 多行结构整体消费）。
+func markdownToBlocks(md string) []block {
 	lines := strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n")
-	var blocks []string
-	i := 0
-	for i < len(lines) {
+	var blocks []block
+	var para []string
+	list := &listBuilder{}
+	inFence := false
+	var code []string
+	inRaw := false
+	var raw []string
+	rawBalance := 0
+
+	flushPara := func() {
+		if len(para) == 0 {
+			return
+		}
+		parts := make([]string, 0, len(para))
+		for _, ln := range para {
+			parts = append(parts, inline(ln))
+		}
+		blocks = append(blocks, block{typ: 2, html: "<p>" + strings.Join(parts, "<br>") + "</p>"})
+		para = nil
+	}
+	flushRaw := func() {
+		if !inRaw {
+			return
+		}
+		blocks = append(blocks, block{typ: 2, html: strings.Join(raw, "\n")})
+		raw = nil
+		inRaw = false
+		rawBalance = 0
+	}
+
+	for i := 0; i < len(lines); i++ {
 		line := lines[i]
 		trimmed := strings.TrimSpace(line)
+
+		// 围栏代码块
+		if reFence.MatchString(line) {
+			if inFence {
+				blocks = append(blocks, block{typ: 2, html: "<pre><code>" + escapeHTML(strings.Join(code, "\n")) + "</code></pre>"})
+				code = nil
+				inFence = false
+			} else {
+				flushPara()
+				list.flush(&blocks)
+				flushRaw()
+				inFence = true
+			}
+			continue
+		}
+		if inFence {
+			code = append(code, line)
+			continue
+		}
+
+		// 原生 HTML 块：从以 < 开头的行开始，按标签配对平衡收集
+		if !inRaw && strings.HasPrefix(trimmed, "<") {
+			flushPara()
+			list.flush(&blocks)
+			inRaw = true
+			raw = []string{line}
+			rawBalance = tagBalance(line)
+			for i < len(lines)-1 && rawBalance > 0 {
+				i++
+				raw = append(raw, lines[i])
+				rawBalance += tagBalance(lines[i])
+			}
+			flushRaw()
+			continue
+		}
+
 		if trimmed == "" {
-			i++
+			flushPara()
+			list.flush(&blocks)
 			continue
 		}
-		// 表格：连续的 | 行
-		if reTable.MatchString(line) {
-			var rows []string
-			for i < len(lines) && reTable.MatchString(lines[i]) {
-				rows = append(rows, strings.TrimSpace(lines[i]))
-				i++
-			}
-			if html := tableToHTML(rows); html != "" {
-				blocks = append(blocks, html)
-			}
+
+		// 分隔线
+		if reHR.MatchString(line) {
+			flushPara()
+			list.flush(&blocks)
+			blocks = append(blocks, block{typ: 2, html: "<hr>"})
 			continue
 		}
-		// 引用
-		if strings.HasPrefix(trimmed, ">") {
-			var quote []string
-			for i < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i]), ">") {
-				quote = append(quote, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines[i]), ">")))
-				i++
-			}
-			blocks = append(blocks, "<blockquote><p>"+strings.Join(inlineHTML(quote), "<br/>")+"</p></blockquote>")
-			continue
-		}
-		// 无序列表（- 开头，2 空格一级缩进）
-		if strings.HasPrefix(trimmed, "- ") {
-			var items []listIndent
-			for i < len(lines) {
-				t := strings.TrimSpace(lines[i])
-				if t == "" || !strings.HasPrefix(t, "- ") {
-					break
-				}
-				indent := len(lines[i]) - len(strings.TrimLeft(lines[i], " "))
-				items = append(items, listIndent{depth: indent / 2, text: strings.TrimPrefix(t, "- ")})
-				i++
-			}
-			if html := listToHTML(items); html != "" {
-				blocks = append(blocks, html)
-			}
-			continue
-		}
+
 		// 标题
-		switch {
-		case strings.HasPrefix(trimmed, "#### "):
-			blocks = append(blocks, "<h3>"+inline(strings.TrimPrefix(trimmed, "#### "))+"</h3>")
-			i++
-		case strings.HasPrefix(trimmed, "### "):
-			blocks = append(blocks, "<h3>"+inline(strings.TrimPrefix(trimmed, "### "))+"</h3>")
-			i++
-		case strings.HasPrefix(trimmed, "## "):
-			blocks = append(blocks, "<h2>"+inline(strings.TrimPrefix(trimmed, "## "))+"</h2>")
-			i++
-		case strings.HasPrefix(trimmed, "# "):
-			blocks = append(blocks, "<h1>"+inline(strings.TrimPrefix(trimmed, "# "))+"</h1>")
-			i++
-		default:
-			// 普通段落：连续非空行合并为一个 <p>
-			var para []string
-			for i < len(lines) {
-				t := strings.TrimSpace(lines[i])
-				if t == "" {
-					break
-				}
-				if strings.HasPrefix(t, "- ") || strings.HasPrefix(t, ">") ||
-					strings.HasPrefix(t, "#") || reTable.MatchString(lines[i]) {
-					break
-				}
-				para = append(para, t)
-				i++
+		if m := reHeading.FindStringSubmatch(trimmed); m != nil {
+			flushPara()
+			list.flush(&blocks)
+			level := len(m[1])
+			if level > 3 {
+				level = 3
 			}
-			if len(para) > 0 {
-				blocks = append(blocks, "<p>"+strings.Join(inlineHTML(para), "<br/>")+"</p>")
-			}
+			tag := "h" + strconv.Itoa(level)
+			blocks = append(blocks, block{typ: 2, html: "<" + tag + ">" + inline(m[2]) + "</" + tag + ">"})
+			continue
 		}
+
+		// 表格：整体收集连续的管道行
+		if reTableLine.MatchString(line) {
+			flushPara()
+			list.flush(&blocks)
+			tableLines := []string{line}
+			for i < len(lines)-1 && reTableLine.MatchString(lines[i+1]) {
+				i++
+				tableLines = append(tableLines, lines[i])
+			}
+			blocks = append(blocks, block{typ: 2, html: tableHTML(tableLines)})
+			continue
+		}
+
+		// 引用：整体收集连续的 > 行
+		if strings.HasPrefix(trimmed, ">") {
+			flushPara()
+			list.flush(&blocks)
+			var quote []string
+			for i < len(lines) {
+				qm := reQuote.FindStringSubmatch(lines[i])
+				if qm == nil {
+					break
+				}
+				quote = append(quote, inline(qm[1]))
+				if i < len(lines)-1 {
+					i++
+				}
+			}
+			var b strings.Builder
+			b.WriteString("<blockquote>")
+			for _, q := range quote {
+				b.WriteString("<p>" + q + "</p>")
+			}
+			b.WriteString("</blockquote>")
+			blocks = append(blocks, block{typ: 2, html: b.String()})
+			continue
+		}
+
+		// 列表
+		var itemText, itemKind string
+		var itemLevel int
+		if m := reBullet.FindStringSubmatch(line); m != nil {
+			itemKind = "ul"
+			itemLevel = indentLevel(m[1])
+			itemText = m[2]
+		} else if m := reNumbered.FindStringSubmatch(line); m != nil {
+			itemKind = "ol"
+			itemLevel = indentLevel(m[1])
+			itemText = m[2]
+		}
+		if itemKind != "" {
+			flushPara()
+			list.add(&blocks, itemKind, itemLevel, itemText)
+			continue
+		}
+
+		// 图片行（整行仅一个图片 → type 8 元素；行内图片拆分段落）
+		if im := reImage.FindStringSubmatchIndex(line); im != nil {
+			fm := reImage.FindStringSubmatch(line[im[0]:im[1]])
+			url := fm[2]
+			pre := line[:im[0]]
+			post := line[im[1]:]
+			if strings.TrimSpace(pre) != "" {
+				para = append(para, pre)
+			}
+			flushPara()
+			list.flush(&blocks)
+			blocks = append(blocks, block{typ: 8, source: url})
+			if strings.TrimSpace(post) != "" {
+				para = append(para, post)
+			}
+			continue
+		}
+
+		// 普通段落行
+		para = append(para, line)
 	}
+
+	if inFence && len(code) > 0 {
+		blocks = append(blocks, block{typ: 2, html: "<pre><code>" + escapeHTML(strings.Join(code, "\n")) + "</code></pre>"})
+	}
+	flushRaw()
+	flushPara()
+	list.flush(&blocks)
 	return blocks
 }
 
-type listIndent struct {
-	depth int
-	text  string
+// indentLevel 缩进层级（0/1）：>=2 个空格（制表符按 2 空格）视为第二级。
+func indentLevel(indent string) int {
+	s := strings.ReplaceAll(indent, "\t", "  ")
+	if len(s) >= 2 {
+		return 1
+	}
+	return 0
 }
 
-// listToHTML 渲染无序列表（最多两级嵌套，用栈跟踪每级未闭合的 <li>）。
-func listToHTML(items []listIndent) string {
-	var sb strings.Builder
-	sb.WriteString("<ul>")
-	depth := 0
-	liOpen := []bool{false} // 每级当前 <li> 是否未闭合
-	closeLi := func(level int) {
-		if level < len(liOpen) && liOpen[level] {
-			sb.WriteString("</li>")
-			liOpen[level] = false
+// tagBalance 估算一行里未闭合的开放标签数（>0 表示原生 HTML 块未结束）。
+func tagBalance(line string) int {
+	bal := 0
+	for _, m := range reTagOpen.FindAllStringSubmatch(line, -1) {
+		if voidTags[strings.ToLower(m[1])] {
+			continue
 		}
-	}
-	for _, it := range items {
-		if it.depth > depth {
-			if it.depth-depth == 1 {
-				sb.WriteString("<ul>")
-				depth++
-				liOpen = append(liOpen, false)
-			} else {
-				it.depth = depth // 更深的缩进平铺到当前层
-			}
-		} else if it.depth < depth {
-			for depth > it.depth {
-				closeLi(depth)
-				sb.WriteString("</ul>")
-				liOpen = liOpen[:len(liOpen)-1]
-				depth--
-			}
+		if strings.HasSuffix(m[2], "/") {
+			continue // 自闭合
 		}
-		closeLi(depth)
-		sb.WriteString("<li>" + inline(it.text))
-		liOpen[depth] = true
+		bal++
 	}
-	closeLi(depth)
-	for depth > 0 {
-		sb.WriteString("</ul>")
-		depth--
+	for _, m := range reTagClose.FindAllStringSubmatch(line, -1) {
+		if voidTags[strings.ToLower(m[1])] {
+			continue
+		}
+		bal--
 	}
-	sb.WriteString("</ul>")
-	return sb.String()
+	return bal
 }
 
-// tableToHTML 把 Markdown 表格转为逐行文本段（表头加粗），不依赖 <table> 标签。
-func tableToHTML(rows []string) string {
-	if len(rows) == 0 {
-		return ""
+// inline 行内转换：原生 HTML 片段保持原样，其余按 Markdown 转 HTML。
+func inline(s string) string {
+	var b strings.Builder
+	last := 0
+	for _, m := range reHTMLTag.FindAllStringIndex(s, -1) {
+		if m[0] > last {
+			b.WriteString(mdInlineText(s[last:m[0]]))
+		}
+		b.WriteString(s[m[0]:m[1]])
+		last = m[1]
 	}
-	splitRow := func(r string) []string {
-		r = strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(r), "|"), "|")
-		cells := strings.Split(r, "|")
-		out := make([]string, 0, len(cells))
+	if last < len(s) {
+		b.WriteString(mdInlineText(s[last:]))
+	}
+	return b.String()
+}
+
+// mdInlineText 纯文本段落的行内 Markdown → HTML。
+func mdInlineText(s string) string {
+	s = escapeHTML(s)
+	// 行内代码先占位（代码内不再做 Markdown 转换）
+	var codes []string
+	noCode := reCodeSpan.ReplaceAllStringFunc(s, func(m string) string {
+		codes = append(codes, strings.Trim(m, "`"))
+		return "\x00" + strconv.Itoa(len(codes)) + "\x00"
+	})
+	// 空白字符 → &nbsp;（官方序列化规则，HTML 折叠下保留间距）
+	noCode = reSpace.ReplaceAllString(noCode, "&nbsp;")
+	noCode = reBold.ReplaceAllString(noCode, "<strong>$1</strong>")
+	noCode = reItalic.ReplaceAllString(noCode, "<em>$1</em>")
+	noCode = reLink.ReplaceAllString(noCode, `<a href="$2">$1</a>`)
+	for i, c := range codes {
+		noCode = strings.Replace(noCode, "\x00"+strconv.Itoa(i+1)+"\x00", "<code>"+c+"</code>", 1)
+	}
+	return noCode
+}
+
+// tableHTML 管道表格 → 官方可渲染的 <table>（渲染器自动包 myTableClass 加样式）。
+func tableHTML(lines []string) string {
+	rows := make([][]string, 0, len(lines))
+	for _, ln := range lines {
+		cells := splitTableRow(ln)
+		if len(cells) == 0 {
+			continue
+		}
+		sep := true
 		for _, c := range cells {
-			out = append(out, strings.TrimSpace(c))
-		}
-		return out
-	}
-	header := splitRow(rows[0])
-	// 第二行通常是分隔行（|---|---|）：识别后跳过
-	start := 1
-	if len(rows) > 1 {
-		sep := splitRow(rows[1])
-		isSep := len(sep) > 0
-		for _, c := range sep {
-			if !isDashRow(c) {
-				isSep = false
+			if !reTableSep.MatchString(c) {
+				sep = false
 				break
 			}
 		}
-		if isSep {
-			start = 2
+		if sep {
+			continue
 		}
+		rows = append(rows, cells)
 	}
-	var sb strings.Builder
-	sb.WriteString("<p><strong>")
-	sb.WriteString(strings.Join(inlineHTML(header), " ｜ "))
-	sb.WriteString("</strong></p>")
-	for _, r := range rows[start:] {
-		cells := splitRow(r)
-		sb.WriteString("<p>")
-		sb.WriteString(strings.Join(inlineHTML(cells), " ｜ "))
-		sb.WriteString("</p>")
+	if len(rows) == 0 {
+		return ""
 	}
-	return sb.String()
+	var b strings.Builder
+	b.WriteString("<table><thead><tr>")
+	for _, c := range rows[0] {
+		b.WriteString("<th>" + inline(c) + "</th>")
+	}
+	b.WriteString("</tr></thead><tbody>")
+	for _, r := range rows[1:] {
+		b.WriteString("<tr>")
+		for _, c := range r {
+			b.WriteString("<td>" + inline(c) + "</td>")
+		}
+		b.WriteString("</tr>")
+	}
+	b.WriteString("</tbody></table>")
+	return b.String()
 }
 
-func isDashRow(c string) bool {
-	if c == "" {
-		return false
-	}
-	for _, r := range c {
-		if r != '-' && r != ':' {
-			return false
-		}
-	}
-	return true
-}
-
-// inlineHTML 行内格式：先转义 HTML 特殊字符，再还原 **加粗** 与 `代码`。
-func inlineHTML(texts []string) []string {
-	out := make([]string, len(texts))
-	for i, t := range texts {
-		s := escapeHTML(t)
-		s = reBold.ReplaceAllString(s, "<strong>$1</strong>")
-		s = reCode.ReplaceAllString(s, "<code>$1</code>")
-		out[i] = s
+// splitTableRow 拆分一行管道表格为单元格（去首尾竖线、去首尾空白）。
+func splitTableRow(line string) []string {
+	s := strings.TrimSpace(line)
+	s = strings.TrimPrefix(s, "|")
+	s = strings.TrimSuffix(s, "|")
+	parts := strings.Split(s, "|")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		out = append(out, strings.TrimSpace(p))
 	}
 	return out
 }
 
-// inline 单行版行内格式。
-func inline(s string) string { return inlineHTML([]string{s})[0] }
+// listBuilder 两级列表栈。状态：
+//   0 关闭；1 一级列表打开（buf1 末尾为未闭合的 <li><p>…）；
+//   2 二级列表打开（buf1 末尾为父 li：<p> 已闭、li 未闭；buf2 为嵌套列表，
+//     末尾为未闭合的 <li><p>…）。
+// 输出形态与官方一致：<ul|ol class=" list-paddingleft-2"><li><p>…</p></li>…</ul|ol>，
+// 嵌套列表位于父 li 内（父 <p> 之后）。
+type listBuilder struct {
+	state int
+	kind1 string
+	kind2 string
+	buf1  strings.Builder
+	buf2  strings.Builder
+}
 
+// add 追加一个列表项；完成的顶层列表块写入 blocks。
+func (l *listBuilder) add(blocks *[]block, kind string, level int, text string) {
+	switch l.state {
+	case 0:
+		l.buf1.Reset()
+		l.buf1.WriteString("<" + kind + ` class=" list-paddingleft-2">`)
+		l.buf1.WriteString("<li><p>" + inline(text))
+		l.kind1 = kind
+		l.state = 1
+	case 1:
+		if level == 1 {
+			// 进入二级：闭合父 <p>（li 保持打开），在父 li 内开嵌套列表
+			l.buf1.WriteString("</p>")
+			l.buf2.Reset()
+			l.kind2 = kind
+			l.buf2.WriteString("<" + kind + ` class=" list-paddingleft-2">`)
+			l.buf2.WriteString("<li><p>" + inline(text))
+			l.state = 2
+			return
+		}
+		if l.kind1 != kind {
+			// 换列表类型：闭合当前一级并输出，另起新列表
+			l.buf1.WriteString("</p></li></" + l.kind1 + ">")
+			*blocks = append(*blocks, block{typ: 2, html: l.buf1.String()})
+			l.buf1.Reset()
+			l.kind1 = kind
+			l.buf1.WriteString("<" + kind + ` class=" list-paddingleft-2">`)
+			l.buf1.WriteString("<li><p>" + inline(text))
+			return
+		}
+		l.buf1.WriteString("</p></li><li><p>" + inline(text))
+	case 2:
+		if level == 1 {
+			if l.kind2 != kind {
+				// 嵌套列表换类型：闭合当前嵌套列表（父 li 保持打开），另起嵌套列表
+				l.buf2.WriteString("</p></li></" + l.kind2 + ">")
+				l.buf1.WriteString(l.buf2.String())
+				l.buf2.Reset()
+				l.kind2 = kind
+				l.buf2.WriteString("<" + kind + ` class=" list-paddingleft-2">`)
+				l.buf2.WriteString("<li><p>" + inline(text))
+				return
+			}
+			l.buf2.WriteString("</p></li><li><p>" + inline(text))
+			return
+		}
+		// 回到一级：闭合嵌套列表与父 li
+		l.buf2.WriteString("</p></li></" + l.kind2 + ">")
+		l.buf1.WriteString(l.buf2.String() + "</li>")
+		l.buf2.Reset()
+		l.state = 1
+		if l.kind1 != kind {
+			// 换列表类型：父 li 已闭合，这里只需闭合一级列表本体
+			l.buf1.WriteString("</" + l.kind1 + ">")
+			*blocks = append(*blocks, block{typ: 2, html: l.buf1.String()})
+			l.buf1.Reset()
+			l.kind1 = kind
+			l.buf1.WriteString("<" + kind + ` class=" list-paddingleft-2">`)
+		}
+		l.buf1.WriteString("<li><p>" + inline(text))
+	}
+}
+
+// flush 闭合所有打开的列表并输出。
+func (l *listBuilder) flush(blocks *[]block) {
+	if l.state == 0 {
+		return
+	}
+	if l.state == 2 {
+		l.buf2.WriteString("</p></li></" + l.kind2 + ">")
+		l.buf1.WriteString(l.buf2.String() + "</li>")
+		l.buf2.Reset()
+		l.state = 1
+	}
+	l.buf1.WriteString("</p></li></" + l.kind1 + ">")
+	*blocks = append(*blocks, block{typ: 2, html: l.buf1.String()})
+	l.buf1.Reset()
+	l.state = 0
+}
+
+// escapeHTML 转义 HTML 特殊字符。
 func escapeHTML(s string) string {
 	s = strings.ReplaceAll(s, "&", "&amp;")
 	s = strings.ReplaceAll(s, "<", "&lt;")
