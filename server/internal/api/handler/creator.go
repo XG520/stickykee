@@ -168,18 +168,26 @@ type reportSource struct {
 	atMs     int64
 }
 
-// resolveReport 取要发布的报告内容：优先用请求体携带的 markdown，
-// 否则用监控器最近一次完整量化结果（含报告 Markdown）。
+// resolveReport 取要发布的报告内容：优先用请求体携带的 markdown（客户端编辑后的正文），
+// 否则由监控器最近一次完整量化结果生成适合手机阅读的创作者中心文章（无表格、无外链、
+// 不含第三方平台名称），而不是直接发布带大量数据表的完整内部报告。
 func (h *Creator) resolveReport(bodyTitle, bodySummary, bodyMarkdown string, res *market.QuantResult) (*reportSource, error) {
 	if bodyMarkdown == "" {
-		if res == nil || res.Report == nil || res.Report.Markdown == "" {
+		if res == nil {
 			return nil, errors.New("no_report")
 		}
-		at := res.Report.GeneratedAt
+		md := creatorArticleMarkdown(res)
+		if strings.TrimSpace(md) == "" {
+			return nil, errors.New("no_report")
+		}
+		at := res.AsOfMs
+		if res.Report != nil && res.Report.GeneratedAt > 0 {
+			at = res.Report.GeneratedAt
+		}
 		if at == 0 {
 			at = time.Now().UnixMilli()
 		}
-		return &reportSource{summary: res.Report.Summary, markdown: res.Report.Markdown, atMs: at}, nil
+		return &reportSource{summary: creatorArticleSummary(res), markdown: md, atMs: at}, nil
 	}
 	return &reportSource{title: bodyTitle, summary: bodySummary, markdown: bodyMarkdown, atMs: time.Now().UnixMilli()}, nil
 }
