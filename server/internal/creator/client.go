@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -78,11 +79,14 @@ type envelope struct {
 func (c *Client) do(ctx context.Context, cookie, path string, body any, out any) error {
 	var rd io.Reader
 	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
+		// 与官方前端 JSON.stringify 一致：不转义 < > &（两者解析等价，保持字节同源便于比对）
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(body); err != nil {
 			return err
 		}
-		rd = bytes.NewReader(b)
+		rd = bytes.NewReader(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, rd)
 	if err != nil {
@@ -143,17 +147,23 @@ func (c *Client) Account(ctx context.Context, cookie string) (*Account, error) {
 	return &out, nil
 }
 
-// ArticleParams 文章发布/保存请求体（字段与前端 createParams 对齐）。
+// ArticleParams 文章发布/保存请求体。
+//
+// 字段与官方「发布文章」页（creator.jr.jd.com/#/publish/article）createParams 输出
+// 逐字段对齐（2026-12-31 反编译 publishArticle chunk 实证）：type=1 图文、
+// 无圈子/话题/券/活动/保险挂件时，官方发送的正是下面这套固定字段组合；
+// article/save（存草稿）与 article/publish 使用同一请求体形态。
 type ArticleParams struct {
 	PageID         string `json:"pageId"`
 	Name           string `json:"name"`
 	ElementList    string `json:"elementList"` // JSON 字符串：[{type,content}]
-	LongImageURL   string `json:"longImageUrl,omitempty"`
-	ShareImageURL  string `json:"shareImageUrl,omitempty"`
+	LongImageURL   string `json:"longImageUrl"`
+	ShareImageURL  string `json:"shareImageUrl"`
 	CircleList     []any  `json:"circleList,omitempty"`
 	TopicList      []any  `json:"topicList,omitempty"`
 	Commentable    bool   `json:"commentable"`
 	Type           int    `json:"type"`
+	ScheduleEndTime string `json:"scheduleEndTime"`
 	HideHead       bool   `json:"hideHead"`
 	HidePublisher  bool   `json:"hidePublisher"`
 	BeginTimestamp string `json:"beginTimestamp"`
@@ -162,26 +172,33 @@ type ArticleParams struct {
 	SKU            any    `json:"sku"`
 	ContentType    any    `json:"contentType"`
 	RedirectParam  any    `json:"redirectParam"`
-	PushFlag       any    `json:"pushFlag,omitempty"`
-	Summary        string `json:"summary,omitempty"`
-	EID            string `json:"eid,omitempty"`
+	PushFlag       int    `json:"pushFlag"`
+	Summary        string `json:"summary"`
+	RelationList   []any  `json:"relationList"`
+	EID            string `json:"eid"`
 }
 
 // NewArticleParams 构造普通图文文章（type=1）参数。
+// 无封面图时 longImageUrl/shareImageUrl 为空串（官方形态），
+// 无跳转配置时 redirectParam 为空对象（type=1 官方不发 redirectUrl 键）。
 func NewArticleParams(title, summary, elementList string) *ArticleParams {
 	return &ArticleParams{
-		PageID:        "",
-		Name:          title,
-		ElementList:   elementList,
-		Commentable:   true,
-		Type:          1,
-		HideHead:      false,
-		HidePublisher: false,
-		Copyright:     "1",
-		SKU:           nil,
-		ContentType:   nil,
-		RedirectParam: map[string]string{"redirectUrl": ""},
-		Summary:       summary,
+		PageID:          "",
+		Name:            title,
+		ElementList:     elementList,
+		Commentable:     true,
+		Type:            1,
+		ScheduleEndTime: "",
+		HideHead:        false,
+		HidePublisher:   false,
+		Copyright:       "1",
+		SKU:             nil,
+		ContentType:     nil,
+		RedirectParam:   map[string]string{},
+		PushFlag:        0,
+		Summary:         summary,
+		RelationList:    []any{},
+		EID:             "",
 	}
 }
 
@@ -317,9 +334,18 @@ func URL(pageID string) string {
 	return "https://content.jr.jd.com/article/index.html?pageId=" + url.QueryEscape(pageID)
 }
 
+// TitleLenMax 标题最大长度（官方发布页 validator：文章标题最多输入 48 个字）。
+const TitleLenMax = 48
+
+// reEmoji 标题里的表情符号与修饰符。官方发布页在提交前用正则剥离同类字符，
+// 这里覆盖主要 emoji 区段 + 变体选择符/连接符，保证清洗后的标题能通过上游校验。
+var reEmoji = regexp.MustCompile(`[\x{200D}\x{20E3}\x{2122}\x{2139}\x{231A}-\x{231B}\x{2328}\x{23CF}\x{23E9}-\x{23FA}\x{24C2}\x{25AA}-\x{25FE}\x{2600}-\x{27BF}\x{2934}-\x{2935}\x{2B05}-\x{2B07}\x{2B1B}-\x{2B1C}\x{2B50}\x{2B55}\x{1F000}-\x{1FAFF}\x{3030}\x{303D}\x{FE00}-\x{FE0F}]`)
+
 // CleanTitle 去掉标题里的 emoji（上游不允许 emoji 标题）。
+// 全角括号一并转半角（上游标题对全角括号容忍度未知，半角最稳）。
 func CleanTitle(title string) string {
 	title = strings.ReplaceAll(title, "（", "(")
 	title = strings.ReplaceAll(title, "）", ")")
+	title = reEmoji.ReplaceAllString(title, "")
 	return strings.TrimSpace(title)
 }

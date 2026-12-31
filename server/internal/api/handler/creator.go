@@ -248,6 +248,15 @@ func (h *Creator) Publish(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = defaultTitle(src.atMs, h.latestAction(res))
 	}
+	title = creator.CleanTitle(title)
+	if len([]rune(title)) > creator.TitleLenMax {
+		WriteErr(w, 400, "title_too_long", "文章标题最多 "+strconv.Itoa(creator.TitleLenMax)+" 个字")
+		return
+	}
+	if title == "" {
+		WriteErr(w, 400, "bad_title", "标题清洗后为空，请提供有效标题")
+		return
+	}
 	summary := body.Summary
 	if summary == "" {
 		summary = src.summary
