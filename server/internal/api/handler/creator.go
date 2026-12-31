@@ -231,6 +231,7 @@ func (h *Creator) SaveConfig(w http.ResponseWriter, r *http.Request) {
 	acc, err := h.client.Account(ctx, cookie)
 	if err != nil {
 		auditCreator("save_config", username, "fail", "reason", "upstream_verify")
+		slog.Warn("[creator_center] 验证登录态失败", "user", username, "err", err)
 		var exp *creator.ErrCredentialExpired
 		if errors.As(err, &exp) {
 			WriteErr(w, 401, "credential_expired", "京东创作者中心登录态校验未通过：请确认粘贴的是已登录 creator.jr.jd.com 的请求 Cookie")
@@ -427,7 +428,7 @@ func (h *Creator) Publish(w http.ResponseWriter, r *http.Request) {
 	}
 	elementList, err := creator.MarkdownToElements(src.markdown)
 	if err != nil {
-		WriteErr(w, 500, "internal", "报告正文转换失败：" + err.Error())
+		WriteErr(w, 500, "internal", "报告正文转换失败："+err.Error())
 		return
 	}
 	params := creator.NewArticleParams(title, summary, elementList)

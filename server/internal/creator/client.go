@@ -13,6 +13,7 @@ package creator
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,8 +73,14 @@ func NewClient() *Client {
 					}
 					return dialer.DialContext(ctx, network, addr)
 				},
-				MaxIdleConns:          10,
-				IdleConnTimeout:       90 * time.Second,
+				MaxIdleConns:    10,
+				IdleConnTimeout: 90 * time.Second,
+				// 明确使用 TLS 1.2+ 与经典椭圆曲线，避免 Go 默认附带 ML-KEM 后
+				// ClientHello 过大，在部分网络中间设备上被丢包导致 TLS handshake timeout。
+				TLSClientConfig: &tls.Config{
+					MinVersion:       tls.VersionTLS12,
+					CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384},
+				},
 				TLSHandshakeTimeout:   15 * time.Second,
 				ExpectContinueTimeout: 1 * time.Second,
 			},
@@ -83,9 +90,9 @@ func NewClient() *Client {
 
 // envelope 统一响应包裹。
 type envelope struct {
-	Code    int             `json:"code"`
-	Msg     string          `json:"msg"`
-	Data    json.RawMessage `json:"data"`
+	Code int             `json:"code"`
+	Msg  string          `json:"msg"`
+	Data json.RawMessage `json:"data"`
 }
 
 func (c *Client) do(ctx context.Context, cookie, path string, body any, out any) error {
@@ -142,12 +149,12 @@ func (c *Client) do(ctx context.Context, cookie, path string, body any, out any)
 
 // Account 当前创作者账号（只读探针，同时取 uid）。
 type Account struct {
-	ID         int64  `json:"id"`
-	UID        string `json:"uid"`
-	UserPin    string `json:"userPin"`
-	UserName   string `json:"userName"`
-	UserImage  string `json:"userImageUrl"`
-	UserLevel  int    `json:"userLevel"`
+	ID        int64  `json:"id"`
+	UID       string `json:"uid"`
+	UserPin   string `json:"userPin"`
+	UserName  string `json:"userName"`
+	UserImage string `json:"userImageUrl"`
+	UserLevel int    `json:"userLevel"`
 }
 
 // Account 读取当前登录态的创作者账号（只读探针；网络类失败自动重试一次）。
@@ -183,28 +190,28 @@ func (c *Client) Account(ctx context.Context, cookie string) (*Account, error) {
 // 无圈子/话题/券/活动/保险挂件时，官方发送的正是下面这套固定字段组合；
 // article/save（存草稿）与 article/publish 使用同一请求体形态。
 type ArticleParams struct {
-	PageID         string `json:"pageId"`
-	Name           string `json:"name"`
-	ElementList    string `json:"elementList"` // JSON 字符串：[{type,content}]
-	LongImageURL   string `json:"longImageUrl"`
-	ShareImageURL  string `json:"shareImageUrl"`
-	CircleList     []any  `json:"circleList,omitempty"`
-	TopicList      []any  `json:"topicList,omitempty"`
-	Commentable    bool   `json:"commentable"`
-	Type           int    `json:"type"`
+	PageID          string `json:"pageId"`
+	Name            string `json:"name"`
+	ElementList     string `json:"elementList"` // JSON 字符串：[{type,content}]
+	LongImageURL    string `json:"longImageUrl"`
+	ShareImageURL   string `json:"shareImageUrl"`
+	CircleList      []any  `json:"circleList,omitempty"`
+	TopicList       []any  `json:"topicList,omitempty"`
+	Commentable     bool   `json:"commentable"`
+	Type            int    `json:"type"`
 	ScheduleEndTime string `json:"scheduleEndTime"`
-	HideHead       bool   `json:"hideHead"`
-	HidePublisher  bool   `json:"hidePublisher"`
-	BeginTimestamp string `json:"beginTimestamp"`
-	EndTimestamp   string `json:"endTimestamp"`
-	Copyright      string `json:"copyright"`
-	SKU            any    `json:"sku"`
-	ContentType    any    `json:"contentType"`
-	RedirectParam  any    `json:"redirectParam"`
-	PushFlag       int    `json:"pushFlag"`
-	Summary        string `json:"summary"`
-	RelationList   []any  `json:"relationList"`
-	EID            string `json:"eid"`
+	HideHead        bool   `json:"hideHead"`
+	HidePublisher   bool   `json:"hidePublisher"`
+	BeginTimestamp  string `json:"beginTimestamp"`
+	EndTimestamp    string `json:"endTimestamp"`
+	Copyright       string `json:"copyright"`
+	SKU             any    `json:"sku"`
+	ContentType     any    `json:"contentType"`
+	RedirectParam   any    `json:"redirectParam"`
+	PushFlag        int    `json:"pushFlag"`
+	Summary         string `json:"summary"`
+	RelationList    []any  `json:"relationList"`
+	EID             string `json:"eid"`
 }
 
 // NewArticleParams 构造普通图文文章（type=1）参数。
