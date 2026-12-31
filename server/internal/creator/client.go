@@ -96,6 +96,10 @@ type envelope struct {
 }
 
 func (c *Client) do(ctx context.Context, cookie, path string, body any, out any) error {
+	return c.doMethod(ctx, http.MethodPost, cookie, path, body, out)
+}
+
+func (c *Client) doMethod(ctx context.Context, method, cookie, path string, body any, out any) error {
 	var rd io.Reader
 	if body != nil {
 		// 与官方前端 JSON.stringify 一致：不转义 < > &（两者解析等价，保持字节同源便于比对）
@@ -107,7 +111,7 @@ func (c *Client) do(ctx context.Context, cookie, path string, body any, out any)
 		}
 		rd = bytes.NewReader(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, rd)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
 		return err
 	}
@@ -158,12 +162,14 @@ type Account struct {
 }
 
 // Account 读取当前登录态的创作者账号（只读探针；网络类失败自动重试一次）。
+// 官方发布页前端调用方式为 GET /creatorservice/account/current/account；
+// 若误用 POST，京东网关会返回 code=10300000「系统错误」，看起来像 Cookie 校验失败。
 func (c *Client) Account(ctx context.Context, cookie string) (*Account, error) {
 	var out Account
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		out = Account{}
-		err = c.do(ctx, cookie, "/account/current/account", nil, &out)
+		err = c.doMethod(ctx, http.MethodGet, cookie, "/account/current/account", nil, &out)
 		if err == nil {
 			return &out, nil
 		}
