@@ -3703,7 +3703,7 @@ private fun CreatorPublishDialog(
             ) {
                 Text("发布到京东创作者中心", style = SkType.rowTitle, color = p.textHi)
                 Text(
-                    "正文为服务端最近一期完整量化报告（与完整报告弹层全文一致）。复用「设置」里保存的京东登录态；发布后文章进入 creator.jr.jd.com 的「内容管理」，可再编辑或删除。",
+                    "正文为服务端最近一期完整量化报告（与完整报告弹层全文一致）。发布使用的是「设置 → 接口与密钥 → 京东创作者中心」单独保存的创作者中心 Cookie；发布后文章进入 creator.jr.jd.com 的「内容管理」，可再编辑或删除。",
                     style = SkType.sub, color = p.textMid,
                 )
                 MarketInput(value = title, onValueChange = { title = it }, placeholder = "文章标题")
@@ -3748,8 +3748,8 @@ private fun CreatorDialogButton(
 private fun creatorErrorText(e: Throwable): String {
     if (e is ApiException.Server) {
         return when (e.code) {
-            "not_configured" -> "尚未配置京东金融凭据：请在网页端「设置 → 京东金融」填写 Cookie 后重试"
-            "credential_expired" -> "京东登录态已失效：请重新抓取并保存京东金融 Cookie"
+            "not_configured" -> "尚未配置创作者中心 Cookie：请在「设置 → 接口与密钥 → 京东创作者中心」保存后重试"
+            "credential_expired" -> "创作者中心登录态已失效：请重新抓取 creator.jr.jd.com 的 Cookie 并保存"
             "no_report" -> "暂无可发布的量化报告：请先在「积存金监控」触发一次分析"
             "title_exists" -> "已存在同名文章：请修改标题后重试"
             "too_many_requests" -> "操作过于频繁：请一分钟后再试"

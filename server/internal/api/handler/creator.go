@@ -12,21 +12,27 @@ import (
 	"time"
 
 	"stickykee/server/internal/creator"
+	"stickykee/server/internal/jdfinance"
 	"stickykee/server/internal/market"
+	"stickykee/server/internal/secure"
+	"stickykee/server/internal/store"
 )
 
 // 创作者中心文章发布。
 //
-// 复用「设置 → 接口与密钥 → 京东金融」保存的同一套京东 passport 会话 Cookie
-// （.jd.com 域，创作者中心 gcp.jr.jd.com 与京东金融共用同一登录态）：
-//   - 凭据读取/解密全部走 JDFinance（本 handler 不接触密钥环与明文存储）；
+// 使用「设置 → 接口与密钥 → 京东创作者中心」独立保存的 Cookie（creator.jr.jd.com /
+// gcp.jr.jd.com 的登录态可能与京东金融 App 的 Cookie 不同，不能复用）：
+//   - 凭据落库前用 AES-256-GCM 加密，保存时立即调创作者账号接口验证；
 //   - 写操作（存草稿/发布）限流并写审计日志，凭据永不明文回传；
 //   - 发布正文来自服务端量化报告（QuantReport.Markdown），
 //     客户端只提供标题/话题/圈子等可选覆盖。
+const creatorPrefKey = "creator_center"
+
 type Creator struct {
-	jd      *JDFinance
-	monitor *GoldMonitor
-	client  *creator.Client
+	userPrefs *store.UserPrefs
+	vault     *secure.Keyring
+	monitor   *GoldMonitor
+	client    *creator.Client
 
 	mu       sync.Mutex
 	writeLog map[string][]time.Time
@@ -42,13 +48,14 @@ type creatorAccountEntry struct {
 }
 
 // NewCreator 构造创作者中心 handler。monitor 可为 nil（无最新报告时发布接口给出明确错误）。
-func NewCreator(jd *JDFinance, monitor *GoldMonitor) *Creator {
+func NewCreator(userPrefs *store.UserPrefs, vault *secure.Keyring, monitor *GoldMonitor) *Creator {
 	return &Creator{
-		jd:       jd,
-		monitor:  monitor,
-		client:   creator.NewClient(),
-		writeLog: make(map[string][]time.Time),
-		accCache: make(map[string]*creatorAccountEntry),
+		userPrefs: userPrefs,
+		vault:     vault,
+		monitor:   monitor,
+		client:    creator.NewClient(),
+		writeLog:  make(map[string][]time.Time),
+		accCache:  make(map[string]*creatorAccountEntry),
 	}
 }
 
@@ -78,13 +85,54 @@ func (h *Creator) allowWrite(username string) bool {
 	return true
 }
 
-// loadCookie 读取当前账号的京东会话 Cookie（与京东金融同一凭据）。
-func (h *Creator) loadCookie(ctx context.Context, username string) (string, error) {
-	cookie, ok := h.jd.LoadCookie(ctx, username)
-	if !ok {
-		return "", errors.New("not_configured")
+// saveCredential 加密保存创作者中心 Cookie。
+func (h *Creator) saveCredential(ctx context.Context, username, cookie string) error {
+	if h.vault == nil || !h.vault.Ready() {
+		return errors.New("服务端加密密钥未就绪，已拒绝明文存储")
 	}
-	return cookie, nil
+	sealed, err := h.vault.SealText(cookie)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(jdCredential{V: 2, Cipher: sealed, SavedAt: time.Now().UnixMilli()})
+	if err != nil {
+		return err
+	}
+	if err := h.userPrefs.Set(ctx, username, creatorPrefKey, string(raw)); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	delete(h.accCache, username)
+	h.mu.Unlock()
+	return nil
+}
+
+// loadCookie 读取并解密当前账号的创作者中心 Cookie（与京东金融凭据相互独立）。
+func (h *Creator) loadCookie(ctx context.Context, username string) (string, bool) {
+	if username == "" || h.userPrefs == nil {
+		return "", false
+	}
+	raw := h.userPrefs.Get(ctx, username, creatorPrefKey)
+	if strings.TrimSpace(raw) == "" {
+		return "", false
+	}
+	var cred jdCredential
+	if err := json.Unmarshal([]byte(raw), &cred); err != nil {
+		return "", false
+	}
+	if strings.TrimSpace(cred.Cipher) != "" {
+		if h.vault == nil {
+			return "", false
+		}
+		cookie, err := h.vault.OpenText(cred.Cipher)
+		if err != nil || strings.TrimSpace(cookie) == "" {
+			return "", false
+		}
+		return cookie, true
+	}
+	// 兼容可能存在的旧明文结构
+	cookie := strings.TrimSpace(cred.Cookie)
+	return cookie, cookie != ""
 }
 
 // currentAccount 带 10 分钟缓存的创作者账号探针。
@@ -145,11 +193,116 @@ func defaultTitle(atMs int64, action string) string {
 	return creator.CleanTitle(title)
 }
 
+// SaveConfig PUT /creator/config 保存并即时校验创作者中心 Cookie。
+//
+// 创作者中心（creator.jr.jd.com / gcp.jr.jd.com）的登录态与京东金融 App 的
+// Cookie 可能不同，因此单独保存、单独验证，不复用 jd_finance 凭据。
+func (h *Creator) SaveConfig(w http.ResponseWriter, r *http.Request) {
+	username := rUsername(r)
+	if username == "" {
+		WriteErr(w, 401, "unauthorized", "missing token")
+		return
+	}
+	if !h.allowWrite(username) {
+		auditCreator("save_config", username, "rate_limited")
+		WriteErr(w, 429, "too_many_requests", "操作过于频繁，请一分钟后再试")
+		return
+	}
+	var body struct {
+		Cookie string `json:"cookie"`
+	}
+	if err := DecodeBody(r, &body); err != nil {
+		WriteErr(w, 400, "bad_request", "请求格式不正确")
+		return
+	}
+	cookie := jdfinance.NormalizeCookie(body.Cookie)
+	if err := validateCreatorCookie(cookie); err != nil {
+		auditCreator("save_config", username, "fail", "reason", "validation")
+		WriteErr(w, 400, "bad_cookie", err.Error())
+		return
+	}
+	if h.vault == nil || !h.vault.Ready() {
+		WriteErr(w, 503, "secure_unavailable", "服务端加密密钥未就绪，已拒绝保存凭据（不允许明文存储）")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	acc, err := h.client.Account(ctx, cookie)
+	if err != nil {
+		auditCreator("save_config", username, "fail", "reason", "upstream_verify")
+		var exp *creator.ErrCredentialExpired
+		if errors.As(err, &exp) {
+			WriteErr(w, 401, "credential_expired", "京东创作者中心登录态校验未通过：请确认粘贴的是已登录 creator.jr.jd.com 的请求 Cookie")
+			return
+		}
+		var up *creator.ErrUpstream
+		if errors.As(err, &up) {
+			WriteErr(w, 400, "upstream_error", "创作者中心接口失败（code="+strconv.Itoa(up.Code)+"）："+up.Msg)
+			return
+		}
+		WriteErr(w, 500, "internal", "创作者中心验证失败："+err.Error())
+		return
+	}
+	if err := h.saveCredential(r.Context(), username, cookie); err != nil {
+		auditCreator("save_config", username, "fail", "reason", err.Error())
+		WriteErr(w, 500, "internal", "凭证保存失败")
+		return
+	}
+	auditCreator("save_config", username, "ok", "encrypted", true)
+	WriteJSON(w, 200, map[string]any{
+		"configured": true,
+		"saved_at":   time.Now().UnixMilli(),
+		"creator_ok": true,
+		"uid":        acc.UID,
+		"user_name":  acc.UserName,
+		"user_level": acc.UserLevel,
+		"avatar":     acc.UserImage,
+		"message":    "创作者中心登录态校验通过，已加密保存",
+	})
+}
+
+// ClearConfig DELETE /creator/config 清除已保存的创作者中心 Cookie。
+func (h *Creator) ClearConfig(w http.ResponseWriter, r *http.Request) {
+	username := rUsername(r)
+	if username == "" {
+		WriteErr(w, 401, "unauthorized", "missing token")
+		return
+	}
+	if err := h.userPrefs.Set(r.Context(), username, creatorPrefKey, ""); err != nil {
+		WriteErr(w, 500, "internal", "清除失败")
+		return
+	}
+	h.mu.Lock()
+	delete(h.accCache, username)
+	h.mu.Unlock()
+	auditCreator("clear_config", username, "ok")
+	WriteJSON(w, 200, map[string]any{"ok": true})
+}
+
+func validateCreatorCookie(cookie string) error {
+	s := strings.TrimSpace(cookie)
+	if s == "" {
+		return errors.New("请粘贴京东创作者中心 Cookie（creator.jr.jd.com 任意请求的 Cookie 请求头）")
+	}
+	if len(s) > jdfinance.MaxCookieLength {
+		return errors.New("Cookie 过长，请确认粘贴的是单条 Cookie 而不是整段抓包内容")
+	}
+	if len(s) < 20 || !strings.Contains(s, "=") {
+		return errors.New("Cookie 格式不正确，请粘贴完整的 Cookie 字符串")
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("Cookie 含非法控制字符，请重新复制")
+		}
+	}
+	return nil
+}
+
 // Status GET /creator/status 创作者中心接入状态（不返回任何凭据）。
 func (h *Creator) Status(w http.ResponseWriter, r *http.Request) {
 	username := rUsername(r)
-	cookie, err := h.loadCookie(r.Context(), username)
-	if err != nil {
+	cookie, ok := h.loadCookie(r.Context(), username)
+	if !ok {
 		WriteJSON(w, 200, map[string]any{"configured": false})
 		return
 	}
@@ -160,7 +313,7 @@ func (h *Creator) Status(w http.ResponseWriter, r *http.Request) {
 		var exp *creator.ErrCredentialExpired
 		msg := "创作者中心接口暂时不可用：" + aerr.Error()
 		if errors.As(aerr, &exp) {
-			msg = "京东登录态已失效（创作者中心验证未通过），请在「设置 → 接口与密钥 → 京东金融」重新保存 Cookie"
+			msg = "京东创作者中心登录态已失效（验证未通过），请在「设置 → 接口与密钥 → 京东创作者中心」重新保存 Cookie"
 		}
 		WriteJSON(w, 200, map[string]any{"configured": true, "creator_ok": false, "message": msg})
 		return
@@ -233,9 +386,9 @@ func (h *Creator) Publish(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 429, "too_many_requests", "操作过于频繁，请一分钟后再试")
 		return
 	}
-	cookie, err := h.loadCookie(r.Context(), username)
-	if err != nil {
-		WriteErr(w, 401, "not_configured", "尚未配置京东金融凭据，请先在「设置 → 接口与密钥 → 京东金融」保存 Cookie")
+	cookie, ok := h.loadCookie(r.Context(), username)
+	if !ok {
+		WriteErr(w, 401, "not_configured", "尚未配置京东创作者中心凭据，请先在「设置 → 接口与密钥 → 京东创作者中心」保存 Cookie")
 		return
 	}
 	res := h.latestQuant()
@@ -319,9 +472,9 @@ func (h *Creator) Publish(w http.ResponseWriter, r *http.Request) {
 // Articles GET /creator/articles?page=&size= 当前账号最近文章（核对发布结果）。
 func (h *Creator) Articles(w http.ResponseWriter, r *http.Request) {
 	username := rUsername(r)
-	cookie, err := h.loadCookie(r.Context(), username)
-	if err != nil {
-		WriteErr(w, 401, "not_configured", "尚未配置京东金融凭据，请先在「设置 → 接口与密钥 → 京东金融」保存 Cookie")
+	cookie, ok := h.loadCookie(r.Context(), username)
+	if !ok {
+		WriteErr(w, 401, "not_configured", "尚未配置京东创作者中心凭据，请先在「设置 → 接口与密钥 → 京东创作者中心」保存 Cookie")
 		return
 	}
 	page := 1
@@ -370,7 +523,7 @@ func (h *Creator) writePublishError(w http.ResponseWriter, username string, err 
 	switch {
 	case errors.As(err, &exp):
 		auditCreator("publish", username, "credential_expired")
-		WriteErr(w, 401, "credential_expired", "京东登录态已失效（创作者中心验证未通过），请在「设置 → 接口与密钥 → 京东金融」重新保存 Cookie")
+		WriteErr(w, 401, "credential_expired", "京东创作者中心登录态已失效（验证未通过），请在「设置 → 接口与密钥 → 京东创作者中心」重新保存 Cookie")
 	case errors.As(err, &up):
 		auditCreator("publish", username, "upstream_error", "code", up.Code)
 		WriteErr(w, 400, "upstream_error", up.Msg)

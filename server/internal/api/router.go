@@ -325,11 +325,14 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			r.Post("/verify", jdFinance.Verify)
 			r.Delete("/config", jdFinance.Clear)
 		})
-		// 创作者中心：把量化分析报告发布为文章。复用京东金融凭据（同一京东 passport
-		// 会话）；正文来自服务端最近一次量化报告，发布前在 Web 端预览确认。
-		creatorHandler := handler.NewCreator(jdFinance, goldMonitor)
+		// 创作者中心：把量化分析报告发布为文章。使用独立保存的创作者中心 Cookie
+		// （creator.jr.jd.com / gcp.jr.jd.com 登录态，与京东金融凭据分开）；
+		// 正文来自服务端最近一次量化报告，发布前在 Web 端预览确认。
+		creatorHandler := handler.NewCreator(userPrefs, vault, goldMonitor)
 		r.Route("/creator", func(r chi.Router) {
 			r.Get("/status", creatorHandler.Status)
+			r.Put("/config", creatorHandler.SaveConfig)
+			r.Delete("/config", creatorHandler.ClearConfig)
 			r.Post("/preview", creatorHandler.Preview)
 			r.Post("/publish", creatorHandler.Publish)
 			r.Get("/articles", creatorHandler.Articles)

@@ -540,7 +540,7 @@
       </div>
     </section>
 
-    <!-- 创作者中心：把量化分析报告发布为文章（复用京东金融登录态） -->
+    <!-- 创作者中心：把量化分析报告发布为文章（使用独立的创作者中心 Cookie） -->
     <section id="sec-creator" class="hc-set-card rounded-2xl p-4 sm:p-6 scroll-mt-36 lg:scroll-mt-24">
       <div class="flex items-center gap-2.5 mb-4">
         <div class="w-8 h-8 rounded-xl bg-primary/15 flex items-center justify-center">
@@ -548,7 +548,7 @@
         </div>
         <div class="min-w-0">
           <h2 class="font-headline text-on-background text-base font-semibold">京东创作者中心</h2>
-          <p class="text-muted text-xs mt-0.5">把量化分析报告发布为文章（复用上方京东登录态）</p>
+          <p class="text-muted text-xs mt-0.5">把量化分析报告发布为文章（使用独立的创作者中心 Cookie）</p>
         </div>
         <span class="ml-auto flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium"
           :class="creatorStatus?.creator_ok ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
@@ -560,6 +560,33 @@
         正文自动取自服务端最近一次量化报告（含完整报告全文）。发布前可修改标题；发布后文章进入
         京东金融创作者中心（creator.jr.jd.com），在「内容管理」中可再编辑或删除。
       </p>
+
+      <div class="rounded-xl border border-border bg-background px-3 py-2.5 mb-3 space-y-2">
+        <p class="text-muted text-[11px] leading-relaxed">
+          创作者中心登录态与京东金融 App 的 Cookie 可能不同，这里单独保存并校验：
+          在浏览器登录 <a href="https://creator.jr.jd.com/" target="_blank" rel="noreferrer" class="text-primary hover:underline">creator.jr.jd.com</a>，
+          打开开发者工具 → Network，任选一个 creatorservice 请求，复制请求头里的 Cookie 整段粘贴。
+        </p>
+        <textarea v-model="creatorCookieInput" spellcheck="false" rows="2"
+          class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-xs text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors resize-y"
+          placeholder="粘贴 creator.jr.jd.com 请求的完整 Cookie（不是京东金融 App 的 Cookie）"></textarea>
+        <div class="flex items-center gap-2">
+          <button
+            class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium transition-all active:scale-95 disabled:opacity-50"
+            :disabled="creatorConfigBusy || !creatorCookieInput.trim()"
+            @click="saveCreatorConfig"
+          >
+            <span class="material-symbols-outlined text-base">{{ creatorConfigBusy ? 'progress_activity' : 'key' }}</span>{{ creatorConfigBusy ? '验证中…' : '保存并验证' }}
+          </button>
+          <button v-if="creatorStatus?.configured"
+            class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-border text-on-surface text-sm font-medium hover:bg-surface-hover transition-colors disabled:opacity-50"
+            :disabled="creatorConfigBusy"
+            @click="clearCreatorConfig"
+          >
+            <span class="material-symbols-outlined text-base">delete</span>清除
+          </button>
+        </div>
+      </div>
 
       <div v-if="creatorStatus?.creator_ok" class="rounded-xl border border-border bg-background px-3 py-2.5 mb-3 flex items-center gap-2.5">
         <img v-if="creatorStatus.avatar" :src="creatorStatus.avatar" class="w-6 h-6 rounded-full object-cover flex-shrink-0" alt="创作者头像">
@@ -2600,8 +2627,10 @@ async function clearJd() {
   }
 }
 
-// ---- 创作者中心：把量化分析报告发布为文章（复用京东金融登录态，凭据不出服务端） ----
+// ---- 创作者中心：把量化分析报告发布为文章（独立的创作者中心 Cookie，凭据不出服务端） ----
 const creatorStatus = ref(null) // {configured, creator_ok, uid, user_name, user_level, avatar, message}
+const creatorCookieInput = ref('')
+const creatorConfigBusy = ref(false)
 const creatorPreview = ref(null) // {title, summary, markdown_chars, block_count, report_at_ms}
 const creatorDraft = reactive({ title: '' })
 const creatorBusy = ref(false)
@@ -2614,6 +2643,36 @@ function creatorFlash(text, err = false) {
   creatorMsgErr.value = err
   clearTimeout(creatorMsgTimer)
   creatorMsgTimer = setTimeout(() => { creatorMsg.value = '' }, 8000)
+}
+async function saveCreatorConfig() {
+  const cookie = creatorCookieInput.value.trim()
+  if (!cookie) { creatorFlash('请先粘贴创作者中心 Cookie', true); return }
+  creatorConfigBusy.value = true
+  try {
+    const { data } = await api.creatorSaveConfig(cookie)
+    creatorCookieInput.value = ''
+    creatorStatus.value = { ...(creatorStatus.value || {}), ...(data || {}), configured: true, creator_ok: true }
+    creatorFlash(data?.message || '创作者中心登录态校验通过，已保存', false)
+    await loadCreatorPreview()
+  } catch (e) {
+    creatorFlash(e?.message || '创作者中心 Cookie 校验失败', true)
+  } finally {
+    creatorConfigBusy.value = false
+  }
+}
+async function clearCreatorConfig() {
+  creatorConfigBusy.value = true
+  try {
+    await api.creatorClearConfig()
+    creatorStatus.value = { configured: false }
+    creatorPreview.value = null
+    creatorArticles.value = null
+    creatorFlash('已清除创作者中心 Cookie', false)
+  } catch (e) {
+    creatorFlash(e?.message || '清除失败', true)
+  } finally {
+    creatorConfigBusy.value = false
+  }
 }
 async function loadCreatorStatus() {
   try {

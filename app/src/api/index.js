@@ -229,8 +229,10 @@ export const api = {
   jdSaveConfig: (cookie) => api.put('/jd/config', { cookie }),
   jdVerify: () => api.post('/jd/verify'),
   jdClearConfig: () => api.del('/jd/config'),
-  // 创作者中心：把量化报告发布为文章（复用京东金融同一登录态）
+  // 创作者中心：把量化报告发布为文章（使用创作者中心自己的 Cookie，与京东金融分开）
   creatorStatus: () => api.get('/creator/status'),
+  creatorSaveConfig: (cookie) => api.put('/creator/config', { cookie }),
+  creatorClearConfig: () => api.del('/creator/config'),
   creatorPreview: () => api.post('/creator/preview', {}),
   creatorPublish: (p) => api.post('/creator/publish', p),
   creatorArticles: (page = 1, size = 10) => api.get(`/creator/articles?page=${page}&size=${size}`),

@@ -1418,6 +1418,15 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
     // 短信登录面板（WebView 走官方 H5 登录页，登录态回填到同一个凭证接口）
     var showJdLogin by remember { mutableStateOf(false) }
 
+    // 京东创作者中心：发布量化报告用的独立 Cookie（与京东金融凭据分开保存）
+    var creatorConfigured by remember { mutableStateOf(false) }
+    var creatorOk by remember { mutableStateOf(false) }
+    var creatorCookie by remember { mutableStateOf("") }
+    var creatorBusy by remember { mutableStateOf(false) }
+    var creatorMsg by remember { mutableStateOf("") }
+    var creatorErr by remember { mutableStateOf(false) }
+    var creatorInfo by remember { mutableStateOf("") }
+
     fun jdFields() {
         jdPtKey = ""; jdPtPin = ""; jdEid = ""; jdSid = ""
     }
@@ -1487,6 +1496,65 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
             if (configured) runCatching { ctx.apiClient.getJson("jd/account") }.onSuccess { acc ->
                 jdInfo = jdSummaryText((acc as? JsonObject)?.get("snapshot") as? JsonObject)
             }
+        }
+    }
+
+    fun applyCreatorStatus(el: JsonObject?) {
+        creatorConfigured = (el?.get("configured") as? JsonPrimitive)?.booleanOrNull ?: false
+        creatorOk = (el?.get("creator_ok") as? JsonPrimitive)?.booleanOrNull ?: false
+        val name = (el?.get("user_name") as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val uid = (el?.get("uid") as? JsonPrimitive)?.contentOrNull.orEmpty()
+        creatorInfo = listOf(name, uid).filter { it.isNotBlank() }.joinToString(" · ")
+        val msg = (el?.get("message") as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (msg.isNotBlank()) {
+            creatorMsg = msg
+            creatorErr = !creatorOk
+        }
+    }
+
+    fun saveCreatorConfig() = scope.launch {
+        val cookie = creatorCookie.trim()
+        if (cookie.isBlank()) {
+            creatorMsg = "请先粘贴创作者中心（creator.jr.jd.com）请求里的完整 Cookie"
+            creatorErr = true
+            return@launch
+        }
+        creatorBusy = true; creatorMsg = ""; creatorErr = false
+        runCatching {
+            ctx.apiClient.putJson("creator/config", buildJsonObject { put("cookie", cookie) }) as? JsonObject
+        }.onSuccess { el ->
+            creatorCookie = ""
+            applyCreatorStatus(el)
+            creatorConfigured = true
+            creatorOk = true
+            creatorMsg = (el?.get("message") as? JsonPrimitive)?.contentOrNull ?: "创作者中心登录态校验通过，已保存并生效"
+            creatorErr = false
+        }.onFailure {
+            creatorMsg = errText(it)
+            creatorErr = true
+        }
+        creatorBusy = false
+    }
+
+    fun clearCreatorConfig() = scope.launch {
+        creatorBusy = true; creatorMsg = ""; creatorErr = false
+        runCatching { ctx.apiClient.exec(io.ktor.http.HttpMethod.Delete, "creator/config") }.onSuccess {
+            creatorConfigured = false
+            creatorOk = false
+            creatorCookie = ""
+            creatorInfo = ""
+            creatorMsg = "已清除创作者中心 Cookie"
+            creatorErr = false
+        }.onFailure {
+            creatorMsg = errText(it)
+            creatorErr = true
+        }
+        creatorBusy = false
+    }
+
+    LaunchedEffect(ctx.apiClient) {
+        runCatching { ctx.apiClient.getJson("creator/status") }.onSuccess { el ->
+            applyCreatorStatus(el as? JsonObject)
         }
     }
 
@@ -1629,6 +1697,52 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
             }
             if (jdInfo.isNotBlank()) {
                 Text(jdInfo, style = t.fontSM.copy(color = p.textHi))
+            }
+        }
+
+        Section("京东创作者中心") {
+            Text(
+                "把量化分析报告发布为京东金融创作者中心文章。创作者中心（creator.jr.jd.com）的登录态与上方京东金融 Cookie 可能不同，" +
+                    "这里单独保存并校验，不影响积存金监控。",
+                style = t.fontXS.copy(color = p.textLow),
+            )
+            LabeledValue(
+                "状态",
+                when {
+                    !creatorConfigured -> "未配置"
+                    creatorOk -> "已连接"
+                    else -> "待验证"
+                },
+            )
+            if (creatorInfo.isNotBlank()) LabeledValue("创作者账号", creatorInfo)
+            FieldRow(
+                "Cookie",
+                creatorCookie,
+                { creatorCookie = it },
+                "粘贴 creator.jr.jd.com 请求里的完整 Cookie",
+                secret = true,
+                hint = "浏览器登录 creator.jr.jd.com → 开发者工具 Network → 任选一个 creatorservice 请求 → 复制请求头 Cookie 整段粘贴",
+            )
+            StatusLine(creatorMsg, creatorErr)
+            Row(horizontalArrangement = Arrangement.spacedBy(t.space1)) {
+                SkButton(
+                    style = SkButtonStyle.Primary,
+                    text = if (creatorBusy) "验证中…" else "保存并验证",
+                    modifier = Modifier.weight(1f),
+                    fillWidth = false,
+                    enabled = !creatorBusy,
+                    onClick = { saveCreatorConfig() },
+                )
+                if (creatorConfigured) {
+                    SkButton(
+                        style = SkButtonStyle.Secondary,
+                        text = "清除",
+                        modifier = Modifier.weight(1f),
+                        fillWidth = false,
+                        enabled = !creatorBusy,
+                        onClick = { clearCreatorConfig() },
+                    )
+                }
             }
         }
 
