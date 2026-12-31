@@ -3730,7 +3730,7 @@ private fun CreatorPublishDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Sk.surface())
+                .background(Sk.surface().copy(alpha = 1f))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
@@ -3761,13 +3761,13 @@ private fun CreatorPublishDialog(
                     )
                 }
                 Text(
-                    "正文取自服务端最近一期完整量化报告，已全屏展示，可直接修改文字；发布后可在 creator.jr.jd.com「内容管理」编辑或删除。",
+                    "正文取自服务端最近一期完整量化报告，已全屏展示；可直接修改，发布时按当前文字生成文章正文，发布后可在 creator.jr.jd.com「内容管理」编辑或删除。",
                     style = SkType.sub, color = p.textMid,
                 )
                 MarketInput(value = title, onValueChange = { title = it }, placeholder = "文章标题")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "正文预览（可编辑，实际要发的文字）",
+                        "正文内容（可编辑）",
                         style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
                         color = p.textHi,
                         modifier = Modifier.weight(1f),
