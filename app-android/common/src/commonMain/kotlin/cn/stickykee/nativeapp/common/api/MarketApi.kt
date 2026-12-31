@@ -1026,11 +1026,16 @@ class MarketApi(private val api: ApiClient) {
          )
      }
 
-     /** 把最近一次量化报告发布为文章（asDraft=true 为存草稿）；正文取服务端，客户端只提供标题。 */
-     suspend fun creatorPublish(title: String, asDraft: Boolean = false): CreatorPublishDto {
+     /** 把最近一次量化报告发布为文章（asDraft=true 为存草稿）；markdown 非空时按用户编辑后的正文发布。 */
+     suspend fun creatorPublish(
+         title: String,
+         asDraft: Boolean = false,
+         markdown: String? = null,
+     ): CreatorPublishDto {
          val body = buildJsonObject {
              put("title", JsonPrimitive(title))
              put("as_draft", JsonPrimitive(asDraft))
+             if (!markdown.isNullOrBlank()) put("markdown", JsonPrimitive(markdown))
          }
          val root = api.postJson("creator/publish", body) as? JsonObject
              ?: throw ApiException.Data("创作者中心响应为空")

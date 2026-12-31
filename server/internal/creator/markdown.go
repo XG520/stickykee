@@ -27,14 +27,16 @@ import (
 //   - 原生 HTML 片段（整块与行内）原样保留，实现颜色/对齐等富格式
 
 var (
-	reHeading   = regexp.MustCompile(`^(#{1,4})\s+(.*)$`)
-	reBullet    = regexp.MustCompile(`^(\s*)(?:[-*])\s+(.*)$`)
-	reNumbered  = regexp.MustCompile(`^(\s*)(\d+)[.)]\s+(.*)$`)
-	reQuote     = regexp.MustCompile(`^>\s?(.*)$`)
-	reTableLine = regexp.MustCompile(`^\s*\|.*\|\s*$`)
-	reFence     = regexp.MustCompile("^\\s*```")
-	reHR        = regexp.MustCompile(`^\s*(-{3,}|\*{3,}|_{3,})\s*$`)
-	reTableSep  = regexp.MustCompile(`^:?-{3,}:?$`)
+	reHeading        = regexp.MustCompile(`^(#{1,4})\s+(.*)$`)
+	rePreviewHeading = regexp.MustCompile(`^([一二三四五六七八九十百]+)、(.+)$`)
+	reBullet         = regexp.MustCompile(`^(\s*)(?:[-*])\s+(.*)$`)
+	rePreviewBullet  = regexp.MustCompile(`^(\s*)•\s+(.*)$`)
+	reNumbered       = regexp.MustCompile(`^(\s*)(\d+)[.)]\s+(.*)$`)
+	reQuote          = regexp.MustCompile(`^>\s?(.*)$`)
+	reTableLine      = regexp.MustCompile(`^\s*\|.*\|\s*$`)
+	reFence          = regexp.MustCompile("^\\s*```")
+	reHR             = regexp.MustCompile(`^\s*(-{3,}|\*{3,}|_{3,})\s*$`)
+	reTableSep       = regexp.MustCompile(`^:?-{3,}:?$`)
 
 	reHTMLTag  = regexp.MustCompile(`</?[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?/?>`)
 	reBold     = regexp.MustCompile(`\*\*([^*]+)\*\*`)
@@ -193,13 +195,20 @@ func markdownToBlocks(md string) []block {
 			blocks = append(blocks, block{typ: 2, html: "<" + tag + ">" + inline(m[2]) + "</" + tag + ">"})
 			continue
 		}
+		// 从发布预览文本编辑而来的正文没有 Markdown 标题标记：识别报告章节标题（如「一、结论速览」）。
+		if m := rePreviewHeading.FindStringSubmatch(trimmed); m != nil && len([]rune(trimmed)) <= 40 {
+			flushPara()
+			list.flush(&blocks)
+			blocks = append(blocks, block{typ: 2, html: "<h2>" + inline(m[1]+"、"+m[2]) + "</h2>"})
+			continue
+		}
 
 		// 表格：整体收集连续的管道行
-		if reTableLine.MatchString(line) {
+		if isTableLine(line) {
 			flushPara()
 			list.flush(&blocks)
 			tableLines := []string{line}
-			for i < len(lines)-1 && reTableLine.MatchString(lines[i+1]) {
+			for i < len(lines)-1 && isTableLine(lines[i+1]) {
 				i++
 				tableLines = append(tableLines, lines[i])
 			}
@@ -236,6 +245,10 @@ func markdownToBlocks(md string) []block {
 		var itemText, itemKind string
 		var itemLevel int
 		if m := reBullet.FindStringSubmatch(line); m != nil {
+			itemKind = "ul"
+			itemLevel = indentLevel(m[1])
+			itemText = m[2]
+		} else if m := rePreviewBullet.FindStringSubmatch(line); m != nil {
 			itemKind = "ul"
 			itemLevel = indentLevel(m[1])
 			itemText = m[2]
@@ -292,6 +305,16 @@ func indentLevel(indent string) int {
 		return 1
 	}
 	return 0
+}
+
+// isTableLine 判断一行是否为管道表格行：标准 Markdown 行（首尾都有 |），
+// 或由发布预览文本编辑而来、以 | 结尾且至少含两个 | 的表格行。
+func isTableLine(line string) bool {
+	t := strings.TrimSpace(line)
+	if reTableLine.MatchString(t) {
+		return true
+	}
+	return strings.HasSuffix(t, "|") && strings.Count(t, "|") >= 2
 }
 
 // nextNonBlankIsList 判断 start 之后的下一个非空行是否仍是列表项（用于保留松散列表）。

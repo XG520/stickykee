@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -310,10 +313,12 @@ fun MarketWatchSection(
         }
     }
 
-    fun confirmCreatorPublish(title: String, asDraft: Boolean) {
+    fun confirmCreatorPublish(title: String, bodyText: String, asDraft: Boolean) {
+        val originalPreview = creatorDialog?.previewText.orEmpty().trim()
+        val editedText = bodyText.trim().takeIf { it.isNotEmpty() && it != originalPreview }
         scope.launch {
             creatorDialog = creatorDialog?.copy(busy = true)
-            runCatching { marketApi.creatorPublish(title.trim(), asDraft) }
+            runCatching { marketApi.creatorPublish(title.trim(), asDraft, editedText) }
                 .onSuccess { r ->
                     creatorDialog = null
                     val msg = if (asDraft) {
@@ -1179,7 +1184,7 @@ fun MarketWatchSection(
             CreatorPublishDialog(
                 state = cd,
                 onDismiss = { creatorDialog = null },
-                onConfirm = { title, asDraft -> confirmCreatorPublish(title, asDraft) },
+                onConfirm = { title, bodyText, asDraft -> confirmCreatorPublish(title, bodyText, asDraft) },
             )
         }
         if (showAnalysis) Box(
@@ -3700,41 +3705,69 @@ internal data class CreatorDialogState(
 )
 
 /**
- * 发布到京东创作者中心确认弹窗：标题可改，先预览实际要发出去的正文文字，
- * 再「存草稿」/「发布为文章」二选一。正文固定为服务端最近一期完整量化报告，
- * 客户端只提交标题与模式。
+ * 发布到京东创作者中心：全屏预览 / 编辑弹窗。标题与正文均可直接修改；
+ * 正文未修改时服务端沿用最近一期完整报告的 Markdown，修改后按编辑后的文字发布。
  */
 @Composable
 private fun CreatorPublishDialog(
     state: CreatorDialogState,
     onDismiss: () -> Unit,
-    onConfirm: (title: String, asDraft: Boolean) -> Unit,
+    onConfirm: (title: String, bodyText: String, asDraft: Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
-    var title by remember { mutableStateOf(state.title) }
-    val ready = state.previewText.isNotBlank()
+    var title by remember(state.title) { mutableStateOf(state.title) }
+    var body by remember(state.previewText) { mutableStateOf(state.previewText) }
+    val loaded = state.previewText.isNotBlank()
+    val edited = body.trim() != state.previewText.trim()
+    val ready = loaded && body.isNotBlank()
     Dialog(
         onDismissRequest = { if (!state.busy) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Sk.surface())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Sk.surface())
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("发布到京东创作者中心", style = SkType.rowTitle, color = p.textHi)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "发布到京东创作者中心",
+                        style = SkType.rowTitle,
+                        color = p.textHi,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "关闭 ✕",
+                        style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (state.busy) p.textLow else p.accent,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = !state.busy) { onDismiss() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
                 Text(
-                    "正文取自服务端最近一期完整量化报告；发布前请核对下方文字。发布使用「设置 → 接口与密钥 → 京东创作者中心」单独保存的 Cookie，发布后可在 creator.jr.jd.com「内容管理」编辑或删除。",
+                    "正文取自服务端最近一期完整量化报告，已全屏展示，可直接修改文字；发布后可在 creator.jr.jd.com「内容管理」编辑或删除。",
                     style = SkType.sub, color = p.textMid,
                 )
                 MarketInput(value = title, onValueChange = { title = it }, placeholder = "文章标题")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "正文预览（实际要发的文字）",
+                        "正文预览（可编辑，实际要发的文字）",
                         style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
                         color = p.textHi,
                         modifier = Modifier.weight(1f),
@@ -3748,27 +3781,40 @@ private fun CreatorPublishDialog(
                         Text(meta, style = SkType.sub, color = p.textLow)
                     }
                 }
+                if (edited) {
+                    Text("正文已修改，发布时将按当前编辑内容生成文章正文", style = SkType.sub, color = p.accent)
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 96.dp, max = 230.dp)
+                        .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Sk.surfaceHigh())
-                        .verticalScroll(rememberScrollState())
                         .padding(12.dp),
                 ) {
-                    Text(
-                        if (ready) state.previewText else "正文预览尚未加载，暂时不能发布",
-                        style = SkType.sub,
-                        color = if (ready) p.textMid else p.textLow,
-                    )
+                    if (loaded) {
+                        BasicTextField(
+                            value = body,
+                            onValueChange = { body = it },
+                            enabled = !state.busy,
+                            textStyle = SkType.body.copy(color = p.textHi),
+                            cursorBrush = SolidColor(p.accentInk),
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text("正文预览尚未加载，暂时不能发布", style = SkType.sub, color = p.textLow)
+                    }
                 }
                 if (state.busy) Text("正在提交，请稍候…", style = SkType.sub, color = p.textLow)
                 if (state.msg.isNotBlank()) Text(state.msg, style = SkType.sub, color = p.err)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CreatorDialogButton("取消", Modifier.weight(1f), disabled = state.busy) { onDismiss() }
-                    CreatorDialogButton("存为草稿", Modifier.weight(1f), disabled = state.busy || !ready) { onConfirm(title, true) }
-                    CreatorDialogButton("发布为文章", Modifier.weight(1f), disabled = state.busy || !ready) { onConfirm(title, false) }
+                    CreatorDialogButton("存为草稿", Modifier.weight(1f), disabled = state.busy || !ready) {
+                        onConfirm(title, body, true)
+                    }
+                    CreatorDialogButton("发布为文章", Modifier.weight(1f), disabled = state.busy || !ready) {
+                        onConfirm(title, body, false)
+                    }
                 }
             }
         }
