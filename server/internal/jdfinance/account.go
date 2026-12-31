@@ -10,7 +10,7 @@ import (
 
 // Profile 用户基础信息（来自资产汇总接口与商品信息接口）。
 type Profile struct {
-	Jrid        string `json:"jrid"`         // 京东账号标识（如 jd_xxxx），非密码类信息
+	Jrid        string `json:"jrid"`         // 平台账号标识（如 jd_xxxx），非密码类信息
 	GoldAccount string `json:"gold_account"` // 积存金账户号
 	ProductSku  string `json:"product_sku"`  // 标的代码
 	ProductName string `json:"product_name"` // 标的名（如「民生积存金」）
@@ -83,11 +83,11 @@ const (
 	pathAssetList   = "/gw2/generic/CfGoldWeb/h5/m/cfQuerySingleAssetList"
 	pathLatestPrice = "/gw2/generic/hj/h5/m/cfGetLatestPriceInfo"
 	pathIndexData   = "/gw2/generic/jrm/newh5/m/indexData"
-	// pathUserMobile 登录态对应的京东账号手机号（脱敏返回，如 132****7758）。
+	// pathUserMobile 登录态对应的平台账号手机号（脱敏返回，如 132****7758）。
 	pathUserMobile = "/gw2/generic/hj/h5/m/getUserMobile"
 )
 
-// Mobile 读取当前登录态对应的京东账号手机号（上游已脱敏）。
+// Mobile 读取当前登录态对应的平台账号手机号（上游已脱敏）。
 //
 // 用途：登录态有效但账号没开通积存金时，用它告诉用户「现在是哪个账号」，
 // 避免把「登录错账号」误判成「登录失败」。取不到就返回空串，不影响主流程。
@@ -103,7 +103,7 @@ func (c *Client) Mobile(ctx context.Context, cookie string) string {
 	return str(obj(wrapper, "data"), "datas")
 }
 
-// accountNotOpened 判断上游失败是否为「该京东账号没有积存金账户」。
+// accountNotOpened 判断上游失败是否为「该平台账号没有积存金账户」。
 //
 // 上游实证：errorCode=100000 + errorMessage=账户信息不存在或未开户找不到记录；
 // isOpenAcc 则直接返回 datas=0。这类失败与凭证本身无关，不能当成 "凭证失效"。
@@ -413,7 +413,7 @@ func (c *Client) fetchHoldings(ctx context.Context, cookie string) ([]Holding, e
 	return out, nil
 }
 
-// LatestPrice 拉取京东积存金实时报价（公开给监控等后台任务复用）。
+// LatestPrice 拉取平台积存金实时报价（公开给监控等后台任务复用）。
 func (c *Client) LatestPrice(ctx context.Context, cookie string) (Price, error) {
 	return c.fetchPrice(ctx, cookie)
 }

@@ -31,7 +31,7 @@ const (
 // AI OpenAI 兼容接口转发：前端卡片工作室的「AI 生成」功能经本端点请求模型。
 // 配置解析顺序：当前用户自己的 ai_config（必须含 key）→ 管理员全局 ai_config。
 // key 永不回传明文，也不允许前端直接持有——转发时由后端注入；
-// 落库时与京东凭据共用同一把静态加密密钥环（AES-256-GCM），数据库里不出现明文 key。
+// 落库时与平台凭据共用同一把静态加密密钥环（AES-256-GCM），数据库里不出现明文 key。
 type AI struct {
 	userPrefs *store.UserPrefs
 	repo      *store.InstanceRepo

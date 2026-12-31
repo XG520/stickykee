@@ -19,7 +19,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/** HA 实盘看盘数据源常量：京东黄金·积存金。 */
+/** HA 实盘看盘数据源常量：积存金实盘。 */
 const val HA_GOLD_SOURCE = "ha"
 const val HA_GOLD_SYMBOL = "HAJDJCJ"
 const val HA_GOLD_ENTITY_ID = "sensor.jing_dong_huang_jin_ji_cun_jin"

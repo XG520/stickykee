@@ -1,10 +1,10 @@
 package creator
 
-// 京东金融创作者服务平台（creator.jr.jd.com）文章发布客户端。
+// 平台创作者服务平台（创作者中心 Web 域名）文章发布客户端。
 //
 // 接口契约（2026-12-31 基于已登录浏览器 + 前端 JS 反编译实证）：
-//   - 基址 https://gcp.jr.jd.com/creatorservice/，JSON 请求，鉴权为京东 passport
-//     会话 Cookie（与京东金融凭据同一套 pt_key/pt_pin 会话，.jd.com 域）；
+//   - 基址 https://创作者中心 API 基址，JSON 请求，鉴权为平台 passport
+//     会话 Cookie（与平台凭据同一套 pt_key/pt_pin 会话，平台域名 域）；
 //   - 响应包裹 {code, msg, data}，code=200 成功；code=10600000 表示登录态失效；
 //   - 发布链路：article/check（标题查重）→ article/publish（发布）或
 //     article/save（存草稿）；正文为 elementList（JSON 字符串，元素 {type,content}，
@@ -29,7 +29,7 @@ import (
 // BaseURL 创作者中心 API 基址。
 const BaseURL = "https://gcp.jr.jd.com/creatorservice"
 
-// ErrCredentialExpired 京东登录态（Cookie）失效，需要用户重新保存京东金融凭据。
+// ErrCredentialExpired 平台登录态（Cookie）失效，需要用户重新保存平台凭据。
 type ErrCredentialExpired struct{ Detail string }
 
 func (e *ErrCredentialExpired) Error() string {
@@ -164,7 +164,7 @@ type Account struct {
 
 // Account 读取当前登录态的创作者账号（只读探针；网络类失败自动重试一次）。
 // 官方发布页前端调用方式为 GET /creatorservice/account/current/account；
-// 若误用 POST，京东网关会返回 code=10300000「系统错误」，看起来像 Cookie 校验失败。
+// 若误用 POST，平台网关会返回 code=10300000「系统错误」，看起来像 Cookie 校验失败。
 func (c *Client) Account(ctx context.Context, cookie string) (*Account, error) {
 	var out Account
 	var err error
@@ -192,7 +192,7 @@ func (c *Client) Account(ctx context.Context, cookie string) (*Account, error) {
 
 // ArticleParams 文章发布/保存请求体。
 //
-// 字段与官方「发布文章」页（creator.jr.jd.com/#/publish/article）createParams 输出
+// 字段与官方「发布文章」页（创作者中心 Web 域名/#/publish/article）createParams 输出
 // 逐字段对齐（2026-12-31 反编译 publishArticle chunk 实证）：type=1 图文、
 // 无圈子/话题/券/活动/保险挂件时，官方发送的正是下面这套固定字段组合；
 // article/save（存草稿）与 article/publish 使用同一请求体形态。

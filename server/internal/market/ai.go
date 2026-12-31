@@ -331,7 +331,7 @@ func asNumber(v any) *float64 {
 	}
 }
 
-// HAGoldReference 黄金对比参考数据（由客户端从 HA 传感器与币安报价整理）。
+// HAGoldReference 黄金对比参考数据（由客户端从 HA 传感器与数字资产市场报价整理）。
 type HAGoldReference struct {
 	XAUUSDTPrice     *float64 `json:"xauusdt_price,omitempty"`
 	XAUUSDTChangePct *float64 `json:"xauusdt_change_pct,omitempty"`
@@ -345,7 +345,7 @@ type HAGoldReference struct {
 	SpreadVsTdPct    *float64 `json:"spread_vs_td_pct,omitempty"`
 }
 
-// HAGoldInput 客户端上报的 HA 京东黄金·积存金快照；只用于 AI 分析与提醒，不含任何交易指令。
+// HAGoldInput 客户端上报的 HA 积存金实盘快照；只用于 AI 分析与提醒，不含任何交易指令。
 type HAGoldInput struct {
 	EntityID      string           `json:"entity_id"`
 	Name          string           `json:"name"`

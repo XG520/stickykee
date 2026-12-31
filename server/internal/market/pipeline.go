@@ -453,7 +453,7 @@ func buildQuantFactors(gold []Candle, aligned QuantAlignedSeries) QuantFactorSet
 		add("rev_5d", "5 日短期反转（负的 5 日收益）", "反转", "短期涨幅过大后回调，跌多了反弹", 1, v, ok)
 	}
 
-	// 5) 跨市场：币安风险偏好 / 宏观商品 / 汇率 / 外盘金
+	// 5) 跨市场：数字资产风险偏好 / 宏观商品 / 汇率 / 外盘金
 	alignFactor := func(key, outKey, name, cat, hyp string, dir int, lag int, xform func(cur, prev float64) (float64, bool)) {
 		vals, valid := aligned.Close[key], aligned.Valid[key]
 		if len(vals) != n {

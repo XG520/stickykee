@@ -217,7 +217,7 @@ func EvaluateGoldSignalsWithRange(st *GoldSignalState, dec QuantDecision, price,
 	st.LastScore = dec.Score
 	st.LastAction = dec.Action
 
-	// 记录当日最低价/最高价是否刷新：京东分时接口给出的极值可捕捉两次轮询之间的瞬时下探/冲高。
+	// 记录当日最低价/最高价是否刷新：平台分时接口给出的极值可捕捉两次轮询之间的瞬时下探/冲高。
 	newDayLow := dayLow < st.DayLow-0.05
 	if newDayLow || st.DayLow <= 0 {
 		st.DayLow = dayLow

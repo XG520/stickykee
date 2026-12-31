@@ -15,7 +15,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-/** 京东金融积存金单笔持仓。gram 为当前剩余克重，orderGram 为原始买入克重。 */
+/** 平台积存金单笔持仓。gram 为当前剩余克重，orderGram 为原始买入克重。 */
 data class JdHoldingDto(
     val orderId: String = "",
     val buyPrice: Double = 0.0,
@@ -27,7 +27,7 @@ data class JdHoldingDto(
     val cumulativePnl: Double = 0.0,
 )
 
-/** 京东金融积存金单笔成交（交易记录接口）。amount 为买入支付/卖出到账金额，fee 为手续费。 */
+/** 平台积存金单笔成交（交易记录接口）。amount 为买入支付/卖出到账金额，fee 为手续费。 */
 data class JdTradeDto(
     val orderId: String = "",
     val side: String = "",
@@ -48,7 +48,7 @@ data class JdTradePageDto(
     val hasMore: Boolean = false,
 )
 
-/** 京东金融积存金账户快照（/jd/account）。 */
+/** 平台积存金账户快照（/jd/account）。 */
 data class JdAccountDto(
     val configured: Boolean = false,
     val savedAt: Long = 0L,
@@ -77,7 +77,7 @@ data class JdAccountDto(
 )
 
 /**
- * 京东金融积存金价格走势（/jd/history）。
+ * 平台积存金价格走势（/jd/history）。
  *
  * 服务端已按周期做过 LTTB 保形降采样，这里拿到的点位数量适合直接描线；
  * high / low 是区间极值点，用于图上气泡标注。dayk 周期返回聚合后的日 K 柱。
@@ -107,9 +107,9 @@ data class JdOrderLevelDto(
 )
 
 /**
- * 京东金融「挂单报告」快照（/jd/orderbook）。
+ * 平台挂单快照（/jd/orderbook）。
  *
- * levels 按价格从高到低；at 是上游快照时间（毫秒），即京东图右上角的「更新 MM-dd HH:mm」。
+ * levels 按价格从高到低；at 是上游快照时间（毫秒），即平台图右上角的「更新 MM-dd HH:mm」。
  * 上游一张快照按整点/半小时更新一次，不是逐笔撮合，因此图上是「挂单分布」而不是成交流。
  */
 data class JdOrderBookDto(
@@ -612,7 +612,7 @@ data class GoldQuantDto(
     val assumptions: List<String> = emptyList(),
     val risks: List<String> = emptyList(),
     val warnings: List<String> = emptyList(),
-    /** 京东金融实盘维度（服务端已清洗/对齐后参与趋势、相关性与风险测算）；未接入时为 null。 */
+    /** 平台实盘维度（服务端已清洗/对齐后参与趋势、相关性与风险测算）；未接入时为 null。 */
     val jd: GoldQuantJdDto? = null,
     /** 跨市场与盘口维度（挂单报告 / 期货基差 / 场内 ETF / 交易窗口）；全部源失败时为 null。 */
     val marketContext: GoldQuantContextDto? = null,
@@ -621,7 +621,7 @@ data class GoldQuantDto(
     val disclaimer: String = "",
 )
 
-/** 京东金融实盘维度：数据质量、趋势拟合、相关性、溢价、风险与影响权重。 */
+/** 平台实盘维度：数据质量、趋势拟合、相关性、溢价、风险与影响权重。 */
 data class GoldQuantJdDto(
     val available: Boolean = false,
     val source: String = "",
@@ -699,7 +699,7 @@ data class GoldQuantTradeFlowDto(
 )
 
 /**
- * 盘口结构（京东「挂单报告」快照）。
+ * 盘口结构（平台「挂单报告」快照）。
  * OBI=(买−卖)/(买+卖)：正值买盘更厚，负值卖压更重；微价格用买卖量加权，比中间价更贴近成交意愿。
  */
 data class GoldQuantBookDto(
@@ -893,7 +893,7 @@ data class MarketMonitorNotifyTestDto(
 
 /**
  * 实盘看盘 API（对齐 server `/market` 系列接口）。
- * 服务端代理币安公开行情并复用已配置的 AI 做盘面分析；不包含任何下单/交易接口。
+ * 服务端代理数字资产公开行情并复用已配置的 AI 做盘面分析；不包含任何下单/交易接口。
  */
 class MarketApi(private val api: ApiClient) {
     suspend fun symbols(): MarketSymbolsDto {
@@ -945,7 +945,7 @@ class MarketApi(private val api: ApiClient) {
         )
     }
 
-    /** 查询 AI 分析任务状态（币安与 HA 积存金共用，按 symbol+interval 区分）。 */
+    /** 查询 AI 分析任务状态（数字资产市场与 HA 积存金共用，按 symbol+interval 区分）。 */
     suspend fun aiStatus(symbol: String, interval: String): MarketAIStateDto {
         val root = api.getJson(
             "market/ai/status",
@@ -997,7 +997,7 @@ class MarketApi(private val api: ApiClient) {
          )
      }
 
-     // ---------- 京东创作者中心：把量化报告发布为文章（独立创作者中心 Cookie，正文由服务端生成） ----------
+     // ---------- 创作者中心：把量化报告发布为文章（独立创作者中心 Cookie，正文由服务端生成） ----------
 
      /** 创作者中心接入状态：configured=是否已保存凭证；creatorOk=登录态是否有效。 */
      suspend fun creatorStatus(): CreatorStatusDto {
@@ -1086,7 +1086,7 @@ class MarketApi(private val api: ApiClient) {
          )
      }
 
-     /** 上传视频并发布（/creator/video/publish，multipart 代理京东预签名/分片上传）。 */
+     /** 上传视频并发布（/creator/video/publish，multipart 代理平台预签名/分片上传）。 */
      suspend fun creatorVideoPublish(
          title: String,
          durationSec: Int,
@@ -1140,7 +1140,7 @@ class MarketApi(private val api: ApiClient) {
 
      /** 读取积存金后端监控全局状态（不按账号隔离）。 */
     /**
-     * 京东金融账户快照（/jd/account）。
+     * 平台账户快照（/jd/account）。
      *
      * 服务端用用户自填的 Cookie 实时拉取：资产汇总、持仓明细、金价与浮动盈亏。
      * 未配置凭证时返回 configured=false 的空对象，不抛异常。
@@ -1209,7 +1209,7 @@ class MarketApi(private val api: ApiClient) {
     /**
      * 挂单报告（/jd/orderbook）：全市场按价格档的买卖挂单分布，免登录。
      *
-     * 与 /jd/history 不同，这个接口不需要京东凭证；未配置凭证也能看。
+     * 与 /jd/history 不同，这个接口不需要平台凭证；未配置凭证也能看。
      */
     suspend fun jdOrderBook(): JdOrderBookDto {
         val root = api.getJson("jd/orderbook") as? JsonObject ?: return JdOrderBookDto()
@@ -1282,7 +1282,7 @@ class MarketApi(private val api: ApiClient) {
      *
      * range: realtime（当天）/ 1m / 6m / 1y / dayk（日 K）。
      * 服务端按周期换算回看天数并用 LTTB 降采样，同时给出区间极值点；
-     * 未配置凭证时直接抛异常，由调用方展示「请先配置京东金融」的引导。
+     * 未配置凭证时直接抛异常，由调用方展示「请先配置平台」的引导。
      */
     suspend fun jdHistory(range: String = "realtime", type: String = "buy"): JdTrendDto {
         val root = api.getJson("jd/history?range=$range&type=$type") as? JsonObject
@@ -1841,7 +1841,7 @@ class MarketApi(private val api: ApiClient) {
         )
     }
 
-    /** 解析京东金融实盘维度（服务端未接入时缺省为 null）。 */
+    /** 解析平台实盘维度（服务端未接入时缺省为 null）。 */
     private fun parseJd(j: JsonObject?): GoldQuantJdDto? {
         if (j == null) return null
         val q = j["quality"] as? JsonObject ?: JsonObject(emptyMap())
@@ -2140,7 +2140,7 @@ private fun JsonObject.dbl(key: String): Double? = this[key]?.jsonPrimitive?.dou
 private fun JsonObject.lng(key: String): Long? = this[key]?.jsonPrimitive?.longOrNull
 private fun JsonObject.intVal(key: String): Int? = this[key]?.jsonPrimitive?.intOrNull
 
-/** 京东创作者中心接入状态（/creator/status）。 */
+/** 创作者中心接入状态（/creator/status）。 */
 data class CreatorStatusDto(
     val configured: Boolean = false,
     val creatorOk: Boolean = false,

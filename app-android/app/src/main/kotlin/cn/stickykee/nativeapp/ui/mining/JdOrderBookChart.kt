@@ -27,13 +27,13 @@ import kotlin.math.ceil
 import kotlin.math.max
 
 /**
- * 京东金融「挂单报告」柱状图（复刻京东 App 那张图）。
+ * 平台挂单快照柱状图（复刻平台 App 那张图）。
  *
  * 结构（与抓包截图逐柱对齐后确定，勿随意改）：
  *  - 一个价格档一根细柱，价格从高到低从左往右排；
  *  - 零轴上下分列：买单挂单量向上（红），卖单挂单量向下（绿）；
  *  - 左侧是挂单量刻度（克），零轴刻度必须有；底部是价格档刻度（两位小数）；
- *  - 只画现价上下各 [windowSpan] 元内的档位，超出这个范围京东那张图也不画。
+ *  - 只画现价上下各 [windowSpan] 元内的档位，超出这个范围平台参考图也不画。
  *
  * 数据全部来自 /jd/orderbook 的原始档位，不做平滑、不补零：某一档没人挂单就是零高，
  * 不拿相邻档的值糊上去。
@@ -55,7 +55,7 @@ fun JdOrderBookChart(
     val measurer = rememberTextMeasurer()
     val tickStyle = TextStyle(color = tickColor, fontSize = 10.sp)
 
-    // 只取现价附近的档位：720~850 元全画进来柱子会挤成一条线，京东也只画这个窗口
+    // 只取现价附近的档位：720~850 元全画进来柱子会挤成一条线，平台参考图也只画这个窗口
     val windowed = remember(levels, basePrice, windowSpan) {
         val near = levels.filter { abs(it.price - basePrice) <= windowSpan }
         (if (near.size >= 10) near else levels).sortedByDescending { it.price }
@@ -81,7 +81,7 @@ fun JdOrderBookChart(
             measurer.measure(String.format(Locale.ROOT, "%.2f", it), style = tickStyle, maxLines = 1, softWrap = false)
         }
     }
-    // 底部价格刻度：与京东一致取 6 档
+    // 底部价格刻度：与平台一致取 6 档
     val xIdx = remember(windowed) {
         val n = windowed.size
         if (n == 0) emptyList() else (0..5).map { i -> (n - 1) * i / 5 }

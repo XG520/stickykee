@@ -87,7 +87,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 账号级生日（存取 + HA 传感器同步）：prefs 写入回调与管理员接口都依赖它
 	birthdays := handler.NewBirthdays(manager, repo, userPrefs, userRepo, serverDev)
 	prefs := handler.NewPrefs(repo, userPrefs, manager, hb, birthdays)
-	// 静态数据加密密钥环：AI api_key 与京东金融 Cookie 共用同一把 AES-256-GCM 密钥，
+	// 静态数据加密密钥环：AI api_key 与平台 Cookie 共用同一把 AES-256-GCM 密钥，
 	// 数据库里不出现明文凭据。装载失败时相关写入会明确报错，绝不退化为明文存储。
 	vault, vaultErr := secure.LoadOrCreateKeyring()
 	if vaultErr != nil {
@@ -118,7 +118,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 		obCacheDir = filepath.Join(filepath.Dir(uploadDir), "cache")
 	}
 	market.ConfigureOrderBookCacheDir(obCacheDir)
-	// 实盘看盘：币安公开行情代理 + 现有 AI 配置做盘面分析（不涉及下单/仓位）。
+	// 实盘看盘：数字资产公开行情代理 + 现有 AI 配置做盘面分析（不涉及下单/仓位）。
 	marketSvc := market.NewService()
 	marketHandler := handler.NewMarketHandler(marketSvc, ai)
 	// 积存金后端智能监控：复用同一套量化决策，全局轮询 HA 实体并在关键节点经 HA 通知提醒。
@@ -172,14 +172,14 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 	// 账本：本地 SQLite 存储 + HA 收支/预算/资产传感器同步
 	financeSync := handler.NewFinanceSync(manager, userRepo, userPrefs, finRepo, serverDev)
 	finance := handler.NewFinance(finRepo, repo, financeSync, ai)
-	// 京东金融账户：凭证由用户在设置页自行填写（按账号隔离），保存即校验、即生效。
+	// 平台账户：凭证由用户在设置页自行填写（按账号隔离），保存即校验、即生效。
 	// 凭据落库前统一用 AES-256-GCM 加密（复用上方同一密钥环），
 	// 密钥不可用时 handler 会拒绝保存，绝不退化为明文存储。
 	jdFinance := handler.NewJDFinance(userPrefs, vault)
 	jdFinance.SetVaultError(vaultErr)
 	// 公开行情（期市速览 / 内外盘价差 / 黄金 ETF）：只用免登录公开数据源，不读用户凭据
 	marketData := handler.NewMarketData()
-	// 把京东金融实盘数据接入量化分析链路（看盘量化决策 + 后端积存金监控）：
+	// 把平台实盘数据接入量化分析链路（看盘量化决策 + 后端积存金监控）：
 	// 未配置凭证时该维度自动缺席，原有分析链路不受影响。
 	marketHandler.SetJDSource(jdFinance)
 	goldMonitor.SetJDSource(jdFinance)
@@ -309,7 +309,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Post("/monitor/refresh", goldMonitor.Refresh)
 				r.Post("/monitor/test", goldMonitor.TestNotify)
 			})
-			// 京东金融账户：凭证由用户在设置页填写，保存时即时校验；
+			// 平台账户：凭证由用户在设置页填写，保存时即时校验；
 			// 凭据按账号隔离保存在 user_prefs，接口不回传凭据明文。
 			r.Route("/jd", func(r chi.Router) {
 				r.Get("/status", jdFinance.Status)
@@ -326,7 +326,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			r.Delete("/config", jdFinance.Clear)
 		})
 		// 创作者中心：把量化分析报告发布为文章。使用独立保存的创作者中心 Cookie
-		// （creator.jr.jd.com / gcp.jr.jd.com 登录态，与京东金融凭据分开）；
+		// （创作者中心 Web/API 域名 登录态，与平台凭据分开）；
 		// 正文来自服务端最近一次量化报告，发布前在 Web 端预览确认。
 		creatorHandler := handler.NewCreator(userPrefs, vault, goldMonitor, ai)
 		r.Route("/creator", func(r chi.Router) {

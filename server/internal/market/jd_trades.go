@@ -20,7 +20,7 @@ import (
 	"strings"
 )
 
-// JDTrade 一笔成交（与京东「交易记录」字段一一对应，失败单由 Success 标记）。
+// JDTrade 一笔成交（与平台「交易记录」字段一一对应，失败单由 Success 标记）。
 type JDTrade struct {
 	Side    string  `json:"side"`
 	Gram    float64 `json:"gram"`

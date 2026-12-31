@@ -1,6 +1,6 @@
 package quotes
 
-// 美债收益率日线（东方财富数据中心公开接口，免登录）。
+// 美债收益率日线（公开市场数据中心公开接口，免登录）。
 //
 // 来源链路（2026-12 实测）：data.eastmoney.com/cjsj/zmgzsyl.html 页面脚本
 // newstatic/js/cjsj/zmgzsyl.js 调用 datacenter-web.eastmoney.com/api/data/v1/get，

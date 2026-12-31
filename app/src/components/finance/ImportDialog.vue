@@ -245,7 +245,7 @@ async function run(commit) {
     })
     result.value = res.data || {}
     if (commit && Number(result.value.imported || 0) > 0) emit('changed')
-    // 京东金融流水导入后立刻回显积存金持仓，缺克重时只在弹窗里标「仅供参考」，不展示估算值。
+    // 平台流水导入后立刻回显积存金持仓，缺克重时只在弹窗里标「仅供参考」，不展示估算值。
     if (commit && result.value.source === 'jd_finance') loadHolding()
   } catch (e) {
     error.value = e.message || '导入失败'

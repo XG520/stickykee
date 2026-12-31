@@ -76,7 +76,7 @@ sealed interface Detail {
     data object DataMining : Detail
     /** 实盘看盘分区详情：pane 取 overview/analysis/trades/holdings 的 key，概览页点入口进入 */
     data class GoldWatch(val pane: String) : Detail
-    /** 创作中心：手机端发布京东创作者中心文章/动态/视频，支持 AI 润色与生成 */
+    /** 创作中心：手机端发布创作者中心文章/动态/视频，支持 AI 润色与生成 */
     data object CreatorCenter : Detail
     /** 原生日程：读写账号级 schedules 偏好，联动节假日传感器 */
     data object Schedule : Detail

@@ -307,7 +307,7 @@ type FinImportItem struct {
 	Duplicate    bool   `json:"duplicate"`
 	Skipped      bool   `json:"skipped"`
 	Reason       string `json:"reason,omitempty"`
-	// 京东金融积存金流水才有值，其余来源保持零值（omitempty 不输出）。
+	// 平台积存金流水才有值，其余来源保持零值（omitempty 不输出）。
 	Gold      bool    `json:"gold,omitempty"`
 	GoldGrams float64 `json:"gold_grams,omitempty"`
 }
@@ -511,7 +511,7 @@ func txRefExists(ctx context.Context, ex interface {
 	return ok
 }
 
-// ImportBill 解析支付宝 / 微信 / 京东金融官方账单、鲨鱼记账等账本 CSV；Commit=true 时写入流水（幂等）。
+// ImportBill 解析支付宝 / 微信 / 平台官方账单、鲨鱼记账等账本 CSV；Commit=true 时写入流水（幂等）。
 func (r *FinanceRepo) ImportBill(ctx context.Context, instanceID int64, in FinImportInput, user string) (FinImportResult, error) {
 	out := FinImportResult{Items: []FinImportItem{}, Errors: []string{}}
 	content := strings.TrimSpace(strings.TrimPrefix(in.Content, "\uFEFF"))

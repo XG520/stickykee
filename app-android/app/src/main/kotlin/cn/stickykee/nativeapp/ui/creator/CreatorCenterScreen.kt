@@ -64,7 +64,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * 手机端创作中心（独立功能）：发布京东创作者中心文章 / 动态 / 视频，
+ * 手机端创作中心（独立功能）：发布创作者中心文章 / 动态 / 视频，
  * 并复用「设置 → AI」中配置的模型润色或生成文章、动态文案。
  */
 @Composable

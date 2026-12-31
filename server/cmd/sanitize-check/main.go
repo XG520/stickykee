@@ -39,7 +39,7 @@ var rules = []rule{
 	{"GitHub 令牌", regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}`)},
 	{"云厂商 AccessKey", regexp.MustCompile(`\b(?:AKID|LTAI|AKIA)[0-9A-Za-z]{12,}`)},
 	{"私钥", regexp.MustCompile(`BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY`)},
-	// 京东登录态：真实的 pt_key 值是 40+ 位随机串，模板写法（pt_key=${pk} / pt_key=...）不会命中。
+	// 平台登录态：真实的 pt_key 值是 40+ 位随机串，模板写法（pt_key=${pk} / pt_key=...）不会命中。
 	{"京东 Cookie(pt_key)", regexp.MustCompile(`pt_key=\s*[A-Za-z0-9_\-]{16,}`)},
 	{"京东设备指纹", regexp.MustCompile(`3AB9D23F7A4B3C9B=\s*[A-Za-z0-9\-]{16,}`)},
 	// 无线 ADB 服务名形如 adb-<随机串>-<随机串>._adb-tls-connect._tcp，泄露即可直连他人设备。

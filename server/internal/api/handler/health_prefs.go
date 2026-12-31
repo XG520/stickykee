@@ -33,7 +33,7 @@ func NewPrefs(repo *store.InstanceRepo, userPrefs *store.UserPrefs, manager *ha.
 	return &Prefs{repo: repo, userPrefs: userPrefs, manager: manager, hb: hb, bd: bd}
 }
 
-// SetVault 注入静态加密密钥环（路由组装阶段调用一次，与 AI / 京东凭据共用同一把密钥）。
+// SetVault 注入静态加密密钥环（路由组装阶段调用一次，与 AI / 平台凭据共用同一把密钥）。
 func (h *Prefs) SetVault(v *secure.Keyring) { h.vault = v }
 
 // 用户级偏好 key：按登录用户隔离；无值回退全局 prefs。

@@ -228,7 +228,7 @@ fun MarketWatchSection(
     var quantLoading by MiningSession.quantLoading
     var quantError by MiningSession.quantError
     var quantExpanded by MiningSession.quantExpanded
-    // 京东金融实盘账户（/jd/account）：与量化链路解耦，量化降级时也能看到持仓与浮盈
+    // 平台实盘账户（/jd/account）：与量化链路解耦，量化降级时也能看到持仓与浮盈
     var jdAcc by MiningSession.jdAcc
     var jdAccLoading by MiningSession.jdAccLoading
     var jdAccError by MiningSession.jdAccError
@@ -241,7 +241,7 @@ fun MarketWatchSection(
     var jdTradeHasMore by MiningSession.jdTradeHasMore
     var jdTradeLoading by MiningSession.jdTradeLoading
     var jdTradeError by MiningSession.jdTradeError
-    // 积存金走势（京东金融报价）：周期与结果都常驻会话，切周期/返回重进直接出图
+    // 积存金走势（平台报价）：周期与结果都常驻会话，切周期/返回重进直接出图
     var jdRange by MiningSession.jdRange
     var jdTrend by MiningSession.jdTrend
     var jdTrendLoading by MiningSession.jdTrendLoading
@@ -611,7 +611,7 @@ fun MarketWatchSection(
     val fallbackAnalysis = lastAnalysis.takeIf { lastAnalysisFor == "${state?.symbol}|${state?.interval}" }
     val isHaGold = watchSource == HA_GOLD_SOURCE
 
-    // 京东金融账户：5 分钟内复用上次结果，避免每次重组都打上游（单次拉取约 1~2 秒）。
+    // 平台账户：5 分钟内复用上次结果，避免每次重组都打上游（单次拉取约 1~2 秒）。
     val loadJdAccount: (Boolean) -> Unit = { force ->
         val stale = jdAcc == null || System.currentTimeMillis() - jdAccShownAt > 5 * 60 * 1000
         if (!jdAccLoading && (force || stale)) {
@@ -938,8 +938,8 @@ fun MarketWatchSection(
         }
         }
 
-        // ---------- 积存金：京东金融报价走势（复刻京东 App 积存金页的走势图与持仓概览） ----------
-        // 走势直接用京东「价格趋势」接口的真实报价，不再用 HA 历史状态聚合。
+        // ---------- 积存金：平台报价走势（复刻平台 App 积存金页的走势图与持仓概览） ----------
+        // 走势直接用平台「价格趋势」接口的真实报价，不再用 HA 历史状态聚合。
         if (showOverview && isHaGold) {
             JdGoldTrendCard(
                 range = jdRange,
@@ -1094,7 +1094,7 @@ fun MarketWatchSection(
             }
         }
 
-        // ---------- 京东金融实盘账户（直接读 /jd/account，不依赖量化链路） ----------
+        // ---------- 平台实盘账户（直接读 /jd/account，不依赖量化链路） ----------
         if (showHoldings && isHaGold) {
             JdAccountCard(
                 section = JdCardSection.Holdings,
@@ -1132,7 +1132,7 @@ fun MarketWatchSection(
             GoldTradeFlowCard(quant = quantRes, loading = quantLoading, error = quantError)
         }
 
-        // ---------- HA 积存金：量化决策（币安×积存金，服务端确定性计算） ----------
+        // ---------- HA 积存金：量化决策（数字资产市场×积存金，服务端确定性计算） ----------
         if (showAnalysis && isHaGold && haSnap != null) {
             ExportableBlock(key = "quant", title = "量化决策结论") {
             GoldQuantCard(
@@ -1232,8 +1232,8 @@ fun MarketWatchSection(
             }
         }
 
-        // 积存金有京东实盘报价时，主图由 JdGoldTrendCard 承担；
-        // 京东凭证未配置 / 接口不可用时才回落到 HA 历史聚合 K 线，保证不出现空白页。
+        // 积存金有平台实盘报价时，主图由 JdGoldTrendCard 承担；
+        // 平台凭证未配置 / 接口不可用时才回落到 HA 历史聚合 K 线，保证不出现空白页。
         val jdChartReady = isHaGold &&
             ((jdTrend?.points?.size ?: 0) >= 2 || (jdTrend?.bars?.size ?: 0) >= 2)
         if (showOverview && candles.isNotEmpty() && !jdChartReady) {
@@ -2111,7 +2111,7 @@ private fun HeatProfileCard(heat: MarketHeatDto?, profile: MarketVolumeProfileDt
     }
 }
 
-/** 积存金走势周期：与京东 App 的「实时 / 近一月 / 近半年 / 近一年 / 日K」对齐。 */
+/** 积存金走势周期：与平台 App 的「实时 / 近一月 / 近半年 / 近一年 / 日K」对齐。 */
 private val JD_TREND_RANGES = listOf(
     "realtime" to "实时",
     "1m" to "近一月",
@@ -2120,7 +2120,7 @@ private val JD_TREND_RANGES = listOf(
     "dayk" to "日K",
 )
 
-/** 京东积存金走势卡：周期切换 + 走势图 + 最高/最低标注，数据来自 /jd/history。 */
+/** 平台积存金走势卡：周期切换 + 走势图 + 最高/最低标注，数据来自 /jd/history。 */
 @Composable
 private fun JdGoldTrendCard(
     range: String,
@@ -2144,7 +2144,7 @@ private fun JdGoldTrendCard(
     }
     val isDayK = range == "dayk"
 
-    // 横轴时间窗固定到自然日：当天没走完时右侧自然留白，和京东图上「还没到的时间不画线」一致。
+    // 横轴时间窗固定到自然日：当天没走完时右侧自然留白，和平台参考图上「还没到的时间不画线」一致。
     val window: Pair<Long, Long> = remember(points, dayBars, range) {
         val firstMs = points.firstOrNull()?.t ?: dayBars.firstOrNull()?.let { it.t * 1000 } ?: 0L
         val lastMs = points.lastOrNull()?.t ?: dayBars.lastOrNull()?.let { it.t * 1000 } ?: 0L
@@ -2187,7 +2187,7 @@ private fun JdGoldTrendCard(
                 SmallAction(if (loading) "刷新中…" else "刷新", onRetry)
             }
 
-            // 周期切换：文字 tab + 底部短指示条，贴近京东那张图的分段样式
+            // 周期切换：文字 tab + 底部短指示条，贴近平台参考图的分段样式
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 JD_TREND_RANGES.forEach { (key, label) ->
                     JdRangeTab(label = label, selected = key == range, modifier = Modifier.weight(1f)) { onRange(key) }
@@ -2318,7 +2318,7 @@ private fun JdRangeTab(label: String, selected: Boolean, modifier: Modifier = Mo
 }
 
 /**
- * 京东金融「挂单报告」卡：复刻京东 App 那张按价格档的挂单分布柱状图。
+ * 平台挂单快照卡：复刻平台 App 那张按价格档的挂单分布柱状图。
  *
  * 口径说明（写进卡里，别只放在代码注释里）：
  *  - 每根柱是一个价格档，红柱向上=该价位的买单挂单量，绿柱向下=卖单挂单量，单位克；
@@ -2440,10 +2440,10 @@ private fun JdOrderBookCard(
 }
 
 /**
- * 京东积存金持仓概览（复刻京东 App 顶部持仓区）。
+ * 平台积存金持仓概览（复刻平台 App 顶部持仓区）。
  *
  * 只展示接口给出的实盘字段：克重、市值、整仓均价、持仓收益、累计买卖。
- * 卖出手续费在京东是实时估算值，这里按 0.4% 卖出费率折算并显式标注口径，不当成实际扣费。
+ * 卖出手续费在平台是实时估算值，这里按 0.4% 卖出费率折算并显式标注口径，不当成实际扣费。
  */
 @Composable
 private fun JdHoldingOverviewCard(
@@ -2737,7 +2737,7 @@ private fun MarketCandleChart(
     pocColor: Color,
     modifier: Modifier = Modifier,
     height: Dp = 300.dp,
-    // 京东积存金报价接口没有成交量，日 K 只画蜡烛与均线，不画量柱
+    // 平台积存金报价接口没有成交量，日 K 只画蜡烛与均线，不画量柱
     showVolume: Boolean = true,
 ) {
     Canvas(
@@ -2763,7 +2763,7 @@ private fun MarketCandleChart(
         val volH = size.height - volTop
         val padY = 8.dp.toPx()
 
-        // y 轴跨度不能直接用 [low, high]：1d 这类长周期聚合后，京东积存金一天只调几次价，
+        // y 轴跨度不能直接用 [low, high]：1d 这类长周期聚合后，平台积存金一天只调几次价，
         // 柱与柱之间常常只差几分甚至完全相同。跨度为 0 时所有蜡烛会塌到同一条像素线上，
         // 整张图看起来像空白。这里给 y 轴一个与价格量级挂钩的最小可视跨度（0.4%），
         // 并以 [low, high] 的中点为轴居中，保证任何波动幅度下柱子都落在绘图区中部。
@@ -2953,12 +2953,12 @@ internal fun fmtGram(v: Double): String {
 }
 
 /**
- * 京东金融实盘账户卡。
+ * 平台实盘账户卡。
  *
  * 直接读 /jd/account，不经过量化链路：量化服务降级、回测失败时，账户持仓与浮盈仍然可见。
  * 账户标识只显示脱敏后的首尾位，避免在界面上完整暴露账号。
  */
-/** 京东账户卡的分区：概览只放入口，明细在「交易记录」「持仓明细」二级页各自展开。 */
+/** 平台账户卡的分区：概览只放入口，明细在「交易记录」「持仓明细」二级页各自展开。 */
 enum class JdCardSection { Trades, Holdings }
 
 @Composable
@@ -3520,7 +3520,7 @@ private fun GoldQuantCard(
                     }
                 }
 
-                // 京东金融实盘维度：与上面同一套分析链路，单独展示清洗质量、趋势/相关性/风险与影响权重。
+                // 平台实盘维度：与上面同一套分析链路，单独展示清洗质量、趋势/相关性/风险与影响权重。
                 val jd = res.jd
                 if (jd != null && jd.available) {
                     Text("京东金融实盘维度（核心分析数据源）", style = t.label, color = p.textLow)
@@ -3705,7 +3705,7 @@ internal data class CreatorDialogState(
 )
 
 /**
- * 发布到京东创作者中心：全屏预览 / 编辑弹窗。标题与正文均可直接修改；
+ * 发布到创作者中心：全屏预览 / 编辑弹窗。标题与正文均可直接修改；
  * 正文未修改时服务端沿用最近一期完整报告的 Markdown，修改后按编辑后的文字发布。
  */
 @Composable

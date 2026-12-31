@@ -1,4 +1,4 @@
-// Package market 提供币安 USDⓈ-M 永续/线性期权公开行情代理与盘面分析数据。
+// Package market 提供数字资产市场 USDⓈ-M 永续/线性期权公开行情代理与盘面分析数据。
 // 不持有任何交易所密钥、不自动下单；只做公开行情读取、指标计算与数据整理。
 package market
 
@@ -41,7 +41,7 @@ type SymbolInfo struct {
 	Name   string `json:"name"`
 }
 
-// Presets 与看盘常用品种对齐；也允许输入自定义币安 U 本位永续代码。
+// Presets 与看盘常用品种对齐；也允许输入自定义数字资产市场 U 本位永续代码。
 var Presets = []SymbolInfo{
 	{Symbol: "XAUUSDT", Name: "黄金"},
 	{Symbol: "XAGUSDT", Name: "白银"},
@@ -140,7 +140,7 @@ type tickerCacheEntry struct {
 	snap    tickerSnapshot
 }
 
-// Service 行情服务：带短缓存，避免客户端高频轮询直接打满币安公开接口。
+// Service 行情服务：带短缓存，避免客户端高频轮询直接打满数字资产公开接口。
 type Service struct {
 	fapiBase string
 	eapiBase string
@@ -159,7 +159,7 @@ type cacheAny struct {
 	data    any
 }
 
-// NewService 创建行情服务；支持用环境变量覆盖币安基址（便于本地测试/私有代理）。
+// NewService 创建行情服务；支持用环境变量覆盖数字资产市场基址（便于本地测试/私有代理）。
 func NewService() *Service {
 	fapi := strings.TrimRight(envOr("SN_MARKET_FAPI_BASE", "https://fapi.binance.com"), "/")
 	eapi := strings.TrimRight(envOr("SN_MARKET_EAPI_BASE", "https://eapi.binance.com"), "/")
@@ -328,7 +328,7 @@ func mapVal(v any) map[string]any {
 	return nil
 }
 
-// getJSONAny 请求币安公开接口并解码为通用 JSON；带一次重试与中文错误归一。
+// getJSONAny 请求数字资产公开接口并解码为通用 JSON；带一次重试与中文错误归一。
 func (s *Service) getJSONAny(ctx context.Context, base, path string, params url.Values) (any, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {

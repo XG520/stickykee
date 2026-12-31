@@ -1,4 +1,4 @@
-// Package jdfinance 对接京东金融（积存金）用户账户接口。
+// Package jdfinance 对接平台（积存金）用户账户接口。
 //
 // 设计约束：
 //   - 只读取当前用户自己的账户数据（基础信息 / 资产汇总 / 持仓明细 / 实时金价）；
@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	// defaultBaseURL 京东金融 H5 网关（抓包样本中的实际域名）。
+	// defaultBaseURL 平台 H5 网关（抓包样本中的实际域名）。
 	defaultBaseURL = "https://api.jdjygold.com"
 	// DefaultProductSku 民生积存金；抓包样本中的唯一在售标的。
 	DefaultProductSku = "21001001000001"
@@ -43,7 +43,7 @@ const (
 	CodeNotConfigured     = "jd_not_configured"
 	CodeBadCookie         = "jd_bad_cookie"
 	CodeCredentialInvalid = "jd_credential_invalid"
-	// CodeAccountNotOpened 登录态有效，但该京东账号没有开通积存金（上游 errorCode=100000）。
+	// CodeAccountNotOpened 登录态有效，但该平台账号没有开通积存金（上游 errorCode=100000）。
 	CodeAccountNotOpened = "jd_account_not_opened"
 	CodeUpstream         = "jd_upstream"
 	CodeNetwork          = "jd_network"
@@ -77,11 +77,11 @@ func IsCredentialError(err error) bool {
 	return errors.As(err, &je) && je.Code == CodeCredentialInvalid
 }
 
-// Client 京东金融接口客户端。零状态共享，可并发调用。
+// Client 平台接口客户端。零状态共享，可并发调用。
 type Client struct {
 	baseURL    string
 	productSku string
-	// jrBaseURL 京东金融财富网关（挂单报告等 opdataapi 接口），与积存金 H5 网关分开。
+	// jrBaseURL 平台财富网关（挂单报告等 opdataapi 接口），与积存金 H5 网关分开。
 	jrBaseURL string
 	http      *http.Client
 }
@@ -285,7 +285,7 @@ func transportError(err error) error {
 	return &Error{Status: 502, Code: CodeNetwork, Message: "无法连接京东金融接口（api.jdjygold.com），请检查服务器网络或代理设置后重试"}
 }
 
-// envelope 京东金融统一响应信封。
+// envelope 平台统一响应信封。
 type envelope struct {
 	Success    *bool           `json:"success"`
 	ResultCode *int            `json:"resultCode"`

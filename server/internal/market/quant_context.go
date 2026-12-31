@@ -3,7 +3,7 @@ package market
 // 跨市场与盘口结构维度：把「刚接入的四类实盘数据」揉进量化结论。
 //
 // 设计约束（改前先读）：
-//   - 只使用免登录公开数据源：京东挂单报告、期市速览（沪金）、交易时段、黄金 ETF（东财）。
+//   - 只使用免登录公开数据源：平台挂单报告、期市速览（沪金）、交易时段、黄金 ETF（公开市场源）。
 //     与 JD 账号维度的差别在于：这里不需要用户凭证，因此每次量化都能拿到，不随账号登录态失效；
 //   - 每个源独立超时、独立降级：任一源失败只影响本维度对应字段，绝不阻断原有技术面结论；
 //   - 不做插值、不补点、不造数据：上游没给就不给，字段缺省由 available 标记兜底；
@@ -37,7 +37,7 @@ const (
 	// quantCtxCacheTTL 原始数据缓存：挂单报告 20 分钟一档、ETF 报价 15 秒级，45 秒足够挡住重复拉取。
 	quantCtxCacheTTL = 45 * time.Second
 	// quantCtxFetchTO 单次拉取的整体上限（各源并行，回调最慢的那个决定耗时）。
-	// 京东金融域名在服务器上 DNS 解析偶发 2~3 秒，8s 会把 ETF 等已就绪的源一起拖到超时。
+	// 平台域名在服务器上 DNS 解析偶发 2~3 秒，8s 会把 ETF 等已就绪的源一起拖到超时。
 	quantCtxFetchTO = 10 * time.Second
 	// quantCtxOBFetchTO 挂单报告单源上限：比整体上限短，上游挂起时尽快回退后端缓存，
 	// 不拖慢整轮量化（实测上游抖动时会挂到 9s+，正常 1~1.5s）。
@@ -52,7 +52,7 @@ const (
 	quantCtxOBIBuy = 0.20
 	// quantCtxChannelBuy 渠道价差加减分阈值（元/克）。
 	quantCtxChannelBuy = 1.5
-	// quantCtxSpotEdge 积存金与上金所现货的加减分阈值（元/克）：超过 1 元才认为有真实的
+	// quantCtxSpotEdge 积存金与黄金现货市场现货的加减分阈值（元/克）：超过 1 元才认为有真实的
 	// 相对贵贱，避免把报价时点差当成信号。
 	quantCtxSpotEdge = 1.0
 	// quantCtxBiasCap 跨市场/盘口修正的总分上限（±2）：三个维度同向也不能顶穿技术面结论。
@@ -125,8 +125,8 @@ type QuantBasis struct {
 	BasisBps    float64 `json:"basis_bps"`
 	State       string  `json:"state"`
 	Au9999      float64 `json:"au9999"`
-	Au9999Src   string  `json:"au9999_source"` // 京东内外盘序列 / 新浪现货
-	// Au9999Fresh 现货价是否为「正在交易的实时价」。上金所日盘 15:30 后现货价定格，
+	Au9999Src   string  `json:"au9999_source"` // 平台内外盘序列 / 公开现货
+	// Au9999Fresh 现货价是否为「正在交易的实时价」。黄金现货市场日盘 15:30 后现货价定格，
 	// 夜间拿定格价比实时积存金会凭空造出价差，所以不新鲜时只展示不参与打分。
 	Au9999Fresh bool    `json:"au9999_fresh"`
 	Au9999At    string  `json:"au9999_at"` // 现货报价时间（YYYY-MM-DD HH:MM:SS），为空表示上游没给
@@ -235,8 +235,8 @@ func fetchQuantMarketRaw(ctx context.Context) quantMarketRaw {
 	wg.Add(7)
 	go func() {
 		defer wg.Done()
-		// 上金所 AU9999 现货：京东「内外盘价差」接口经常返回空序列，
-		// 现货参照必须能独立拿到，否则「积存金 vs 上金所」这半个维度会长期空着。
+		// 现货市场 AU9999 现货：平台「内外盘价差」接口经常返回空序列，
+		// 现货参照必须能独立拿到，否则「积存金 vs 黄金现货市场」这半个维度会长期空着。
 		if sp, err := quantETFClient.SpotAU9999(fctx); err != nil {
 			fail("上金所现货", err)
 		} else {
@@ -271,7 +271,7 @@ func fetchQuantMarketRaw(ctx context.Context) quantMarketRaw {
 	go func() {
 		defer wg.Done()
 		sp, err := quantJDClient.GoldSpreadSeries(fctx)
-		// 京东金融域名在服务器上偶发 DNS/连接抖动，同一批的期市/时段往往正常；
+		// 平台域名在服务器上偶发 DNS/连接抖动，同一批的期市/时段往往正常；
 		// 失败后短等重试一次，避免单独这个源把「内外盘价差」整块维度判成缺失。
 		if err != nil && fctx.Err() == nil {
 			select {
@@ -316,7 +316,7 @@ func fetchQuantMarketRaw(ctx context.Context) quantMarketRaw {
 	}()
 	go func() {
 		defer wg.Done()
-		// 东财日 K 偶发 EOF（限流/连接被掐），重试一次比整块维度降级划算。
+		// 公开市场源日 K 偶发 EOF（限流/连接被掐），重试一次比整块维度降级划算。
 		var lastErr error
 		for attempt := 0; attempt < 2; attempt++ {
 			bars, err := quantETFClient.DailyBars(fctx, quantETFCode, 40)
@@ -493,7 +493,7 @@ func orderBookImbalance(bid, ask float64) float64 {
 //  3. 代码解析失败：中优先级，按价格低者优先；
 //  4. 已到期合约：最低优先级，正常不应再出现在行情列表里。
 //
-// 只用确定性规则，不依赖成交量字段（京东期市速览接口不提供成交量）。
+// 只用确定性规则，不依赖成交量字段（平台期市速览接口不提供成交量）。
 func goldFuturesRank(code, name string) int {
 	if strings.Contains(name, "主力") {
 		return -1 << 30
@@ -617,8 +617,8 @@ func basisNote(b *QuantBasis) string {
 	return strings.Join(parts, "；")
 }
 
-// fillSpotBasis 用新浪上金所现货补上「积存金 vs 实物现货」这半个维度。
-// 京东内外盘序列常空，补上后基差维度仍能给出可执行的参照价。
+// fillSpotBasis 用公开行情源黄金现货市场现货补上「积存金 vs 实物现货」这半个维度。
+// 平台内外盘序列常空，补上后基差维度仍能给出可执行的参照价。
 func fillSpotBasis(b *QuantBasis, spot *quotes.SpotQuote, live float64) bool {
 	if b == nil || spot == nil || spot.Price <= 0 || b.Au9999Valid {
 		return false
@@ -636,7 +636,7 @@ func fillSpotBasis(b *QuantBasis, spot *quotes.SpotQuote, live float64) bool {
 	return true
 }
 
-// spotFresh 判断现货报价值是否够新（上金所收盘后 sina 会一直返回收盘价）。
+// spotFresh 判断现货报价值是否够新（黄金现货市场收盘后 sina 会一直返回收盘价）。
 func spotFresh(spot *quotes.SpotQuote, maxAge time.Duration) bool {
 	if spot.Date == "" || spot.Time == "" {
 		return false
@@ -851,7 +851,7 @@ func fuseQuantContext(c *QuantMarketContext) {
 		})
 	}
 	if bs := c.Basis; bs != nil && bs.Au9999Valid && bs.Au9999 > 0 {
-		// 积存金跟上金所 AU9999 现货本应几乎持平；明显便宜是买入安全边际，
+		// 积存金跟现货市场 AU9999 现货本应几乎持平；明显便宜是买入安全边际，
 		// 明显贵则说明此刻买入在给渠道溢价买单。阈值 1 元/克（≈13bp）。
 		// 只有现货价仍在跳动时才打分，否则夜间定格价会造出假信号。
 		if bs.Au9999Fresh {
@@ -972,8 +972,8 @@ func medianOf(v []float64) float64 {
 
 // candleDate 取 K 线所属交易日的日期字符串。
 //
-// Candle.T 在不同数据源里单位不一致：新浪/汇率系是「北京时间当日 0 点的 Unix 秒」，
-// 币安系是毫秒。这里按量级归一，避免按日对齐时整体错到几万年以后。
+// Candle.T 在不同数据源里单位不一致：公开行情源/汇率系是「北京时间当日 0 点的 Unix 秒」，
+// 数字资产系是毫秒。这里按量级归一，避免按日对齐时整体错到几万年以后。
 func candleDate(t int64, loc *time.Location) string {
 	for t > 1e12 { // 毫秒
 		t /= 1000

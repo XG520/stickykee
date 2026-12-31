@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// 动态 / 视频发布与视频上传（2026-12-31 基于 creator.jr.jd.com 前端 JS 反编译）。
+// 动态 / 视频发布与视频上传（2026-12-31 基于 创作者中心 Web 域名 前端 JS 反编译）。
 //
 // 动态：POST /dynamic/add，纯文字时 typeId=2；elementList 为编辑器元素 JSON 字符串。
 // 视频：先走预签名上传得到 contentUrl，再 POST /video/add 提交标题/时长等元数据；
@@ -83,7 +83,7 @@ const (
 	multipartUploadURL   = "https://cd-api.jr.jd.com/https/up/processMultipartUpload"
 )
 
-// UploadVideo 把视频上传到京东创作者中心预签名存储，返回可作为 contentUrl 的地址。
+// UploadVideo 把视频上传到创作者中心预签名存储，返回可作为 contentUrl 的地址。
 // r 需要支持随机读取（*os.File / multipart.File 均满足），size 为视频字节数。
 func (c *Client) UploadVideo(ctx context.Context, cookie, filename string, r io.ReaderAt, size int64) (string, error) {
 	if size <= 0 {

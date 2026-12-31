@@ -34,9 +34,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 京东金融积存金走势图（复刻京东 App 的积存金价格走势）。
+ * 平台积存金走势图（复刻平台 App 的积存金价格走势）。
  *
- * 与 [InteractiveLineChart] 的差别都是为了贴合京东那张图：
+ * 与 [InteractiveLineChart] 的差别都是为了贴合平台参考图：
  *  - x 轴是固定时间窗（[xStart]..[xEnd]），当天没走完时右侧自然留白，而不是把首末点拉满整屏；
  *  - 左侧四档价格刻度贯穿网格；
  *  - 区间最高点标红气泡、最低点标绿气泡，贴在点上而不是图例里；
@@ -96,7 +96,7 @@ fun JdTrendChart(
     }
     val fmt = remember(effPattern) { SimpleDateFormat(effPattern, Locale.getDefault()) }
     // 末档取窗口最后一毫秒：实时周期窗口是「今天 00:00..明天 00:00」，
-    // 直接画 xEnd 会出现首尾都是 00:00，京东图上末档是 23:59。
+    // 直接画 xEnd 会出现首尾都是 00:00，平台参考图上末档是 23:59。
     val xTicks = remember(xStart, xEnd) {
         val n = 4
         (0..n).map { i ->

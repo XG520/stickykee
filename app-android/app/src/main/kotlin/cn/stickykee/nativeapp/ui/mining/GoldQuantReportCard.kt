@@ -335,7 +335,7 @@ private fun FullReportDialog(
                     }
                 }
 
-                // 创作者中心发布：复用「设置」里保存的京东登录态，正文为服务端最近一期完整报告
+                // 创作者中心发布：复用「设置」里保存的平台登录态，正文为服务端最近一期完整报告
                 if (onPublish != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

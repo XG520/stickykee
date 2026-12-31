@@ -301,7 +301,7 @@ func buildQuantReport(p quantReportInputs) *QuantReport {
 		Status: statusOf(p.news.Available), Bars: p.news.Relevant, Used: p.news.Available, InScore: false, Note: newsNote,
 	})
 
-	// 京东账户维度
+	// 平台账户维度
 	jdOK := p.jd != nil && (p.jd.HoldingsGram > 0 || len(p.jd.Trades) > 0 || len(p.jd.Points) > 0)
 	jdStatus := "unavailable"
 	jdNote := "当前 StickyKee 账号未绑定京东金融凭证，或账号未开通积存金；账户维度仅影响个性化建议，不影响公开市场分析"

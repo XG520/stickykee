@@ -385,7 +385,7 @@
       </p>
     </section>
 
-    <!-- 京东金融账户：凭据由用户自填，保存即校验，无需改代码或重启 -->
+    <!-- 平台账户：凭据由用户自填，保存即校验，无需改代码或重启 -->
     <section id="sec-jd" class="hc-set-card rounded-2xl p-4 sm:p-6 scroll-mt-36 lg:scroll-mt-24">
       <div class="flex items-center gap-2.5 mb-4">
         <div class="w-8 h-8 rounded-xl bg-warning/20 flex items-center justify-center">
@@ -2543,7 +2543,7 @@ const barcodeCfg = reactive({ taobao_app_key: '', taobao_app_secret: '', apizero
 // 地图 Key 使用策略（普通用户）：use_admin=true 用管理员 Key；false 用本人 Key
 const mapConfig = reactive({ use_admin: false, has_own_key: false })
 
-// ---- 京东金融账户：凭据由用户自填（逐字段），服务端保存并即时校验，不落本地存储 ----
+// ---- 平台账户：凭据由用户自填（逐字段），服务端保存并即时校验，不落本地存储 ----
 const jdConfigured = ref(false)
 // 逐条字段：pt_key / pt_pin 必填，eid 与 sid 选填；保存时拼成标准 Cookie 串
 const jdFields = reactive({ ptKey: '', ptPin: '', eid: '', sid: '' })
@@ -4710,7 +4710,7 @@ onMounted(() => {
   loadVersion()
   loadAppInfo()
   loadPrefs(); loadDevices(); loadSensors(); loadUsers()
-  loadJdStatus() // 京东金融：只需「是否已配置」，已配置时静默拉一次账户数据
+  loadJdStatus() // 平台账户：只需「是否已配置」，已配置时静默拉一次账户数据
   loadCreatorStatus() // 创作者中心：连接状态 + 最近报告预览（发布前确认）
   if (auth.isAdmin) loadWechatConfig() // 微信通知：管理员系统级配置
   if (auth.isAdmin) loadNotifyConfig() // 通知渠道：管理员系统级配置

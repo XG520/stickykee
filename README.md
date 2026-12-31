@@ -252,7 +252,7 @@ location / {
 
 - **端口占用**：`bind: Only one usage of each socket address` 表示 18480 已被旧实例占用，先停掉旧进程再启动
 - **数据库锁**：同一 `SN_DB_PATH` 不要被多个后端实例同时使用
-- **镜像源**：项目默认配置国内源（npm npmmirror、Go goproxy.cn、Gradle 阿里云/腾讯云），无需额外设置
+- **镜像源**：项目默认配置国内源（npm npmmirror、Go goproxy.cn、Gradle 国内公有镜像），无需额外设置
 - **热发布 APK 不生效**：确认 APK 包名为 `cn.stickykee.nativeapp`、版本号高于当前版本，且已放入 `SN_RELEASE_DIR`；服务端会自动选择版本码最高的有效原生包
 - **Docker 部署下插件重装后丢失**：镜像未设置 `SN_PLUGIN_DIR`，插件默认装在容器内 `/app/data/plugins`（不在 `/data` 卷里）。需要持久化时给运行命令加 `-e SN_PLUGIN_DIR=/data/plugins`（`scripts/deploy.sh` 目前只透传 `TZ` 与 `SN_LOG_LEVEL`，其余变量需自行在 `deploy_container` 参数中追加）
 

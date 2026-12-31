@@ -222,14 +222,14 @@ export const api = {
   // 偏好
   getPrefs: () => api.get('/prefs'),
   putPrefs: (body) => api.put('/prefs', body),
-  // 京东金融账户：凭证由用户在设置页自行填写，保存时服务端即时校验；
+  // 平台账户：凭证由用户在设置页自行填写，保存时服务端即时校验；
   // 凭据只存服务端，接口只回传「是否已配置」与账户数据。
   jdStatus: () => api.get('/jd/status'),
   jdAccount: () => api.get('/jd/account'),
   jdSaveConfig: (cookie) => api.put('/jd/config', { cookie }),
   jdVerify: () => api.post('/jd/verify'),
   jdClearConfig: () => api.del('/jd/config'),
-  // 创作者中心：把量化报告发布为文章（使用创作者中心自己的 Cookie，与京东金融分开）
+  // 创作者中心：把量化报告发布为文章（使用创作者中心自己的 Cookie，与平台分开）
   creatorStatus: () => api.get('/creator/status'),
   creatorSaveConfig: (cookie) => api.put('/creator/config', { cookie }),
   creatorClearConfig: () => api.del('/creator/config'),

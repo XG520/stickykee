@@ -182,7 +182,7 @@ internal fun buildGoldAnalysisDoc(
             }
         }
 
-        // 京东金融实盘维度
+        // 平台实盘维度
         val jd = quant.jd
         if (jd != null && jd.available) {
             add(DocBlock.H2("京东金融实盘维度（核心分析数据源）"))

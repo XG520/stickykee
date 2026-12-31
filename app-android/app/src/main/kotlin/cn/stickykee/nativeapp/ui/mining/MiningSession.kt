@@ -57,7 +57,7 @@ object MiningSession {
     val quantError = mutableStateOf("")
     val quantExpanded = mutableStateOf(false)
 
-    // ---------- 京东金融实盘账户 ----------
+    // ---------- 平台实盘账户 ----------
     val jdAcc = mutableStateOf<JdAccountDto?>(null)
     val jdAccLoading = mutableStateOf(false)
     val jdAccError = mutableStateOf("")
@@ -83,7 +83,7 @@ object MiningSession {
     /** 实盘看盘页的滚动位置：从二级页返回 / 重进页面时回到原处，不跳回顶部。 */
     val watchScroll = mutableStateOf(0)
 
-    /** 币安品种与周期目录：进程内只取一次，重进页面直接用上次结果。 */
+    /** 数字资产市场品种与周期目录：进程内只取一次，重进页面直接用上次结果。 */
     val symbolPresets = mutableStateOf<List<Pair<String, String>>>(emptyList())
     val symbolIntervals = mutableStateOf<List<String>>(emptyList())
 
@@ -92,7 +92,7 @@ object MiningSession {
     val klineRangeIdx = mutableStateOf(0)
     val klineAssetId = mutableStateOf("")
 
-    // ---------- 积存金：京东金融走势（/jd/history） ----------
+    // ---------- 积存金：平台走势（/jd/history） ----------
     /** 当前走势周期：realtime / 1m / 6m / 1y / dayk，重进页面保持上次选择。 */
     val jdRange = mutableStateOf("realtime")
     /** 已拉到的走势：按周期缓存，切回来直接出图，不用再等一轮往返。 */

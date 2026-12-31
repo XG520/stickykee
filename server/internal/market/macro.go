@@ -1,11 +1,11 @@
 package market
 
-// 宏观/商品/舆情数据源（全部为公开、免登录的新浪数据）。
+// 宏观/商品/舆情数据源（全部为公开、免登录的公开行情源数据）。
 //
 //   - 外盘期货日线：COMEX 黄金（GC）、WTI 原油（CL）、COMEX 白银（SI）、COMEX 铜（HG），
-//     用于宏观/商品因子与跨资产相关性；新浪 GlobalFuturesService 与伦敦金（XAU）同一接口口径；
-//   - 实时外盘快照：新浪 hq.sinajs.cn 的 hf_GC / hf_CL / hf_SI / hf_HG（只取数字字段）；
-//   - 舆情：新浪财经滚动资讯标题（lid=2518），先按黄金/宏观关键词过滤，再用词典法打分
+//     用于宏观/商品因子与跨资产相关性；公开外盘行情接口 与伦敦金（XAU）同一接口口径；
+//   - 实时外盘快照：公开行情接口 的 hf_GC / hf_CL / hf_SI / hf_HG（只取数字字段）；
+//   - 舆情：公开财经资讯滚动资讯标题（lid=2518），先按黄金/宏观关键词过滤，再用词典法打分
 //     （词典情绪是粗粒度代理指标，只能作为旁证，不单独参与打分）。
 //
 // 说明：美债实际利率、央行购金流量等基本面数据没有稳定的免登录公开接口，这里不伪造，
@@ -82,7 +82,7 @@ func init() {
 	quantMacroSeriesCache.data = map[string][]Candle{}
 }
 
-// parseSinaGlobalFuturesDaily 解析新浪 GlobalFuturesService 日线 JSONP（与 XAU 同格式）。
+// parseSinaGlobalFuturesDaily 解析公开外盘行情接口 日线 JSONP（与 XAU 同格式）。
 func parseSinaGlobalFuturesDaily(body string) ([]Candle, error) {
 	s1 := strings.Index(body, "(")
 	s2 := strings.LastIndex(body, ")")
@@ -136,7 +136,7 @@ func (s *Service) fetchSinaGlobalFutures(ctx context.Context, symbol string) ([]
 	return bars, nil
 }
 
-// parseSinaHFQuotes 解析 hq.sinajs.cn 的 hf_ 外盘快照（字段：[0]现价 [4]高 [5]低 [6]时间 [7]昨收 [8]开盘 [12]日期）。
+// parseSinaHFQuotes 解析 公开行情接口 的 hf_ 外盘快照（字段：[0]现价 [4]高 [5]低 [6]时间 [7]昨收 [8]开盘 [12]日期）。
 func parseSinaHFQuotes(body string) map[string]QuantMacroQuote {
 	out := map[string]QuantMacroQuote{}
 	for _, line := range strings.Split(body, "\n") {
@@ -231,7 +231,7 @@ func (s *Service) quantMacro(ctx context.Context) *QuantMacroData {
 	return d
 }
 
-// ---------------- 舆情：新浪财经快讯标题词典情绪 ----------------
+// ---------------- 舆情：公开财经资讯快讯标题词典情绪 ----------------
 
 // QuantNewsHeadline 一条与黄金/宏观相关的资讯标题及其词典极性（+1 偏多 / -1 偏空 / 0 中性）。
 type QuantNewsHeadline struct {

@@ -1,8 +1,8 @@
 package store
 
-// 京东金融「交易流水」导入。
+// 平台「交易流水」导入。
 //
-// 京东金融官方导出的流水（我的 → 账单 → 开具交易流水）表头与支付宝 / 微信不同：
+// 平台官方导出的流水（我的 → 账单 → 开具交易流水）表头与支付宝 / 微信不同：
 //   · 多数版本没有「收/支」列，方向藏在「交易类型 / 业务类型」里（买入、卖出、赎回、收益…），
 //     或者直接体现为金额正负号；
 //   · 金额可能带负号（-1234.00），不能直接复用按「正数」校验的解析器；
@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// jdColumns 京东流水列映射；bill 复用官方账单那套列位，便于共用备注 / 分类 / 去重逻辑。
+// jdColumns 平台流水列映射；bill 复用官方账单那套列位，便于共用备注 / 分类 / 去重逻辑。
 type jdColumns struct {
 	bill   billColumns
 	hasDir bool // 是否存在收/支类列；没有则只能靠交易类型 / 金额符号推断
@@ -29,8 +29,8 @@ type jdColumns struct {
 	shares int  // 份额 / 克重
 }
 
-// looksLikeJDHeaders 判断这行表头是不是京东金融流水。
-// 命中任一项即可：内容或表头出现「京东」、表头出现京东金融特有列名。
+// looksLikeJDHeaders 判断这行表头是不是平台流水。
+// 命中任一项即可：内容或表头出现「平台」、表头出现平台特有列名。
 // 只靠「交易时间 + 金额」不判定，避免把鲨鱼记账等通用账本误吞进来。
 func looksLikeJDHeaders(headers []string, content string) bool {
 	if strings.Contains(content, "京东") {
@@ -47,7 +47,7 @@ func looksLikeJDHeaders(headers []string, content string) bool {
 	return false
 }
 
-// findJDColumns 在前 60 行里定位京东流水表头。
+// findJDColumns 在前 60 行里定位平台流水表头。
 func findJDColumns(records [][]string, content string) (jdColumns, int, bool) {
 	for i, rec := range records {
 		if i > 60 {
@@ -132,7 +132,7 @@ func jdDirection(dirRaw, kindRaw, amountRaw string, hasDir bool) (string, string
 	return "", "无法判断收支方向（无收/支列，交易类型未命中已知关键词）"
 }
 
-// parseJDAmount 京东流水金额，允许负号与前置正号，取绝对值后转分。
+// parseJDAmount 平台流水金额，允许负号与前置正号，取绝对值后转分。
 func parseJDAmount(raw string) int64 {
 	v := strings.Trim(strings.TrimSpace(raw), "`\"")
 	v = strings.NewReplacer("¥", "", "￥", "", "元", "", ",", "", "，", "", " ", "", "+", "").Replace(v)
@@ -230,7 +230,7 @@ func jdTags(gold bool, action string, grams float64) string {
 	return strings.Join(parts, ";")
 }
 
-// importJDRows 导入京东金融流水行。写库字段与支付宝 / 微信分支一致，额外写入 tags。
+// importJDRows 导入平台流水行。写库字段与支付宝 / 微信分支一致，额外写入 tags。
 func (r *FinanceRepo) importJDRows(ctx context.Context, ex finImportExecer, instanceID, accountID int64,
 	records [][]string, cols jdColumns, headerAt int, out *FinImportResult, commit bool, user string) error {
 	for i := headerAt + 1; i < len(records); i++ {
@@ -350,7 +350,7 @@ type goldBatch struct {
 	unit  float64 // 分/克
 }
 
-// SumGoldHoldings 从已导入的京东积存金流水汇总持仓：当前克重、净投入、平均成本、FIFO 已实现盈亏。
+// SumGoldHoldings 从已导入的平台积存金流水汇总持仓：当前克重、净投入、平均成本、FIFO 已实现盈亏。
 // 口径与账本一致：支出=买入，收入=卖出/赎回，收益分红单列不进成本。
 // 缺克重的买卖流水不参与克重与成本计算，只累计到 MissingGrams 并在 Warnings 说明，
 // 保证「宁可标不完整，也不编一个看起来合理的数字」。

@@ -4,7 +4,7 @@ package handler
 //
 // 设计约束（与量化口径相关，改动前先读）：
 //   - 这些接口只用公开、免登录的数据源，不读用户凭据，因此不按账号隔离，
-//     也不参与「未配置京东凭证」的拦截；
+//     也不参与「未配置平台凭证」的拦截；
 //   - 所有字段都来自上游原始响应，不做插值、不补零、不造点：
 //     上游没给的分钟点就直接缺，宁可图上断线也不编数据；
 //   - 缓存只为省上游调用（期市/时段 30s，价差序列 60s），过期即重取。
@@ -113,7 +113,7 @@ func (h *MarketData) Overview(w http.ResponseWriter, r *http.Request) {
 
 // Spread GET /jd/spread
 //
-// 同一时间轴上的伦敦金、上金所 AU9999 与内外价差（AU9999 - 伦敦金），
+// 同一时间轴上的伦敦金、现货市场 AU9999 与内外价差（AU9999 - 伦敦金），
 // 量化里用来判断国内溢价/折价与回归机会。
 func (h *MarketData) Spread(w http.ResponseWriter, r *http.Request) {
 	if body := h.take("spread", jdSpreadTTL); body != nil {
@@ -155,7 +155,7 @@ func (h *MarketData) Spread(w http.ResponseWriter, r *http.Request) {
 
 // OrderBook GET /jd/orderbook
 //
-// 京东金融「挂单报告」：全市场按价格档的买卖挂单分布（免登录）。
+// 平台挂单快照：全市场按价格档的买卖挂单分布（免登录）。
 // 上游一张快照约 20 分钟一档，缓存 60s 只为挡住并发重复拉取；
 // 实时拉取失败时回退到后端持久化缓存（market 包每 2 分钟定时刷新并覆盖）。
 func (h *MarketData) OrderBook(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +191,7 @@ func (h *MarketData) OrderBook(w http.ResponseWriter, r *http.Request) {
 
 // ETF GET /market/etf?code=518880&days=120
 //
-// 场内黄金 ETF 实时快照 + 日 K（东方财富公开接口）。
+// 场内黄金 ETF 实时快照 + 日 K（公开市场接口）。
 // days=0 时只回快照，省一次上游调用。
 func (h *MarketData) ETF(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()

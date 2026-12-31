@@ -19,9 +19,9 @@ import (
 	"stickykee/server/internal/store"
 )
 
-// 京东金融账户对接。
+// 平台账户对接。
 //
-// 凭据完全由用户在「设置 → 接口与密钥 → 京东金融」中自行填写，服务端侧安全策略：
+// 凭据完全由用户在「设置 → 接口与密钥 → 平台」中自行填写，服务端侧安全策略：
 //   - 落库前用 AES-256-GCM（secure.Keyring）加密，数据库里不出现明文 Cookie；
 //   - 旧版本明文数据在读取时自动迁移为密文，无需用户重新填写；
 //   - 保存时立即调用上游接口验证，校验通过才落库，用完即生效，无需改代码或重启；
@@ -49,7 +49,7 @@ type jdCredential struct {
 	SavedAt int64  `json:"saved_at"`
 }
 
-// JDFinance 京东金融账户 handler。
+// JDFinance 平台账户 handler。
 type JDFinance struct {
 	userPrefs *store.UserPrefs
 	client    *jdfinance.Client
@@ -204,11 +204,11 @@ func (h *JDFinance) Status(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// LoadCookie 读取并解密当前账号保存的京东会话凭据。
+// LoadCookie 读取并解密当前账号保存的平台会话凭据。
 //
-// 供创作者中心等「复用同一京东 passport 会话」的模块使用：
-// 创作者中心 gcp.jr.jd.com 与京东金融共用 .jd.com 域的登录态，
-// 因此同一份 Cookie 既能读京东金融账户，也能操作创作者中心。
+// 供创作者中心等「复用同一平台 passport 会话」的模块使用：
+// 创作者中心 创作者中心 API 域名 与平台共用 平台域名 域的登录态，
+// 因此同一份 Cookie 既能读平台账户，也能操作创作者中心。
 func (h *JDFinance) LoadCookie(ctx context.Context, username string) (string, bool) {
 	cred, ok := h.loadCredential(ctx, username)
 	if !ok || strings.TrimSpace(cred.Cookie) == "" {
@@ -378,7 +378,7 @@ func (h *JDFinance) Clear(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]any{"configured": false})
 }
 
-// QuantSource 用指定账号的凭证拉取京东金融实盘数据，转换为量化分析输入。
+// QuantSource 用指定账号的凭证拉取平台实盘数据，转换为量化分析输入。
 //
 // 返回的 warn 仅在「已配置但拉取失败」时非空；未配置凭证时返回 (nil, "")，
 // 表示该维度不参与分析但不算异常。调用方按降级处理，不得因此阻塞原有分析链路。
@@ -440,7 +440,7 @@ func (h *JDFinance) QuantSource(ctx context.Context, username string) (*market.Q
 	return src, ""
 }
 
-// JDMonitorQuote 后台监控用的京东积存金实时报价与当日分时统计。
+// JDMonitorQuote 后台监控用的平台积存金实时报价与当日分时统计。
 type JDMonitorQuote struct {
 	Price          float64
 	PrevClose      float64
@@ -473,7 +473,7 @@ func (h *JDFinance) storeIntraday(username string, points []jdfinance.PricePoint
 	h.intradayCache[username] = jdIntradayCacheEntry{at: time.Now(), points: points}
 }
 
-// MonitorQuote 拉取京东实时买入价 + 当日分时高低点/近 30 分钟走势，供积存金后台监控使用。
+// MonitorQuote 拉取平台实时买入价 + 当日分时高低点/近 30 分钟走势，供积存金后台监控使用。
 // 实时价失败时返回 warn；分时失败仅降级为「无当日低点」，仍保留实时价可用。
 func (h *JDFinance) MonitorQuote(ctx context.Context, username string) (*JDMonitorQuote, string) {
 	if h == nil || strings.TrimSpace(username) == "" {

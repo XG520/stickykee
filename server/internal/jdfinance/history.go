@@ -20,7 +20,7 @@ const pathHistoryPrices = "/gw/generic/hj/h5/m/historyPrices"
 // dailyPeriodDays 上游 period 取值与实测覆盖的自然日数（交易日口径，遇周末不补点）。
 var dailyPeriodDays = map[string]int{"w": 7, "m": 30, "q": 92, "h": 183, "y": 365}
 
-// beijing 京东金融报价时区（北京时间，无夏令时）。
+// beijing 平台报价时区（北京时间，无夏令时）。
 var beijing = time.FixedZone("CST", 8*3600)
 
 // PricePoint 价格历史点位（秒级时间戳 + 元/克）。

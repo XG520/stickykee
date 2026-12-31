@@ -65,7 +65,7 @@ func (h *Creator) PublishDynamic(w http.ResponseWriter, r *http.Request) {
 }
 
 // PublishVideo POST /creator/video/publish（multipart/form-data：title、duration 秒、file）。
-// 服务端代理京东预签名/分片上传，上传完成后立即提交视频元数据。
+// 服务端代理平台预签名/分片上传，上传完成后立即提交视频元数据。
 func (h *Creator) PublishVideo(w http.ResponseWriter, r *http.Request) {
 	username := rUsername(r)
 	if username == "" {

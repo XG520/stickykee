@@ -12,14 +12,14 @@ import (
 	"stickykee/server/internal/jdfinance"
 )
 
-// 京东金融积存金价格走势（供 App 复刻京东金融走势图）。
+// 平台积存金价格走势（供 App 复刻平台走势图）。
 //
 // 上游 cfGetPriceTrendChart 一次返回整段秒级报价点位（回溯一年可达数万条），
 // 直接下发给手机既浪费流量，也让 Canvas 逐点描线掉帧。这里在服务端统一处理三件事：
 //  1. 按 range 换算回看天数与目标点数上限；
 //  2. 用 LTTB（Largest-Triangle-Three-Buckets）保形降采样 —— 时间序列可视化的
 //     主流算法，能保留峰谷与转折形态，比等距取点更不容易把尖顶抹平；
-//  3. 顺带挑出区间最高/最低点，供图上 LIKE 京东那样的红绿气泡标注。
+//  3. 顺带挑出区间最高/最低点，供图上 LIKE 平台那样的红绿气泡标注。
 //
 // 报价只取买入价/卖出价两个口径，与上游 priceType 对齐，不自行合成中间价。
 
@@ -34,14 +34,14 @@ type jdTrendRange struct {
 	Label string // 与 App 周期条一致的展示名
 	Days  int    // 回溯自然日
 	Max   int    // 目标点位上限
-	DayK  bool   // 是否按自然日聚合成 OHLC（京东「日K」）
+	DayK  bool   // 是否按自然日聚合成 OHLC（平台日 K 口径）
 	// Period 每日历史价的上游周期（w/m/q/h/y）。为空表示该周期走当天分时接口。
 	Period string
 	// Bars 日K 最多下发的柱数（手机屏宽放不下更多）。
 	Bars int
 }
 
-// jdTrendRanges 周期表：与京东金融 App 的「实时 / 近一月 / 近半年 / 近一年 / 日K」对齐。
+// jdTrendRanges 周期表：与平台 App 的「实时 / 近一月 / 近半年 / 近一年 / 日K」对齐。
 //
 // 实时走 cfGetPriceTrendChart（当天分钟级分时）；其余四个周期走 historyPrices，
 // 上游按 period 返回「每天一个价」——这正是此前四个周期全都退化成一当天曲线的原因。
@@ -184,7 +184,7 @@ func (h *JDFinance) History(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, body)
 }
 
-// beijingZone 京东报价时区（北京时间）。
+// beijingZone 平台报价时区（北京时间）。
 func beijingZone() *time.Location { return time.FixedZone("CST", 8*3600) }
 
 // filterSince 保留时间戳不早于 since 的点位。

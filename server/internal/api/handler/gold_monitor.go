@@ -22,7 +22,7 @@ import (
 )
 
 // GoldMonitor 后端积存金智能监控：
-//   - 每 10 秒轮询一次：优先取京东金融 Go 后端实时买入价与当日分时高低点，HA 实体仅作兜底；
+//   - 每 10 秒轮询一次：优先取平台 Go 后端实时买入价与当日分时高低点，HA 实体仅作兜底；
 //     到达量化买入区间、触及买入区下沿/日内新低、进入高位/卖出区、触及卖出位上沿/日内新高、止盈止损等关键节点时实时提醒，并附带趋势分析；
 //   - 复用 market.Service.QuantGold（与 App 看盘页同一套量化逻辑）计算关键价位，价格异动时即时重算；
 //   - 通知统一走 HA：自动发现 notify.mobile_app_* 推送到手机/手表，并写一条 persistent_notification 记录；
@@ -168,7 +168,7 @@ type GoldMonitor struct {
 	users     *store.UserRepo
 	userPrefs *store.UserPrefs
 	log       *slog.Logger
-	jd        *JDFinance     // 京东金融实盘数据源（可为 nil：不接入该维度）
+	jd        *JDFinance     // 平台实盘数据源（可为 nil：不接入该维度）
 	hb        *hub.Hub       // 可选：把提醒同步广播给 App 在线端（再推手环）
 	wechat    *WeChatPush    // 可选：告警同步推送微信模板消息（配置 notify_monitor 开启）
 	notify    *NotifyService // 可选：告警推送到企业微信 / 钉钉 / QQ / 邮件等其它渠道
@@ -634,7 +634,7 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		return
 	}
 
-	// 行情价格优先取京东金融 Go 后端实时报价与当日分时高低点（不依赖 HA 传感器的更新频率，
+	// 行情价格优先取平台 Go 后端实时报价与当日分时高低点（不依赖 HA 传感器的更新频率，
 	// 避免 HA 漏掉盘中瞬时高低点导致到价/买卖区提醒不触发）；JD 未配置或拉取失败时回退 HA 现价。
 	todayLow, todayHigh := 0.0, 0.0
 	var monitorQuote *JDMonitorQuote
@@ -841,7 +841,7 @@ func (m *GoldMonitor) recordAlert(rec GoldMonitorAlert) {
 	m.log.Info("gold monitor: alert", "kind", rec.Kind, "title", rec.Title, "channels", rec.Channels, "error", rec.NotifyError)
 }
 
-// SetJDSource 注入京东金融数据源（路由组装阶段调用一次；nil 表示不接入）。
+// SetJDSource 注入平台数据源（路由组装阶段调用一次；nil 表示不接入）。
 func (m *GoldMonitor) SetJDSource(jd *JDFinance) { m.jd = jd }
 
 // SetHub 注入全局广播中心：提醒经 HA 发出后同步给 App 在线端，App 再推到手机通知/手环。
@@ -979,7 +979,7 @@ func (m *GoldMonitor) QuantSnapshot(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, out)
 }
 
-// jdQuantSource 解析全局京东金融实盘数据源：取首个已配置凭证的管理员账号。
+// jdQuantSource 解析全局平台实盘数据源：取首个已配置凭证的管理员账号。
 // 全局监控不区分账号，与 resolveRest 取管理员 HA Token 的口径一致。
 // 未配置 / 拉取失败时返回 nil，量化分析按「无该维度」继续。
 func (m *GoldMonitor) jdQuantSource(ctx context.Context) *market.QuantJDInput {
@@ -1007,7 +1007,7 @@ func (m *GoldMonitor) jdQuantSource(ctx context.Context) *market.QuantJDInput {
 	return nil
 }
 
-// jdMonitorQuote 取首个已配置京东凭证的管理员账号，拉取实时买入价与当日分时低点。
+// jdMonitorQuote 取首个已配置平台凭证的管理员账号，拉取实时买入价与当日分时低点。
 // 未配置 / 拉取失败返回 nil，由调用方回退 HA 实体价格。
 func (m *GoldMonitor) jdMonitorQuote(ctx context.Context) *JDMonitorQuote {
 	if m.jd == nil {
@@ -1032,7 +1032,7 @@ func (m *GoldMonitor) jdMonitorQuote(ctx context.Context) *JDMonitorQuote {
 	return nil
 }
 
-// applyJDQuoteToHAGoldInput 用京东实时报价覆盖由 HA 实体解析出的行情字段。
+// applyJDQuoteToHAGoldInput 用平台实时报价覆盖由 HA 实体解析出的行情字段。
 func applyJDQuoteToHAGoldInput(in *market.HAGoldInput, q *JDMonitorQuote) {
 	if in == nil || q == nil || q.Price <= 0 {
 		return

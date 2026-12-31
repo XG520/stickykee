@@ -13,12 +13,12 @@ import (
 	"stickykee/server/internal/market"
 )
 
-// MarketHandler 实盘看盘：代理币安公开行情 + 复用现有 AI 配置做盘面分析。
+// MarketHandler 实盘看盘：代理数字资产公开行情 + 复用现有 AI 配置做盘面分析。
 // 只提供分析与数据接口，不提供下单、仓位或自动交易能力。
 type MarketHandler struct {
 	svc        *market.Service
 	ai         *AI
-	jd         *JDFinance   // 京东金融实盘数据源（可为 nil：不接入该维度）
+	jd         *JDFinance   // 平台实盘数据源（可为 nil：不接入该维度）
 	monitor    *GoldMonitor // 全局积存金监控（可为 nil）：量化请求会把输入回灌给它做定时分析
 	mu         sync.Mutex
 	jobs       map[string]*market.AIJobState
@@ -33,10 +33,10 @@ func NewMarketHandler(svc *market.Service, ai *AI) *MarketHandler {
 // 作用是让「App 上报的量化输入（含持仓/成本）」也能被后台定时分析复用。
 func (h *MarketHandler) SetMonitor(m *GoldMonitor) { h.monitor = m }
 
-// SetJDSource 注入京东金融数据源（路由组装阶段调用一次；nil 表示不接入）。
+// SetJDSource 注入平台数据源（路由组装阶段调用一次；nil 表示不接入）。
 func (h *MarketHandler) SetJDSource(jd *JDFinance) { h.jd = jd }
 
-// jdQuantSource 取当前账号的京东金融实盘数据；未配置/失败时返回 nil 并记录日志，
+// jdQuantSource 取当前账号的平台实盘数据；未配置/失败时返回 nil 并记录日志，
 // 量化分析按「无该维度」继续，不影响原有结论。
 func (h *MarketHandler) jdQuantSource(ctx context.Context, username string) *market.QuantJDInput {
 	if h.jd == nil || strings.TrimSpace(username) == "" {
@@ -364,7 +364,7 @@ func (h *MarketHandler) currentJob(user, symbol, interval string) *market.AIJobS
 }
 
 // QuantGold POST /market/quant/gold {ha:{...}, refresh:bool} 积存金量化决策（确定性计算，无 AI）。
-// 同步返回：指标/相关性/币安资金流/打分/回测/买卖价位，全部中间量可追溯。
+// 同步返回：指标/相关性/数字资产资金流/打分/回测/买卖价位，全部中间量可追溯。
 func (h *MarketHandler) QuantGold(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		HA      *market.HAGoldInput `json:"ha"`

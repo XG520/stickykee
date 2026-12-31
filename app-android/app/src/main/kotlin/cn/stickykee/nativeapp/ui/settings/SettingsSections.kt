@@ -1405,7 +1405,7 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
         aiBusy = false
     }
 
-    // 京东金融（积存金）凭据：按字段逐条填写，保存时由客户端拼成标准 Cookie 串
+    // 平台（积存金）凭据：按字段逐条填写，保存时由客户端拼成标准 Cookie 串
     var jdConfigured by remember { mutableStateOf(false) }
     var jdPtKey by remember { mutableStateOf("") }
     var jdPtPin by remember { mutableStateOf("") }
@@ -1418,7 +1418,7 @@ private fun KeysSection(ctx: SettingsContext, onBack: () -> Unit) {
     // 短信登录面板（WebView 走官方 H5 登录页，登录态回填到同一个凭证接口）
     var showJdLogin by remember { mutableStateOf(false) }
 
-    // 京东创作者中心：发布量化报告用的独立 Cookie（与京东金融凭据分开保存）
+    // 创作者中心：发布量化报告用的独立 Cookie（与平台凭据分开保存）
     var creatorConfigured by remember { mutableStateOf(false) }
     var creatorOk by remember { mutableStateOf(false) }
     var creatorCookie by remember { mutableStateOf("") }
@@ -2356,7 +2356,7 @@ private fun errText(e: Throwable): String =
     (e as? cn.stickykee.nativeapp.common.api.ApiException)?.friendly()
         ?: (e.message ?: "操作失败，请稍后重试")
 
-/** 京东金融账户摘要：只取关键几项，避免在设置页堆砌长文本。 */
+/** 平台账户摘要：只取关键几项，避免在设置页堆砌长文本。 */
 private fun jdSummaryText(snap: JsonObject?): String {
     if (snap == null) return ""
     fun str(k: String): String = (snap[k] as? JsonPrimitive)?.contentOrNull.orEmpty()

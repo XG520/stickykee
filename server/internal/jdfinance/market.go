@@ -2,10 +2,10 @@ package jdfinance
 
 // 行情数据层：期市速览、交易/挂单时段、内外盘价差。
 //
-// 全部来自京东金融积存金 H5 的免登录接口（已实测，见下），不含任何交易动作：
+// 全部来自平台积存金 H5 的免登录接口（已实测，见下），不含任何交易动作：
 //   - queryMarketTdPriceListNoPin ：期市品种报价（沪金/沪银/原油…）
 //   - getTradeAndOrderPlaceTimeStatus ：当前是否可交易、可否挂单、距离收盘秒数
-//   - getGoldQuoteAndSpreads ：同一时间轴上的伦敦金、上金所 AU9999 与内外价差
+//   - getGoldQuoteAndSpreads ：同一时间轴上的伦敦金、现货市场 AU9999 与内外价差
 
 import (
 	"context"
@@ -44,7 +44,7 @@ type GoldPoint struct {
 	V float64 `json:"v"`
 }
 
-// GoldSpread 同轴的三条序列：伦敦金（折人民币）、上金所 AU9999、内外价差（AU9999 - 伦敦金）。
+// GoldSpread 同轴的三条序列：伦敦金（折人民币）、现货市场 AU9999、内外价差（AU9999 - 伦敦金）。
 type GoldSpread struct {
 	Start  string      `json:"start"`
 	End    string      `json:"end"`

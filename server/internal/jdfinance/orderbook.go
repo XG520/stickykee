@@ -1,10 +1,10 @@
 package jdfinance
 
-// 挂单报告：全市场按价格档的买卖挂单分布（京东金融「挂单报告」卡的同源数据）。
+// 挂单报告：全市场按价格档的买卖挂单分布（平台挂单快照卡的同源数据）。
 //
 // 抓包实证（2026-12-24，Reqable）：
 //
-//	POST https://ms.jr.jd.com/gw2/generic/opdataapi/h5/m/getData
+//	POST https://ms.jr平台域名/gw2/generic/opdataapi/h5/m/getData
 //	Content-Type: application/json
 //	{"index":"gold_order_book_new","pageVo":{"pageSize":1,"page":1},"sortVo":{"time":"desc"}}
 //
@@ -18,7 +18,7 @@ package jdfinance
 // resultData.data[0] 是 JSON 字符串，其 levels 字段又是一段 JSON 字符串。
 // levels 每项字段：price 价格档、ol/os 两根挂单量序列、pl/ps 上游另两列（本图不用）。
 // 实测：ol 的分布压在现价下方（买单挂单价），os 压在现价上方（卖单挂单价），
-// 因此映射为 Buy=ol、Sell=os；京东 App 上红柱向上取 ol、绿柱向下取 os，
+// 因此映射为 Buy=ol、Sell=os；平台 App 上红柱向上取 ol、绿柱向下取 os，
 // 与抓包截图逐柱比对一致（红柱与 ol 相关 0.64、绿柱与 os 相关 0.87），不另做加工。
 
 import (
@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	// jrGateway 京东金融（财富 PC / App）网关，与积存金 H5 网关不同域名。
+	// jrGateway 平台（财富 PC / App）网关，与积存金 H5 网关不同域名。
 	jrGateway = "https://ms.jr.jd.com"
 	// pathOrderBook 挂单报告数据入口（opdataapi 的通用取数接口）。
 	pathOrderBook = "/gw2/generic/opdataapi/h5/m/getData"
@@ -60,7 +60,7 @@ type OrderBook struct {
 	Ceil   float64 `json:"ceil"`
 	Step   float64 `json:"step"`
 	Period int     `json:"period"`
-	// At 快照时间（毫秒），对应京东图右上角的「更新 MM-dd HH:mm」。
+	// At 快照时间（毫秒），对应平台图右上角的「更新 MM-dd HH:mm」。
 	At     int64        `json:"at"`
 	View   string       `json:"view"`
 	Levels []OrderLevel `json:"levels"`

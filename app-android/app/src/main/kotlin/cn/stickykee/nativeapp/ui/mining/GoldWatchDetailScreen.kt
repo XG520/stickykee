@@ -357,7 +357,7 @@ private fun WatchPriceStrip() {
     val state = MiningSession.marketState.value
     val price = snap?.price ?: state?.price ?: 0.0
     val change = snap?.changeAmount
-    // 积存金用昨收推算涨跌幅（口径与概览页一致），币安品种直接用接口给的 24h 涨跌幅。
+    // 积存金用昨收推算涨跌幅（口径与概览页一致），数字资产市场品种直接用接口给的 24h 涨跌幅。
     val changePct = snap?.prevClose?.takeIf { it > 0 }?.let { (price / it - 1) * 100 }
         ?: state?.change24hPct
     if (price <= 0) return

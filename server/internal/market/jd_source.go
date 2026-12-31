@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// ---------------- 京东金融实盘数据源（量化分析核心维度） ----------------
+// ---------------- 平台实盘数据源（量化分析核心维度） ----------------
 //
-// 京东金融积存金报价是「用户实际成交的实盘口径」，与合成序列（伦敦金×汇率 + 溢价锚定）
+// 平台积存金报价是「用户实际成交的实盘口径」，与合成序列（伦敦金×汇率 + 溢价锚定）
 // 在溢价水平、点差、报价时段、刷新频率上都存在结构性差异。因此把它作为独立维度接入
 // 全流程分析，而不是简单地拼进历史序列：
 //
@@ -28,7 +28,7 @@ const (
 	jdQualityGate = 0.5
 )
 
-// 京东金融报价时区（北京时间，无夏令时）。与合成序列对齐时统一用该时区取日期。
+// 平台报价时区（北京时间，无夏令时）。与合成序列对齐时统一用该时区取日期。
 var jdZone = time.FixedZone("CST", 8*3600)
 
 // JDPricePoint 上游报价点位（秒级时间戳 + 元/克）。
@@ -37,7 +37,7 @@ type JDPricePoint struct {
 	Price float64 `json:"price"`
 }
 
-// QuantJDInput 调用方注入的京东金融数据源（凭证由用户在设置页自填，服务端拉取）。
+// QuantJDInput 调用方注入的平台数据源（凭证由用户在设置页自填，服务端拉取）。
 type QuantJDInput struct {
 	Source        string         `json:"source,omitempty"` // 数据来源说明
 	Points        []JDPricePoint `json:"points,omitempty"` // 历史报价点位
@@ -139,7 +139,7 @@ type QuantJDWeight struct {
 	Gate                string              `json:"gate"`
 }
 
-// QuantJDDimension 京东金融实盘维度完整输出。
+// QuantJDDimension 平台实盘维度完整输出。
 type QuantJDDimension struct {
 	Available   bool               `json:"available"`
 	Source      string             `json:"source"`
@@ -157,8 +157,8 @@ type QuantJDDimension struct {
 	Impact      string            `json:"impact"`
 }
 
-// computeJDDimension 把京东金融实盘数据接入既有分析链路。
-// gold 为合成人民币金日线（主序列），btc 为币安日线（风险偏好旁证），livePrice 为 HA 实时价。
+// computeJDDimension 把平台实盘数据接入既有分析链路。
+// gold 为合成人民币金日线（主序列），btc 为数字资产市场日线（风险偏好旁证），livePrice 为 HA 实时价。
 // 传入 nil 或数据不足时返回 nil，调用方按「无该维度」继续，不影响原有结论。
 func computeJDDimension(gold, btc []Candle, jd *QuantJDInput, livePrice float64) *QuantJDDimension {
 	if jd == nil || len(jd.Points) < 8 {

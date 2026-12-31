@@ -21,8 +21,8 @@ import (
 
 // 创作者中心文章发布。
 //
-// 使用「设置 → 接口与密钥 → 京东创作者中心」独立保存的 Cookie（creator.jr.jd.com /
-// gcp.jr.jd.com 的登录态可能与京东金融 App 的 Cookie 不同，不能复用）：
+// 使用「设置 → 接口与密钥 → 创作者中心」独立保存的 Cookie（创作者中心 Web 域名 /
+// 创作者中心 API 域名 的登录态可能与平台 App 的 Cookie 不同，不能复用）：
 //   - 凭据落库前用 AES-256-GCM 加密，保存时立即调创作者账号接口验证；
 //   - 写操作（存草稿/发布）限流并写审计日志，凭据永不明文回传；
 //   - 发布正文来自服务端量化报告（QuantReport.Markdown），
@@ -111,7 +111,7 @@ func (h *Creator) saveCredential(ctx context.Context, username, cookie string) e
 	return nil
 }
 
-// loadCookie 读取并解密当前账号的创作者中心 Cookie（与京东金融凭据相互独立）。
+// loadCookie 读取并解密当前账号的创作者中心 Cookie（与平台凭据相互独立）。
 func (h *Creator) loadCookie(ctx context.Context, username string) (string, bool) {
 	if username == "" || h.userPrefs == nil {
 		return "", false
@@ -207,7 +207,7 @@ func defaultTitle(atMs int64, action string) string {
 
 // SaveConfig PUT /creator/config 保存并即时校验创作者中心 Cookie。
 //
-// 创作者中心（creator.jr.jd.com / gcp.jr.jd.com）的登录态与京东金融 App 的
+// 创作者中心（创作者中心 Web/API 域名）的登录态与平台 App 的
 // Cookie 可能不同，因此单独保存、单独验证，不复用 jd_finance 凭据。
 func (h *Creator) SaveConfig(w http.ResponseWriter, r *http.Request) {
 	username := rUsername(r)

@@ -121,7 +121,7 @@ private suspend fun warmQuantSnapshot(marketApi: MarketApi) {
     MiningSession.quantAsOfMs.value = got.asOfMs
 }
 
-/** 预热京东金融账户与首页交易流水，让入口卡的持仓/交易摘要也直接有数（幂等写入）。 */
+/** 预热平台账户与首页交易流水，让入口卡的持仓/交易摘要也直接有数（幂等写入）。 */
 private suspend fun warmJdFinance(marketApi: MarketApi) {
     if (MiningSession.jdAcc.value == null) {
         runCatching { marketApi.jdAccount() }.getOrNull()?.let { acc ->

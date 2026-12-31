@@ -24,7 +24,7 @@ RUN yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/n
 RUN "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
       "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
 
-# 预装 Gradle 8.11.1（腾讯云镜像），构建脚本直接调用，避免每次容器编译重复下载发行版。
+# 预装 Gradle 8.11.1（云厂商镜像），构建脚本直接调用，避免每次容器编译重复下载发行版。
 RUN mkdir -p /opt/gradle-dist \
  && curl -fsSL https://mirrors.cloud.tencent.com/gradle/gradle-8.11.1-bin.zip -o /tmp/gradle.zip \
  && unzip -q /tmp/gradle.zip -d /opt/gradle-dist \

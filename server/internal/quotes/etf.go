@@ -1,10 +1,10 @@
 package quotes
 
-// 黄金 ETF 行情（东方财富公开接口，免注册）。
+// 黄金 ETF 行情（公开市场接口，免注册）。
 //
-// 为什么不用京东：积存金 H5 里没有可直接取 ETF 行情的免登录接口
+// 为什么不用平台：积存金 H5 里没有可直接取 ETF 行情的免登录接口
 // （getHistoryETFSpreads 需未知参数、通用行情接口要内部 uniqueCode），
-// 而东方财富的 push2 / push2his 公开接口稳定、字段确定，且能给到日 K，
+// 而公开市场数据源的 push2 / push2his 公开接口稳定、字段确定，且能给到日 K，
 // 正好补上量化里「积存金 vs 场内黄金 ETF」的对比维度。
 //
 // 口径说明：推送价格为整数放大值，放大倍数由 f59（小数位）决定，
@@ -27,25 +27,25 @@ import (
 const (
 	defaultQuoteBase = "https://push2.eastmoney.com"
 	defaultKlineBase = "https://push2his.eastmoney.com"
-	// 备用源：新浪财经。东财 push2 在国内部分线路/机房会被整段掐断（connect/recv EOF，
+	// 备用源：公开财经资讯。公开市场源 push2 在国内部分线路/机房会被整段掐断（connect/recv EOF，
 	// 连 curl 都不通），此时必须能换源，否则 ETF 维度会 100% 降级。
-	// 新浪快照是 GBK 文本，但字段都是数字，跳着取即可；日 K 是 UTF-8 JSON。
+	// 公开行情源快照是 GBK 文本，但字段都是数字，跳着取即可；日 K 是 UTF-8 JSON。
 	defaultSinaQuoteBase = "https://hq.sinajs.cn/list="
 	defaultSinaKlineBase = "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
-	// 主源：腾讯行情。实测（2026-12 线上服务器与本地宽带）东财 push2 整段被掐（连接超时/EOF），
-	// 新浪日 K（quotes.sina.cn）在服务器上稳定超时，只有腾讯 qt.gtimg.cn 报价与 web.ifzq.gtimg.cn 日 K 稳定（30~350ms）。
+	// 主源：公开行情源。实测（2026-12 线上服务器与本地宽带）公开市场源 push2 整段被掐（连接超时/EOF），
+	// 公开行情源日 K（公开行情接口）在服务器上稳定超时，只有公开行情源 公开行情接口 报价与 公开行情接口 日 K 稳定（30~350ms）。
 	defaultTencentQuoteBase = "https://qt.gtimg.cn/q="
 	defaultTencentKlineBase = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
 
-	// sourceAttemptTimeout 单源单次尝试的时间上限。实测部分机房/宽带出口到东财会「连上但不回」，
-	// 若沿用整体 8 秒超时，东财耗尽预算后备用源会直接 context deadline exceeded，
-	// 表现为「东财失败 + 新浪也失败」的双重报错；单源限时 2.5 秒，给后面的源留足时间。
+	// sourceAttemptTimeout 单源单次尝试的时间上限。实测部分机房/宽带出口到公开市场源会「连上但不回」，
+	// 若沿用整体 8 秒超时，公开市场源耗尽预算后备用源会直接 context deadline exceeded，
+	// 表现为「公开市场源失败 + 公开行情源也失败」的双重报错；单源限时 2.5 秒，给后面的源留足时间。
 	sourceAttemptTimeout = 2500 * time.Millisecond
-	// emBreakerCooldown 东财失败后的熔断冷却时间：期内跳过东财，不再每次白等 2.5 秒。
+	// emBreakerCooldown 公开市场源失败后的熔断冷却时间：期内跳过公开市场源，不再每次白等 2.5 秒。
 	emBreakerCooldown = 15 * time.Minute
 )
 
-// sinaETFNames 新浪源拿不到可读中文名（GBK），常用黄金 ETF 直接映射。
+// sinaETFNames 公开行情源源拿不到可读中文名（GBK），常用黄金 ETF 直接映射。
 var sinaETFNames = map[string]string{
 	"518880": "黄金ETF华安",
 	"518800": "黄金ETF国泰",
@@ -83,28 +83,28 @@ type cacheEntry struct {
 	expires time.Time
 }
 
-// Client 场内 ETF 行情客户端（腾讯为主源，东财/新浪为备用；进程内缓存，避免每次进页面都打上游）。
+// Client 场内 ETF 行情客户端（公开行情源为主源，公开市场源/公开行情源为备用；进程内缓存，避免每次进页面都打上游）。
 type Client struct {
 	http  *http.Client
 	qBase string
 	kBase string
-	// 备用源基址，与东财分开存，便于测试把两边都指向假上游。
+	// 备用源基址，与公开市场源分开存，便于测试把两边都指向假上游。
 	sinaQBase string
 	sinaKBase string
 	txQBase   string
 	txKBase   string
-	// 东财数据中心基址（中美国债收益率，与 push2 行情是不同主机）。
+	// 公开市场数据中心基址（中美国债收益率，与 push2 行情是不同主机）。
 	dcBase string
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
 
-	// 东财熔断：实测东财 push2 在部分出口整段黑洞（连接超时），失败后冷却期内直接切新浪。
+	// 公开市场源熔断：实测公开市场源 push2 在部分出口整段黑洞（连接超时），失败后冷却期内直接切公开行情源。
 	emMu        sync.Mutex
 	emDownUntil time.Time
 }
 
-// emHealthy 东财当前是否值得尝试（熔断冷却期外为 true）。
+// emHealthy 公开市场源当前是否值得尝试（熔断冷却期外为 true）。
 func (c *Client) emHealthy() bool {
 	c.emMu.Lock()
 	defer c.emMu.Unlock()
@@ -151,7 +151,7 @@ func NewClientWithBaseURL(base string) *Client {
 }
 
 // Quote 取实时报价（缓存 15 秒）。
-// 源顺序：腾讯（主源，实测最稳）→ 东方财富（单次限时 2.5 秒，失败熔断 15 分钟）→ 新浪。
+// 源顺序：公开行情源（主源，实测最稳）→ 公开市场数据源（单次限时 2.5 秒，失败熔断 15 分钟）→ 公开行情源。
 // 每个源独立限时，前一个源超时不会把整体 8 秒预算耗光导致后面的源也失败。
 func (c *Client) Quote(ctx context.Context, code string) (ETFQuote, error) {
 	var errs []string
@@ -186,7 +186,7 @@ func (c *Client) Quote(ctx context.Context, code string) (ETFQuote, error) {
 	return ETFQuote{}, errors.New(strings.Join(errs, "；"))
 }
 
-// DailyBars 取最近 days 根日 K（腾讯前复权日 K；腾讯不可用时依次切东财、新浪）。
+// DailyBars 取最近 days 根日 K（公开行情源前复权日 K；公开行情源不可用时依次切公开市场源、公开行情源）。
 func (c *Client) DailyBars(ctx context.Context, code string, days int) ([]ETFCandle, error) {
 	var errs []string
 
@@ -220,7 +220,7 @@ func (c *Client) DailyBars(ctx context.Context, code string, days int) ([]ETFCan
 	return nil, errors.New(strings.Join(errs, "；"))
 }
 
-// quoteTencent 腾讯实时快照（qt.gtimg.cn，GBK 文本，数字字段为 ASCII）。
+// quoteTencent 公开行情源实时快照（公开行情接口，GBK 文本，数字字段为 ASCII）。
 func (c *Client) quoteTencent(ctx context.Context, code string) (ETFQuote, error) {
 	sym, err := SinaSymbol(code)
 	if err != nil {
@@ -233,7 +233,7 @@ func (c *Client) quoteTencent(ctx context.Context, code string) (ETFQuote, error
 	return ParseTencentQuote(code, body)
 }
 
-// dailyBarsTencent 腾讯前复权日 K（web.ifzq.gtimg.cn，UTF-8 JSON）。
+// dailyBarsTencent 公开行情源前复权日 K（公开行情接口，UTF-8 JSON）。
 func (c *Client) dailyBarsTencent(ctx context.Context, code string, days int) ([]ETFCandle, error) {
 	sym, err := SinaSymbol(code)
 	if err != nil {
@@ -245,7 +245,7 @@ func (c *Client) dailyBarsTencent(ctx context.Context, code string, days int) ([
 	if days > 1000 {
 		days = 1000
 	}
-	// param 用逗号分段（sh518880,day,,,40,qfq），不能整体 URL 编码，否则腾讯不认。
+	// param 用逗号分段（sh518880,day,,,40,qfq），不能整体 URL 编码，否则公开行情源不认。
 	fullURL := c.txKBase + "?param=" + sym + ",day,,," + strconv.Itoa(days) + ",qfq"
 	body, err := c.get(ctx, fullURL, 5*time.Minute)
 	if err != nil {
@@ -345,7 +345,7 @@ func (c *Client) get(ctx context.Context, fullURL string, ttl time.Duration) ([]
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36")
-	// 新浪 hq.sinajs.cn 必须带新浪自家 Referer，否则 403；东财用自家 Referer；腾讯用 gu.qq.com。
+	// 公开行情接口 必须带公开行情源自家 Referer，否则 403；公开市场源用自家 Referer；公开行情源用 gu.qq.com。
 	switch {
 	case strings.Contains(fullURL, "sina"):
 		req.Header.Set("Referer", "https://finance.sina.com.cn/")
@@ -391,7 +391,7 @@ func (c *Client) get(ctx context.Context, fullURL string, ttl time.Duration) ([]
 	return buf, nil
 }
 
-// SecID 把 6 位代码映射成东方财富的 secid（沪市 1.，深市 0.）。
+// SecID 把 6 位代码映射成公开市场数据源的 secid（沪市 1.，深市 0.）。
 func SecID(code string) (string, error) {
 	code = strings.TrimSpace(code)
 	if len(code) != 6 {
@@ -461,7 +461,7 @@ func ParseQuote(body []byte) (ETFQuote, error) {
 	return q, nil
 }
 
-// ParseTencentQuote 解析腾讯快照：
+// ParseTencentQuote 解析公开行情源快照：
 //
 //	v_sh518880="1~名称~518880~现价~昨收~今开~成交量(手)~外盘~内盘~买一价~买一量...~时间~涨跌额~涨跌幅%~最高~最低~...~成交量/额~...~成交额(万)~...";
 //
@@ -494,7 +494,7 @@ func ParseTencentQuote(code string, body []byte) (ETFQuote, error) {
 		Price:     num(3),
 		PrevClose: num(4),
 		Open:      num(5),
-		Volume:    num(6) * 100, // 腾讯成交量单位为「手」，统一成股（与新浪口径一致）
+		Volume:    num(6) * 100, // 公开行情源成交量单位为「手」，统一成股（与现货口径一致）
 		High:      num(33),
 		Low:       num(34),
 		Amount:    num(37) * 10000, // 成交额单位为「万元」，统一成元
@@ -508,18 +508,18 @@ func ParseTencentQuote(code string, body []byte) (ETFQuote, error) {
 		q.Change = q.Price - q.PrevClose
 	}
 	if pct := num(32); pct != 0 {
-		q.ChangePct = pct / 100 // 腾讯给的是百分数（1.30 表示 +1.30%），内部统一用小数
+		q.ChangePct = pct / 100 // 公开行情源给的是百分数（1.30 表示 +1.30%），内部统一用小数
 	} else if q.PrevClose > 0 {
 		q.ChangePct = q.Change / q.PrevClose
 	}
 	return q, nil
 }
 
-// ParseTencentBars 解析腾讯前复权日 K：
+// ParseTencentBars 解析公开行情源前复权日 K：
 //
 //	{"code":0,"data":{"sh518880":{"qfqday":[["日期","开","收","高","低","成交量(手)"],...]}}}
 //
-// 没有复权数据时腾讯会返回 "day" 键，二者都兼容；成交量单位「手」→ 股（×100）。
+// 没有复权数据时公开行情源会返回 "day" 键，二者都兼容；成交量单位「手」→ 股（×100）。
 func ParseTencentBars(body []byte) ([]ETFCandle, error) {
 	var env struct {
 		Code int                        `json:"code"`
@@ -610,7 +610,7 @@ func ParseBars(body []byte) ([]ETFCandle, error) {
 	return out, nil
 }
 
-// SpotQuote 贵金属现货快照（新浪 gds_ 系，如上金所 AU9999）。
+// SpotQuote 贵金属现货快照（公开现货接口 gds_ 系，如现货市场 AU9999）。
 type SpotQuote struct {
 	Symbol    string  `json:"symbol"`
 	Name      string  `json:"name"`
@@ -621,7 +621,7 @@ type SpotQuote struct {
 	Date      string  `json:"date"`
 }
 
-// 新浪贵金属现货字段顺序（实测 gds_AU9999）：
+// 公开行情源贵金属现货字段顺序（实测 AU9999现货）：
 // 现价, 0, 现价, 最高, 最高2, 最低, 时间, 昨收, 开盘, 买量, 卖量, 持仓, 日期, 名称。
 // 名称是 GBK，不解析；只用价格相关的数字位。
 const (
@@ -629,7 +629,7 @@ const (
 	sinaAU9999Name   = "上金所 AU9999"
 )
 
-// SpotAU9999 取上金所 AU9999 现货（缓存 15 秒）。
+// SpotAU9999 取现货市场 AU9999 现货（缓存 15 秒）。
 func (c *Client) SpotAU9999(ctx context.Context) (SpotQuote, error) {
 	body, err := c.get(ctx, c.sinaQBase+sinaAU9999Symbol, 15*time.Second)
 	if err != nil {
@@ -638,7 +638,7 @@ func (c *Client) SpotAU9999(ctx context.Context) (SpotQuote, error) {
 	return ParseSinaSpot(sinaAU9999Symbol, sinaAU9999Name, body)
 }
 
-// ParseSinaSpot 解析新浪 gds_ 现货快照。
+// ParseSinaSpot 解析公开现货接口 gds_ 现货快照。
 func ParseSinaSpot(symbol, name string, body []byte) (SpotQuote, error) {
 	s := string(body)
 	i := strings.Index(s, `"`)
@@ -676,7 +676,7 @@ func ParseSinaSpot(symbol, name string, body []byte) (SpotQuote, error) {
 	return out, nil
 }
 
-// SinaSymbol 把 6 位代码映射成新浪 symbol（沪市 sh，深市 sz）。
+// SinaSymbol 把 6 位代码映射成公开行情源 symbol（沪市 sh，深市 sz）。
 func SinaSymbol(code string) (string, error) {
 	secid, err := SecID(code)
 	if err != nil {
@@ -688,7 +688,7 @@ func SinaSymbol(code string) (string, error) {
 	return "sz" + strings.TrimPrefix(secid, "0."), nil
 }
 
-// ParseSinaQuote 解析新浪快照：
+// ParseSinaQuote 解析公开行情源快照：
 // var hq_str_sh518880="名称,今开,昨收,现价,最高,最低,买一,卖一,成交量(股),成交额(元),...,日期,时间,...";
 // 名称是 GBK，这里只取数字字段，中文名用 sinaETFNames 映射。
 func ParseSinaQuote(code string, body []byte) (ETFQuote, error) {
@@ -737,7 +737,7 @@ func sinaName(code string) string {
 	return "黄金ETF" + code
 }
 
-// ParseSinaBars 解析新浪日 K：[{"day":"2026-12-24","open":"7.402","close":"7.471",...}]
+// ParseSinaBars 解析公开行情源日 K：[{"day":"2026-12-24","open":"7.402","close":"7.471",...}]
 func ParseSinaBars(body []byte) ([]ETFCandle, error) {
 	var rows []struct {
 		Day    string `json:"day"`

@@ -146,7 +146,7 @@ type QuantCorrWindow struct {
 	Spearman float64 `json:"spearman"`
 }
 
-// QuantBTC 币安风险偏好快照。
+// QuantBTC 数字资产风险偏好快照。
 type QuantBTC struct {
 	LastClose     float64 `json:"last_close"`
 	Cycle         string  `json:"cycle"`
@@ -160,7 +160,7 @@ type QuantBTC struct {
 	Vol20AnnPct   float64 `json:"vol_20_ann_pct"`
 }
 
-// QuantTreasury 美债收益率快照（名义利率，东财数据中心）。
+// QuantTreasury 美债收益率快照（名义利率，公开市场数据中心）。
 type QuantTreasury struct {
 	Available bool    `json:"available"`
 	AsOf      string  `json:"as_of"`
@@ -211,7 +211,7 @@ type QuantResult struct {
 	BacktestScoreRule   QuantBacktest          `json:"backtest_score_rule,omitempty"`
 	BacktestWalkForward QuantWalkForward       `json:"backtest_walkforward"`
 	ParamSensitivity    QuantSensitivity       `json:"param_sensitivity"`
-	// JD 京东金融实盘维度（趋势拟合 / 相关性校验 / 风险因子 / 影响权重）；
+	// JD 平台实盘维度（趋势拟合 / 相关性校验 / 风险因子 / 影响权重）；
 	// 未接入该数据源时为 nil，其余字段与原有输出完全一致。
 	JD *QuantJDDimension `json:"jd_dimension,omitempty"`
 	// Context 跨市场与盘口结构维度（挂单报告 / 期货基差 / 场内 ETF / 交易窗口）；
@@ -226,7 +226,7 @@ type QuantResult struct {
 	Disclaimer     string            `json:"disclaimer"`
 }
 
-// ---------------- 黄金/汇率日线（新浪公开接口，6 小时缓存） ----------------
+// ---------------- 黄金/汇率日线（公开行情接口，6 小时缓存） ----------------
 
 type goldDailyCache struct {
 	mu      sync.Mutex
@@ -277,7 +277,7 @@ func (c *goldDailyCache) store(xau, fx []Candle, expires time.Time) {
 	c.expires = expires
 }
 
-// getRaw 通用 HTTP GET（新浪接口需要 Referer），失败重试一次。
+// getRaw 通用 HTTP GET（公开行情源接口需要 Referer），失败重试一次。
 func (s *Service) getRaw(ctx context.Context, url string) (string, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -322,7 +322,7 @@ func dateSec(date string) int64 {
 	return t.Unix()
 }
 
-// quantBTCDaily 币安现货日线（data-api.binance.vision，含主动买盘额），10 分钟缓存。
+// quantBTCDaily 数字资产现货日线（公开数字资产行情接口，含主动买盘额），10 分钟缓存。
 // 不走 fapi：部分网络环境下合约接口不可达，现货公开数据接口更稳。
 func (s *Service) quantBTCDaily(ctx context.Context) ([]Candle, error) {
 	if bars, ok := btcDailyCache.get(time.Now()); ok {
@@ -355,8 +355,8 @@ func (s *Service) quantBTCDaily(ctx context.Context) ([]Candle, error) {
 
 var btcDailyCache candleCache
 
-// quantPAXGDaily 币安 PAXGUSDT（1:1 实物黄金背书代币）日线，作为伦敦金代理序列。
-// 新浪黄金接口不可达时的回退源；与 XAU 存在 <1% 基差，水平差由实时溢价校准吸收。
+// quantPAXGDaily 数字资产市场 PAXGUSDT（1:1 实物黄金背书代币）日线，作为伦敦金代理序列。
+// 公开行情源黄金接口不可达时的回退源；与 XAU 存在 <1% 基差，水平差由实时溢价校准吸收。
 func (s *Service) quantPAXGDaily(ctx context.Context) ([]Candle, error) {
 	if bars, ok := paxgDailyCache.get(time.Now()); ok {
 		return bars, nil
@@ -388,7 +388,7 @@ func (s *Service) quantPAXGDaily(ctx context.Context) ([]Candle, error) {
 
 var paxgDailyCache candleCache
 
-// fetchSinaDaily 拉取新浪 GlobalFuturesService 日线（伦敦金 XAU）。
+// fetchSinaDaily 拉取公开外盘行情接口 日线（伦敦金 XAU）。
 func (s *Service) fetchSinaXAU(ctx context.Context) ([]Candle, error) {
 	url := "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU"
 	body, err := s.getRaw(ctx, url)
@@ -416,7 +416,7 @@ func (s *Service) fetchSinaXAU(ctx context.Context) ([]Candle, error) {
 		}
 		out = append(out, Candle{T: dateSec(d), Open: o, High: h, Low: l, Close: c})
 	}
-	// 新浪 JSONP 可能降序返回：升序归一化 + 去非法/重复时间戳，
+	// 公开行情源 JSONP 可能降序返回：升序归一化 + 去非法/重复时间戳，
 	// 否则指标与回测在倒序数据上计算会系统性出错（且无任何报错）。
 	out = normalizeCandlesAsc(out)
 	if len(out) < 60 {
@@ -441,7 +441,7 @@ func normalizeCandlesAsc(bars []Candle) []Candle {
 	return out
 }
 
-// fetchSinaFX 拉取新浪外汇 USDCNY 日线（JSONP 内为竖线分隔文本）。
+// fetchSinaFX 拉取公开汇率源 USDCNY 日线（JSONP 内为竖线分隔文本）。
 func (s *Service) fetchSinaFX(ctx context.Context) ([]Candle, error) {
 	url := "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var%20_=/NewForexService.getDayKLine?symbol=USDCNY"
 	body, err := s.getRaw(ctx, url)
@@ -1359,9 +1359,9 @@ func resolveGoldPremium(in *HAGoldInput, synLastClose, fx float64) (premium floa
 	return in.Price - synLastClose, "现价兜底"
 }
 
-// QuantGold 计算积存金量化决策。gold 序列优先用新浪伦敦金×USDCNY 合成（长历史），
+// QuantGold 计算积存金量化决策。gold 序列优先用公开行情源伦敦金×USDCNY 合成（长历史），
 // 并以昨收（缺失时用实时黄金对比）锚定溢价；实时价不参与历史序列平移；HA 日线充足时作为交叉校验。
-// jd 为京东金融实盘数据源（可为 nil）：接入后作为核心维度参与趋势拟合、相关性校验与风险测算，
+// jd 为平台实盘数据源（可为 nil）：接入后作为核心维度参与趋势拟合、相关性校验与风险测算，
 // 并按影响权重与质量门槛对置信度/仓位上限做有界修正。
 func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInput) (*QuantResult, error) {
 	if in == nil || in.Price <= 0 {
@@ -1442,8 +1442,8 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		}
 	}
 	if gerr != nil {
-		// 回退一：币安 PAXG（实物黄金背书代币，≈伦敦金）× 汇率。
-		// 汇率优先新浪外汇，其次客户端上报的 HA 隐含汇率（伦敦金 vs 黄金T+D 推算）。
+		// 回退一：数字资产市场 PAXG（实物黄金背书代币，≈伦敦金）× 汇率。
+		// 汇率优先公开汇率源，其次客户端上报的 HA 隐含汇率（伦敦金 vs 黄金T+D 推算）。
 		paxg, perr := s.quantPAXGDaily(ctx)
 		if perr == nil {
 			fxv := 0.0
@@ -1527,7 +1527,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 	dayFns := map[string]func(int64) string{}
 	if len(btc) > 0 {
 		others["btc"] = btc
-		dayFns["btc"] = utcDay // 币安 K 线按 UTC 日，与既有相关性口径一致
+		dayFns["btc"] = utcDay // 数字资产 K 线按 UTC 日，与既有相关性口径一致
 	}
 	if len(fxForAlign) > 0 {
 		others["usdcny"] = fxForAlign
@@ -1541,7 +1541,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			}
 		}
 	}
-	// 美债收益率（名义，东财数据中心）：黄金定价的第一性宏观驱动。
+	// 美债收益率（名义，公开市场数据中心）：黄金定价的第一性宏观驱动。
 	// 单源失败只降级本维度（因子检验会因有效样本不足自动跳过），不阻断主流程。
 	var treasuryPts []quotes.TreasuryPoint
 	if pts, terr := quantETFClient.USTreasury(ctx); terr == nil && len(pts) >= 60 {
@@ -1623,7 +1623,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		pctile = float64(cnt) / float64(len(seg)) * 100
 	}
 
-	// BTC 快照、资金流与相关性：币安不可用时整块降级为空值，不影响黄金方向结论。
+	// BTC 快照、资金流与相关性：数字资产市场不可用时整块降级为空值，不影响黄金方向结论。
 	var qbtc QuantBTC
 	var corrs []QuantCorrWindow
 	var rollLast, rollMin, rollMax, beta float64
@@ -1685,7 +1685,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		}
 
 		// 相关性：按共同日历日期对齐 BTC（UTC 日）与人民币金（北京时间日）日对数收益。
-		// 依赖「币安 K 线 T 为 UTC 0 点、新浪/合成 T 为北京 0 点」的时间戳语义契约；
+		// 依赖「数字资产 K 线 T 为 UTC 0 点、公开行情源/合成 T 为北京 0 点」的时间戳语义契约；
 		// 若任一源语义变化，按日对齐会整体错位一天，需同步调整。
 		cst := time.FixedZone("CST", 8*3600)
 		btcRet := map[string]float64{}
@@ -1755,7 +1755,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 		}
 	}
 
-	// 京东金融实盘维度：与合成序列同一套日线口径，参与趋势拟合/相关性校验/风险测算，
+	// 平台实盘维度：与合成序列同一套日线口径，参与趋势拟合/相关性校验/风险测算，
 	// 输出影响权重与结论修正；数据源缺失或质量不足时自动降级，不影响原有结论。
 	jdDim := computeJDDimension(gold, btc, jd, in.Price)
 	jdCapFactor := 1.0
@@ -1786,7 +1786,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 
 	// 透明打分（6 项）：均线/支撑阻力来自已收盘日线，现价只参与「现价 vs 均线」比较，
 	// 不再通过溢价平移历史序列，盘中价格波动才能真实反映到评分与关键价位距离。
-	// 币安 BTC 不参与计分：金-BTC 相关为状态依赖、不稳定，作为风险偏好旁证展示
+	// 数字资产市场 BTC 不参与计分：金-BTC 相关为状态依赖、不稳定，作为风险偏好旁证展示
 	// （结果 BTC 快照），不允许单独改变操作建议档位，与假设清单口径一致。
 	refClose := closes[len(closes)-1]
 	live := in.Price
@@ -1942,7 +1942,7 @@ func (s *Service) QuantGold(ctx context.Context, in *HAGoldInput, jd *QuantJDInp
 			"因子修正层：仅收录通过 BH-FDR 检验且非趋势/动量类的因子，按因子最新值的全样本分位（≥70% 顺向、≤30% 反向）投票，单因子 ±1、合计封顶 ±2，与跨市场修正合并后仍封顶 ±2；修正不会单独改变操作档位")
 	}
 	// 报告：覆盖清单 / 完整性校验 / 因子检验 / 相关性 / 风险 / 预期收益 / 决策依据。
-	// 始终基于本轮全量样本生成，不随账户是否绑定京东而变化。
+	// 始终基于本轮全量样本生成，不随账户是否绑定平台而变化。
 	report := buildQuantReport(quantReportInputs{
 		now: time.Now(), gold: gold, goldClean: goldClean, goldSrc: src, goldRawBars: rawGoldBars,
 		aligned: aligned, alignedOrder: []string{"usdcny", "btc", "comex", "crude", "silver", "copper", "us10y"},

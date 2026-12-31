@@ -17,7 +17,7 @@ type FlowPoint struct {
 	Value  float64 `json:"value"`
 }
 
-// FuturesFlow 币安 U 本位永续衍生品结构快照。
+// FuturesFlow 数字资产市场 U 本位永续衍生品结构快照。
 type FuturesFlow struct {
 	Symbol            string      `json:"symbol"`
 	Period            string      `json:"period"`
@@ -67,7 +67,7 @@ type OptionsProfile struct {
 	Missing         []string     `json:"missing,omitempty"`
 }
 
-// OptionsData 标对应的币安期权概览。
+// OptionsData 标对应的数字资产市场期权概览。
 type OptionsData struct {
 	Underlying string           `json:"underlying"`
 	IndexPrice *float64         `json:"index_price"`
@@ -113,7 +113,7 @@ func flowPeriod(interval string) string {
 	return "15m"
 }
 
-// GetOrderflow 读取币安公开衍生品数据；带 60 秒缓存，部分数据缺失降级为 warnings。
+// GetOrderflow 读取数字资产公开衍生品数据；带 60 秒缓存，部分数据缺失降级为 warnings。
 func (s *Service) GetOrderflow(ctx context.Context, symbol, interval string) OrderflowResult {
 	period := flowPeriod(interval)
 	key := symbol + "|" + period
@@ -419,7 +419,7 @@ func (s *Service) fetchOptions(ctx context.Context, symbol string, nowMs int64) 
 	wg.Add(2 + len(exps))
 	go func() {
 		defer wg.Done()
-		// 币安 /eapi/v1/mark 必须携带 symbol 或 underlying，否则返回参数错误；
+		// 数字资产市场 /eapi/v1/mark 必须携带 symbol 或 underlying，否则返回参数错误；
 		// 这里按标的整体拉取，避免逐个合约请求。
 		q := url.Values{"underlying": {prefix + "USDT"}}
 		markRaw, markErr = s.getJSONAny(ctx, s.eapiBase, "/eapi/v1/mark", q)
