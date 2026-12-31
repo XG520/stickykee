@@ -2,6 +2,7 @@ package cn.stickykee.nativeapp.ui.mining
 
 import cn.stickykee.nativeapp.common.api.MarketAIStateDto
 import cn.stickykee.nativeapp.common.api.MarketCandleDto
+import cn.stickykee.nativeapp.common.api.MarketGoldQuoteDto
 import cn.stickykee.nativeapp.common.api.MarketIndicatorsDto
 import cn.stickykee.nativeapp.common.api.MarketPriceDto
 import cn.stickykee.nativeapp.common.api.MarketStateDto
@@ -23,7 +24,7 @@ import kotlin.math.sqrt
 const val HA_GOLD_SOURCE = "ha"
 const val HA_GOLD_SYMBOL = "HAJDJCJ"
 const val HA_GOLD_ENTITY_ID = "sensor.jing_dong_huang_jin_ji_cun_jin"
-const val HA_GOLD_NAME = "京东黄金·积存金"
+const val HA_GOLD_NAME = "积存金"
 const val HA_GOLD_UNIT = "元/克"
 private const val HA_GOLD_TD_ENTITY_ID = "sensor.huang_jin_t_d"
 private const val HA_GOLD_LONDON_ENTITY_ID = "sensor.lun_dun_jin"
@@ -41,6 +42,8 @@ data class HaGoldComparison(
     val goldTdChangePct: Double? = null,
     val spreadVsTd: Double? = null,
     val spreadVsTdPct: Double? = null,
+    val dxyPrice: Double? = null,
+    val dxyChangePct: Double? = null,
 ) {
     val hasComparison: Boolean
         get() = xauPrice != null || goldTdPrice != null
@@ -356,6 +359,82 @@ fun buildHaGoldSnapshot(
     )
 }
 
+/** 由服务端独立行情构造积存金看盘快照，不依赖任何外部设备实体。 */
+fun buildStandaloneGoldSnapshot(
+    quote: MarketGoldQuoteDto,
+    holdingsGrams: Double?,
+    costPrice: Double?,
+    ai: MarketAIStateDto?,
+    nowMs: Long = System.currentTimeMillis(),
+): HaGoldSnapshot? {
+    val livePrice = quote.price.takeIf { it > 0 && it.isFinite() } ?: return null
+    val iv = quote.interval.ifBlank { "15m" }
+    val ivSec = haIntervalSec(iv)
+    val bigIv = quote.bigInterval.ifBlank { haBigInterval(iv) }
+    val bigSec = haIntervalSec(bigIv)
+    val prevClose = quote.prevClose?.takeIf { it > 0 }
+    val changePct = quote.changePct ?: prevClose?.let { (livePrice / it - 1) * 100 } ?: 0.0
+    val changeAmount = quote.changeAmount ?: prevClose?.let { livePrice - it }
+    val updatedAt = quote.updatedAtMs.takeIf { it > 0 } ?: nowMs
+    val bars = quote.bars.ifEmpty {
+        listOf(MarketCandleDto((updatedAt / 1000L).coerceAtLeast(1L), livePrice, livePrice, livePrice, livePrice, 0.0))
+    }
+    val bigBars = quote.bigBars
+    val indicators = buildHaIndicators(bars, livePrice, changePct)
+    val bigIndicators = if (bigBars.size >= 2) buildHaIndicators(bigBars, livePrice, changePct) else null
+    val r = quote.reference
+    val comparison = HaGoldComparison(
+        xauPrice = r["xauusdt_price"],
+        xauChangePct = r["xauusdt_change_pct"],
+        impliedUsdCny = r["implied_usd_cny"],
+        xauCnyPerGram = r["xau_cny_per_gram"],
+        spreadVsXauCny = r["spread_vs_xau_cny"],
+        spreadVsXauPct = r["spread_vs_xau_pct"],
+        goldTdPrice = r["gold_td_price"],
+        goldTdChangePct = r["gold_td_change_pct"],
+        spreadVsTd = r["spread_vs_td"],
+        spreadVsTdPct = r["spread_vs_td_pct"],
+        dxyPrice = r["dxy_price"],
+        dxyChangePct = r["dxy_change_pct"],
+    )
+    val warnings = buildList {
+        if (bars.size < 5) add("行情采样点较少，均线与支撑阻力仅供参考")
+        add("现价来自公开实时报价，走势由公开分时/历史行情聚合，非交易所逐笔 K 线")
+    }
+    val market = MarketStateDto(
+        symbol = HA_GOLD_SYMBOL,
+        name = quote.name.ifBlank { HA_GOLD_NAME },
+        interval = iv,
+        intervalSec = ivSec,
+        bigInterval = bigIv,
+        bigIntervalSec = bigSec,
+        source = HA_GOLD_SOURCE,
+        price = livePrice,
+        priceTimeMs = updatedAt,
+        changePct = changePct,
+        change24hPct = null,
+        bars = bars,
+        forming = null,
+        indicators = indicators,
+        bigBars = bigBars,
+        bigIndicators = bigIndicators,
+        orderflow = null,
+        heat = null,
+        ai = ai,
+        warnings = warnings,
+        asOfMs = nowMs,
+    )
+    return HaGoldSnapshot(
+        market = market,
+        prevClose = prevClose,
+        changeAmount = changeAmount,
+        updatedAtMs = updatedAt,
+        holdingsGrams = holdingsGrams,
+        costPrice = costPrice,
+        comparison = comparison,
+    )
+}
+
 /** 生成发给后端 AI 分析任务的黄金对比字段。 */
 fun HaGoldComparison.toAiReference(): Map<String, Double?> = mapOf(
     "xauusdt_price" to xauPrice,
@@ -368,6 +447,8 @@ fun HaGoldComparison.toAiReference(): Map<String, Double?> = mapOf(
     "gold_td_change_pct" to goldTdChangePct,
     "spread_vs_td" to spreadVsTd,
     "spread_vs_td_pct" to spreadVsTdPct,
+    "dxy_price" to dxyPrice,
+    "dxy_change_pct" to dxyChangePct,
 )
 
 fun formatHaPrice(value: Double): String = String.format(Locale.ROOT, "%.2f", value)

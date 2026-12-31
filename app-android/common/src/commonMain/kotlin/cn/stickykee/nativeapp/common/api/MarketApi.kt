@@ -306,6 +306,23 @@ data class MarketPriceDto(
     val asOfMs: Long = 0L,
 )
 
+/** 积存金独立行情：服务端公开接口聚合结果，不依赖任何外部设备实体。 */
+data class MarketGoldQuoteDto(
+    val generatedAt: Long = 0L,
+    val name: String = "积存金",
+    val unit: String = "元/克",
+    val price: Double = 0.0,
+    val prevClose: Double? = null,
+    val changeAmount: Double? = null,
+    val changePct: Double? = null,
+    val updatedAtMs: Long = 0L,
+    val interval: String = "15m",
+    val bigInterval: String = "",
+    val bars: List<MarketCandleDto> = emptyList(),
+    val bigBars: List<MarketCandleDto> = emptyList(),
+    val reference: Map<String, Double?> = emptyMap(),
+)
+
 /** iOS/Android 端采集的 HA 积存金快照，用于请求后端 AI 分析（仅数据，不含交易指令）。 */
 data class MarketHAGoldAiInput(
     val entityId: String,
@@ -954,13 +971,41 @@ class MarketApi(private val api: ApiClient) {
         return parseAI(root)
     }
 
-    /** 启动 HA 积存金 AI 分析任务。 */
+    /** 积存金独立行情：实时报价 + 对比参考 + 聚合 K 线，全部由服务端公开接口获取。 */
+    suspend fun goldQuote(interval: String): MarketGoldQuoteDto {
+        val root = api.getJson(
+            "market/gold/quote",
+            mapOf("interval" to interval),
+        ) as? JsonObject ?: throw ApiException.Data("积存金行情响应为空")
+        val refObj = root["reference"] as? JsonObject
+        val refMap = refObj?.mapNotNull { (k, v) ->
+            v.jsonPrimitive.doubleOrNull?.let { k to it }
+        }?.toMap().orEmpty()
+        return MarketGoldQuoteDto(
+            generatedAt = root.lng("generated_at") ?: 0L,
+            name = root.str("name").ifBlank { "积存金" },
+            unit = root.str("unit").ifBlank { "元/克" },
+            price = root.dbl("price") ?: 0.0,
+            prevClose = root.dbl("prev_close"),
+            changeAmount = root.dbl("change_amount"),
+            changePct = root.dbl("change_pct"),
+            updatedAtMs = root.lng("updated_at_ms") ?: 0L,
+            interval = root.str("interval").ifBlank { interval },
+            bigInterval = root.str("big_interval"),
+            bars = (root["bars"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::parseCandle) }.orEmpty(),
+            bigBars = (root["big_bars"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::parseCandle) }.orEmpty(),
+            reference = refMap,
+        )
+    }
+
+    /** 启动积存金 AI 分析任务；行情由服务端独立获取，这里只传周期与可选手动持仓。 */
     suspend fun analyzeHAGold(input: MarketHAGoldAiInput): MarketAIStateDto {
         val body = buildJsonObject {
             put("symbol", JsonPrimitive("HAJDJCJ"))
             put("interval", JsonPrimitive(input.interval))
             put("source", JsonPrimitive("ha"))
-            put("ha", haGoldPayload(input))
+            input.holdingsGrams?.let { put("holdings_grams", JsonPrimitive(it)) }
+            input.costPrice?.let { put("cost_price", JsonPrimitive(it)) }
         }
         val root = api.postJson("market/ai/analyze", body) as? JsonObject ?: return MarketAIStateDto()
         return parseAI(root)
@@ -969,7 +1014,9 @@ class MarketApi(private val api: ApiClient) {
     /** 积存金量化决策（服务端确定性计算，无 AI；全部中间量可追溯）。 */
     suspend fun quantGold(input: MarketHAGoldAiInput, refresh: Boolean = false): GoldQuantDto {
         val body = buildJsonObject {
-            put("ha", haGoldPayload(input))
+            put("interval", JsonPrimitive(input.interval))
+            input.holdingsGrams?.let { put("holdings_grams", JsonPrimitive(it)) }
+            input.costPrice?.let { put("cost_price", JsonPrimitive(it)) }
             put("refresh", JsonPrimitive(refresh))
         }
         val root = api.postJson("market/quant/gold", body) as? JsonObject
@@ -1448,33 +1495,6 @@ class MarketApi(private val api: ApiClient) {
             positionPlan = posPlan,
             disclaimer = o.str("disclaimer"),
         )
-    }
-
-    private fun haGoldPayload(input: MarketHAGoldAiInput): JsonObject {
-        val barsJson = JsonArray(input.bars.map(::candleJson))
-        val bigBarsJson = JsonArray(input.bigBars.map(::candleJson))
-        val refJson = buildJsonObject {
-            input.reference.forEach { (k, v) ->
-                if (v != null) put(k, JsonPrimitive(v))
-            }
-        }
-        return buildJsonObject {
-            put("entity_id", JsonPrimitive(input.entityId))
-            put("name", JsonPrimitive(input.name))
-            put("unit", JsonPrimitive(input.unit))
-            put("price", JsonPrimitive(input.price))
-            input.prevClose?.let { put("prev_close", JsonPrimitive(it)) }
-            input.changePct?.let { put("change_pct", JsonPrimitive(it)) }
-            input.changeAmount?.let { put("change_amount", JsonPrimitive(it)) }
-            put("updated_at_ms", JsonPrimitive(input.updatedAtMs))
-            put("interval", JsonPrimitive(input.interval))
-            put("bars", barsJson)
-            put("big_interval", JsonPrimitive(input.bigInterval))
-            put("big_bars", bigBarsJson)
-            input.holdingsGrams?.let { put("holdings_grams", JsonPrimitive(it)) }
-            input.costPrice?.let { put("cost_price", JsonPrimitive(it)) }
-            put("reference", refJson)
-        }
     }
 
     private fun parseQuant(o: JsonObject): GoldQuantDto {

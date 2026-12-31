@@ -343,6 +343,8 @@ type HAGoldReference struct {
 	GoldTDChangePct  *float64 `json:"gold_td_change_pct,omitempty"`
 	SpreadVsTd       *float64 `json:"spread_vs_td,omitempty"`
 	SpreadVsTdPct    *float64 `json:"spread_vs_td_pct,omitempty"`
+	DXYPrice         *float64 `json:"dxy_price,omitempty"`
+	DXYChangePct     *float64 `json:"dxy_change_pct,omitempty"`
 }
 
 // HAGoldInput 客户端上报的 HA 积存金实盘快照；只用于 AI 分析与提醒，不含任何交易指令。
@@ -413,6 +415,8 @@ func ValidateHAGoldInput(in *HAGoldInput) (*HAGoldInput, error) {
 			GoldTDChangePct:  validFinite(in.Reference.GoldTDChangePct),
 			SpreadVsTd:       validFinite(in.Reference.SpreadVsTd),
 			SpreadVsTdPct:    validFinite(in.Reference.SpreadVsTdPct),
+			DXYPrice:         validPositive(in.Reference.DXYPrice),
+			DXYChangePct:     validFinite(in.Reference.DXYChangePct),
 		}
 		out.Reference = r
 	}
@@ -481,7 +485,7 @@ func cleanCandles(in []Candle, limit int) []Candle {
 // 可选传入量化决策结果：AI 的入场/止损/止盈参考将与确定性量化价位对齐，避免两套数字互相打架。
 func BuildHAGoldContext(in *HAGoldInput, quant ...*QuantResult) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "数据来源：Home Assistant 传感器（%s / %s），为银行积存金报价与 HA 历史状态聚合，不是交易所逐笔 K 线。\n", in.Name, in.EntityID)
+	fmt.Fprintf(&b, "数据来源：积存金公开实时报价与公开行情数据聚合（%s），不是交易所逐笔 K 线。\n", in.Name)
 	fmt.Fprintf(&b, "最新价：%s %s", formatNum(in.Price), in.Unit)
 	if in.PrevClose != nil {
 		fmt.Fprintf(&b, "，昨收/前值：%s", formatNum(*in.PrevClose))
@@ -526,7 +530,7 @@ func BuildHAGoldContext(in *HAGoldInput, quant ...*QuantResult) string {
 	}
 
 	if in.HoldingsGrams != nil || in.CostPrice != nil {
-		b.WriteString("\n持仓参考（用户手动录入，仅用于风险与盈亏描述，不构成交易指令）：\n")
+		b.WriteString("\n持仓参考（平台账户或用户录入，仅用于风险与盈亏描述，不构成交易指令）：\n")
 		if in.HoldingsGrams != nil {
 			fmt.Fprintf(&b, "持有克重：%s 克，当前市值约 %s %s\n", formatNum(*in.HoldingsGrams), formatNum(*in.HoldingsGrams*in.Price), in.Unit)
 		}
@@ -579,6 +583,13 @@ func BuildHAGoldContext(in *HAGoldInput, quant ...*QuantResult) string {
 			}
 			lines = append(lines, line)
 		}
+		if r.DXYPrice != nil {
+			line := fmt.Sprintf("美元指数：%s", formatNum(*r.DXYPrice))
+			if r.DXYChangePct != nil {
+				line += fmt.Sprintf("，涨跌幅 %+.2f%%", *r.DXYChangePct)
+			}
+			lines = append(lines, line)
+		}
 		if len(lines) > 0 {
 			b.WriteString("\n黄金对比参考：\n")
 			for _, ln := range lines {
@@ -612,7 +623,7 @@ func BuildHAGoldContext(in *HAGoldInput, quant ...*QuantResult) string {
 
 // BuildHAGoldMessages 构造 HA 积存金分析的 OpenAI 兼容消息。
 func BuildHAGoldMessages(in *HAGoldInput, quant ...*QuantResult) []map[string]any {
-	system := "你是一名严谨的黄金积存金行情分析助手。仅依据给定的 HA 传感器报价、历史聚合走势、持仓参考与黄金对比数据分析；" +
+	system := "你是一名严谨的黄金积存金行情分析助手。仅依据给定的积存金公开实时报价、聚合走势、持仓参考与黄金对比数据分析；" +
 		"不承诺收益、不预测必然涨跌，不输出加减仓数量、仓位比例、杠杆倍数或任何自动下单/交易执行指令，所有价位仅供观察参考，不构成投资建议。\n" +
 		"请只输出一个 JSON 对象（不要 markdown 代码块），字段如下：\n" +
 		"cycle：极速上涨/上涨通道/震荡区间/下跌通道/极速下跌 之一；\n" +
@@ -621,7 +632,7 @@ func BuildHAGoldMessages(in *HAGoldInput, quant ...*QuantResult) []map[string]an
 		"summary：80-160 字中文盘面总结（结合积存金价格、走势与黄金对比）；\n" +
 		"support、resistance、entry_zone、stop_loss、take_profit_1、take_profit_2、risk_reward：数字或 null（entry_zone 若为区间请输出中值或 [下沿, 上沿]）；\n" +
 		"scenarios：2-3 条中文情景推演字符串数组；\n" +
-		"risks：2-3 条中文风险提示字符串数组（如 HA 历史采样缺失、价差波动、汇率换算误差、突发事件等）。\n" +
+		"risks：2-3 条中文风险提示字符串数组（如行情采样缺失、价差波动、汇率换算误差、突发事件等）。\n" +
 		"持仓信息仅用于风险提示，不要给出具体买卖克数或仓位操作指令。"
 	hasQuant := len(quant) > 0 && quant[0] != nil
 	if hasQuant {

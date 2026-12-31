@@ -162,16 +162,17 @@ type GoldMonitorStatus struct {
 
 // GoldMonitor 全局监控器。
 type GoldMonitor struct {
-	svc       *market.Service
-	manager   *ha.Manager
-	repo      *store.InstanceRepo
-	users     *store.UserRepo
-	userPrefs *store.UserPrefs
-	log       *slog.Logger
-	jd        *JDFinance     // 平台实盘数据源（可为 nil：不接入该维度）
-	hb        *hub.Hub       // 可选：把提醒同步广播给 App 在线端（再推手环）
-	wechat    *WeChatPush    // 可选：告警同步推送微信模板消息（配置 notify_monitor 开启）
-	notify    *NotifyService // 可选：告警推送到企业微信 / 钉钉 / QQ / 邮件等其它渠道
+	svc        *market.Service
+	manager    *ha.Manager
+	repo       *store.InstanceRepo
+	users      *store.UserRepo
+	userPrefs  *store.UserPrefs
+	log        *slog.Logger
+	jd         *JDFinance          // 平台实盘数据源（可为 nil：不接入该维度）
+	goldPublic *goldPublicProvider // 积存金独立公开行情（不依赖外部实体）
+	hb         *hub.Hub            // 可选：把提醒同步广播给 App 在线端（再推手环）
+	wechat     *WeChatPush         // 可选：告警同步推送微信模板消息（配置 notify_monitor 开启）
+	notify     *NotifyService      // 可选：告警推送到企业微信 / 钉钉 / QQ / 邮件等其它渠道
 
 	wake chan struct{}
 	mu   sync.Mutex
@@ -220,6 +221,7 @@ func NewGoldMonitor(svc *market.Service, manager *ha.Manager, repo *store.Instan
 		users:         users,
 		userPrefs:     userPrefs,
 		log:           slog.Default(),
+		goldPublic:    newGoldPublicProvider(),
 		wake:          make(chan struct{}, 1),
 		cfg:           normalizeGoldMonitorConfig(GoldMonitorConfig{}),
 		notifyTargets: []string{"persistent_notification"},
@@ -592,9 +594,9 @@ func toGoldMonitorDecision(res *market.QuantResult) GoldMonitorDecision {
 	}
 }
 
-// runOnce 执行一轮：读取 HA 实体 → 必要时重算量化决策 →（监控开启时）评估关键节点并发送 HA 通知。
-// 注意：分析本身不受 cfg.Enabled 限制——关掉提醒也要保留定时分析快照，
-// 否则 App 进看盘页只能现算一遍（这正是要避免的等待）。通知/告警只在 Enabled 时发。
+// runOnce 执行一轮：服务端自行拉取公开报价 → 必要时重算量化决策 →（监控开启时）评估关键节点并发送提醒。
+// 分析本身不依赖 Home Assistant 实体，也不受 cfg.Enabled 限制——关掉提醒也要保留定时分析快照；
+// 通知/告警只在 Enabled 时发，Home Assistant 不可用时自动降级为 App 广播 / 其它通知渠道。
 func (m *GoldMonitor) runOnce(parent context.Context) {
 	cfg := m.currentConfig()
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
@@ -612,40 +614,22 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 		m.lastCheckError = msg
 		m.mu.Unlock()
 	}
-	rest, instanceID, err := m.resolveRest(ctx, cfg)
-	if err != nil {
-		noteErr("HA 连接不可用：" + err.Error())
-		return
-	}
-	entity, err := rest.GetState(ctx, cfg.EntityID)
-	if err != nil {
-		noteErr("读取 HA 积存金实体失败：" + err.Error())
-		return
-	}
-	refs := map[string]model.EntityState{}
-	for _, id := range []string{"sensor.huang_jin_t_d", "sensor.lun_dun_jin"} {
-		if st, err := rest.GetState(ctx, id); err == nil {
-			refs[id] = st
-		}
-	}
-	in, err := buildHAGoldInput(entity, refs, cfg.Interval)
-	if err != nil {
-		noteErr(err.Error())
-		return
-	}
 
-	// 行情价格优先取平台 Go 后端实时报价与当日分时高低点（不依赖 HA 传感器的更新频率，
-	// 避免 HA 漏掉盘中瞬时高低点导致到价/买卖区提醒不触发）；JD 未配置或拉取失败时回退 HA 现价。
+	data, jd, err := m.loadStandaloneGold(ctx, cfg.Interval, now)
+	if err != nil {
+		noteErr("积存金公开行情获取失败：" + err.Error())
+		return
+	}
+	in := data.Input
+	monitorQuote := data.Quote
+
 	todayLow, todayHigh := 0.0, 0.0
-	var monitorQuote *JDMonitorQuote
-	if jq := m.jdMonitorQuote(ctx); jq != nil {
-		monitorQuote = jq
-		applyJDQuoteToHAGoldInput(in, jq)
-		if jq.TodayLow > 0 {
-			todayLow = jq.TodayLow
+	if monitorQuote != nil {
+		if monitorQuote.TodayLow > 0 {
+			todayLow = monitorQuote.TodayLow
 		}
-		if jq.TodayHigh > 0 {
-			todayHigh = jq.TodayHigh
+		if monitorQuote.TodayHigh > 0 {
+			todayHigh = monitorQuote.TodayHigh
 		}
 	}
 	if todayLow <= 0 || todayLow > in.Price {
@@ -658,8 +642,6 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 	m.mu.Lock()
 	lastDecisionAt := m.decisionAt
 	lastDecisionPrice := m.decisionPrice
-	lastInput := m.lastInput
-	lastInputAt := m.lastInputAt
 	needDecision := m.decision == nil || m.forceRefresh
 	m.mu.Unlock()
 
@@ -676,29 +658,7 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 	}
 
 	if needDecision {
-		// 优先复用 App 上报的输入（含持仓/成本/参考价），只把行情字段换成 HA 当前值，
-		// 这样后台定时算出来的结论与用户在 App 点「刷新」看到的完全同源。
-		qin := in
-		reuseInput := lastInput != nil && now.Sub(lastInputAt) <= goldMonitorInputTTL
-		if reuseInput {
-			qin = cloneHAGoldInput(lastInput)
-			qin.EntityID = in.EntityID
-			qin.Name = in.Name
-			qin.Unit = in.Unit
-			qin.Interval = in.Interval
-			qin.Price = in.Price
-			qin.PrevClose = in.PrevClose
-			qin.ChangePct = in.ChangePct
-			qin.ChangeAmount = in.ChangeAmount
-			qin.UpdatedAtMs = in.UpdatedAtMs
-		}
-		if !reuseInput || len(qin.Bars) == 0 || now.Sub(lastInputAt) > goldMonitorInputBarsTTL {
-			if bars, bigIv, bigBars := m.fetchHAGoldBars(ctx, rest, cfg.EntityID, cfg.Interval, in.Price, now); len(bars) > 0 {
-				qin.Bars = bars
-				qin.BigInterval = bigIv
-				qin.BigBars = bigBars
-			}
-		}
+		qin := cloneHAGoldInput(in)
 		m.enrichGoldReference(ctx, qin)
 		vin, verr := market.ValidateHAGoldInput(qin)
 		if verr != nil {
@@ -707,7 +667,7 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 			m.forceRefresh = false
 			m.mu.Unlock()
 		} else {
-			res, qerr := m.svc.QuantGold(ctx, vin, m.jdQuantSource(ctx))
+			res, qerr := m.svc.QuantGold(ctx, vin, jd)
 			m.mu.Lock()
 			m.forceRefresh = false
 			if qerr != nil {
@@ -721,24 +681,17 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 			}
 			m.mu.Unlock()
 		}
-		// 顺便刷新 HA 通知服务发现缓存（失败不影响监控）。
-		m.discoverNotifyServices(ctx, rest, instanceID)
 	}
 
 	nowMs := now.UnixMilli()
-	// 实盘持仓快照：作为个性化止盈/止损的锚点，5 分钟刷新一次；失败沿用旧快照。
-	if m.jd != nil {
+	// 实盘持仓快照：作为个性化止盈/止损的锚点；未配置账户时使用公开行情点位 + 手动持仓。
+	if jd != nil && (jd.HoldingsGram > 0 || jd.CostPrice > 0 || len(jd.Points) > 0) {
 		m.mu.Lock()
-		needPos := m.jdPosition == nil || now.Sub(m.jdPosAt) >= goldMonitorPositionRefresh
-		m.mu.Unlock()
-		if needPos {
-			if src := m.jdQuantSource(ctx); src != nil {
-				m.mu.Lock()
-				m.jdPosition = cloneJDPositionInput(src)
-				m.jdPosAt = time.Now()
-				m.mu.Unlock()
-			}
+		if m.jdPosition == nil || now.Sub(m.jdPosAt) >= goldMonitorPositionRefresh || jd.HoldingsGram > 0 {
+			m.jdPosition = cloneJDPositionInput(jd)
+			m.jdPosAt = time.Now()
 		}
+		m.mu.Unlock()
 	}
 	priceAt := in.UpdatedAtMs
 	if priceAt <= 0 {
@@ -787,6 +740,16 @@ func (m *GoldMonitor) runOnce(parent context.Context) {
 	}
 	m.mu.Unlock()
 
+	// 通知仅在确实有告警时才解析 HA 连接；HA 不可用时仍通过 App 广播 / 其它渠道发送。
+	var rest *client.Rest
+	var instanceID int64
+	if len(alerts) > 0 {
+		if r, iid, rerr := m.resolveRest(ctx, cfg); rerr == nil {
+			rest, instanceID = r, iid
+		} else {
+			m.log.Warn("gold monitor: ha unavailable, fallback notify", "err", rerr.Error())
+		}
+	}
 	for _, a := range alerts {
 		channels, errs := m.sendHANotify(ctx, rest, instanceID, a.Title, a.Message, a.Kind)
 		rec := GoldMonitorAlert{
@@ -853,15 +816,10 @@ func (m *GoldMonitor) SetWeChatPush(p *WeChatPush) { m.wechat = p }
 // SetNotify 注入统一通知服务（可选；已启用的其它渠道随告警一起发送）。
 func (m *GoldMonitor) SetNotify(n *NotifyService) { m.notify = n }
 
-// SetLastInput 记录 App 最近一次上报的量化输入。
-// 定时分析复用它，才能在后台也用「用户真实持仓/成本」算仓位建议；
-// 只保留当前监控实体对应、且未过期的输入，避免换实体后拿旧数据算。
+// SetLastInput 记录 App 最近一次量化输入中的手动持仓/成本补充。
+// 行情字段始终由服务端自行拉取，这里只复用用户手动填写的仓位口径。
 func (m *GoldMonitor) SetLastInput(in *market.HAGoldInput) {
 	if in == nil || in.Price <= 0 {
-		return
-	}
-	cfg := m.currentConfig()
-	if strings.TrimSpace(in.EntityID) != "" && in.EntityID != cfg.EntityID {
 		return
 	}
 	cp := cloneHAGoldInput(in)
@@ -869,6 +827,35 @@ func (m *GoldMonitor) SetLastInput(in *market.HAGoldInput) {
 	m.lastInput = cp
 	m.lastInputAt = time.Now()
 	m.mu.Unlock()
+}
+
+// loadStandaloneGold 获取独立公开行情并合并平台账户/手动持仓，供后台监控与 App 共用同一口径。
+func (m *GoldMonitor) loadStandaloneGold(ctx context.Context, interval string, now time.Time) (*goldStandaloneData, *market.QuantJDInput, error) {
+	data, err := m.goldPublic.load(ctx, interval, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	m.mu.Lock()
+	last := m.lastInput
+	m.mu.Unlock()
+	var manualH, manualC *float64
+	if last != nil {
+		if last.HoldingsGrams != nil && *last.HoldingsGrams > 0 {
+			manualH = floatPtr(*last.HoldingsGrams)
+		}
+		if last.CostPrice != nil && *last.CostPrice > 0 {
+			manualC = floatPtr(*last.CostPrice)
+		}
+	}
+	account := m.jdQuantSource(ctx)
+	jd := mergeGoldJDSource(account, data.PublicJD, data.Input.Price, manualH, manualC)
+	applyGoldPositionToInput(data.Input, jd, manualH, manualC)
+	vin, err := market.ValidateHAGoldInput(data.Input)
+	if err != nil {
+		return nil, nil, err
+	}
+	data.Input = vin
+	return data, jd, nil
 }
 
 // LatestQuant 返回最近一次完整量化结果（含报告 Markdown）。
@@ -1246,11 +1233,6 @@ func parseHANotifyServices(list []map[string]any) []string {
 
 // sendHANotify 统一通过 HA 发送通知：优先所有 mobile_app_*（手机/手表），并写持久通知记录。
 func (m *GoldMonitor) sendHANotify(ctx context.Context, rest *client.Rest, instanceID int64, title, message, kind string) (channels []string, errs []string) {
-	m.discoverNotifyServices(ctx, rest, instanceID)
-	m.mu.Lock()
-	mobile := append([]string(nil), m.notifyServices...)
-	m.mu.Unlock()
-
 	tag := "stickykee_gold_" + kind
 	data := map[string]any{
 		"tag":               tag,
@@ -1261,26 +1243,33 @@ func (m *GoldMonitor) sendHANotify(ctx context.Context, rest *client.Rest, insta
 		"ttl":               0,
 		"notification_icon": "mdi:gold",
 	}
-	for _, svc := range mobile {
-		err := rest.CallService(ctx, "notify", svc, "", map[string]any{
-			"title":   title,
-			"message": message,
-			"data":    data,
-		})
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", svc, err))
-			continue
+	// Home Assistant 只是通知通道之一：不可用时跳过它，继续走 App 广播 / 微信 / 其它渠道。
+	if rest != nil {
+		m.discoverNotifyServices(ctx, rest, instanceID)
+		m.mu.Lock()
+		mobile := append([]string(nil), m.notifyServices...)
+		m.mu.Unlock()
+		for _, svc := range mobile {
+			err := rest.CallService(ctx, "notify", svc, "", map[string]any{
+				"title":   title,
+				"message": message,
+				"data":    data,
+			})
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("%s: %v", svc, err))
+				continue
+			}
+			channels = append(channels, "notify."+svc)
 		}
-		channels = append(channels, "notify."+svc)
-	}
-	if err := rest.CallService(ctx, "persistent_notification", "create", "", map[string]any{
-		"title":           title,
-		"message":         message,
-		"notification_id": tag,
-	}); err != nil {
-		errs = append(errs, "persistent_notification: "+err.Error())
-	} else {
-		channels = append(channels, "persistent_notification")
+		if err := rest.CallService(ctx, "persistent_notification", "create", "", map[string]any{
+			"title":           title,
+			"message":         message,
+			"notification_id": tag,
+		}); err != nil {
+			errs = append(errs, "persistent_notification: "+err.Error())
+		} else {
+			channels = append(channels, "persistent_notification")
+		}
 	}
 	// 同步广播给 App 在线端：App 收到 type=notify_apk 后弹本机通知并直接推送到手环，
 	// 不依赖 HA Companion 通知或系统通知白名单（HA 的 mobile_app.notify 事件若也到达，App 会去重）。
@@ -1342,6 +1331,10 @@ func (m *GoldMonitor) broadcastNotifyAPK(title, message, kind string) {
 // 供量化引擎在缺少昨收时仍能稳定锚定溢价，避免关键价位随现价漂移。
 func (m *GoldMonitor) enrichGoldReference(ctx context.Context, in *market.HAGoldInput) {
 	if in == nil {
+		return
+	}
+	// 公开行情聚合已提供完整伦敦金 + 汇率折算参考时直接复用，不再重复请求数字资产行情。
+	if r := in.Reference; r != nil && r.XAUUSDTPrice != nil && *r.XAUUSDTPrice > 0 && r.XAUCnyPerGram != nil && *r.XAUCnyPerGram > 0 {
 		return
 	}
 	price, chg, err := m.svc.GetQuote(ctx, "XAUUSDT")

@@ -481,78 +481,36 @@ fun MarketWatchSection(
         error = ""
         aiError = ""
         if (watchSource == HA_GOLD_SOURCE) {
-            var cachedEntity: DisplayEntity? = latestEntities[HA_GOLD_ENTITY_ID]
-            var points: List<ChartPoint> = emptyList()
-            var historyStamp = 0L
-            var historyInterval = ""
-            var xauQuote: MarketPriceDto? = null
-            var xauStamp = 0L
             while (isActive) {
                 try {
-                    latestEntities[HA_GOLD_ENTITY_ID]?.let { cachedEntity = it }
-                    var entity = cachedEntity
-                    if (entity == null) {
-                        entity = runCatching { entityApi.getEntity(HA_GOLD_ENTITY_ID) }.getOrNull()
-                        if (entity != null) cachedEntity = entity
-                    }
-                    if (entity == null) {
-                        error = "未能从 Home Assistant 获取京东黄金·积存金数据，请检查 HA 连接或实体状态"
+                    val now = System.currentTimeMillis()
+                    val quote = marketApi.goldQuote(interval)
+                    val ai = runCatching { marketApi.aiStatus(HA_GOLD_SYMBOL, interval) }
+                        .getOrNull() ?: state?.ai
+                    handleAIUpdate(HA_GOLD_NAME, "$HA_GOLD_SYMBOL|$interval", ai)
+                    val snap = buildStandaloneGoldSnapshot(
+                        quote = quote,
+                        holdingsGrams = DataMiningPrefs.haGoldHoldingsGrams(context),
+                        costPrice = DataMiningPrefs.haGoldCostPrice(context),
+                        ai = ai,
+                        nowMs = now,
+                    )
+                    if (snap == null) {
+                        error = "积存金实时报价为空，请稍后重试"
                         loading = false
                     } else {
-                        val now = System.currentTimeMillis()
-                        if (historyInterval != interval || now - historyStamp > 15_000L) {
-                            runCatching {
-                                DataMiningEngine.loadHistory(
-                                    entityApi,
-                                    HA_GOLD_ENTITY_ID,
-                                    haHistoryRangeSec(interval),
-                                    now,
-                                )
-                            }.onSuccess {
-                                points = it
-                                historyStamp = now
-                                historyInterval = interval
-                            }
+                        val prev = haSnap?.market
+                        if (prev != null && (prev.symbol != HA_GOLD_SYMBOL || prev.interval != interval)) {
+                            selectedIndex = null
+                            h1Selected = null
+                            alertBanner = ""
                         }
-                        if (xauQuote == null || now - xauStamp > 9_000L) {
-                            runCatching { marketApi.price("XAUUSDT") }.onSuccess { q ->
-                                if (q.price > 0) {
-                                    xauQuote = q
-                                    xauStamp = now
-                                }
-                            }
-                        }
-                        val ai = runCatching { marketApi.aiStatus(HA_GOLD_SYMBOL, interval) }
-                            .getOrNull() ?: state?.ai
-                        handleAIUpdate(HA_GOLD_NAME, "$HA_GOLD_SYMBOL|$interval", ai)
-                        val snap = buildHaGoldSnapshot(
-                            entity = entity,
-                            points = points,
-                            interval = interval,
-                            xauQuote = xauQuote,
-                            entities = latestEntities,
-                            holdingsGrams = DataMiningPrefs.haGoldHoldingsGrams(context),
-                            costPrice = DataMiningPrefs.haGoldCostPrice(context),
-                            ai = ai,
-                            nowMs = now,
-                        )
-                        if (snap == null) {
-                            error = "京东黄金·积存金实体当前状态不是有效价格：${entity.state}"
-                            loading = false
-                        } else {
-                            val prev = haSnap?.market
-                            if (prev != null && (prev.symbol != HA_GOLD_SYMBOL || prev.interval != interval)) {
-                                selectedIndex = null
-                                h1Selected = null
-                                alertBanner = ""
-                            }
-                            state = snap.market
-                            haSnap = snap
-                            error = ""
-                            loading = false
-                            MiningSession.marketUpdatedAt.value = now
-                            checkHaGoldPriceAlert(context, snap.price) { msg -> alertBanner = msg }
-                        }
+                        state = snap.market
+                        haSnap = snap
+                        error = ""
+                        loading = false
+                        MiningSession.marketUpdatedAt.value = now
+                        checkHaGoldPriceAlert(context, snap.price) { msg -> alertBanner = msg }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -798,7 +756,7 @@ fun MarketWatchSection(
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            if (isHaGold) "${HA_GOLD_ENTITY_ID} · HA 传感器 · ${HA_GOLD_UNIT}"
+                            if (isHaGold) "公开行情 · ${HA_GOLD_UNIT}"
                             else "${state?.symbol ?: symbol} · 币安 U 本位永续公开行情",
                             style = t.sub,
                             color = p.textLow,
@@ -853,7 +811,7 @@ fun MarketWatchSection(
                     }
                     if (isHaGold) {
                         Text(
-                            "HA 更新 ${fmtTime(s.priceTimeMs, "MM-dd HH:mm")} · 昨收 ${haSnap?.prevClose?.let(::fmtPrice) ?: "--"} · 下方走势取自京东金融实时报价",
+                            "更新 ${fmtTime(s.priceTimeMs, "MM-dd HH:mm")} · 昨收 ${haSnap?.prevClose?.let(::fmtPrice) ?: "--"} · 下方走势取自公开实时报价",
                             style = t.sub,
                             color = p.textLow,
                             maxLines = 2,
@@ -886,7 +844,7 @@ fun MarketWatchSection(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         Text(
-                            if (isHaGold) "正在读取 HA 积存金数据与历史…" else "正在获取币安行情…",
+                            if (isHaGold) "正在读取积存金公开行情…" else "正在获取币安行情…",
                             style = t.sub,
                             color = p.textMid,
                         )
@@ -927,7 +885,7 @@ fun MarketWatchSection(
                 }
                 Text(
                     if (isHaGold) {
-                        "现价来自 Home Assistant 传感器，走势图取自京东金融积存金实时报价；仅作行情分析与提醒，不构成投资建议，也不会自动下单。"
+                        "现价来自公开实时报价，走势图由公开分时/历史行情聚合；仅作行情分析与提醒，不构成投资建议，也不会自动下单。"
                     } else {
                         "数据来自币安公开接口，仅作行情分析与提醒，不构成投资建议，也不会自动下单。"
                     },
@@ -1039,7 +997,7 @@ fun MarketWatchSection(
                             if (cmp.goldTdPrice != null) {
                                 val diff = cmp.spreadVsTd
                                 Column(Modifier.weight(1f)) {
-                                    Text("黄金T+D（HA）", style = t.sub, color = p.textLow)
+                                    Text("黄金T+D", style = t.sub, color = p.textLow)
                                     Text("${fmtPrice(cmp.goldTdPrice)} 元/克", style = t.body, color = p.textHi)
                                     if (diff != null) {
                                         Text(
@@ -1075,7 +1033,7 @@ fun MarketWatchSection(
                                         }
                                     } else {
                                         Text(
-                                            "缺少 HA 伦敦金/黄金T+D，暂仅比较走势",
+                                            "缺少伦敦金/黄金T+D 公开报价，暂仅比较走势",
                                             style = t.sub,
                                             color = p.textLow,
                                         )
@@ -1084,7 +1042,7 @@ fun MarketWatchSection(
                             }
                         }
                         Text(
-                            "价差由公开行情与 HA 传感器换算得出，换算汇率由 HA 伦敦金与黄金T+D 推算，仅作参考，不构成交易建议。",
+                            "价差由公开行情换算得出，隐含汇率由伦敦金与离岸人民币报价推算，仅作参考，不构成交易建议。",
                             style = t.sub,
                             color = p.textLow,
                         )
@@ -1241,7 +1199,7 @@ fun MarketWatchSection(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (isHaGold) "${state?.interval ?: interval} 走势（HA 历史聚合）" else "${state?.interval ?: interval} K 线",
+                            if (isHaGold) "${state?.interval ?: interval} 走势（公开行情聚合）" else "${state?.interval ?: interval} K 线",
                             style = t.rowTitle,
                             color = p.textHi,
                             modifier = Modifier.weight(1f),
@@ -1254,7 +1212,7 @@ fun MarketWatchSection(
                     }
                     Text(
                         if (isHaGold) {
-                            "MA5 黄 / MA10 蓝 · 开高低收由 HA 历史状态按周期聚合；无逐笔成交量，量柱为价格变动强度近似"
+                            "MA5 黄 / MA10 蓝 · 开高低收由公开分时/历史行情按周期聚合；无逐笔成交量，量柱为价格变动强度近似"
                         } else {
                             "MA5 黄 / MA10 蓝 · 热力：青=买盘 红=卖盘 · 量分布：POC 金线 / 虚线价值区"
                         },
@@ -1380,14 +1338,14 @@ fun MarketWatchSection(
                             editSource = "binance"
                             sheetError = ""
                         })
-                        SkChip("HA 积存金", editSource == HA_GOLD_SOURCE, {
+                        SkChip("积存金", editSource == HA_GOLD_SOURCE, {
                             editSource = HA_GOLD_SOURCE
                             sheetError = ""
                         })
                     }
                     if (editSource == HA_GOLD_SOURCE) {
                         Text(
-                            "$HA_GOLD_NAME · $HA_GOLD_ENTITY_ID · $HA_GOLD_UNIT（来自 Home Assistant）",
+                            "$HA_GOLD_NAME · 公开行情 · $HA_GOLD_UNIT",
                             style = t.sub,
                             color = p.textMid,
                             maxLines = 3,
@@ -1502,10 +1460,10 @@ fun MarketWatchSection(
                         )
                     }
                     if (editSource == HA_GOLD_SOURCE) {
-                        SkSectionLabel("服务端智能监控（HA 通知）")
+                        SkSectionLabel("服务端智能监控")
                         SettingSwitchRow(
                             "启用后端积存金监控",
-                            "服务端持续轮询 HA 积存金，复用 App 同一套量化决策；除技术面关键节点外，还会按京东实盘持仓克重/成本计算止盈①②③、硬止损、保本与移动止盈，触发后经 HA 推送手机/手表，并由 App 直接推送到手环（App 关闭也生效）",
+                            "服务端持续拉取公开行情，复用 App 同一套量化决策；除技术面关键节点外，还会按实盘持仓克重/成本计算止盈①②③、硬止损、保本与移动止盈，触发后同步推送到 App/手环及已配置通知渠道（App 关闭也生效）",
                             editBackendMonitor,
                         ) { checked ->
                             editBackendMonitor = checked
@@ -1541,7 +1499,7 @@ fun MarketWatchSection(
                             val lines = buildList {
                                 add(if (st.config.enabled) "后端监控已启用（全局共享，不按账号隔离）" else "后端监控未启用")
                                 if (st.notifyTargets.isNotEmpty()) {
-                                    add("HA 通知通道：${st.notifyTargets.joinToString("、")}")
+                                    add("通知通道：${st.notifyTargets.joinToString("、")}")
                                 }
                                 if (st.lastCheckError.isNotBlank()) add("最近检查失败：${st.lastCheckError}")
                                 if (st.decisionError.isNotBlank()) add("分析刷新失败：${st.decisionError}")
@@ -2921,7 +2879,7 @@ private fun MarketCandleChart(
     }
 }
 
-/** 由 HA 积存金快照构造上报后端的行情输入（AI 分析与量化决策共用）。 */
+/** 由积存金快照构造分析请求（服务端自行拉取行情，这里只带周期与可选手动持仓）。 */
 private fun haGoldAiInput(snap: HaGoldSnapshot): MarketHAGoldAiInput = MarketHAGoldAiInput(
     entityId = HA_GOLD_ENTITY_ID,
     name = HA_GOLD_NAME,

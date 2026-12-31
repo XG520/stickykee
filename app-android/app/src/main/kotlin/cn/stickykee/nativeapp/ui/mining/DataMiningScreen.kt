@@ -66,33 +66,21 @@ private val KLINE_LABELS = listOf("30日", "60日", "90日")
 private val KLINE_COUNTS = listOf(30, 60, 90)
 
 /**
- * 预热实盘看盘首屏：HA 积存金快照（实体 + 历史 + 国际金报价 + AI 状态）先算好放进会话，
+ * 预热实盘看盘首屏：积存金独立行情（服务端公开报价 + K 线 + 对比参考 + AI 状态）先算好放进会话，
  * 切到该分区时直接是完整画面，而不是先看一段「正在读取…」。
  * 只写展示态，不碰选中项/告警条等交互态；页面挂载后 3 秒轮询会立刻用最新值覆盖。
  */
 private suspend fun warmHaGoldWatch(
     context: android.content.Context,
-    entityApi: EntityApi,
     marketApi: MarketApi,
-    entities: Map<String, DisplayEntity>,
 ) {
     if (MiningSession.haSnap.value != null) return
     val interval = DataMiningPrefs.marketWatchInterval(context)
-    val entity = entities[HA_GOLD_ENTITY_ID]
-        ?: runCatching { entityApi.getEntity(HA_GOLD_ENTITY_ID) }.getOrNull()
-        ?: return
     val now = System.currentTimeMillis()
-    val points = runCatching {
-        DataMiningEngine.loadHistory(entityApi, HA_GOLD_ENTITY_ID, haHistoryRangeSec(interval), now)
-    }.getOrNull().orEmpty()
-    val xau = runCatching { marketApi.price("XAUUSDT") }.getOrNull()
+    val quote = runCatching { marketApi.goldQuote(interval) }.getOrNull() ?: return
     val ai = runCatching { marketApi.aiStatus(HA_GOLD_SYMBOL, interval) }.getOrNull()
-    val snap = buildHaGoldSnapshot(
-        entity = entity,
-        points = points,
-        interval = interval,
-        xauQuote = xau,
-        entities = entities,
+    val snap = buildStandaloneGoldSnapshot(
+        quote = quote,
         holdingsGrams = DataMiningPrefs.haGoldHoldingsGrams(context),
         costPrice = DataMiningPrefs.haGoldCostPrice(context),
         ai = ai,
@@ -302,7 +290,7 @@ fun DataMiningScreen(
         launch { warmKlineCharts(entityApi, entities, assetId, marketSource) }
         // 已经停在该分区时由页面自身拉取，不重复请求
         if (MiningSession.tab.value != 3) {
-            launch { warmHaGoldWatch(context, entityApi, marketApi, entities) }
+            launch { warmHaGoldWatch(context, marketApi) }
             launch { warmJdFinance(marketApi) }
         }
     }

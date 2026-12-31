@@ -2,6 +2,7 @@ package jdfinance
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -51,13 +52,20 @@ func (c *Client) PriceHistory(ctx context.Context, cookie string, days int, pric
 
 	// 注意：上游对该接口的日期参数完全不生效（实测 beginTime/endTime 及十余个候选参数名均被忽略），
 	// 它恒定返回当天分时点位。因此本方法只用于「实时」周期；长周期请用 DailyPrices。
-	raw, err := c.call(ctx, cookie, pathPriceTrend, map[string]any{
+	reqData := map[string]any{
 		"appChannel": "11",
 		"beginTime":  begin.Format("2006-01-02 15:04:05"),
 		"endTime":    now.Format("2006-01-02 15:04:05"),
 		"priceType":  priceType,
 		"productSku": c.productSku,
-	}, "价格历史")
+	}
+	var raw json.RawMessage
+	var err error
+	if strings.TrimSpace(cookie) == "" {
+		raw, err = c.callPublic(ctx, pathPriceTrend, reqData, "价格历史")
+	} else {
+		raw, err = c.call(ctx, cookie, pathPriceTrend, reqData, "价格历史")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -131,12 +139,19 @@ func (c *Client) DailyPrices(ctx context.Context, cookie string, period string, 
 		priceType = "buy"
 	}
 
-	raw, err := c.call(ctx, cookie, pathHistoryPrices, map[string]any{
+	reqData := map[string]any{
 		"appChannel": "11",
 		"period":     period,
 		"priceType":  priceType,
 		"productSku": c.productSku,
-	}, "每日历史价")
+	}
+	var raw json.RawMessage
+	var err error
+	if strings.TrimSpace(cookie) == "" {
+		raw, err = c.callPublic(ctx, pathHistoryPrices, reqData, "每日历史价")
+	} else {
+		raw, err = c.call(ctx, cookie, pathHistoryPrices, reqData, "每日历史价")
+	}
 	if err != nil {
 		return nil, err
 	}
