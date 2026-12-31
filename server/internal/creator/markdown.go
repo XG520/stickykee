@@ -166,7 +166,10 @@ func markdownToBlocks(md string) []block {
 
 		if trimmed == "" {
 			flushPara()
-			list.flush(&blocks)
+			// 松散列表：列表项之间允许多个空行；只有下一个非空行不是列表项时才闭合当前列表。
+			if list.state == 0 || !nextNonBlankIsList(lines, i+1) {
+				list.flush(&blocks)
+			}
 			continue
 		}
 
@@ -239,7 +242,8 @@ func markdownToBlocks(md string) []block {
 		} else if m := reNumbered.FindStringSubmatch(line); m != nil {
 			itemKind = "ol"
 			itemLevel = indentLevel(m[1])
-			itemText = m[2]
+			// reNumbered 有 3 个捕获组：缩进、序号、正文；序号只用于识别列表，正文在 m[3]。
+			itemText = m[3]
 		}
 		if itemKind != "" {
 			flushPara()
@@ -266,6 +270,9 @@ func markdownToBlocks(md string) []block {
 		}
 
 		// 普通段落行
+		if list.state > 0 {
+			list.flush(&blocks)
+		}
 		para = append(para, line)
 	}
 
@@ -285,6 +292,17 @@ func indentLevel(indent string) int {
 		return 1
 	}
 	return 0
+}
+
+// nextNonBlankIsList 判断 start 之后的下一个非空行是否仍是列表项（用于保留松散列表）。
+func nextNonBlankIsList(lines []string, start int) bool {
+	for i := start; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "" {
+			continue
+		}
+		return reBullet.MatchString(lines[i]) || reNumbered.MatchString(lines[i])
+	}
+	return false
 }
 
 // tagBalance 估算一行里未闭合的开放标签数（>0 表示原生 HTML 块未结束）。
@@ -399,9 +417,11 @@ func splitTableRow(line string) []string {
 }
 
 // listBuilder 两级列表栈。状态：
-//   0 关闭；1 一级列表打开（buf1 末尾为未闭合的 <li><p>…）；
-//   2 二级列表打开（buf1 末尾为父 li：<p> 已闭、li 未闭；buf2 为嵌套列表，
-//     末尾为未闭合的 <li><p>…）。
+//
+//	0 关闭；1 一级列表打开（buf1 末尾为未闭合的 <li><p>…）；
+//	2 二级列表打开（buf1 末尾为父 li：<p> 已闭、li 未闭；buf2 为嵌套列表，
+//	  末尾为未闭合的 <li><p>…）。
+//
 // 输出形态与官方一致：<ul|ol class=" list-paddingleft-2"><li><p>…</p></li>…</ul|ol>，
 // 嵌套列表位于父 li 内（父 <p> 之后）。
 type listBuilder struct {
