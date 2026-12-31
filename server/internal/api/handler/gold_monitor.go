@@ -871,6 +871,15 @@ func (m *GoldMonitor) SetLastInput(in *market.HAGoldInput) {
 	m.mu.Unlock()
 }
 
+// LatestQuant 返回最近一次完整量化结果（含报告 Markdown）。
+// 供创作者中心发布等只读复用；后台未产出过结论时返回 nil。
+// decision 指针由 runOnce 整体替换（不原地修改），锁内取出即安全。
+func (m *GoldMonitor) LatestQuant() *market.QuantResult {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.decision
+}
+
 // cloneJDPositionInput 只复制构建持仓计划所需的实盘持仓字段，避免长时间持有整份报价/流水。
 func cloneJDPositionInput(in *market.QuantJDInput) *market.QuantJDInput {
 	if in == nil {

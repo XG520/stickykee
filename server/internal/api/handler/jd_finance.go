@@ -204,6 +204,19 @@ func (h *JDFinance) Status(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// LoadCookie 读取并解密当前账号保存的京东会话凭据。
+//
+// 供创作者中心等「复用同一京东 passport 会话」的模块使用：
+// 创作者中心 gcp.jr.jd.com 与京东金融共用 .jd.com 域的登录态，
+// 因此同一份 Cookie 既能读京东金融账户，也能操作创作者中心。
+func (h *JDFinance) LoadCookie(ctx context.Context, username string) (string, bool) {
+	cred, ok := h.loadCredential(ctx, username)
+	if !ok || strings.TrimSpace(cred.Cookie) == "" {
+		return "", false
+	}
+	return cred.Cookie, true
+}
+
 // Save PUT /jd/config 保存并即时校验凭证。
 // 校验不通过（凭证失效 / 网络异常）一律不落库，避免把坏凭据持久化后难以排查。
 func (h *JDFinance) Save(w http.ResponseWriter, r *http.Request) {

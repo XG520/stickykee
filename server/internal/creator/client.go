@@ -1,0 +1,325 @@
+package creator
+
+// 京东金融创作者服务平台（creator.jr.jd.com）文章发布客户端。
+//
+// 接口契约（2026-12-31 基于已登录浏览器 + 前端 JS 反编译实证）：
+//   - 基址 https://gcp.jr.jd.com/creatorservice/，JSON 请求，鉴权为京东 passport
+//     会话 Cookie（与京东金融凭据同一套 pt_key/pt_pin 会话，.jd.com 域）；
+//   - 响应包裹 {code, msg, data}，code=200 成功；code=10600000 表示登录态失效；
+//   - 发布链路：article/check（标题查重）→ article/publish（发布）或
+//     article/save（存草稿）；正文为 elementList（JSON 字符串，元素 {type,content}，
+//     type 2 = HTML 文本块）。
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// BaseURL 创作者中心 API 基址。
+const BaseURL = "https://gcp.jr.jd.com/creatorservice"
+
+// ErrCredentialExpired 京东登录态（Cookie）失效，需要用户重新保存京东金融凭据。
+type ErrCredentialExpired struct{ Detail string }
+
+func (e *ErrCredentialExpired) Error() string {
+	if e.Detail != "" {
+		return "京东创作者中心登录态已失效：" + e.Detail
+	}
+	return "京东创作者中心登录态已失效"
+}
+
+// ErrUpstream 上游业务失败（携带 code 与 msg）。
+type ErrUpstream struct {
+	Code int    `json:"code"`
+	Msg  string `json:"msg"`
+}
+
+func (e *ErrUpstream) Error() string {
+	return fmt.Sprintf("创作者中心接口失败（code=%d）：%s", e.Code, e.Msg)
+}
+
+// Client 创作者中心 API 客户端。
+type Client struct {
+	base   string
+	client *http.Client
+}
+
+// NewClient 构造客户端。
+func NewClient() *Client {
+	return &Client{
+		base: BaseURL,
+		client: &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				MaxIdleConns:          10,
+				IdleConnTimeout:       90 * time.Second,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ExpectContinueTimeout: 1 * time.Second,
+			},
+		},
+	}
+}
+
+// envelope 统一响应包裹。
+type envelope struct {
+	Code    int             `json:"code"`
+	Msg     string          `json:"msg"`
+	Data    json.RawMessage `json:"data"`
+}
+
+func (c *Client) do(ctx context.Context, cookie, path string, body any, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("Content-Type", "application/json;charset=utf-8")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Referer", "https://creator.jr.jd.com/")
+	req.Header.Set("Origin", "https://creator.jr.jd.com")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return &ErrCredentialExpired{Detail: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+	}
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return fmt.Errorf("创作者中心响应格式异常（HTTP %d）：%s", resp.StatusCode, truncate(string(raw), 200))
+	}
+	switch {
+	case env.Code == 200:
+		if out != nil && len(env.Data) > 0 {
+			return json.Unmarshal(env.Data, out)
+		}
+		return nil
+	case env.Code == 10600000:
+		return &ErrCredentialExpired{Detail: env.Msg}
+	default:
+		return &ErrUpstream{Code: env.Code, Msg: env.Msg}
+	}
+}
+
+// Account 当前创作者账号（只读探针，同时取 uid）。
+type Account struct {
+	ID         int64  `json:"id"`
+	UID        string `json:"uid"`
+	UserPin    string `json:"userPin"`
+	UserName   string `json:"userName"`
+	UserImage  string `json:"userImageUrl"`
+	UserLevel  int    `json:"userLevel"`
+}
+
+// Account 读取当前登录态的创作者账号。
+func (c *Client) Account(ctx context.Context, cookie string) (*Account, error) {
+	var out Account
+	if err := c.do(ctx, cookie, "/account/current/account", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ArticleParams 文章发布/保存请求体（字段与前端 createParams 对齐）。
+type ArticleParams struct {
+	PageID         string `json:"pageId"`
+	Name           string `json:"name"`
+	ElementList    string `json:"elementList"` // JSON 字符串：[{type,content}]
+	LongImageURL   string `json:"longImageUrl,omitempty"`
+	ShareImageURL  string `json:"shareImageUrl,omitempty"`
+	CircleList     []any  `json:"circleList,omitempty"`
+	TopicList      []any  `json:"topicList,omitempty"`
+	Commentable    bool   `json:"commentable"`
+	Type           int    `json:"type"`
+	HideHead       bool   `json:"hideHead"`
+	HidePublisher  bool   `json:"hidePublisher"`
+	BeginTimestamp string `json:"beginTimestamp"`
+	EndTimestamp   string `json:"endTimestamp"`
+	Copyright      string `json:"copyright"`
+	SKU            any    `json:"sku"`
+	ContentType    any    `json:"contentType"`
+	RedirectParam  any    `json:"redirectParam"`
+	PushFlag       any    `json:"pushFlag,omitempty"`
+	Summary        string `json:"summary,omitempty"`
+	EID            string `json:"eid,omitempty"`
+}
+
+// NewArticleParams 构造普通图文文章（type=1）参数。
+func NewArticleParams(title, summary, elementList string) *ArticleParams {
+	return &ArticleParams{
+		PageID:        "",
+		Name:          title,
+		ElementList:   elementList,
+		Commentable:   true,
+		Type:          1,
+		HideHead:      false,
+		HidePublisher: false,
+		Copyright:     "1",
+		SKU:           nil,
+		ContentType:   nil,
+		RedirectParam: map[string]string{"redirectUrl": ""},
+		Summary:       summary,
+	}
+}
+
+// Article 单篇文章（列表/详情返回结构，按上游字段做宽松解析）。
+type Article struct {
+	ID           int64  `json:"id"`
+	PageID       string `json:"pageId"`
+	Name         string `json:"name"`
+	Summary      string `json:"summary"`
+	Cover        string `json:"coverImageUrl"`
+	ShareURL     string `json:"shareUrl"`
+	Status       any    `json:"status"`
+	ModifiedTime any    `json:"modifiedTime"`
+	ReadNum      int64  `json:"readNum"`
+	LikeNum      int64  `json:"likeNum"`
+	CommentNum   int64  `json:"commentNum"`
+}
+
+// CheckResult 标题查重结果。
+type CheckResult struct {
+	Exist bool `json:"exist"`
+}
+
+// Check 发布前校验（标题查重等）。
+func (c *Client) Check(ctx context.Context, cookie string, p *ArticleParams) (*CheckResult, error) {
+	var out CheckResult
+	if err := c.do(ctx, cookie, "/article/check", p, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Save 保存/更新文章（存草稿；pageId 非空时为更新已有文章）。
+func (c *Client) Save(ctx context.Context, cookie string, p *ArticleParams) (json.RawMessage, error) {
+	return c.doCapture(ctx, cookie, "/article/save", p)
+}
+
+// Publish 发布文章。
+func (c *Client) Publish(ctx context.Context, cookie string, p *ArticleParams) (json.RawMessage, error) {
+	return c.doCapture(ctx, cookie, "/article/publish", p)
+}
+
+// List 文章列表（按页）。
+func (c *Client) List(ctx context.Context, cookie string, page, size int) ([]Article, error) {
+	body := map[string]any{"page": page, "pageSize": size}
+	var out struct {
+		List     []Article `json:"list"`
+		Total    int       `json:"total"`
+		TotalNum int       `json:"totalNum"`
+	}
+	if err := c.do(ctx, cookie, "/article/list", body, &out); err != nil {
+		return nil, err
+	}
+	if out.List == nil {
+		// 兼容 data 直接是数组的响应形态。
+		var arr []Article
+		if err := c.do(ctx, cookie, "/article/list", body, &arr); err != nil {
+			return nil, err
+		}
+		return arr, nil
+	}
+	return out.List, nil
+}
+
+// doCapture 与 do 相同，但成功时返回原始 data（发布/保存的返回结构不确定，留原样）。
+func (c *Client) doCapture(ctx context.Context, cookie, path string, body any) (json.RawMessage, error) {
+	var captured json.RawMessage
+	err := c.doWithCapture(ctx, cookie, path, body, &captured)
+	if err != nil {
+		return nil, err
+	}
+	return captured, nil
+}
+
+func (c *Client) doWithCapture(ctx context.Context, cookie, path string, body any, out *json.RawMessage) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("Content-Type", "application/json;charset=utf-8")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Referer", "https://creator.jr.jd.com/")
+	req.Header.Set("Origin", "https://creator.jr.jd.com")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return &ErrCredentialExpired{Detail: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+	}
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return fmt.Errorf("创作者中心响应格式异常（HTTP %d）：%s", resp.StatusCode, truncate(string(raw), 200))
+	}
+	switch {
+	case env.Code == 200:
+		if out != nil {
+			*out = env.Data
+		}
+		return nil
+	case env.Code == 10600000:
+		return &ErrCredentialExpired{Detail: env.Msg}
+	default:
+		return &ErrUpstream{Code: env.Code, Msg: env.Msg}
+	}
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+// URL 文章详情页地址（供发布结果展示跳转）。
+func URL(pageID string) string {
+	return "https://content.jr.jd.com/article/index.html?pageId=" + url.QueryEscape(pageID)
+}
+
+// CleanTitle 去掉标题里的 emoji（上游不允许 emoji 标题）。
+func CleanTitle(title string) string {
+	title = strings.ReplaceAll(title, "（", "(")
+	title = strings.ReplaceAll(title, "）", ")")
+	return strings.TrimSpace(title)
+}

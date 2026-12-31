@@ -1,0 +1,439 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"stickykee/server/internal/creator"
+	"stickykee/server/internal/market"
+)
+
+// 创作者中心文章发布。
+//
+// 复用「设置 → 接口与密钥 → 京东金融」保存的同一套京东 passport 会话 Cookie
+// （.jd.com 域，创作者中心 gcp.jr.jd.com 与京东金融共用同一登录态）：
+//   - 凭据读取/解密全部走 JDFinance（本 handler 不接触密钥环与明文存储）；
+//   - 写操作（存草稿/发布）限流并写审计日志，凭据永不明文回传；
+//   - 发布正文来自服务端量化报告（QuantReport.Markdown），
+//     客户端只提供标题/话题/圈子等可选覆盖。
+type Creator struct {
+	jd      *JDFinance
+	monitor *GoldMonitor
+	client  *creator.Client
+
+	mu       sync.Mutex
+	writeLog map[string][]time.Time
+	accCache map[string]*creatorAccountEntry
+}
+
+// creatorAccountTTL 创作者账号探针缓存（避免状态轮询打爆上游）。
+const creatorAccountTTL = 10 * time.Minute
+
+type creatorAccountEntry struct {
+	at  time.Time
+	acc *creator.Account
+}
+
+// NewCreator 构造创作者中心 handler。monitor 可为 nil（无最新报告时发布接口给出明确错误）。
+func NewCreator(jd *JDFinance, monitor *GoldMonitor) *Creator {
+	return &Creator{
+		jd:       jd,
+		monitor:  monitor,
+		client:   creator.NewClient(),
+		writeLog: make(map[string][]time.Time),
+		accCache: make(map[string]*creatorAccountEntry),
+	}
+}
+
+// auditCreator 审计日志：只记账号/动作/结果，绝不记录 Cookie 或正文全文。
+func auditCreator(action, username, outcome string, extra ...any) {
+	args := []any{"action", action, "user", username, "outcome", outcome}
+	args = append(args, extra...)
+	slog.Info("[audit] creator_center", args...)
+}
+
+func (h *Creator) allowWrite(username string) bool {
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	hist := h.writeLog[username]
+	keep := hist[:0]
+	for _, t := range hist {
+		if now.Sub(t) < time.Minute {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) >= 4 {
+		h.writeLog[username] = keep
+		return false
+	}
+	h.writeLog[username] = append(keep, now)
+	return true
+}
+
+// loadCookie 读取当前账号的京东会话 Cookie（与京东金融同一凭据）。
+func (h *Creator) loadCookie(ctx context.Context, username string) (string, error) {
+	cookie, ok := h.jd.LoadCookie(ctx, username)
+	if !ok {
+		return "", errors.New("not_configured")
+	}
+	return cookie, nil
+}
+
+// currentAccount 带 10 分钟缓存的创作者账号探针。
+func (h *Creator) currentAccount(ctx context.Context, username, cookie string) (*creator.Account, error) {
+	h.mu.Lock()
+	if ent, ok := h.accCache[username]; ok && time.Now().Before(ent.at.Add(creatorAccountTTL)) {
+		h.mu.Unlock()
+		return ent.acc, nil
+	}
+	h.mu.Unlock()
+
+	acc, err := h.client.Account(ctx, cookie)
+	h.mu.Lock()
+	if err == nil {
+		cp := *acc
+		h.accCache[username] = &creatorAccountEntry{at: time.Now(), acc: &cp}
+		acc = h.accCache[username].acc
+	} else {
+		delete(h.accCache, username)
+	}
+	h.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return acc, nil
+}
+
+type reportSource struct {
+	title    string
+	summary  string
+	markdown string
+	atMs     int64
+}
+
+// resolveReport 取要发布的报告内容：优先用请求体携带的 markdown，
+// 否则用监控器最近一次完整量化结果（含报告 Markdown）。
+func (h *Creator) resolveReport(bodyTitle, bodySummary, bodyMarkdown string, res *market.QuantResult) (*reportSource, error) {
+	if bodyMarkdown == "" {
+		if res == nil || res.Report == nil || res.Report.Markdown == "" {
+			return nil, errors.New("no_report")
+		}
+		at := res.Report.GeneratedAt
+		if at == 0 {
+			at = time.Now().UnixMilli()
+		}
+		return &reportSource{summary: res.Report.Summary, markdown: res.Report.Markdown, atMs: at}, nil
+	}
+	return &reportSource{title: bodyTitle, summary: bodySummary, markdown: bodyMarkdown, atMs: time.Now().UnixMilli()}, nil
+}
+
+// defaultTitle 默认标题：积存金量化决策分析报告（MM-DD HH:MM）·操作建议
+func defaultTitle(atMs int64, action string) string {
+	t := time.UnixMilli(atMs).In(time.FixedZone("CST", 8*3600))
+	title := "积存金量化决策分析报告（" + t.Format("01-02 15:04") + "）"
+	if action != "" && len([]rune(action)) <= 12 {
+		title += "·" + action
+	}
+	return creator.CleanTitle(title)
+}
+
+// Status GET /creator/status 创作者中心接入状态（不返回任何凭据）。
+func (h *Creator) Status(w http.ResponseWriter, r *http.Request) {
+	username := rUsername(r)
+	cookie, err := h.loadCookie(r.Context(), username)
+	if err != nil {
+		WriteJSON(w, 200, map[string]any{"configured": false})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	acc, aerr := h.currentAccount(ctx, username, cookie)
+	if aerr != nil {
+		var exp *creator.ErrCredentialExpired
+		msg := "创作者中心接口暂时不可用：" + aerr.Error()
+		if errors.As(aerr, &exp) {
+			msg = "京东登录态已失效（创作者中心验证未通过），请在「设置 → 接口与密钥 → 京东金融」重新保存 Cookie"
+		}
+		WriteJSON(w, 200, map[string]any{"configured": true, "creator_ok": false, "message": msg})
+		return
+	}
+	WriteJSON(w, 200, map[string]any{
+		"configured": true,
+		"creator_ok": true,
+		"uid":        acc.UID,
+		"user_name":  acc.UserName,
+		"user_level": acc.UserLevel,
+		"avatar":     acc.UserImage,
+	})
+}
+
+// Preview POST /creator/preview 预览将要发布的文章（不产生任何写操作）。
+func (h *Creator) Preview(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Title    string `json:"title"`
+		Summary  string `json:"summary"`
+		Markdown string `json:"markdown"`
+	}
+	if err := DecodeBody(r, &body); err != nil {
+		WriteErr(w, 400, "bad_request", "请求体格式错误")
+		return
+	}
+	res := h.latestQuant()
+	src, err := h.resolveReport(body.Title, body.Summary, body.Markdown, res)
+	if err != nil {
+		WriteErr(w, 409, "no_report", "暂无可发布的量化报告：请先在「积存金监控」触发一次分析，或等后台定时分析产出最新结论")
+		return
+	}
+	title := body.Title
+	if title == "" {
+		title = defaultTitle(src.atMs, h.latestAction(res))
+	}
+	summary := body.Summary
+	if summary == "" {
+		summary = src.summary
+	}
+	if summary == "" {
+		summary = firstSentence(src.markdown)
+	}
+	elementList, _ := creator.MarkdownToElements(src.markdown)
+	WriteJSON(w, 200, map[string]any{
+		"title":          title,
+		"summary":        summary,
+		"markdown_chars": len(src.markdown),
+		"block_count":    blockCount(elementList),
+		"report_at_ms":   src.atMs,
+	})
+}
+
+// Publish POST /creator/publish 把量化报告发布为创作者中心文章。
+func (h *Creator) Publish(w http.ResponseWriter, r *http.Request) {
+	username := rUsername(r)
+	var body struct {
+		Title     string   `json:"title"`
+		Summary   string   `json:"summary"`
+		Markdown  string   `json:"markdown"`
+		CircleIDs []int64  `json:"circle_ids"`
+		Topics    []string `json:"topics"`
+		AsDraft   bool     `json:"as_draft"`
+	}
+	if err := DecodeBody(r, &body); err != nil {
+		WriteErr(w, 400, "bad_request", "请求体格式错误")
+		return
+	}
+	if !h.allowWrite(username) {
+		auditCreator("publish", username, "rate_limited")
+		WriteErr(w, 429, "too_many_requests", "操作过于频繁，请一分钟后再试")
+		return
+	}
+	cookie, err := h.loadCookie(r.Context(), username)
+	if err != nil {
+		WriteErr(w, 401, "not_configured", "尚未配置京东金融凭据，请先在「设置 → 接口与密钥 → 京东金融」保存 Cookie")
+		return
+	}
+	res := h.latestQuant()
+	src, err := h.resolveReport(body.Title, body.Summary, body.Markdown, res)
+	if err != nil {
+		WriteErr(w, 409, "no_report", "暂无可发布的量化报告：请先在「积存金监控」触发一次分析，或等后台定时分析产出最新结论")
+		return
+	}
+	title := body.Title
+	if title == "" {
+		title = defaultTitle(src.atMs, h.latestAction(res))
+	}
+	summary := body.Summary
+	if summary == "" {
+		summary = src.summary
+	}
+	if summary == "" {
+		summary = firstSentence(src.markdown)
+	}
+	elementList, err := creator.MarkdownToElements(src.markdown)
+	if err != nil {
+		WriteErr(w, 500, "internal", "报告正文转换失败：" + err.Error())
+		return
+	}
+	params := creator.NewArticleParams(title, summary, elementList)
+	for _, id := range body.CircleIDs {
+		params.CircleList = append(params.CircleList, id)
+	}
+	for _, t := range body.Topics {
+		if t = trimTopic(t); t != "" {
+			params.TopicList = append(params.TopicList, t)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	// 标题查重（存草稿同样走校验，避免重名堆积）
+	chk, cerr := h.client.Check(ctx, cookie, params)
+	if cerr != nil {
+		h.writePublishError(w, username, cerr)
+		return
+	}
+	if chk.Exist {
+		auditCreator("publish", username, "title_exists", "title", title)
+		WriteErr(w, 409, "title_exists", "已存在同名文章，请换一个标题或修改原文章")
+		return
+	}
+
+	var data json.RawMessage
+	if body.AsDraft {
+		data, err = h.client.Save(ctx, cookie, params)
+	} else {
+		data, err = h.client.Publish(ctx, cookie, params)
+	}
+	if err != nil {
+		h.writePublishError(w, username, err)
+		return
+	}
+	auditCreator("publish", username, "ok", "mode", modeString(body.AsDraft), "title", title)
+	id, url := articleIDAndURL(data)
+	WriteJSON(w, 200, map[string]any{
+		"ok":         true,
+		"mode":       modeString(body.AsDraft),
+		"title":      title,
+		"article_id": id,
+		"url":        url,
+		"raw":        data,
+	})
+}
+
+// Articles GET /creator/articles?page=&size= 当前账号最近文章（核对发布结果）。
+func (h *Creator) Articles(w http.ResponseWriter, r *http.Request) {
+	username := rUsername(r)
+	cookie, err := h.loadCookie(r.Context(), username)
+	if err != nil {
+		WriteErr(w, 401, "not_configured", "尚未配置京东金融凭据，请先在「设置 → 接口与密钥 → 京东金融」保存 Cookie")
+		return
+	}
+	page := 1
+	size := 10
+	if v := r.URL.Query().Get("page"); v != "" {
+		if p, aerr := strconv.Atoi(v); aerr == nil && p >= 1 {
+			page = p
+		}
+	}
+	if v := r.URL.Query().Get("size"); v != "" {
+		if s, aerr := strconv.Atoi(v); aerr == nil && s >= 1 && s <= 50 {
+			size = s
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	list, err := h.client.List(ctx, cookie, page, size)
+	if err != nil {
+		h.writePublishError(w, username, err)
+		return
+	}
+	if list == nil {
+		list = []creator.Article{}
+	}
+	WriteJSON(w, 200, map[string]any{"list": list, "page": page, "size": size})
+}
+
+// latestQuant 取监控器最近一次完整量化结果（含报告）；监控器未启用时为 nil。
+func (h *Creator) latestQuant() *market.QuantResult {
+	if h.monitor == nil {
+		return nil
+	}
+	return h.monitor.LatestQuant()
+}
+
+func (h *Creator) latestAction(res *market.QuantResult) string {
+	if res == nil {
+		return ""
+	}
+	return res.Decision.Action
+}
+
+func (h *Creator) writePublishError(w http.ResponseWriter, username string, err error) {
+	var exp *creator.ErrCredentialExpired
+	var up *creator.ErrUpstream
+	switch {
+	case errors.As(err, &exp):
+		auditCreator("publish", username, "credential_expired")
+		WriteErr(w, 401, "credential_expired", "京东登录态已失效（创作者中心验证未通过），请在「设置 → 接口与密钥 → 京东金融」重新保存 Cookie")
+	case errors.As(err, &up):
+		auditCreator("publish", username, "upstream_error", "code", up.Code)
+		WriteErr(w, 400, "upstream_error", up.Msg)
+	default:
+		auditCreator("publish", username, "error", "reason", err.Error())
+		WriteErr(w, 500, "internal", "发布失败："+err.Error())
+	}
+}
+
+func modeString(asDraft bool) string {
+	if asDraft {
+		return "draft"
+	}
+	return "publish"
+}
+
+func trimTopic(t string) string {
+	t = strings.TrimSpace(t)
+	t = strings.TrimPrefix(t, "#")
+	t = strings.TrimSuffix(t, "#")
+	return strings.TrimSpace(t)
+}
+
+// firstSentence 取报告 Markdown 第一句非空非标题行，用于默认摘要。
+func firstSentence(md string) string {
+	for _, line := range strings.Split(md, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		line = strings.TrimPrefix(line, "- ")
+		line = strings.TrimPrefix(line, "> ")
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		r := []rune(line)
+		if len(r) > 80 {
+			return string(r[:80]) + "…"
+		}
+		return line
+	}
+	return ""
+}
+
+func blockCount(elementsJSON string) int {
+	var arr []struct {
+		Type    int    `json:"type"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(elementsJSON), &arr); err != nil {
+		return 0
+	}
+	return len(arr)
+}
+
+// articleIDAndURL 从发布/保存响应里尽力提取文章 id 与详情页地址。
+func articleIDAndURL(data json.RawMessage) (int64, string) {
+	var m map[string]any
+	if len(data) == 0 || json.Unmarshal(data, &m) != nil {
+		return 0, ""
+	}
+	for _, k := range []string{"pageId", "id", "contentId", "articleId"} {
+		if v, ok := m[k]; ok {
+			switch n := v.(type) {
+			case float64:
+				return int64(n), ""
+			case string:
+				if n != "" {
+					return 0, creator.URL(n)
+				}
+			}
+		}
+	}
+	return 0, ""
+}

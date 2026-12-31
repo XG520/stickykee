@@ -321,11 +321,20 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 				r.Get("/spread", marketData.Spread)
 				// 挂单报告：全市场按价格档的买卖挂单分布（免登录）
 				r.Get("/orderbook", marketData.OrderBook)
-				r.Put("/config", jdFinance.Save)
-				r.Post("/verify", jdFinance.Verify)
-				r.Delete("/config", jdFinance.Clear)
-			})
-			// 场内黄金 ETF 行情（公开数据源，供量化做积存金 vs ETF 对比）
+			r.Put("/config", jdFinance.Save)
+			r.Post("/verify", jdFinance.Verify)
+			r.Delete("/config", jdFinance.Clear)
+		})
+		// 创作者中心：把量化分析报告发布为文章。复用京东金融凭据（同一京东 passport
+		// 会话）；正文来自服务端最近一次量化报告，发布前在 Web 端预览确认。
+		creatorHandler := handler.NewCreator(jdFinance, goldMonitor)
+		r.Route("/creator", func(r chi.Router) {
+			r.Get("/status", creatorHandler.Status)
+			r.Post("/preview", creatorHandler.Preview)
+			r.Post("/publish", creatorHandler.Publish)
+			r.Get("/articles", creatorHandler.Articles)
+		})
+		// 场内黄金 ETF 行情（公开数据源，供量化做积存金 vs ETF 对比）
 			r.Get("/market/etf", marketData.ETF)
 			// AI 诊断（handler 内部校验管理员）
 			r.Post("/diagnostics/start", diagnostics.Start)
