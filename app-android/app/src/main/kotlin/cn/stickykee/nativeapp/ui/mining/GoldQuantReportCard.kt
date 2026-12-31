@@ -43,10 +43,14 @@ import java.util.Locale
  * 折叠入口放在卡片内容顶层（这一层已验证可稳定响应点击），避免深层嵌套区域点不动。
  */
 @Composable
-internal fun GoldQuantReportCard(report: GoldQuantReportDto?) {
+internal fun GoldQuantReportCard(
+    report: GoldQuantReportDto?,
+    /** 创作者中心发布入口：true=存草稿，false=发布为文章；null 时不显示入口。 */
+    onPublish: ((Boolean) -> Unit)? = null,
+) {
     SkSurface(contentPadding = PaddingValues(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            GoldQuantReportSection(report)
+            GoldQuantReportSection(report, onPublish)
         }
     }
 }
@@ -56,7 +60,10 @@ internal fun GoldQuantReportCard(report: GoldQuantReportDto?) {
  * 展示口径：数据覆盖与完整性校验 → 因子有效性检验 → 跨资产相关性 → 风险画像与预期收益 → 决策依据 → 报告全文。
  */
 @Composable
-internal fun GoldQuantReportSection(report: GoldQuantReportDto?) {
+internal fun GoldQuantReportSection(
+    report: GoldQuantReportDto?,
+    onPublish: ((Boolean) -> Unit)? = null,
+) {
     val p = LocalPalette.current
     val t = SkType
     var fullOpen by remember { mutableStateOf(false) }
@@ -241,7 +248,7 @@ internal fun GoldQuantReportSection(report: GoldQuantReportDto?) {
     if (report.markdown.isNotBlank()) {
         ReportChip("打开完整量化报告全文（Markdown）") { fullOpen = true }
         if (fullOpen) {
-            FullReportDialog(report.markdown) { fullOpen = false }
+            FullReportDialog(report.markdown, onPublish = onPublish) { fullOpen = false }
         }
     }
 }
@@ -250,7 +257,11 @@ internal fun GoldQuantReportSection(report: GoldQuantReportDto?) {
  * 完整量化报告弹层：正文超长，单独滚动区域 + 分享/复制，避免把卡片撑到几千像素。
  */
 @Composable
-private fun FullReportDialog(markdown: String, onDismiss: () -> Unit) {
+private fun FullReportDialog(
+    markdown: String,
+    onPublish: ((Boolean) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     Dialog(
@@ -321,6 +332,17 @@ private fun FullReportDialog(markdown: String, onDismiss: () -> Unit) {
                             if (copied) "报告全文已复制到剪贴板" else "复制失败，请改用分享",
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
+                    }
+                }
+
+                // 创作者中心发布：复用「设置」里保存的京东登录态，正文为服务端最近一期完整报告
+                if (onPublish != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ReportChip("发布到创作者中心", Modifier.weight(1f)) { onPublish(false) }
+                        ReportChip("存为草稿", Modifier.weight(1f)) { onPublish(true) }
                     }
                 }
             }

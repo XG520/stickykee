@@ -229,6 +229,11 @@ export const api = {
   jdSaveConfig: (cookie) => api.put('/jd/config', { cookie }),
   jdVerify: () => api.post('/jd/verify'),
   jdClearConfig: () => api.del('/jd/config'),
+  // 创作者中心：把量化报告发布为文章（复用京东金融同一登录态）
+  creatorStatus: () => api.get('/creator/status'),
+  creatorPreview: () => api.post('/creator/preview', {}),
+  creatorPublish: (p) => api.post('/creator/publish', p),
+  creatorArticles: (page = 1, size = 10) => api.get(`/creator/articles?page=${page}&size=${size}`),
   // 微信通知（管理员）：微信测试号模板消息。secret / 推送密钥加密落库，接口只回传「是否已配置」
   wechatConfig: () => api.get('/wechat/config'),
   wechatSaveConfig: (body) => api.put('/wechat/config', body),

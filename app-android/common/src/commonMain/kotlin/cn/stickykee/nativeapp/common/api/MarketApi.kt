@@ -991,11 +991,81 @@ class MarketApi(private val api: ApiClient) {
             withHoldings = root.str("with_holdings") == "true",
             refreshing = root.str("refreshing") == "true",
             decisionError = root.str("decision_error"),
-            result = res?.let { parseQuant(it) },
-        )
-    }
+             result = res?.let { parseQuant(it) },
+         )
+     }
 
-    /** 读取积存金后端监控全局状态（不按账号隔离）。 */
+     // ---------- 京东创作者中心：把量化报告发布为文章（复用京东金融登录态，正文由服务端生成） ----------
+
+     /** 创作者中心接入状态：configured=是否已保存京东凭据；creatorOk=登录态是否有效。 */
+     suspend fun creatorStatus(): CreatorStatusDto {
+         val root = api.getJson("creator/status") as? JsonObject ?: return CreatorStatusDto()
+         return CreatorStatusDto(
+             configured = root.str("configured") == "true",
+             creatorOk = root.str("creator_ok") == "true",
+             uid = root.str("uid"),
+             userName = root.str("user_name"),
+             userLevel = root.intVal("user_level") ?: 0,
+             avatar = root.str("avatar"),
+             message = root.str("message"),
+         )
+     }
+
+     /** 最近一次量化报告的发布预览（取默认标题/摘要；无报告时 409 no_report）。 */
+     suspend fun creatorPreview(): CreatorPreviewDto {
+         val root = api.postJson("creator/preview", JsonObject(emptyMap())) as? JsonObject
+             ?: return CreatorPreviewDto()
+         return CreatorPreviewDto(
+             title = root.str("title"),
+             summary = root.str("summary"),
+             markdownChars = root.intVal("markdown_chars") ?: 0,
+             blockCount = root.intVal("block_count") ?: 0,
+             reportAtMs = root.lng("report_at_ms") ?: 0L,
+         )
+     }
+
+     /** 把最近一次量化报告发布为文章（asDraft=true 为存草稿）；正文取服务端，客户端只提供标题。 */
+     suspend fun creatorPublish(title: String, asDraft: Boolean = false): CreatorPublishDto {
+         val body = buildJsonObject {
+             put("title", JsonPrimitive(title))
+             put("as_draft", JsonPrimitive(asDraft))
+         }
+         val root = api.postJson("creator/publish", body) as? JsonObject
+             ?: throw ApiException.Data("创作者中心响应为空")
+         return CreatorPublishDto(
+             ok = root.str("ok") == "true",
+             mode = root.str("mode"),
+             title = root.str("title"),
+             articleId = root.lng("article_id") ?: 0L,
+             url = root.str("url"),
+             raw = root["raw"] as? JsonObject ?: JsonObject(emptyMap()),
+         )
+     }
+
+     /** 最近文章列表（核对发布结果）。 */
+     suspend fun creatorArticles(page: Int = 1, size: Int = 10): List<CreatorArticleDto> {
+         val root = api.getJson(
+             "creator/articles",
+             mapOf("page" to page.toString(), "size" to size.toString()),
+         ) as? JsonObject ?: return emptyList()
+         return root.array("list").mapNotNull { el ->
+             val a = el as? JsonObject ?: return@mapNotNull null
+             CreatorArticleDto(
+                 id = a.lng("id") ?: 0L,
+                 pageId = a.str("pageId"),
+                 name = a.str("name"),
+                 summary = a.str("summary"),
+                 coverImageUrl = a.str("coverImageUrl"),
+                 shareUrl = a.str("shareUrl"),
+                 readNum = a.lng("readNum") ?: 0L,
+                 likeNum = a.lng("likeNum") ?: 0L,
+                 commentNum = a.lng("commentNum") ?: 0L,
+                 modifiedTime = a.str("modifiedTime"),
+             )
+         }
+     }
+
+     /** 读取积存金后端监控全局状态（不按账号隔离）。 */
     /**
      * 京东金融账户快照（/jd/account）。
      *
@@ -1996,3 +2066,47 @@ private fun JsonObject.strList(key: String): List<String> =
 private fun JsonObject.dbl(key: String): Double? = this[key]?.jsonPrimitive?.doubleOrNull
 private fun JsonObject.lng(key: String): Long? = this[key]?.jsonPrimitive?.longOrNull
 private fun JsonObject.intVal(key: String): Int? = this[key]?.jsonPrimitive?.intOrNull
+
+/** 京东创作者中心接入状态（/creator/status）。 */
+data class CreatorStatusDto(
+    val configured: Boolean = false,
+    val creatorOk: Boolean = false,
+    val uid: String = "",
+    val userName: String = "",
+    val userLevel: Int = 0,
+    val avatar: String = "",
+    val message: String = "",
+)
+
+/** 最近一次量化报告的发布预览（/creator/preview）。 */
+data class CreatorPreviewDto(
+    val title: String = "",
+    val summary: String = "",
+    val markdownChars: Int = 0,
+    val blockCount: Int = 0,
+    val reportAtMs: Long = 0L,
+)
+
+/** 发布/存草稿结果（/creator/publish）。 */
+data class CreatorPublishDto(
+    val ok: Boolean = false,
+    val mode: String = "",
+    val title: String = "",
+    val articleId: Long = 0L,
+    val url: String = "",
+    val raw: JsonObject = JsonObject(emptyMap()),
+)
+
+/** 创作者中心最近文章列表单项（/creator/articles）。 */
+data class CreatorArticleDto(
+    val id: Long = 0L,
+    val pageId: String = "",
+    val name: String = "",
+    val summary: String = "",
+    val coverImageUrl: String = "",
+    val shareUrl: String = "",
+    val readNum: Long = 0L,
+    val likeNum: Long = 0L,
+    val commentNum: Long = 0L,
+    val modifiedTime: String = "",
+)

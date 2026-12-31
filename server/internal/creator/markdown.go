@@ -2,6 +2,7 @@ package creator
 
 import (
 	"encoding/json"
+	"bytes"
 	"regexp"
 	"strings"
 )
@@ -24,7 +25,8 @@ import (
 
 var (
 	reBold  = regexp.MustCompile(`\*\*([^*]+)\*\*`)
-	reCode  = regexp.MustCompile("`([^`]+`)")
+	// 行内代码：成对反引号包裹（用 \x60 显式书写，避免与字符串引号混淆）
+	reCode  = regexp.MustCompile("\x60([^\x60]+)\x60")
 	reTable = regexp.MustCompile(`^\s*\|.*\|\s*$`)
 )
 
@@ -39,11 +41,14 @@ func MarkdownToElements(markdown string) (string, error) {
 	for _, b := range blocks {
 		elements = append(elements, element{Type: 2, Content: b})
 	}
-	raw, err := json.Marshal(elements)
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(elements); err != nil {
 		return "", err
 	}
-	return string(raw), nil
+	// Encoder 会追加换行，elementList 作为请求体内嵌 JSON 字符串时不应带尾换行。
+	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
 // markdownToBlocks 逐块解析，返回 HTML 块列表。

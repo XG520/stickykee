@@ -1,6 +1,7 @@
 package cn.stickykee.nativeapp.ui.mining
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
@@ -276,6 +279,38 @@ fun MarketWatchSection(
     var monitorError by remember { mutableStateOf("") }
     var monitorNotice by remember { mutableStateOf("") }
     var editBackendMonitor by remember { mutableStateOf(false) }
+    // 创作者中心发布：确认弹窗状态（null=未打开）
+    var creatorDialog by remember { mutableStateOf<CreatorDialogState?>(null) }
+
+    // 创作者中心：先取预览（默认标题 + 确认有报告），再打开确认弹窗。
+    fun openCreatorDialog(asDraft: Boolean) {
+        scope.launch {
+            val prev = runCatching { marketApi.creatorPreview() }.getOrNull()
+            val title = prev?.title?.takeIf { it.isNotBlank() } ?: "积存金量化决策分析报告"
+            creatorDialog = CreatorDialogState(asDraft = asDraft, title = title)
+        }
+    }
+
+    fun confirmCreatorPublish(title: String, asDraft: Boolean) {
+        scope.launch {
+            creatorDialog = creatorDialog?.copy(busy = true)
+            runCatching { marketApi.creatorPublish(title.trim(), asDraft) }
+                .onSuccess { r ->
+                    creatorDialog = null
+                    val msg = if (asDraft) {
+                        "已存为创作者中心草稿，可在「内容管理」中编辑或删除"
+                    } else if (r.url.isNotBlank()) {
+                        "发布成功：" + r.url
+                    } else {
+                        "发布成功，请在创作者中心「内容管理」核对"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+                .onFailure { e ->
+                    creatorDialog = creatorDialog?.copy(busy = false, msg = creatorErrorText(e))
+                }
+        }
+    }
 
     LaunchedEffect(settingsOpen) {
         if (!settingsOpen) return@LaunchedEffect
@@ -1117,8 +1152,16 @@ fun MarketWatchSection(
             }
             // 量化报告明细：同样独立成卡，折叠入口落在卡片头部这一层（已验证可点）。
             ExportableBlock(key = "report", title = "量化报告明细") {
-                GoldQuantReportCard(report = quantRes?.report)
+                GoldQuantReportCard(report = quantRes?.report, onPublish = { openCreatorDialog(it) })
             }
+        }
+        // 创作者中心发布确认弹窗（标题可改；存草稿 / 发布二选一）
+        creatorDialog?.let { cd ->
+            CreatorPublishDialog(
+                state = cd,
+                onDismiss = { creatorDialog = null },
+                onConfirm = { title, asDraft -> confirmCreatorPublish(title, asDraft) },
+            )
         }
         if (showAnalysis) Box(
             Modifier.onGloballyPositioned { coords ->
@@ -3623,4 +3666,97 @@ private fun GoldQuantCard(
             }
         }
     }
+}
+
+/** 创作者中心发布确认弹窗状态。msg 非空时显示错误文案。 */
+internal data class CreatorDialogState(
+    val asDraft: Boolean,
+    val title: String,
+    val busy: Boolean = false,
+    val msg: String = "",
+)
+
+/**
+ * 发布到京东创作者中心确认弹窗：标题可改，「存草稿」/「发布为文章」二选一。
+ * 正文固定为服务端最近一期完整量化报告（与完整报告弹层全文一致），客户端只提交标题与模式。
+ */
+@Composable
+private fun CreatorPublishDialog(
+    state: CreatorDialogState,
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, asDraft: Boolean) -> Unit,
+) {
+    val p = LocalPalette.current
+    var title by remember { mutableStateOf(state.title) }
+    Dialog(
+        onDismissRequest = { if (!state.busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Sk.surface())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("发布到京东创作者中心", style = SkType.rowTitle, color = p.textHi)
+                Text(
+                    "正文为服务端最近一期完整量化报告（与完整报告弹层全文一致）。复用「设置」里保存的京东登录态；发布后文章进入 creator.jr.jd.com 的「内容管理」，可再编辑或删除。",
+                    style = SkType.sub, color = p.textMid,
+                )
+                MarketInput(value = title, onValueChange = { title = it }, placeholder = "文章标题")
+                if (state.busy) Text("正在提交，请稍候…", style = SkType.sub, color = p.textLow)
+                if (state.msg.isNotBlank()) Text(state.msg, style = SkType.sub, color = p.err)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CreatorDialogButton("取消", Modifier.weight(1f), disabled = state.busy) { onDismiss() }
+                    CreatorDialogButton("存为草稿", Modifier.weight(1f), disabled = state.busy) { onConfirm(title, true) }
+                    CreatorDialogButton("发布为文章", Modifier.weight(1f), disabled = state.busy) { onConfirm(title, false) }
+                }
+            }
+        }
+    }
+}
+
+/** 确认弹窗内的简易操作按钮（与 MarketInput 同风格）。 */
+@Composable
+private fun CreatorDialogButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    disabled: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Sk.surfaceHigh())
+            .then(if (disabled) Modifier else Modifier.clickable(onClick = onClick))
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text,
+            style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+            color = if (disabled) p.textLow else p.accent,
+        )
+    }
+}
+
+/** 创作者中心接口错误 → 面向用户文案（服务端 code 已是业务错误分类）。 */
+private fun creatorErrorText(e: Throwable): String {
+    if (e is ApiException.Server) {
+        return when (e.code) {
+            "not_configured" -> "尚未配置京东金融凭据：请在网页端「设置 → 京东金融」填写 Cookie 后重试"
+            "credential_expired" -> "京东登录态已失效：请重新抓取并保存京东金融 Cookie"
+            "no_report" -> "暂无可发布的量化报告：请先在「积存金监控」触发一次分析"
+            "title_exists" -> "已存在同名文章：请修改标题后重试"
+            "too_many_requests" -> "操作过于频繁：请一分钟后再试"
+            "upstream_error" -> "创作者中心返回错误：" + e.msg
+            else -> e.msg
+        }
+    }
+    if (e is ApiException) return e.friendly()
+    return e.message ?: "发布失败"
 }

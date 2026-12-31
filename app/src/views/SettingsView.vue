@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="hc-set-shell pb-4" :style="{ '--hc-set-top': stickyTop + 'px', '--hc-set-bar': barH + 'px' }">
   <h1 class="sr-only">设置</h1>
 
@@ -537,6 +537,95 @@
         <p v-if="jdSnap.fetched_at" class="text-muted text-[11px]">
           数据时间：{{ new Date(jdSnap.fetched_at).toLocaleString() }}
         </p>
+      </div>
+    </section>
+
+    <!-- 创作者中心：把量化分析报告发布为文章（复用京东金融登录态） -->
+    <section id="sec-creator" class="hc-set-card rounded-2xl p-4 sm:p-6 scroll-mt-36 lg:scroll-mt-24">
+      <div class="flex items-center gap-2.5 mb-4">
+        <div class="w-8 h-8 rounded-xl bg-primary/15 flex items-center justify-center">
+          <span class="material-symbols-outlined text-primary text-lg">publish</span>
+        </div>
+        <div class="min-w-0">
+          <h2 class="font-headline text-on-background text-base font-semibold">京东创作者中心</h2>
+          <p class="text-muted text-xs mt-0.5">把量化分析报告发布为文章（复用上方京东登录态）</p>
+        </div>
+        <span class="ml-auto flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium"
+          :class="creatorStatus?.creator_ok ? 'bg-success/15 text-success' : 'bg-surface text-muted'">
+          {{ creatorStatus?.creator_ok ? '已连接' : (creatorStatus?.configured ? '待验证' : '未配置') }}
+        </span>
+      </div>
+
+      <p class="text-muted text-xs mb-3 leading-relaxed">
+        正文自动取自服务端最近一次量化报告（含完整报告全文）。发布前可修改标题；发布后文章进入
+        京东金融创作者中心（creator.jr.jd.com），在「内容管理」中可再编辑或删除。
+      </p>
+
+      <div v-if="creatorStatus?.creator_ok" class="rounded-xl border border-border bg-background px-3 py-2.5 mb-3 flex items-center gap-2.5">
+        <img v-if="creatorStatus.avatar" :src="creatorStatus.avatar" class="w-6 h-6 rounded-full object-cover flex-shrink-0" alt="创作者头像">
+        <div class="min-w-0">
+          <p class="text-on-surface text-xs font-medium truncate">{{ creatorStatus.user_name || '—' }}</p>
+          <p class="text-muted text-[11px] truncate">{{ creatorStatus.uid }}</p>
+        </div>
+        <span v-if="creatorStatus.user_level" class="ml-auto text-muted text-[11px] flex-shrink-0">Lv.{{ creatorStatus.user_level }}</span>
+      </div>
+      <p v-else-if="creatorStatus?.message" class="text-error text-xs mb-3 leading-relaxed">{{ creatorStatus.message }}</p>
+
+      <div v-if="creatorPreview" class="rounded-xl border border-border bg-background px-3 py-2.5 mb-3">
+        <div class="flex items-center gap-2 mb-1.5">
+          <p class="text-muted text-[11px] flex-1">发布预览（最近量化报告 · {{ new Date(creatorPreview.report_at_ms).toLocaleString() }}）</p>
+          <button class="text-primary text-[11px] font-medium flex-shrink-0 disabled:opacity-50" :disabled="creatorBusy" @click="loadCreatorPreview">换一期报告</button>
+        </div>
+        <label class="block">
+          <span class="text-muted text-[11px]">标题</span>
+          <input v-model="creatorDraft.title" spellcheck="false"
+            class="mt-1 w-full bg-background border border-border rounded-xl px-3 py-2 text-xs text-on-surface placeholder:text-muted focus:border-primary focus:outline-none transition-colors"
+            placeholder="默认：积存金量化决策分析报告（日期）·操作建议">
+        </label>
+        <p class="text-muted text-[11px] mt-1.5 leading-relaxed">{{ creatorPreview.summary }}</p>
+        <p class="text-muted text-[11px] mt-0.5">{{ creatorPreview.markdown_chars }} 字 · {{ creatorPreview.block_count }} 个内容块</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium transition-all active:scale-95 disabled:opacity-50"
+          :disabled="creatorBusy || !creatorStatus?.creator_ok || !creatorPreview"
+          @click="doCreatorPublish(false)"
+        >
+          <span class="material-symbols-outlined text-base">{{ creatorBusy ? 'progress_activity' : 'publish' }}</span>{{ creatorBusy ? '处理中…' : '发布为文章' }}
+        </button>
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-border text-on-surface text-sm font-medium hover:bg-surface-hover transition-colors disabled:opacity-50"
+          :disabled="creatorBusy || !creatorStatus?.creator_ok || !creatorPreview"
+          @click="doCreatorPublish(true)"
+        >
+          <span class="material-symbols-outlined text-base">draft</span>存为草稿
+        </button>
+        <button
+          class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-border text-on-surface text-sm font-medium hover:bg-surface-hover transition-colors disabled:opacity-50"
+          :disabled="creatorBusy || !creatorStatus?.creator_ok"
+          @click="loadCreatorArticles"
+        >
+          <span class="material-symbols-outlined text-base">list</span>最近文章
+        </button>
+        <span v-if="creatorMsg" class="text-xs" :class="creatorMsgErr ? 'text-error' : 'text-success'">{{ creatorMsg }}</span>
+      </div>
+
+      <div v-if="creatorArticles?.length" class="mt-4">
+        <p class="text-muted text-[11px] mb-2">最近文章（核对发布结果）</p>
+        <div class="max-h-64 overflow-y-auto hc-hide-bar space-y-1.5">
+          <div v-for="a in creatorArticles" :key="a.id || a.pageId" class="rounded-xl border border-border bg-background px-3 py-2">
+            <a v-if="a.shareUrl" :href="a.shareUrl" target="_blank" rel="noreferrer"
+              class="text-primary text-xs font-medium hover:underline break-all">{{ a.name || a.shareUrl }}</a>
+            <p v-else class="text-on-surface text-xs font-medium break-all">{{ a.name || ('文章 #' + (a.id || a.pageId || '—')) }}</p>
+            <p class="text-muted text-[11px] mt-0.5">
+              <template v-if="creatorTime(a.modifiedTime)">{{ creatorTime(a.modifiedTime) }}</template>
+              <template v-if="a.readNum != null"> · {{ a.readNum }} 阅读</template>
+              <template v-if="a.likeNum != null"> · {{ a.likeNum }} 点赞</template>
+              <template v-if="a.commentNum != null"> · {{ a.commentNum }} 评论</template>
+            </p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -2511,6 +2600,77 @@ async function clearJd() {
   }
 }
 
+// ---- 创作者中心：把量化分析报告发布为文章（复用京东金融登录态，凭据不出服务端） ----
+const creatorStatus = ref(null) // {configured, creator_ok, uid, user_name, user_level, avatar, message}
+const creatorPreview = ref(null) // {title, summary, markdown_chars, block_count, report_at_ms}
+const creatorDraft = reactive({ title: '' })
+const creatorBusy = ref(false)
+const creatorMsg = ref('')
+const creatorMsgErr = ref(false)
+const creatorArticles = ref(null)
+let creatorMsgTimer = 0
+function creatorFlash(text, err = false) {
+  creatorMsg.value = text
+  creatorMsgErr.value = err
+  clearTimeout(creatorMsgTimer)
+  creatorMsgTimer = setTimeout(() => { creatorMsg.value = '' }, 8000)
+}
+async function loadCreatorStatus() {
+  try {
+    const { data } = await api.creatorStatus()
+    creatorStatus.value = data || null
+    if (data?.creator_ok) await loadCreatorPreview()
+  } catch { /* 后端离线时静默 */ }
+}
+async function loadCreatorPreview() {
+  try {
+    const { data } = await api.creatorPreview()
+    creatorPreview.value = data || null
+    if (data && !creatorDraft.title) creatorDraft.title = data.title || ''
+  } catch (e) {
+    creatorPreview.value = null
+    creatorFlash(e?.message || '报告预览加载失败', true)
+  }
+}
+async function doCreatorPublish(asDraft) {
+  if (!creatorPreview.value) return
+  const title = creatorDraft.title.trim()
+  if (!title) { creatorFlash('标题不能为空', true); return }
+  const sure = window.confirm(asDraft
+    ? `保存为草稿：「${title}」？\n草稿保存在京东创作者中心「内容管理」，可再编辑或删除。`
+    : `发布为文章：「${title}」？\n文章将发布到你的京东金融创作者中心并进入平台审核流程。`)
+  if (!sure) return
+  creatorBusy.value = true
+  try {
+    const { data } = await api.creatorPublish({ title, as_draft: asDraft })
+    creatorFlash(asDraft ? '草稿已保存，可在「最近文章」中核对' : (data?.url ? '已发布成功，可在「最近文章」查看链接' : '已发布成功'), false)
+    creatorDraft.title = ''
+    await loadCreatorArticles()
+  } catch (e) {
+    creatorFlash(e?.message || '操作失败，请稍后重试', true)
+  } finally {
+    creatorBusy.value = false
+  }
+}
+async function loadCreatorArticles() {
+  try {
+    const { data } = await api.creatorArticles(1, 10)
+    creatorArticles.value = data?.list || []
+  } catch (e) {
+    creatorFlash(e?.message || '文章列表获取失败', true)
+  }
+}
+function creatorTime(v) {
+  if (v == null || v === '') return ''
+  if (/^\d+$/.test(String(v))) {
+    let n = Number(v)
+    if (n < 1e12) n *= 1000
+    const d = new Date(n)
+    return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString()
+  }
+  return String(v)
+}
+
 // ---- 微信通知（管理员）：微信测试号模板消息，配置存全局 prefs，secret / 推送密钥加密落库 ----
 const wechat = reactive({
   appid: '', template_id: '', base_url: '', notify_monitor: false,
@@ -3559,6 +3719,7 @@ const anchors = {
     { id: 'sec-barcode', label: '扫码 Key' },
     { id: 'sec-ai', label: 'AI 接口' },
     { id: 'sec-jd', label: '京东金融' },
+    { id: 'sec-creator', label: '创作者中心' },
     { id: 'sec-wechat', label: '微信通知' },
     { id: 'sec-notify', label: '通知渠道' },
   ],
@@ -4487,6 +4648,7 @@ onMounted(() => {
   loadAppInfo()
   loadPrefs(); loadDevices(); loadSensors(); loadUsers()
   loadJdStatus() // 京东金融：只需「是否已配置」，已配置时静默拉一次账户数据
+  loadCreatorStatus() // 创作者中心：连接状态 + 最近报告预览（发布前确认）
   if (auth.isAdmin) loadWechatConfig() // 微信通知：管理员系统级配置
   if (auth.isAdmin) loadNotifyConfig() // 通知渠道：管理员系统级配置
   if (canPickRing) { loadRingNames(); window.addEventListener('stickykee-ring', onRingPicked) }
