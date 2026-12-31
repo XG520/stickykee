@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -225,7 +226,7 @@ func (h *Creator) SaveConfig(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 503, "secure_unavailable", "服务端加密密钥未就绪，已拒绝保存凭据（不允许明文存储）")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	acc, err := h.client.Account(ctx, cookie)
 	if err != nil {
@@ -240,7 +241,12 @@ func (h *Creator) SaveConfig(w http.ResponseWriter, r *http.Request) {
 			WriteErr(w, 400, "upstream_error", "创作者中心接口失败（code="+strconv.Itoa(up.Code)+"）："+up.Msg)
 			return
 		}
-		WriteErr(w, 500, "internal", "创作者中心验证失败："+err.Error())
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			WriteErr(w, 504, "upstream_timeout", "连接京东创作者中心超时，请稍后重试；若持续失败请检查服务器到 gcp.jr.jd.com 的网络")
+			return
+		}
+		WriteErr(w, 502, "upstream_unreachable", "连接京东创作者中心失败："+err.Error())
 		return
 	}
 	if err := h.saveCredential(r.Context(), username, cookie); err != nil {
@@ -360,6 +366,8 @@ func (h *Creator) Preview(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]any{
 		"title":          title,
 		"summary":        summary,
+		"markdown":       src.markdown,
+		"preview_text":   creator.PreviewText(src.markdown),
 		"markdown_chars": len(src.markdown),
 		"block_count":    blockCount(elementList),
 		"report_at_ms":   src.atMs,

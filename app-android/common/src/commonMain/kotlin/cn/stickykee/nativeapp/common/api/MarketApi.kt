@@ -995,9 +995,9 @@ class MarketApi(private val api: ApiClient) {
          )
      }
 
-     // ---------- 京东创作者中心：把量化报告发布为文章（复用京东金融登录态，正文由服务端生成） ----------
+     // ---------- 京东创作者中心：把量化报告发布为文章（独立创作者中心 Cookie，正文由服务端生成） ----------
 
-     /** 创作者中心接入状态：configured=是否已保存京东凭据；creatorOk=登录态是否有效。 */
+     /** 创作者中心接入状态：configured=是否已保存凭证；creatorOk=登录态是否有效。 */
      suspend fun creatorStatus(): CreatorStatusDto {
          val root = api.getJson("creator/status") as? JsonObject ?: return CreatorStatusDto()
          return CreatorStatusDto(
@@ -1018,6 +1018,8 @@ class MarketApi(private val api: ApiClient) {
          return CreatorPreviewDto(
              title = root.str("title"),
              summary = root.str("summary"),
+             markdown = root.str("markdown"),
+             previewText = root.str("preview_text"),
              markdownChars = root.intVal("markdown_chars") ?: 0,
              blockCount = root.intVal("block_count") ?: 0,
              reportAtMs = root.lng("report_at_ms") ?: 0L,
@@ -2082,6 +2084,8 @@ data class CreatorStatusDto(
 data class CreatorPreviewDto(
     val title: String = "",
     val summary: String = "",
+    val markdown: String = "",
+    val previewText: String = "",
     val markdownChars: Int = 0,
     val blockCount: Int = 0,
     val reportAtMs: Long = 0L,

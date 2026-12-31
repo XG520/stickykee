@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -282,12 +284,29 @@ fun MarketWatchSection(
     // 创作者中心发布：确认弹窗状态（null=未打开）
     var creatorDialog by remember { mutableStateOf<CreatorDialogState?>(null) }
 
-    // 创作者中心：先取预览（默认标题 + 确认有报告），再打开确认弹窗。
+    // 创作者中心：先取预览（默认标题 + 正文全文），确认要发的文字后再打开确认弹窗。
     fun openCreatorDialog(asDraft: Boolean) {
+        val reportAtMs = quantRes?.report?.generatedAtMs ?: 0L
         scope.launch {
-            val prev = runCatching { marketApi.creatorPreview() }.getOrNull()
+            val prevResult = runCatching { marketApi.creatorPreview() }
+            val prev = prevResult.getOrNull()
             val title = prev?.title?.takeIf { it.isNotBlank() } ?: "积存金量化决策分析报告"
-            creatorDialog = CreatorDialogState(asDraft = asDraft, title = title)
+            val previewText = prev?.previewText.orEmpty()
+            creatorDialog = CreatorDialogState(
+                asDraft = asDraft,
+                title = title,
+                previewText = previewText,
+                previewChars = prev?.markdownChars ?: 0,
+                previewBlocks = prev?.blockCount ?: 0,
+                previewAtMs = prev?.reportAtMs ?: reportAtMs,
+                msg = if (previewText.isBlank()) {
+                    "正文预览加载失败：" + creatorErrorText(
+                        prevResult.exceptionOrNull() ?: IllegalStateException("服务端未返回正文预览，请确认服务端已更新"),
+                    )
+                } else {
+                    ""
+                },
+            )
         }
     }
 
@@ -3672,13 +3691,18 @@ private fun GoldQuantCard(
 internal data class CreatorDialogState(
     val asDraft: Boolean,
     val title: String,
+    val previewText: String = "",
+    val previewChars: Int = 0,
+    val previewBlocks: Int = 0,
+    val previewAtMs: Long = 0L,
     val busy: Boolean = false,
     val msg: String = "",
 )
 
 /**
- * 发布到京东创作者中心确认弹窗：标题可改，「存草稿」/「发布为文章」二选一。
- * 正文固定为服务端最近一期完整量化报告（与完整报告弹层全文一致），客户端只提交标题与模式。
+ * 发布到京东创作者中心确认弹窗：标题可改，先预览实际要发出去的正文文字，
+ * 再「存草稿」/「发布为文章」二选一。正文固定为服务端最近一期完整量化报告，
+ * 客户端只提交标题与模式。
  */
 @Composable
 private fun CreatorPublishDialog(
@@ -3688,6 +3712,7 @@ private fun CreatorPublishDialog(
 ) {
     val p = LocalPalette.current
     var title by remember { mutableStateOf(state.title) }
+    val ready = state.previewText.isNotBlank()
     Dialog(
         onDismissRequest = { if (!state.busy) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -3703,16 +3728,47 @@ private fun CreatorPublishDialog(
             ) {
                 Text("发布到京东创作者中心", style = SkType.rowTitle, color = p.textHi)
                 Text(
-                    "正文为服务端最近一期完整量化报告（与完整报告弹层全文一致）。发布使用的是「设置 → 接口与密钥 → 京东创作者中心」单独保存的创作者中心 Cookie；发布后文章进入 creator.jr.jd.com 的「内容管理」，可再编辑或删除。",
+                    "正文取自服务端最近一期完整量化报告；发布前请核对下方文字。发布使用「设置 → 接口与密钥 → 京东创作者中心」单独保存的 Cookie，发布后可在 creator.jr.jd.com「内容管理」编辑或删除。",
                     style = SkType.sub, color = p.textMid,
                 )
                 MarketInput(value = title, onValueChange = { title = it }, placeholder = "文章标题")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "正文预览（实际要发的文字）",
+                        style = SkType.sub.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.textHi,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val meta = buildList {
+                        if (state.previewChars > 0) add("${state.previewChars} 字")
+                        if (state.previewBlocks > 0) add("${state.previewBlocks} 块")
+                        if (state.previewAtMs > 0) add(fmtTime(state.previewAtMs, "MM-dd HH:mm"))
+                    }.joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(meta, style = SkType.sub, color = p.textLow)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 96.dp, max = 230.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Sk.surfaceHigh())
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        if (ready) state.previewText else "正文预览尚未加载，暂时不能发布",
+                        style = SkType.sub,
+                        color = if (ready) p.textMid else p.textLow,
+                    )
+                }
                 if (state.busy) Text("正在提交，请稍候…", style = SkType.sub, color = p.textLow)
                 if (state.msg.isNotBlank()) Text(state.msg, style = SkType.sub, color = p.err)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CreatorDialogButton("取消", Modifier.weight(1f), disabled = state.busy) { onDismiss() }
-                    CreatorDialogButton("存为草稿", Modifier.weight(1f), disabled = state.busy) { onConfirm(title, true) }
-                    CreatorDialogButton("发布为文章", Modifier.weight(1f), disabled = state.busy) { onConfirm(title, false) }
+                    CreatorDialogButton("存为草稿", Modifier.weight(1f), disabled = state.busy || !ready) { onConfirm(title, true) }
+                    CreatorDialogButton("发布为文章", Modifier.weight(1f), disabled = state.busy || !ready) { onConfirm(title, false) }
                 }
             }
         }

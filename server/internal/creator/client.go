@@ -14,8 +14,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -54,15 +56,25 @@ type Client struct {
 
 // NewClient 构造客户端。
 func NewClient() *Client {
+	dialer := &net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
 	return &Client{
 		base: BaseURL,
 		client: &http.Client{
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{
-				Proxy:                 http.ProxyFromEnvironment,
+				Proxy: http.ProxyFromEnvironment,
+				// 优先走 IPv4：部分服务器 IPv6 出口不可用时，Go 默认双栈拨号会在 TLS 握手前长时间卡住。
+				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+					if strings.HasPrefix(network, "tcp") {
+						if conn, err := dialer.DialContext(ctx, "tcp4", addr); err == nil {
+							return conn, nil
+						}
+					}
+					return dialer.DialContext(ctx, network, addr)
+				},
 				MaxIdleConns:          10,
 				IdleConnTimeout:       90 * time.Second,
-				TLSHandshakeTimeout:   10 * time.Second,
+				TLSHandshakeTimeout:   15 * time.Second,
 				ExpectContinueTimeout: 1 * time.Second,
 			},
 		},
@@ -138,13 +150,30 @@ type Account struct {
 	UserLevel  int    `json:"userLevel"`
 }
 
-// Account 读取当前登录态的创作者账号。
+// Account 读取当前登录态的创作者账号（只读探针；网络类失败自动重试一次）。
 func (c *Client) Account(ctx context.Context, cookie string) (*Account, error) {
 	var out Account
-	if err := c.do(ctx, cookie, "/account/current/account", nil, &out); err != nil {
-		return nil, err
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		out = Account{}
+		err = c.do(ctx, cookie, "/account/current/account", nil, &out)
+		if err == nil {
+			return &out, nil
+		}
+		var exp *ErrCredentialExpired
+		var up *ErrUpstream
+		if errors.As(err, &exp) || errors.As(err, &up) {
+			return nil, err
+		}
+		if attempt == 0 {
+			select {
+			case <-ctx.Done():
+				return nil, err
+			case <-time.After(600 * time.Millisecond):
+			}
+		}
 	}
-	return &out, nil
+	return nil, err
 }
 
 // ArticleParams 文章发布/保存请求体。

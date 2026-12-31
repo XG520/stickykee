@@ -611,6 +611,10 @@
         </label>
         <p class="text-muted text-[11px] mt-1.5 leading-relaxed">{{ creatorPreview.summary }}</p>
         <p class="text-muted text-[11px] mt-0.5">{{ creatorPreview.markdown_chars }} 字 · {{ creatorPreview.block_count }} 个内容块</p>
+        <div class="mt-2">
+          <p class="text-muted text-[11px] mb-1">正文预览（实际要发的文字）</p>
+          <div class="max-h-56 overflow-y-auto hc-hide-bar rounded-lg border border-border bg-surface px-2.5 py-2 whitespace-pre-wrap text-[11px] leading-relaxed text-on-surface">{{ creatorPreview.preview_text || '暂无正文预览' }}</div>
+        </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
