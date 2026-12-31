@@ -328,7 +328,7 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 		// 创作者中心：把量化分析报告发布为文章。使用独立保存的创作者中心 Cookie
 		// （creator.jr.jd.com / gcp.jr.jd.com 登录态，与京东金融凭据分开）；
 		// 正文来自服务端最近一次量化报告，发布前在 Web 端预览确认。
-		creatorHandler := handler.NewCreator(userPrefs, vault, goldMonitor)
+		creatorHandler := handler.NewCreator(userPrefs, vault, goldMonitor, ai)
 		r.Route("/creator", func(r chi.Router) {
 			r.Get("/status", creatorHandler.Status)
 			r.Put("/config", creatorHandler.SaveConfig)
@@ -336,6 +336,10 @@ func Router(repo *store.InstanceRepo, userRepo *store.UserRepo, userPrefs *store
 			r.Post("/preview", creatorHandler.Preview)
 			r.Post("/publish", creatorHandler.Publish)
 			r.Get("/articles", creatorHandler.Articles)
+			// 手机端创作中心：动态 / 视频 / AI 润色与生成
+			r.Post("/dynamic", creatorHandler.PublishDynamic)
+			r.Post("/video/publish", creatorHandler.PublishVideo)
+			r.Post("/ai/compose", creatorHandler.AICompose)
 		})
 		// 场内黄金 ETF 行情（公开数据源，供量化做积存金 vs ETF 对比）
 			r.Get("/market/etf", marketData.ETF)

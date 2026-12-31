@@ -34,6 +34,7 @@ type Creator struct {
 	vault     *secure.Keyring
 	monitor   *GoldMonitor
 	client    *creator.Client
+	ai        *AI
 
 	mu       sync.Mutex
 	writeLog map[string][]time.Time
@@ -48,13 +49,15 @@ type creatorAccountEntry struct {
 	acc *creator.Account
 }
 
-// NewCreator 构造创作者中心 handler。monitor 可为 nil（无最新报告时发布接口给出明确错误）。
-func NewCreator(userPrefs *store.UserPrefs, vault *secure.Keyring, monitor *GoldMonitor) *Creator {
+// NewCreator 构造创作者中心 handler。monitor 可为 nil（无最新报告时发布接口给出明确错误）；
+// ai 用于文章/动态的润色与生成（沿用用户在「设置 → AI」中配置的模型）。
+func NewCreator(userPrefs *store.UserPrefs, vault *secure.Keyring, monitor *GoldMonitor, ai *AI) *Creator {
 	return &Creator{
 		userPrefs: userPrefs,
 		vault:     vault,
 		monitor:   monitor,
 		client:    creator.NewClient(),
+		ai:        ai,
 		writeLog:  make(map[string][]time.Time),
 		accCache:  make(map[string]*creatorAccountEntry),
 	}

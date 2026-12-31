@@ -1,5 +1,7 @@
 package cn.stickykee.nativeapp.common.api
 
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -1072,6 +1074,70 @@ class MarketApi(private val api: ApiClient) {
          }
      }
 
+     /** 发布纯文字动态（/creator/dynamic）。 */
+     suspend fun creatorDynamic(content: String): CreatorActionResultDto {
+         val body = buildJsonObject { put("content", JsonPrimitive(content)) }
+         val root = api.postJson("creator/dynamic", body, timeoutMs = 70_000L) as? JsonObject
+             ?: throw ApiException.Data("创作中心响应为空")
+         return CreatorActionResultDto(
+             ok = root.str("ok") == "true",
+             content = root.str("content"),
+             raw = root["raw"] as? JsonObject ?: JsonObject(emptyMap()),
+         )
+     }
+
+     /** 上传视频并发布（/creator/video/publish，multipart 代理京东预签名/分片上传）。 */
+     suspend fun creatorVideoPublish(
+         title: String,
+         durationSec: Int,
+         fileName: String,
+         mimeType: String,
+         bytes: ByteArray,
+     ): CreatorActionResultDto {
+         val safeName = fileName.replace("\"", "").ifBlank { "video.mp4" }
+         val root = (api.postMultipart("creator/video/publish", timeoutMs = 15 * 60_000L) {
+             append("title", title)
+             append("duration", durationSec.coerceAtLeast(1).toString())
+             append(
+                 "file",
+                 bytes,
+                 Headers.build {
+                     append(HttpHeaders.ContentType, mimeType.ifBlank { "video/mp4" })
+                     append(HttpHeaders.ContentDisposition, "filename=\"$safeName\"")
+                 },
+             )
+         }) as? JsonObject ?: throw ApiException.Data("创作中心响应为空")
+         return CreatorActionResultDto(
+             ok = root.str("ok") == "true",
+             title = root.str("title"),
+             raw = root["raw"] as? JsonObject ?: JsonObject(emptyMap()),
+         )
+     }
+
+     /** 使用系统已配置的 AI 润色/生成文章或动态（/creator/ai/compose）。 */
+     suspend fun creatorAiCompose(
+         kind: String,
+         action: String,
+         title: String = "",
+         content: String = "",
+         prompt: String = "",
+     ): CreatorAiComposeDto {
+         val body = buildJsonObject {
+             put("kind", JsonPrimitive(kind))
+             put("action", JsonPrimitive(action))
+             put("title", JsonPrimitive(title))
+             put("content", JsonPrimitive(content))
+             put("prompt", JsonPrimitive(prompt))
+         }
+         val root = api.postJson("creator/ai/compose", body, timeoutMs = 160_000L) as? JsonObject
+             ?: throw ApiException.Data("AI 结果为空")
+         return CreatorAiComposeDto(
+             title = root.str("title"),
+             content = root.str("content"),
+             summary = root.str("summary"),
+         )
+     }
+
      /** 读取积存金后端监控全局状态（不按账号隔离）。 */
     /**
      * 京东金融账户快照（/jd/account）。
@@ -2104,6 +2170,21 @@ data class CreatorPublishDto(
     val articleId: Long = 0L,
     val url: String = "",
     val raw: JsonObject = JsonObject(emptyMap()),
+)
+
+/** 动态/视频发布结果。 */
+data class CreatorActionResultDto(
+    val ok: Boolean = false,
+    val title: String = "",
+    val content: String = "",
+    val raw: JsonObject = JsonObject(emptyMap()),
+)
+
+/** AI 润色/生成结果（/creator/ai/compose）。 */
+data class CreatorAiComposeDto(
+    val title: String = "",
+    val content: String = "",
+    val summary: String = "",
 )
 
 /** 创作者中心最近文章列表单项（/creator/articles）。 */

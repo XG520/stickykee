@@ -109,6 +109,7 @@ import cn.stickykee.nativeapp.ui.mining.DataMiningScreen
 import cn.stickykee.nativeapp.ui.mining.GoldWatchDetailScreen
 import cn.stickykee.nativeapp.ui.mining.WatchPane
 import cn.stickykee.nativeapp.ui.notification.NotificationsScreen
+import cn.stickykee.nativeapp.ui.creator.CreatorCenterScreen
 import cn.stickykee.nativeapp.ui.design.LocalWindowLayout
 import cn.stickykee.nativeapp.ui.settings.SettingsScreen
 import cn.stickykee.nativeapp.ui.settings.SettingsContext
@@ -660,6 +661,7 @@ fun ShellScreen(
                                 "messages" -> push(Detail.Conversations)
                                 "life" -> push(Detail.Life)
                                 "data_mining" -> push(Detail.DataMining)
+                                "creator_center" -> push(Detail.CreatorCenter)
                                 "mi_band" -> push(Detail.MiBandManage)
                                 "settings" -> push(Detail.Settings)
                                 // 桌面快捷功能：点击直达对应页面
@@ -929,6 +931,11 @@ fun ShellScreen(
                 marketApi = marketApi,
                 entityApi = entityApi,
                 entities = store.states.collectAsState().value,
+                onBack = ::pop,
+            )
+
+            Detail.CreatorCenter -> CreatorCenterScreen(
+                marketApi = marketApi,
                 onBack = ::pop,
             )
 

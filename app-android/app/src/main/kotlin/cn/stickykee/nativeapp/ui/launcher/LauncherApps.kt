@@ -5,6 +5,7 @@ import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Layers
@@ -33,6 +34,7 @@ val APP_ENTRIES = listOf(
     AppEntry("messages", "消息", Icons.Outlined.Sms),
     AppEntry("life", "生活", Icons.Outlined.Home),
     AppEntry("data_mining", "数据分析", Icons.Outlined.ShowChart),
+    AppEntry("creator_center", "创作中心", Icons.Outlined.Edit),
     AppEntry("mi_band", "手环", Icons.Outlined.Watch, quick = true),
     AppEntry("settings", "设置", Icons.Outlined.Settings),
 )

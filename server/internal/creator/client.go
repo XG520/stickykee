@@ -53,38 +53,39 @@ func (e *ErrUpstream) Error() string {
 type Client struct {
 	base   string
 	client *http.Client
+	// upload 用于预签名直传/分片上传等可能持续数分钟的大文件请求（不设整体超时，由调用方 ctx 控制）。
+	upload *http.Client
 }
 
 // NewClient 构造客户端。
 func NewClient() *Client {
 	dialer := &net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
-	return &Client{
-		base: BaseURL,
-		client: &http.Client{
-			Timeout: 30 * time.Second,
-			Transport: &http.Transport{
-				Proxy: http.ProxyFromEnvironment,
-				// 优先走 IPv4：部分服务器 IPv6 出口不可用时，Go 默认双栈拨号会在 TLS 握手前长时间卡住。
-				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-					if strings.HasPrefix(network, "tcp") {
-						if conn, err := dialer.DialContext(ctx, "tcp4", addr); err == nil {
-							return conn, nil
-						}
-					}
-					return dialer.DialContext(ctx, network, addr)
-				},
-				MaxIdleConns:    10,
-				IdleConnTimeout: 90 * time.Second,
-				// 明确使用 TLS 1.2+ 与经典椭圆曲线，避免 Go 默认附带 ML-KEM 后
-				// ClientHello 过大，在部分网络中间设备上被丢包导致 TLS handshake timeout。
-				TLSClientConfig: &tls.Config{
-					MinVersion:       tls.VersionTLS12,
-					CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384},
-				},
-				TLSHandshakeTimeout:   15 * time.Second,
-				ExpectContinueTimeout: 1 * time.Second,
-			},
+	tr := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		// 优先走 IPv4：部分服务器 IPv6 出口不可用时，Go 默认双栈拨号会在 TLS 握手前长时间卡住。
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if strings.HasPrefix(network, "tcp") {
+				if conn, err := dialer.DialContext(ctx, "tcp4", addr); err == nil {
+					return conn, nil
+				}
+			}
+			return dialer.DialContext(ctx, network, addr)
 		},
+		MaxIdleConns:    10,
+		IdleConnTimeout: 90 * time.Second,
+		// 明确使用 TLS 1.2+ 与经典椭圆曲线，避免 Go 默认附带 ML-KEM 后
+		// ClientHello 过大，在部分网络中间设备上被丢包导致 TLS handshake timeout。
+		TLSClientConfig: &tls.Config{
+			MinVersion:       tls.VersionTLS12,
+			CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384},
+		},
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
+	return &Client{
+		base:   BaseURL,
+		client: &http.Client{Timeout: 30 * time.Second, Transport: tr},
+		upload: &http.Client{Transport: tr},
 	}
 }
 

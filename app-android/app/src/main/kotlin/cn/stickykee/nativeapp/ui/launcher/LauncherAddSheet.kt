@@ -762,6 +762,7 @@ private val APP_HINTS = mapOf(
     "messages" to "通知与提醒",
     "life" to "记账与库存",
     "data_mining" to "数据分析",
+    "creator_center" to "创作中心",
     "mi_band" to "手环管理与表盘",
     "settings" to "主题与偏好",
 )

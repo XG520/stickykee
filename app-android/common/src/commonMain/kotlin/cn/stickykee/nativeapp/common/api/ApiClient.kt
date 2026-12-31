@@ -5,6 +5,7 @@ import cn.stickykee.nativeapp.common.model.ApiError
 import cn.stickykee.nativeapp.common.model.stickyJson
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.forms.FormBuilder
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -144,11 +145,18 @@ class ApiClient(
         path: String,
         params: Map<String, String?> = emptyMap(),
         body: Any? = null,
+        timeoutMs: Long? = null,
     ): HttpResponse {
         val resp = try {
             http.request(httpUrl(path, params)) {
                 this.method = method
                 token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                if (timeoutMs != null && timeoutMs > 0) {
+                    timeout {
+                        requestTimeoutMillis = timeoutMs
+                        socketTimeoutMillis = timeoutMs
+                    }
+                }
                 if (body != null) {
                     contentType(ContentType.Application.Json)
                     // JsonElement 没有运行时序列化器（Ktor 会按 JsonLiteral 查找）：
@@ -219,12 +227,13 @@ class ApiClient(
     ): JsonElement = exec(HttpMethod.Get, path, params)
         .body<ApiEnvelope<JsonElement>>().data ?: JsonNull
 
-    /** 结构不固定的 JSON 端点（POST）。 */
+    /** 结构不固定的 JSON 端点（POST）。timeoutMs 用于 AI 生成等长耗时请求覆盖默认 30s 超时。 */
     suspend fun postJson(
         path: String,
         body: JsonElement? = null,
         params: Map<String, String?> = emptyMap(),
-    ): JsonElement = exec(HttpMethod.Post, path, params, body)
+        timeoutMs: Long? = null,
+    ): JsonElement = exec(HttpMethod.Post, path, params, body, timeoutMs)
         .body<ApiEnvelope<JsonElement>>().data ?: JsonNull
 
     /** 结构不固定的 JSON 端点（PUT）：/prefs 等只注册了 PUT，POST 会返回 405。 */
@@ -235,10 +244,11 @@ class ApiClient(
     ): JsonElement = exec(HttpMethod.Put, path, params, body)
         .body<ApiEnvelope<JsonElement>>().data ?: JsonNull
 
-    /** multipart/form-data 上传（聊天图片/语音），返回 envelope.data。 */
+    /** multipart/form-data 上传（聊天图片/语音、创作中心视频），返回 envelope.data。 */
     suspend fun postMultipart(
         path: String,
         params: Map<String, String?> = emptyMap(),
+        timeoutMs: Long? = null,
         block: FormBuilder.() -> Unit,
     ): JsonElement {
         val parts = formData { block() }
@@ -246,6 +256,12 @@ class ApiClient(
             http.request(httpUrl(path, params)) {
                 method = HttpMethod.Post
                 token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                if (timeoutMs != null && timeoutMs > 0) {
+                    timeout {
+                        requestTimeoutMillis = timeoutMs
+                        socketTimeoutMillis = timeoutMs
+                    }
+                }
                 setBody(MultiPartFormDataContent(parts))
             }
         } catch (e: Exception) {

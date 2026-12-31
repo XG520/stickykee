@@ -83,6 +83,34 @@ func creatorArticleTruncate(s string, maxRunes int) string {
 	return string(r[:maxRunes]) + "…"
 }
 
+// creatorSafeMarkdownText 逐行清理第三方平台名称/链接/基金代码/表格竖线，保留 Markdown 换行结构。
+// 用于 AI 生成/润色后的正文和纯文字动态，避免平台判定为广告导流，同时不破坏段落与列表。
+func creatorSafeMarkdownText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines))
+	blank := false
+	for _, line := range lines {
+		line = reCreatorArticleURL.ReplaceAllString(line, "")
+		line = reCreatorFundCode.ReplaceAllString(line, "黄金ETF")
+		line = creatorBrandReplacer.Replace(line)
+		line = strings.ReplaceAll(line, "|", " / ")
+		line = strings.ReplaceAll(line, "数据来自公开市场数据", "数据来自公开市场")
+		line = strings.TrimRight(line, " \t")
+		if strings.TrimSpace(line) == "" {
+			if blank {
+				continue
+			}
+			blank = true
+			out = append(out, "")
+			continue
+		}
+		blank = false
+		out = append(out, line)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
 func creatorHorizonReturn(list []market.QuantHorizonReturn, days int) (market.QuantHorizonReturn, bool) {
 	for _, h := range list {
 		if h.HorizonDays == days {
