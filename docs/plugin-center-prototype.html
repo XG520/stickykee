@@ -168,7 +168,7 @@ kbd{font-family:ui-monospace,Consolas,monospace;font-size:11px;background:var(--
 
       <div class="prototype-note">
         <b>安装后两端同时具备能力</b><br>
-        服务端负责解析包、校验清单、保存配置（敏感字段 AES-GCM 加密），并作为功能插件的唯一执行引擎（HTTP / HA 服务 / 通知 / AI / 定时）。<br>
+        服务端负责解析包、校验清单、保存配置（敏感字段 AES-GCM 加密），并作为功能插件的唯一执行引擎（HTTP / 通知 / AI / 只读实体数据 / 定时任务）。<br>
         网页与 APK 只做两件事：读取清单渲染声明式界面、调用 <span class="mono">/api/v1/plugins/{id}/action/{name}</span>。因此新增功能不需要重新编译 APK，也不需要改网页源码。
       </div>
     </section>
@@ -180,7 +180,7 @@ kbd{font-family:ui-monospace,Consolas,monospace;font-size:11px;background:var(--
 
   <!-- APK 预览 -->
   <div style="margin-top:36px">
-    <div class="ghosttitle">APK 端同一插件中心（设置 → 主题与卡片 → 插件中心）</div>
+    <div class="ghosttitle">APK 端同一插件中心（设置 → 个性化 → 插件中心）</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px;align-items:start">
 
       <div class="phone">
@@ -273,7 +273,8 @@ const PERM_TEXT = {
   http:['访问外部 HTTPS 接口','仅清单里声明的域名，安装时逐条展示'],
   prefs:['读写自身配置','API Key 等敏感字段加密落库，不写日志'],
   notify:['发送通知','走已启用的通知渠道，可随时在插件里关闭'],
-  'entities.publish':['发布 HA 传感器','只能写入 sdp_<插件id>_ 前缀的实体'],
+  'entities.publish':['发布 HA 传感器','默认 sensor.sdp_&lt;插件id&gt;_&lt;任务id&gt;，也可声明自定义 sensor.xxx'],
+  'data.read':['读取 HA 实体数据（只读）','当前实例的实体状态与实例列表，不改动任何设备'],
   ai:['调用已配置的 AI 接口','复用设置页的模型配置，不额外保存密钥'],
   assets:['读写自身素材目录','路径锁定 data/plugins/<id>/，防目录穿越']
 };
@@ -323,12 +324,12 @@ function renderEmptyPanel(){
       <div class="tree">${PACKAGE_TREE.replace(/</g,'&lt;')}</div>
       <div class="sect">三类的落地位置</div>
       <div class="kv">
-        <dt>主题</dt><dd>主题商店「我的主题」，可应用/卸载</dd>
-        <dt>卡片</dt><dd>桌面「添加卡片 → 集成卡片」</dd>
-        <dt>功能</dt><dd>设置页入口 + 声明式页面 + 服务端动作</dd>
+        <dt>主题</dt><dd>插件详情「应用主题」→ 走既有主题安装/应用通道，可随时切回</dd>
+        <dt>卡片</dt><dd>插件详情「导入卡片」→ 卡片包注册后加入桌面</dd>
+        <dt>功能</dt><dd>插件详情内的声明式页面（表单 / 列表 / 详情）+ 服务端动作 + 定时任务</dd>
       </div>
       <div class="sect">安全边界</div>
-      <p class="note">插件不执行任意代码。功能插件只能调用清单声明的能力（HTTP / HA 服务 / 通知 / AI / 定时），安装时逐项确认；未声明的能力一律拒绝。</p>
+      <p class="note">插件不执行任意代码。功能插件只能调用清单声明的能力（HTTP / 通知 / AI / 只读实体数据 / 定时任务），安装时逐项确认；未声明的能力一律拒绝。</p>
     </div>`;
 }
 

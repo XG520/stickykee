@@ -142,7 +142,7 @@ data class LauncherLayout(
 ## 3.9 设置页（小米 HyperOS 风格，已实现）
 
 - **主页**（`ui/settings/SettingsScreen.kt`）：顶部大标题「设置」+ 搜索框，主体为分组卡片列表，点击行进入二级详情页（分级钻取）。搜索框按标题/副标题/状态值/关键词实时过滤（`filterGroups`，大小写不敏感），无结果显示空态。
-- **分组**（`SettingsCatalog.kt`）：账号与设备（账号/用户管理[管理员]/我的设备/接口与密钥）、连接与同步（服务器/实时连接/布局同步）、个性化（外观主题/桌面排版/主题商店）、应用（自动记账/通知与提醒/关于），普通用户 12 项、管理员 13 项。每行右侧状态摘要与二级页详情同源。高德地图密钥已固化在打包配置，不设对应条目。
+- **分组**（`SettingsCatalog.kt`）：账号与设备（账号 / 用户管理[管理员] / 我的设备 / 接口与密钥）、连接与同步（服务器 / 实时连接 / 布局同步）、个性化（外观主题 / 桌面排版 / 主题与卡片 / 插件中心 / 天气主题 / 手环连接）、应用（自动记账 / 通知与提醒 / 微信通知[管理员] / 通知渠道[管理员] / 助手与 TTS / 关于），普通用户 16 项、管理员 19 项。每行右侧状态摘要与二级页详情同源。高德地图密钥已固化在打包配置，不设对应条目。
 - **行组件**（`ui/components/SettingEntryRow.kt`）：左侧彩色圆角方块图标（固定语义色 + filled 图标，深浅主题配白图标）+ 标题 + 副标题 + 状态值 + chevron；沿用 MD3 状态层口径（按压 10% / 悬停 8%，emphasized 曲线，无 ripple/scale）、行高 54/68dp、分割线左 inset 16dp。
 - **二级页**（`SettingsSections.kt`，路由 `Detail.SettingsSection(id)`）：
   - 账号：账号信息 + **修改密码**（本地校验，成功后服务端重发会话并经 `onSessionRefresh` 刷新全局登录态）。
@@ -152,7 +152,7 @@ data class LauncherLayout(
   - 服务器、实时连接、布局同步（状态/按类型上传下载/冲突策略/超时/离线写入/热刷新）、外观主题（深浅模式/强调色/主题商店入口）、桌面排版（网格预设）、自动记账（开关/通知使用权）不变。
   - **通知与提醒**：消息免打扰（本机开关 `NativePrefs.isImDnd`，ShellScreen 的 IM 推送据此走静默渠道）、通知权限检查与跳转授权、通话铃声（系统铃声选择器，存本机 URI，`CallManager` 来电优先使用自定义铃声）。
   - 关于：版本/包名/退出登录。
-  - 主题商店仍走既有 `Detail.ThemeStore` 独立页。
+  - 主题商店仍走既有 `Detail.ThemeStore` 独立页；**插件中心**走独立页 `Detail.PluginCenter`（列表 / 详情 / 导入弹层 / 配置表单 / 声明式功能页 / 应用主题 / 导入卡片），入口在「个性化」分组，摘要显示已安装数量。
 - **状态传递**（`SettingsState.kt`）：`SettingsContext` 汇总 session/服务器/实例/WS/主题/同步状态、`apiClient`、本机 `deviceId` 与回调，主页与各二级页共享，避免参数爆炸；由 `ShellScreen` 的局部函数 `buildSettingsCtx` 构建。修改密码成功经 `onSessionRefresh` 上抛新会话（`NavGraph` 刷新并持久化 token）。
 - **圆角口径**（用户反馈调优）：大卡片 24dp（`shapeLg`）、弹层 28dp（`shapeXl`）、行图标方块 10dp/28dp（约 1/3 圆角，观感圆润）、输入/搜索域 `radiusChip` 12dp。修改密码成功经 `onSessionRefresh` 上抛新会话（`NavGraph` 刷新并持久化 token）。
 - **布尔解析口径**：服务端 prefs/users 的布尔字段统一以字符串 `"true"/"false"` 回传；解析一律用 `content == "true"`（兼容 JSON 布尔原始值），**不要**用 `booleanOrNull ?: x == "y"`——elvis 先于 `==` 结合，`true == "true"` 恒为 false（已踩坑，见 `PrefsApiTest` 注释）。
